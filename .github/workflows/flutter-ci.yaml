@@ -41,7 +41,8 @@
 #     `environment.sdk` constraints)
 #   e2e-linux-app:       hello_world, codegen
 #   e2e-linux-small:     smoke, dual_hub, ffi_example, ffi_plugin_example,
-#     web_example
+#     web_example, and the Apple model's Linux half: e2e/ios_pods analysed
+#     on both Flutter lines, e2e/apple_pin's pin in its container
 #   e2e-linux-examples:  linux_example, cross_compile_example
 #   e2e-linux-pub-scc:   pub_scc (2-cycle Android APK + 3-cycle Dart test)
 #   e2e-linux-integration: integration_web, integration_linux,
@@ -920,6 +921,31 @@ jobs:
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pub_sources --bazel=bazel
       - name: Run e2e/pubspec_assets
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
+      # The Apple model on Linux (docs/ios-pods-from-model.md): nothing Apple builds here, but the
+      # whole graph of e2e/ios_pods analyses with a macOS execution platform and a declared Xcode,
+      # on both Flutter lines, and a model written for another plugin version is refused. Its
+      # other commands compile, link and launch, on Flutter Full's macOS legs.
+      - name: Run e2e/ios_pods (its Linux commands)
+        run: >
+          bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
+          "--command=the app and every pod analyse on Linux"
+          "--command=Flutter 3.50.1, the app and every pod analyse on Linux"
+          "--command=a model written for another version of a plugin is refused"
+      # The pin step in its container (docs/apple-model.md): the committed model is current, the
+      # pin gives it and Podfile.lock again byte for byte, a model one byte off is not reproduced,
+      # and `--check` sees a changed Podfile and plugin. The Podfile reads what `flutter pub get`
+      # writes, so a stock Flutter of the app's line runs that first; the pin needs no iOS
+      # artifacts in the container. Flutter Full's macOS legs pin the same app without Docker.
+      - name: Stock Flutter 3.47.7 and flutter pub get (e2e/apple_pin)
+        working-directory: rules_flutter/e2e/apple_pin
+        run: |
+          git clone --quiet --depth 1 --branch 3.47.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics pub get --enforce-lockfile
+      - name: Run e2e/apple_pin (the pin in its container)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          APPLE_PIN_CACHE_DIR: ${{ runner.temp }}/apple_pin
+        run: bazel run //tools/e2e_runner -- --workspace=e2e/apple_pin --bazel=bazel
       # The runner builds in a temp copy, so build in the tree here for the
       # check below to see writes through the dirlinks.
       - name: Build e2e/dual_hub in tree
