@@ -683,3 +683,69 @@ flutter_ios_privacy_manifests = rule(
     },
     doc = "Extracts plugin `PrivacyInfo.xcprivacy` files for iOS bundling via additional_contents.",
 )
+
+# -- flutter_ios_model_application (plugins from a pinned CocoaPods model) -----
+
+_PLUGINS_FROM_MODEL = str(Label("//flutter/private/apple_model:plugins_from_model"))
+
+def _plugins_from_model_transition_impl(_settings, _attr):
+    return {_PLUGINS_FROM_MODEL: True}
+
+_plugins_from_model_transition = transition(
+    implementation = _plugins_from_model_transition_impl,
+    inputs = [],
+    outputs = [_PLUGINS_FROM_MODEL],
+)
+
+def _flutter_ios_model_application_impl(ctx):
+    """Passes an application on, built so that its plugins bring no Apple library of their own.
+
+    The pods of the pinned model are the plugins' native side. The model is checked against what
+    analysis sees of the app: every plugin with an iOS class has to be one the pin saw, with a pod.
+    """
+    application = ctx.attr.application[0]  # An attribute with a transition is a list.
+    app_info = application[FlutterApplicationInfo]
+    excluded = {name: True for name in ctx.attr.exclude_plugins}
+    native = [
+        plugin.name
+        for plugin in app_info.plugins
+        if plugin.platforms.get("ios", {}).get("pluginClass", "") not in ("", "none") and plugin.name not in excluded
+    ]
+    known = {name: True for name in ctx.attr.plugins + ctx.attr.plugins_without_pod}
+    missing = sorted([name for name in native if name not in known])
+    if missing:
+        what = "plugin %s is" % missing[0] if len(missing) == 1 else "plugins %s are" % ", ".join(missing)
+        fail(("flutter_ios_app: %s: the pinned model %s is stale: the app's iOS %s not in it. " +
+              "The model is written from the app's pubspec.lock and Podfile. %s") % (
+            ctx.label,
+            ctx.attr.model,
+            what,
+            ctx.attr.pin_command,
+        ))
+    without_pod = sorted([name for name in native if name in ctx.attr.plugins_without_pod])
+    if without_pod:
+        fail(("flutter_ios_app: %s: %s of the pinned model %s ship no podspec, so CocoaPods installed no pod " +
+              "for them and a stock build registers none of their classes. Name them in `exclude_plugins`.") % (
+            ctx.label,
+            ", ".join(without_pod),
+            ctx.attr.model,
+        ))
+    return [DefaultInfo(files = application[DefaultInfo].files), app_info]
+
+flutter_ios_model_application = rule(
+    implementation = _flutter_ios_model_application_impl,
+    attrs = {
+        "application": attr.label(
+            doc = "The app's flutter_application target.",
+            mandatory = True,
+            providers = [FlutterApplicationInfo],
+            cfg = _plugins_from_model_transition,
+        ),
+        "exclude_plugins": attr.string_list(doc = "Plugins the app's registrant leaves out; they need no pod."),
+        "model": attr.string(doc = "The pin file, for messages.", mandatory = True),
+        "pin_command": attr.string(doc = "How the model is pinned again, for messages."),
+        "plugins": attr.string_list(doc = "The app's iOS plugins that have a pod in the model."),
+        "plugins_without_pod": attr.string_list(doc = "The app's iOS plugins the pin saw without a podspec."),
+    },
+    doc = "A flutter_application for an iOS app whose CocoaPods plugins are built from a pinned model (`apple_model.json`).",
+)

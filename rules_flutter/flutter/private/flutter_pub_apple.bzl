@@ -230,6 +230,14 @@ flutter_apple_plugin_library(
         defines = defines_block,
     )
 
+# In an iOS app that takes its CocoaPods plugins from a pinned model
+# (`flutter_ios_app(apple_model = ...)`), the model's pods are a plugin's
+# native side and its privacy manifest lies in the pod's resource bundle: the
+# package then contributes neither. The setting is on only inside such an
+# app's own configuration, and refines the plain iOS branch beside it.
+_MODEL_BRANCH = """        "@rules_flutter//flutter/private/apple_model:plugins_from_model_on": [],
+"""
+
 def plugin_apple_libs_arg(name, apple_macos_srcs_dirs, apple_ios_srcs_dirs):
     """The `apple_libs` select routing each OS to its device/xtool library.
 
@@ -263,13 +271,14 @@ def plugin_apple_libs_arg(name, apple_macos_srcs_dirs, apple_ios_srcs_dirs):
         "@platforms//os:ios": [
 {ios_branch}
         ],
-        "//conditions:default": [],
+{model_branch}        "//conditions:default": [],
     }}),
 """.format(
         macos_branch = macos_branch,
         macos_xtool_branch = macos_xtool_branch,
         ios_branch = ios_branch,
         ios_xtool_branch = ios_xtool_branch,
+        model_branch = _MODEL_BRANCH,
     )
 
 def plugin_privacy_files_arg(apple_macos_privacy_manifests, apple_ios_privacy_manifests):
@@ -301,11 +310,12 @@ def plugin_privacy_files_arg(apple_macos_privacy_manifests, apple_ios_privacy_ma
         "@platforms//os:ios": [
 {ios_lines}
         ],
-        "//conditions:default": [],
+{model_branch}        "//conditions:default": [],
     }}),
 """.format(
         macos_lines = macos_lines,
         ios_lines = ios_lines,
+        model_branch = _MODEL_BRANCH,
     )
 
 def detect_apple_plugin_sources(ctx, package_name, plugin_block):
