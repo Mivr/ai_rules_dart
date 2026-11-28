@@ -1,0 +1,219 @@
+# Task T70, temporary: the macOS leg of the Apple pin step. At integration the lead moves it into
+# flutter-ci.yaml.
+#
+# On a Mac without Docker, `bazel run //:apple_pin` runs CocoaPods with the runner's Ruby under the
+# pin's own Gemfile.lock. The leg proves that this gives the model the Linux container wrote, byte for
+# byte, on both Flutter lines: e2e/apple_pin's spec (the model is current; the pin gives it and
+# Podfile.lock again; a model one byte off is not reproduced; `--check` fires on a changed Podfile and
+# plugin and not on another json gem), then a second pin with CocoaPods' caches warm. The proof step
+# reads the spec's log for the pin's own lines: CocoaPods 1.16.2 from the pin's gems, the caches empty
+# before the install, and the bytes compared written by that run. Two negative steps: with the runner's
+# own `pod` first on PATH the pin still runs the locked gems, and `ruby pin.rb` outside Bundler is
+# refused. Each step writes one line into verdicts.txt.
+name: Flutter T70 Apple pin on macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - task/T70-apple-pin-tool
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-t70-apple-pin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pin:
+    name: Apple pin, Flutter ${{ matrix.flutter }} (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.47.7 is the line the e2e app was made with (its pubspec.lock). The 3.50.1 leg switches to
+        # line_3_50/pubspec.lock (the SDK-pinned packages move, no plugin) and to the 3.50.1 toolchain;
+        # the committed model serves both.
+        flutter: [3.47.7, 3.50.1]
+    defaults:
+      run:
+        shell: bash
+        working-directory: rules_flutter
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_flutter
+          repository-cache: true
+      - name: Tools on this runner
+        run: |
+          # Bundler's gems, CocoaPods' home and downloads, the archive hashes: one directory of the
+          # job, empty until the spec's first pin. TMPDIR is where the pin's scratch directories go.
+          {
+            echo "APPLE_PIN_CACHE_DIR=$RUNNER_TEMP/apple_pin"
+            echo "TMPDIR=$RUNNER_TEMP"
+            echo "OUT=$RUNNER_TEMP/out"
+          } >> "$GITHUB_ENV"
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          {
+            echo "ruby: $(ruby --version 2>&1) ($(command -v ruby || true))"
+            echo "bundle: $(bundle --version 2>&1) ($(command -v bundle || true))"
+            echo "the runner's own pod (the pin must not use it): $(pod --version 2>&1 | tail -1) ($(command -v pod || true))"
+            echo "docker: $(command -v docker || echo none)"
+            echo "APPLE_PIN_CACHE_DIR before the spec: $(find "$RUNNER_TEMP/apple_pin" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ') entries"
+            sw_vers
+          } 2>&1 | tee "$OUT/tools.txt"
+      - name: Flutter ${{ matrix.flutter }} with its iOS artifacts, and flutter pub get
+        run: |
+          git clone --quiet --depth 1 --branch "${{ matrix.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          flutter precache --ios
+          cd e2e/apple_pin
+          if [ "${{ matrix.flutter }}" = 3.50.1 ]; then
+            cp line_3_50/pubspec.lock pubspec.lock
+            sed -i '' 's/flutter.toolchain(flutter_version = "3.47.7")/flutter.toolchain(flutter_version = "3.50.1")/' MODULE.bazel
+            grep -q 'flutter_version = "3.50.1"' MODULE.bazel
+          fi
+          flutter pub get --enforce-lockfile
+          git diff --stat | tee "$OUT/line-switch.diffstat"
+          git diff -- pubspec.lock MODULE.bazel > "$OUT/line-switch.diff"
+      - name: Unit tests of the pin tool
+        continue-on-error: true
+        run: |
+          if bazel test //tools/apple_pin/... --test_output=errors 2>&1 | tee "$OUT/unit.log"; then
+            echo "unit ok" >> "$OUT/verdicts.txt"
+          else
+            echo "unit FAILED" >> "$OUT/verdicts.txt"
+            exit 1
+          fi
+      - name: e2e/apple_pin spec, CocoaPods' caches empty
+        id: spec
+        continue-on-error: true
+        run: |
+          set +e
+          bazel run //tools/e2e_runner -- --workspace=e2e/apple_pin --bazel=bazel 2>&1 | tee "$OUT/spec.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" = 0 ]; then
+            echo "spec ok: $(grep -c '^==> ' "$OUT/spec.log") commands; $(grep -m1 'the pin gives' "$OUT/spec.log")" >> "$OUT/verdicts.txt"
+          else
+            echo "spec FAILED (exit $status); $(grep -m1 'does not give\|failed\|stale:' "$OUT/spec.log")" >> "$OUT/verdicts.txt"
+          fi
+          cp "$RUNNER_TEMP"/apple_pin.*.apple_model.json "$OUT/" 2>/dev/null || true
+          exit "$status"
+      - name: The proof is the run's own, from the spec's log
+        continue-on-error: true
+        run: |
+          # The spec's first pin ran on empty caches: its lines must say so, name the gems it ran, and
+          # give the hash of what it wrote, which must be the committed model's.
+          log="$OUT/spec.log"
+          committed=$(shasum -a 256 e2e/apple_pin/apple_model.json | cut -d' ' -f1)
+          gems=$(grep -m1 "as the pin's Gemfile.lock locks them" "$log" || true)
+          before=$(grep -m1 'apple_pin: before the install:' "$log" || true)
+          wrote=$(grep -m1 'apple_pin: this run wrote' "$log" || true)
+          compared=$(grep -m1 'written by this run' "$log" || true)
+          printf '%s\n' "$gems" "$before" "$wrote" "$compared" | tee "$OUT/proof.txt"
+          problems=
+          case "$gems" in
+            *"CocoaPods 1.16.2 and json 3.2.0 as the pin's Gemfile.lock locks them ($APPLE_PIN_CACHE_DIR/gems/"*) ;;
+            *) problems="$problems; not the locked gems under APPLE_PIN_CACHE_DIR" ;;
+          esac
+          case "$before" in
+            *"holds 0 pods"*"are none"*"ios/Pods does not exist"*"remembers 0 archive hashes"*) ;;
+            *) problems="$problems; the caches were not empty" ;;
+          esac
+          case "$wrote" in
+            *"(sha256 $committed)"*) ;;
+            *) problems="$problems; pin.rb did not write the committed bytes ($committed)" ;;
+          esac
+          case "$compared" in
+            *"compared $TMPDIR/apple_pin."*"/apple_model.json, written by this run (sha256 $committed)"*) ;;
+            *) problems="$problems; the file compared is not this run's" ;;
+          esac
+          if [ -z "$problems" ]; then
+            echo "proof ok: CocoaPods 1.16.2 from $APPLE_PIN_CACHE_DIR/gems, caches empty, this run wrote sha256 $committed" >> "$OUT/verdicts.txt"
+          else
+            echo "proof FAILED$problems" >> "$OUT/verdicts.txt"
+            exit 1
+          fi
+      - name: The pin again in the checkout, CocoaPods' caches warm
+        continue-on-error: true
+        working-directory: rules_flutter/e2e/apple_pin
+        run: |
+          set +e
+          start=$(date +%s)
+          bazel run //:apple_pin -- --reproduce 2>&1 | tee "$OUT/warm.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          git status --short . > "$OUT/warm.status"
+          git diff -- ios apple_model.json > "$OUT/warm.diff"
+          if [ "$status" = 0 ]; then
+            echo "warm ok in $(( $(date +%s) - start )) s: $(grep -m1 'pod targets' "$OUT/warm.log")" >> "$OUT/verdicts.txt"
+          else
+            echo "warm FAILED (exit $status)" >> "$OUT/verdicts.txt"
+          fi
+          cp "$RUNNER_TEMP"/apple_pin.*.apple_model.json "$OUT/" 2>/dev/null || true
+          exit "$status"
+      - name: With the runner's own pod first on PATH, the pin still runs the locked gems
+        continue-on-error: true
+        working-directory: rules_flutter/e2e/apple_pin
+        run: |
+          # A `pod` that records each call, then runs the runner's own CocoaPods.
+          real_pod=$(command -v pod || echo false)
+          mkdir -p "$RUNNER_TEMP/runner-pod-first"
+          printf '#!/bin/sh\necho "pod $*" >> "%s/runner-pod-called.txt"\nexec "%s" "$@"\n' "$OUT" "$real_pod" > "$RUNNER_TEMP/runner-pod-first/pod"
+          chmod +x "$RUNNER_TEMP/runner-pod-first/pod"
+          export PATH="$RUNNER_TEMP/runner-pod-first:$PATH"
+          echo "pod on PATH: $(command -v pod), $(pod --version 2>&1 | tail -1)" | tee "$OUT/path.log"
+          rm -f "$OUT/runner-pod-called.txt"
+          set +e
+          bazel run //:apple_pin -- --reproduce >> "$OUT/path.log" 2>&1
+          status=$?
+          set -e
+          cat "$OUT/path.log"
+          calls=$(wc -l < "$OUT/runner-pod-called.txt" 2>/dev/null | tr -d ' ' || true)
+          if [ "$status" = 0 ] && [ "${calls:-0}" = 0 ] && grep -qF "CocoaPods 1.16.2 and json 3.2.0 as the pin's Gemfile.lock locks them ($APPLE_PIN_CACHE_DIR/gems/" "$OUT/path.log"; then
+            echo "path ok: the runner's pod first on PATH and never called; the locked gems gave the model byte for byte" >> "$OUT/verdicts.txt"
+          else
+            echo "path FAILED (exit $status; the runner's pod was called ${calls:-0} times)" >> "$OUT/verdicts.txt"
+            exit 1
+          fi
+      - name: pin.rb outside Bundler is refused
+        continue-on-error: true
+        working-directory: rules_flutter/e2e/apple_pin
+        run: |
+          set +e
+          env -u RUBYOPT -u BUNDLE_GEMFILE ruby ../../tools/apple_pin/pin.rb --ios ios --out "$RUNNER_TEMP/refused.json" \
+            --lock-out "$RUNNER_TEMP/refused.lock" --cache "$RUNNER_TEMP/refused" > "$OUT/refused.log" 2>&1
+          status=$?
+          set -e
+          cat "$OUT/refused.log"
+          if [ "$status" != 0 ] && grep -q 'pin.rb runs only under Bundler' "$OUT/refused.log" && [ ! -e "$RUNNER_TEMP/refused.json" ]; then
+            echo "refused ok: $(head -1 "$OUT/refused.log")" >> "$OUT/verdicts.txt"
+          else
+            echo "refused FAILED (exit $status)" >> "$OUT/verdicts.txt"
+            exit 1
+          fi
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Apple pin, Flutter ${{ matrix.flutter }}"
+            echo '```'
+            cat "$OUT/verdicts.txt" 2>/dev/null || echo "no verdicts"
+            cat "$OUT/tools.txt" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$OUT/verdicts.txt" 2>/dev/null || true
+          if grep -q FAILED "$OUT/verdicts.txt" 2>/dev/null; then exit 1; fi
+          [ "$(wc -l < "$OUT/verdicts.txt" | tr -d ' ')" = 6 ]
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t70-apple-pin-${{ matrix.flutter }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14

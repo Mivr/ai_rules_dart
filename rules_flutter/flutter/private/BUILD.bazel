@@ -83,6 +83,12 @@ bzl_library(
 )
 
 bzl_library(
+    name = "apple_pin",
+    srcs = ["apple_pin.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
     name = "app_entrypoint",
     srcs = ["app_entrypoint.bzl"],
     visibility = ["//visibility:public"],
