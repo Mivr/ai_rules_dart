@@ -19,6 +19,7 @@ load(
     "//flutter/private:flutter_ios_application.bzl",
     _flutter_ios_application = "flutter_ios_application",
     _flutter_ios_framework_rule = "flutter_ios_framework",
+    _flutter_ios_model_application_rule = "flutter_ios_model_application",
     _flutter_ios_native_frameworks_rule = "flutter_ios_native_frameworks",
     _flutter_ios_privacy_manifests_rule = "flutter_ios_privacy_manifests",
 )
@@ -639,6 +640,61 @@ def _ios_emit_error(name, meta, kwargs, message):
         testonly = kwargs.get("testonly", False),
     )
 
+def _ios_model_error(name, apple_model, backend, minimum_os_version):
+    """Returns the analysis error for an app whose pinned CocoaPods model it cannot use, if any.
+
+    Args:
+        name: The app target name, for the error message.
+        apple_model: The pin's settings struct, or None for an app without a model.
+        backend: Apple bundling backend.
+        minimum_os_version: The app's minimum iOS version.
+
+    Returns:
+        The message, or None.
+    """
+    if not apple_model:
+        return None
+    if backend != "rules_apple":
+        return (
+            "flutter_ios_app: %s: 'apple_model' is not supported on the '%s' backend; " +
+            "the pods of a pinned model are rules_apple targets"
+        ) % (name, backend)
+    if apple_model.minimum_os_version != minimum_os_version:
+        return (
+            "flutter_ios_app: %s: minimum_os_version is %s, and the pods of %s are built for iOS %s, " +
+            "the deployment target of the Podfile. Leave minimum_os_version out (the pin's flutter_ios_app " +
+            "takes the Podfile's), or change the Podfile's platform and pin again."
+        ) % (name, minimum_os_version, apple_model.model, apple_model.minimum_os_version)
+    return None
+
+def _ios_model_application(name, application, apple_model, exclude_plugins, internal_tags):
+    """Puts the app's Dart side into the configuration of a pinned CocoaPods model.
+
+    There a plugin package brings no Apple library of its own: the model's pods are the plugins'
+    native side. The target also checks the model against the app's plugins.
+
+    Args:
+        name: The app name; the internal target derives from it.
+        application: The flutter_application target.
+        apple_model: The pin's settings struct.
+        exclude_plugins: Plugins the registrant leaves out.
+        internal_tags: Tags for the generated target.
+
+    Returns:
+        The label the app's other internal targets take as their application.
+    """
+    _flutter_ios_model_application_rule(
+        name = "__%s_model_application" % name,
+        application = application,
+        exclude_plugins = exclude_plugins,
+        model = apple_model.model,
+        pin_command = apple_model.pin_command,
+        plugins = apple_model.plugins,
+        plugins_without_pod = apple_model.plugins_without_pod,
+        tags = internal_tags,
+    )
+    return ":__%s_model_application" % name
+
 def _ios_bundle_context(name, app_name, backend, signing, provisioning_profile, kwargs):
     """Resolves the display name, tags, visibility and signing attributes.
 
@@ -692,6 +748,7 @@ def flutter_ios_app(
         additional_deps = [],
         allow_non_macho = [],
         backend = "rules_apple",
+        apple_model = None,
         **kwargs):
     """Builds a Flutter iOS .app bundle from a flutter_application target.
 
@@ -853,6 +910,19 @@ def flutter_ios_app(
             user-supplied `darwin.artifactbundle` configured via
             `flutter.darwin_sdk` in compliance with Apple's SDK licensing
             terms; no Apple SDK is downloaded by default.
+        apple_model: The app's pinned CocoaPods model. Do not write the value by
+            hand: after `apple_model.pin(model = "//:apple_model.json")` in
+            MODULE.bazel, load `flutter_ios_app` from the pin's own repository
+            (`load("@apple_model//:defs.bzl", "flutter_ios_app")`), which passes
+            it. With a model the app's CocoaPods plugins are the pods of the
+            model, one library per pod, linked as CocoaPods links them: a pod
+            it links dynamically is a framework in the bundle, a pod that
+            declares `static_framework` is in the app binary. No podspec is
+            read and nothing of CocoaPods runs in the build. The model has to
+            know every iOS plugin of `application`; one it lacks is an analysis
+            error that names the plugin and the pin command. `rules_apple`
+            backend only. Unset (the default), the plugins' Apple code is built
+            from their `flutter.pub` packages.
         **kwargs: Passed through to `ios_application` (or `_flutter_xtool_ios_bundle`
             when `backend = "xtool"`). For `backend = "xtool"` signing with
             `certificate` (`.p12`), pass the password via
@@ -873,10 +943,20 @@ def flutter_ios_app(
     meta = _ios_bundle_context(name, app_name, backend, signing, provisioning_profile, kwargs)
     validate_minimum_os_version("flutter_ios_app", name, minimum_os_version, _IOS_MINIMUM_OS_VERSION, "iOS")
     registrant = _ios_registrant_settings(generated_registrant, exclude_plugins)
-    error = _ios_attribute_error(name, registrant, backend, swift_copts) or meta.unsigned_error
+    error = (
+        _ios_attribute_error(name, registrant, backend, swift_copts) or
+        _ios_model_error(name, apple_model, backend, minimum_os_version) or
+        meta.unsigned_error
+    )
     if error:
         _ios_emit_error(name, meta, kwargs, error)
         return
+    if apple_model:
+        # The pods are the plugins' native side: the runner sees the aggregate target of the
+        # Podfile, and what CocoaPods links dynamically is embedded as frameworks.
+        application = _ios_model_application(name, application, apple_model, exclude_plugins, meta.internal_tags)
+        runner_deps = runner_deps + [apple_model.aggregate]
+        kwargs["frameworks"] = kwargs.get("frameworks", []) + apple_model.frameworks
 
     module_name = runner_module_name("flutter_ios_app", name)
 

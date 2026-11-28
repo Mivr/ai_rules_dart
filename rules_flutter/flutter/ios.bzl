@@ -88,6 +88,7 @@ load(
     _flutter_drive_test = "flutter_drive_test",
     _ios_sim_debug_app = "ios_sim_debug_app",
 )
+load("//flutter/private/apple_model:extension.bzl", _apple_model = "apple_model")
 
 visibility("public")
 
@@ -125,6 +126,11 @@ flutter_ios_app = _flutter_ios_app
 
 # `bazel run //:apple_pin`: CocoaPods writes the app's `apple_model.json` (docs/apple-model.md).
 flutter_apple_pin = _flutter_apple_pin
+
+# `apple_model.pin(model = "//:apple_model.json")` in MODULE.bazel makes a repository whose
+# `defs.bzl` has the `flutter_ios_app` that builds an app's CocoaPods plugins from the pin file.
+# See docs/ios-pods-from-model.md.
+apple_model = _apple_model
 
 def flutter_ios_xcframeworks(name, application = None, minimum_os_version = IOS_MINIMUM_OS_VERSION, **kwargs):
     """Builds the xcframework set an existing Xcode app links (add-to-app).

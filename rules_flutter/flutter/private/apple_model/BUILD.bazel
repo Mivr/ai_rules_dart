@@ -1,0 +1,60 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
+# Apple targets from a pinned CocoaPods model: see extension.bzl.
+
+# The setting an app with a model is built under is `//flutter/settings:plugins_from_model`: it is
+# a key of every plugin package's selects, and lives in the package their other keys live in.
+
+bzl_library(
+    name = "flags",
+    srcs = ["flags.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "hub",
+    srcs = ["hub.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flags",
+        "@rules_apple//apple",
+        "@rules_cc//cc:core_rules",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "targets",
+    srcs = ["targets.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flags",
+        ":hub",
+        "@rules_apple//apple",
+        "@rules_apple//apple:ios",
+        "@rules_apple//apple:resources",
+        "@rules_cc//cc:core_rules",
+        "@rules_swift//mixed_language:mixed_language_library",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "pod_source",
+    srcs = ["pod_source.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "//flutter/private:download",
+        "@bazel_tools//tools/build_defs/repo:git_worker.bzl",
+    ],
+)
+
+bzl_library(
+    name = "extension",
+    srcs = ["extension.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":pod_source",
+        "@rules_dart//dart/pub:yaml",
+    ],
+)
