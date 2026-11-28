@@ -704,6 +704,9 @@ def _flutter_ios_model_application_impl(ctx):
     analysis sees of the app: every plugin with an iOS class has to be one the pin saw, with a pod.
     """
     application = ctx.attr.application[0]  # An attribute with a transition is a list.
+
+    # The app as its BUILD file names it: this target is `__<app>_model_application`.
+    app = "//%s:%s" % (ctx.label.package, ctx.label.name.removeprefix("__").removesuffix("_model_application"))
     app_info = application[FlutterApplicationInfo]
     excluded = {name: True for name in ctx.attr.exclude_plugins}
     native = [
@@ -717,7 +720,7 @@ def _flutter_ios_model_application_impl(ctx):
         what = "plugin %s is" % missing[0] if len(missing) == 1 else "plugins %s are" % ", ".join(missing)
         fail(("flutter_ios_app: %s: the pinned model %s is stale: the app's iOS %s not in it. " +
               "The model is written from the app's pubspec.lock and Podfile. %s") % (
-            ctx.label,
+            app,
             ctx.attr.model,
             what,
             ctx.attr.pin_command,
@@ -726,7 +729,7 @@ def _flutter_ios_model_application_impl(ctx):
     if without_pod:
         fail(("flutter_ios_app: %s: %s of the pinned model %s ship no podspec, so CocoaPods installed no pod " +
               "for them and a stock build registers none of their classes. Name them in `exclude_plugins`.") % (
-            ctx.label,
+            app,
             ", ".join(without_pod),
             ctx.attr.model,
         ))

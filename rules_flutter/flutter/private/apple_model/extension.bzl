@@ -176,7 +176,7 @@ def _transitive(pods, name):
         if not todo:
             break
         dep = todo.pop()
-        if dep in seen or dep not in pods:
+        if dep in seen:
             continue
         seen[dep] = True
         todo.extend(pods[dep]["dependencies"])
@@ -191,6 +191,21 @@ def _per_configuration(shown, what, by_name):
         fail("apple_model: %s: %s differ between the configurations %s, and %s is not among them. These rules map a build to CocoaPods' Debug, Profile and Release; other configurations (flavors) are not mapped yet." % (shown, what, ", ".join(sorted(by_name)), ", ".join(missing)))
     return {configuration: by_name[configuration] for configuration in _CONFIGURATIONS}
 
+def _check_references(shown, model):
+    """Fails when the file names a pod it does not hold: it is then not what the pin tool wrote."""
+    pods = model["pods"]
+    named = {
+        "the pod " + pod_name: pod["dependencies"]
+        for pod_name, pod in pods.items()
+    }
+    for aggregate, target in model["aggregate_targets"].items():
+        for configuration, pod_names in target["pods"].items():
+            named["the aggregate target %s (%s)" % (aggregate, configuration)] = pod_names
+    for who, pod_names in named.items():
+        missing = [p for p in pod_names if p not in pods]
+        if missing:
+            fail("apple_model: %s: %s names %s, which the file does not hold. The file is not as the pin tool wrote it: pin again." % (shown, who, ", ".join(missing)))
+
 def plan_pin(name, shown, model):
     """What one pin makes: the repositories of its sources and its hub.
 
@@ -203,6 +218,7 @@ def plan_pin(name, shown, model):
         A struct: `sources` (repository name to a struct of `fetch`, `git` and `spec`, the
         arguments of `pod_source`) and `hub` (the dict the hub's `model.bzl` holds).
     """
+    _check_references(shown, model)
     pods = model["pods"]
     engine = ""
     labels = {}
@@ -249,6 +265,7 @@ def plan_pin(name, shown, model):
             pod["framework_deps"] = [d for d in under[pod_name] if framework[d]]
             trimmed[pod_name] = pod
             for dep in [pod_name] + pod["dependencies"] + pod["framework_deps"] + _named_pods(pod):
+                # A pod a setting names that the model does not hold is said where the setting is read.
                 if dep in labels:
                     deps[dep] = {"framework": framework[dep], "label": labels[dep], "root": roots.get(dep, "")}
         sources[repository] = struct(
