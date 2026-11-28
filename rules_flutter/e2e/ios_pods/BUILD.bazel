@@ -1,0 +1,95 @@
+# The stock app of `flutter create` with eight plugins, in CocoaPods mode. Its pods are the targets
+# of `@apple_model`, generated from `apple_model.json`: one library per pod, linked as CocoaPods
+# links them (18 dynamic frameworks; the six pods that declare `static_framework` in the app binary).
+load("@apple_model//:defs.bzl", "PODS", "flutter_ios_app")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_flutter//flutter:defs.bzl", "flutter_application")
+load("@rules_flutter//flutter:ios.bzl", "flutter_ios_engine")
+
+exports_files([
+    "apple_model.json",
+    "pubspec.lock",
+])
+
+flutter_application(
+    name = "app_flutter",
+    package_name = "ios_pods",
+    main = "lib/main.dart",
+    pub_packages = "@deps//packages",
+    tags = ["manual"],
+    deps = [
+        "@deps//:firebase_core",
+        "@deps//:firebase_messaging",
+        "@deps//:flutter",
+        "@deps//:google_maps_flutter",
+        "@deps//:google_sign_in",
+        "@deps//:image_picker",
+        "@deps//:permission_handler",
+        "@deps//:url_launcher",
+        "@deps//:webview_flutter",
+    ],
+)
+
+# The app as `flutter_ios_app` makes it: the stock runner of `ios/Runner`, and the registrant the
+# rules generate from the plugins of the Dart graph.
+flutter_ios_app(
+    name = "app",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iospods",
+    # A resource of the stock Runner target, in its bundle.
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# The same app with the registrant `flutter pub get` wrote (`ios/Runner/GeneratedPluginRegistrant.m`,
+# Objective-C, reached from the stock AppDelegate through the project's bridging header), as an
+# app with its own registrant has it.
+flutter_ios_engine(name = "engine")
+
+objc_library(
+    name = "stock_registrant_header",
+    hdrs = [
+        "ios/Runner/GeneratedPluginRegistrant.h",
+        "ios/Runner/Runner-Bridging-Header.h",
+    ],
+    includes = ["ios/Runner"],
+    tags = ["manual"],
+    deps = [":engine"],
+)
+
+objc_library(
+    name = "stock_registrant",
+    srcs = ["ios/Runner/GeneratedPluginRegistrant.m"],
+    enable_modules = True,
+    module_name = "RunnerRegistrant",
+    tags = ["manual"],
+    deps = [
+        ":stock_registrant_header",
+        "@apple_model//:Pods-Runner",
+    ],
+)
+
+flutter_ios_app(
+    name = "app_stock_registrant",
+    additional_deps = [":stock_registrant"],
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iospods",
+    engine = ":engine",
+    generated_registrant = False,
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+    runner_deps = [":stock_registrant_header"],
+    # The header is an input of the runner through `stock_registrant_header`; its path is the
+    # source file's, from the workspace root.
+    swift_copts = [
+        "-import-objc-header",
+        "ios/Runner/Runner-Bridging-Header.h",
+    ],
+)
+
+# Every library the model describes, one target per pod: what `build --nobuild` analyses on Linux
+# and what a macOS leg compiles pod by pod.
+build_test(
+    name = "pods",
+    tags = ["manual"],
+    targets = ["@apple_model//:" + pod for pod in PODS],
+)
