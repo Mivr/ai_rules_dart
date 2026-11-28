@@ -4,3 +4,4 @@
 build/
 .bazelrc.user
 device/
+.flutter-plugins-dependencies

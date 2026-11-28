@@ -5,12 +5,16 @@ load("@apple_model//:defs.bzl", "PODS", "flutter_ios_app")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_flutter//flutter:defs.bzl", "flutter_application")
-load("@rules_flutter//flutter:ios.bzl", "flutter_ios_engine")
+load("@rules_flutter//flutter:ios.bzl", "flutter_apple_pin", "flutter_ios_engine")
 
 exports_files([
     "apple_model.json",
     "pubspec.lock",
 ])
+
+# `bazel run //:apple_pin` writes apple_model.json (after `flutter pub get`); `-- --check` says whether
+# it is stale, `-- --reproduce` whether the pin gives it again byte for byte (docs/apple-model.md).
+flutter_apple_pin(name = "apple_pin")
 
 flutter_application(
     name = "app_flutter",

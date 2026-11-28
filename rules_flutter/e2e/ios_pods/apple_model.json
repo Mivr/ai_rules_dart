@@ -293,16 +293,16 @@
       "clean": true,
       "deduplicate_targets": true,
       "deterministic_uuids": true,
-      "disable_input_output_paths": null,
-      "generate_multiple_pod_projects": null,
-      "incremental_installation": null,
+      "disable_input_output_paths": false,
+      "generate_multiple_pod_projects": false,
+      "incremental_installation": false,
       "integrate_targets": true,
       "lock_pod_sources": true,
       "parallel_pod_download_thread_pool_size": 40,
-      "parallel_pod_downloads": null,
-      "preserve_pod_file_structure": null,
-      "share_schemes_for_development_pods": null,
-      "skip_pods_project_generation": null,
+      "parallel_pod_downloads": false,
+      "preserve_pod_file_structure": false,
+      "share_schemes_for_development_pods": false,
+      "skip_pods_project_generation": false,
       "warn_for_multiple_pod_sources": true,
       "warn_for_unused_master_specs_repo": true
     },
@@ -339,9 +339,9 @@
         "packaging": "framework",
         "product_name": "AppAuth.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -394,8 +394,8 @@
       "features": {
         "app_specs": [],
         "deprecated": true,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 3,
@@ -413,6 +413,7 @@
       "frameworks": [
         "SafariServices"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>3.0.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module AppAuth {\n  umbrella header \"AppAuth-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"AppAuthCore.h\"\n#import \"OIDAuthorizationRequest.h\"\n#import \"OIDAuthorizationResponse.h\"\n#import \"OIDAuthorizationService.h\"\n#import \"OIDAuthState.h\"\n#import \"OIDAuthStateChangeDelegate.h\"\n#import \"OIDAuthStateErrorDelegate.h\"\n#import \"OIDClientMetadataParameters.h\"\n#import \"OIDDefines.h\"\n#import \"OIDEndSessionRequest.h\"\n#import \"OIDEndSessionResponse.h\"\n#import \"OIDError.h\"\n#import \"OIDErrorUtilities.h\"\n#import \"OIDExternalUserAgent.h\"\n#import \"OIDExternalUserAgentRequest.h\"\n#import \"OIDExternalUserAgentSession.h\"\n#import \"OIDFieldMapping.h\"\n#import \"OIDGrantTypes.h\"\n#import \"OIDIDToken.h\"\n#import \"OIDRegistrationRequest.h\"\n#import \"OIDRegistrationResponse.h\"\n#import \"OIDResponseTypes.h\"\n#import \"OIDScopes.h\"\n#import \"OIDScopeUtilities.h\"\n#import \"OIDServiceConfiguration.h\"\n#import \"OIDServiceDiscovery.h\"\n#import \"OIDTokenRequest.h\"\n#import \"OIDTokenResponse.h\"\n#import \"OIDTokenUtilities.h\"\n#import \"OIDURLQueryComponent.h\"\n#import \"OIDURLSessionProvider.h\"\n#import \"AppAuth.h\"\n#import \"OIDAuthorizationService+IOS.h\"\n#import \"OIDAuthState+IOS.h\"\n#import \"OIDExternalUserAgentCatalyst.h\"\n#import \"OIDExternalUserAgentIOS.h\"\n#import \"OIDExternalUserAgentIOSCustomBrowser.h\"\n\nFOUNDATION_EXPORT double AppAuthVersionNumber;\nFOUNDATION_EXPORT const unsigned char AppAuthVersionString[];\n\n",
@@ -557,6 +558,7 @@
           "files": [
             "Sources/AppAuthCore/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>3.0.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -680,7 +682,7 @@
         "packaging": "framework",
         "product_name": "AppCheckCore.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.5",
         "swift_versions": [
           "5.5"
@@ -741,9 +743,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -766,6 +768,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>11.3.2</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module AppCheckCore {\n  umbrella header \"AppCheckCore-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"AppCheckCore.h\"\n#import \"GACAppAttestProvider.h\"\n#import \"GACAppCheck.h\"\n#import \"GACAppCheckAvailability.h\"\n#import \"GACAppCheckDebugProvider.h\"\n#import \"GACAppCheckErrors.h\"\n#import \"GACAppCheckLogger.h\"\n#import \"GACAppCheckProvider.h\"\n#import \"GACAppCheckSettings.h\"\n#import \"GACAppCheckToken.h\"\n#import \"GACAppCheckTokenDelegate.h\"\n#import \"GACAppCheckTokenResult.h\"\n#import \"GACDeviceCheckProvider.h\"\n#import \"_GACAppCheckAPIService.h\"\n#import \"_GACAppCheckBackoffWrapper.h\"\n#import \"_GACAppCheckErrorUtil.h\"\n#import \"_GACURLSessionDataResponse.h\"\n\nFOUNDATION_EXPORT double AppCheckCoreVersionNumber;\nFOUNDATION_EXPORT const unsigned char AppCheckCoreVersionString[];\n\n",
       "headers": {
@@ -999,8 +1002,8 @@
         "module_name": "Firebase",
         "packaging": "framework",
         "product_name": "Firebase.framework",
-        "should_build": null,
-        "static_framework": null,
+        "should_build": false,
+        "static_framework": false,
         "swift_version": "5.9",
         "swift_versions": [
           "5.9"
@@ -1040,9 +1043,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 18,
@@ -1165,11 +1168,11 @@
         "packaging": "framework",
         "product_name": "FirebaseCore.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [
           "5.9"
         ],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -1224,8 +1227,8 @@
       "features": {
         "app_specs": [],
         "deprecated": true,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -1256,6 +1259,7 @@
         "Foundation",
         "UIKit"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.3</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module FirebaseCore {\n  umbrella header \"FirebaseCore-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"FIRApp.h\"\n#import \"FIRConfiguration.h\"\n#import \"FirebaseCore.h\"\n#import \"FIRLoggerLevel.h\"\n#import \"FIROptions.h\"\n#import \"FIRTimestamp.h\"\n#import \"FIRVersion.h\"\n\nFOUNDATION_EXPORT double FirebaseCoreVersionNumber;\nFOUNDATION_EXPORT const unsigned char FirebaseCoreVersionString[];\n\n",
       "headers": {
@@ -1342,6 +1346,7 @@
           "files": [
             "FirebaseCore/Sources/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.3</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -1441,7 +1446,7 @@
         "packaging": "framework",
         "product_name": "FirebaseCoreInternal.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.9",
         "swift_versions": [
           "5.9"
@@ -1501,9 +1506,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -1518,6 +1523,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module FirebaseCoreInternal {\n  umbrella header \"FirebaseCoreInternal-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double FirebaseCoreInternalVersionNumber;\nFOUNDATION_EXPORT const unsigned char FirebaseCoreInternalVersionString[];\n\n",
@@ -1546,6 +1552,7 @@
           "files": [
             "FirebaseCore/Internal/Sources/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -1644,11 +1651,11 @@
         "packaging": "framework",
         "product_name": "FirebaseInstallations.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [
           "5.9"
         ],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -1703,9 +1710,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -1730,6 +1737,7 @@
       "frameworks": [
         "Security"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module FirebaseInstallations {\n  umbrella header \"FirebaseInstallations-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"FirebaseInstallations.h\"\n#import \"FIRInstallations.h\"\n#import \"FIRInstallationsAuthTokenResult.h\"\n#import \"FIRInstallationsErrors.h\"\n\nFOUNDATION_EXPORT double FirebaseInstallationsVersionNumber;\nFOUNDATION_EXPORT const unsigned char FirebaseInstallationsVersionString[];\n\n",
       "headers": {
@@ -1828,6 +1836,7 @@
           "files": [
             "FirebaseInstallations/Source/Library/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -1930,11 +1939,11 @@
         "packaging": "framework",
         "product_name": "FirebaseMessaging.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [
           "5.9"
         ],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -1992,9 +2001,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -2020,6 +2029,7 @@
       "frameworks": [
         "SystemConfiguration"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module FirebaseMessaging {\n  umbrella header \"FirebaseMessaging-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"FirebaseMessaging.h\"\n#import \"FIRMessaging+ExtensionHelper.h\"\n#import \"FIRMessaging.h\"\n#import \"FIRMessagingExtensionHelper.h\"\n\nFOUNDATION_EXPORT double FirebaseMessagingVersionNumber;\nFOUNDATION_EXPORT const unsigned char FirebaseMessagingVersionString[];\n\n",
       "headers": {
@@ -2166,6 +2176,7 @@
           "files": [
             "FirebaseMessaging/Sources/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>12.19.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -2285,10 +2296,10 @@
         "module_name": "Flutter",
         "packaging": "framework",
         "product_name": "Flutter.framework",
-        "should_build": null,
-        "static_framework": null,
+        "should_build": false,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -2320,9 +2331,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -2400,7 +2411,7 @@
         "packaging": "framework",
         "product_name": "GTMAppAuth.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.7",
         "swift_versions": [
           "5.7"
@@ -2461,8 +2472,8 @@
       "features": {
         "app_specs": [],
         "deprecated": true,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -2479,6 +2490,7 @@
       "frameworks": [
         "Security"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>6.0.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module GTMAppAuth {\n  umbrella header \"GTMAppAuth-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double GTMAppAuthVersionNumber;\nFOUNDATION_EXPORT const unsigned char GTMAppAuthVersionString[];\n\n",
       "headers": {
@@ -2506,6 +2518,7 @@
           "files": [
             "GTMAppAuth/Sources/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>6.0.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -2598,9 +2611,9 @@
         "packaging": "framework",
         "product_name": "GTMSessionFetcher.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -2651,9 +2664,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 3,
@@ -2673,6 +2686,7 @@
       "frameworks": [
         "Security"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>5.3.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module GTMSessionFetcher {\n  umbrella header \"GTMSessionFetcher-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"GTMSessionFetcher.h\"\n#import \"GTMSessionFetcherLogging.h\"\n#import \"GTMSessionFetcherService.h\"\n#import \"GTMSessionUploadFetcher.h\"\n#import \"GTMGatherInputStream.h\"\n#import \"GTMMIMEDocument.h\"\n#import \"GTMReadMonitorInputStream.h\"\n\nFOUNDATION_EXPORT double GTMSessionFetcherVersionNumber;\nFOUNDATION_EXPORT const unsigned char GTMSessionFetcherVersionString[];\n\n",
       "headers": {
@@ -2729,6 +2743,7 @@
           "files": [
             "Sources/Core/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>5.3.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -2759,6 +2774,7 @@
           "files": [
             "Sources/Full/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>5.3.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -2918,9 +2934,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -2934,6 +2950,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>6.1.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module GoogleMapsUtils {\n  umbrella header \"Google-Maps-iOS-Utils-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"GMSMarker+GMUClusteritem.h\"\n#import \"GMUCluster.h\"\n#import \"GMUClusterAlgorithm.h\"\n#import \"GMUClusterIconGenerator.h\"\n#import \"GMUClusterItem.h\"\n#import \"GMUClusterManager+Testing.h\"\n#import \"GMUClusterManager.h\"\n#import \"GMUClusterRenderer.h\"\n#import \"GMUDefaultClusterIconGenerator+Testing.h\"\n#import \"GMUDefaultClusterIconGenerator.h\"\n#import \"GMUDefaultClusterRenderer+Testing.h\"\n#import \"GMUDefaultClusterRenderer.h\"\n#import \"GMUFeature.h\"\n#import \"GMUGeoJSONParser.h\"\n#import \"GMUGeometry.h\"\n#import \"GMUGeometryCollection.h\"\n#import \"GMUGeometryContainer.h\"\n#import \"GMUGeometryRenderer+Testing.h\"\n#import \"GMUGeometryRenderer.h\"\n#import \"GMUGradient.h\"\n#import \"GMUGridBasedClusterAlgorithm.h\"\n#import \"GMUGroundOverlay.h\"\n#import \"GMUHeatmapTileLayer+Testing.h\"\n#import \"GMUHeatmapTileLayer.h\"\n#import \"GMUKMLParser.h\"\n#import \"GMULineString.h\"\n#import \"GMUMarkerClustering.h\"\n#import \"GMUNonHierarchicalDistanceBasedAlgorithm.h\"\n#import \"GMUPair.h\"\n#import \"GMUPlacemark.h\"\n#import \"GMUPoint.h\"\n#import \"GMUPolygon.h\"\n#import \"GMUSimpleClusterAlgorithm.h\"\n#import \"GMUStaticCluster.h\"\n#import \"GMUStyle.h\"\n#import \"GMUStyleMap.h\"\n#import \"GMUWeightedLatLng.h\"\n#import \"GMUWrappingDictionaryKey.h\"\n#import \"GoogleMapsUtils-Bridging-Header.h\"\n#import \"GQTBounds.h\"\n#import \"GQTPoint.h\"\n#import \"GQTPointQuadTree.h\"\n#import \"GQTPointQuadTreeChild.h\"\n#import \"GQTPointQuadTreeItem.h\"\n\nFOUNDATION_EXPORT double GoogleMapsUtilsVersionNumber;\nFOUNDATION_EXPORT const unsigned char GoogleMapsUtilsVersionString[];\n\n",
@@ -3185,9 +3202,9 @@
         "packaging": "framework",
         "product_name": "GoogleDataTransport.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -3241,9 +3258,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -3280,6 +3297,7 @@
         "CoreTelephony",
         "SystemConfiguration"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>10.1.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module GoogleDataTransport {\n  umbrella header \"GoogleDataTransport-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"GDTCORClock.h\"\n#import \"GDTCORConsoleLogger.h\"\n#import \"GDTCOREndpoints.h\"\n#import \"GDTCOREvent.h\"\n#import \"GDTCOREventDataObject.h\"\n#import \"GDTCOREventTransformer.h\"\n#import \"GDTCORProductData.h\"\n#import \"GDTCORTargets.h\"\n#import \"GDTCORTransport.h\"\n#import \"GoogleDataTransport.h\"\n\nFOUNDATION_EXPORT double GoogleDataTransportVersionNumber;\nFOUNDATION_EXPORT const unsigned char GoogleDataTransportVersionString[];\n\n",
       "headers": {
@@ -3429,6 +3447,7 @@
           "files": [
             "GoogleDataTransport/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>10.1.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -3549,10 +3568,10 @@
         "module_name": "GoogleMaps",
         "packaging": "framework",
         "product_name": "GoogleMaps.framework",
-        "should_build": null,
-        "static_framework": null,
+        "should_build": false,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -3584,9 +3603,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 2,
@@ -3647,6 +3666,7 @@
           "files": [
             "Maps/Resources/GoogleMapsResources/GoogleMaps.bundle/"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>9.4.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -3764,11 +3784,11 @@
         "packaging": "framework",
         "product_name": "GoogleSignIn.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [
           "4.0"
         ],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -3825,8 +3845,8 @@
       "features": {
         "app_specs": [],
         "deprecated": true,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -3860,6 +3880,7 @@
         "Security",
         "UIKit"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>10.1.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module GoogleSignIn {\n  umbrella header \"GoogleSignIn-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"GIDAppCheckError.h\"\n#import \"GIDClaim.h\"\n#import \"GIDConfiguration.h\"\n#import \"GIDGoogleUser.h\"\n#import \"GIDProfileData.h\"\n#import \"GIDSignIn.h\"\n#import \"GIDSignInButton.h\"\n#import \"GIDSignInResult.h\"\n#import \"GIDToken.h\"\n#import \"GoogleSignIn.h\"\n\nFOUNDATION_EXPORT double GoogleSignInVersionNumber;\nFOUNDATION_EXPORT const unsigned char GoogleSignInVersionString[];\n\n",
       "headers": {
@@ -4029,6 +4050,7 @@
             "GoogleSignIn/Sources/Strings/zh_CN.lproj/",
             "GoogleSignIn/Sources/Strings/zh_TW.lproj/"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>10.1.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -4146,9 +4168,9 @@
         "packaging": "framework",
         "product_name": "GoogleUtilities.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -4199,9 +4221,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 10,
@@ -4226,6 +4248,7 @@
         "Security",
         "SystemConfiguration"
       ],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>8.1.5</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module GoogleUtilities {\n  umbrella header \"GoogleUtilities-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"GULAppDelegateSwizzler.h\"\n#import \"GULApplication.h\"\n#import \"GULSceneDelegateSwizzler.h\"\n#import \"GULAppEnvironmentUtil.h\"\n#import \"GULKeychainStorage.h\"\n#import \"GULKeychainUtils.h\"\n#import \"GULNetworkInfo.h\"\n#import \"GULLogger.h\"\n#import \"GULLoggerLevel.h\"\n#import \"GULNSData+zlib.h\"\n#import \"GULMutableDictionary.h\"\n#import \"GULNetwork.h\"\n#import \"GULNetworkConstants.h\"\n#import \"GULNetworkLoggerProtocol.h\"\n#import \"GULNetworkMessageCode.h\"\n#import \"GULNetworkURLSession.h\"\n#import \"GULReachabilityChecker.h\"\n#import \"GULUserDefaults.h\"\n\nFOUNDATION_EXPORT double GoogleUtilitiesVersionNumber;\nFOUNDATION_EXPORT const unsigned char GoogleUtilitiesVersionString[];\n\n",
       "headers": {
@@ -4329,6 +4352,7 @@
           "files": [
             "GoogleUtilities/Privacy/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>8.1.5</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -4445,9 +4469,9 @@
         "packaging": "framework",
         "product_name": "FBLPromises.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -4496,9 +4520,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -4517,6 +4541,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>2.4.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module FBLPromises {\n  umbrella header \"PromisesObjC-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"FBLPromise+All.h\"\n#import \"FBLPromise+Always.h\"\n#import \"FBLPromise+Any.h\"\n#import \"FBLPromise+Async.h\"\n#import \"FBLPromise+Await.h\"\n#import \"FBLPromise+Catch.h\"\n#import \"FBLPromise+Delay.h\"\n#import \"FBLPromise+Do.h\"\n#import \"FBLPromise+Race.h\"\n#import \"FBLPromise+Recover.h\"\n#import \"FBLPromise+Reduce.h\"\n#import \"FBLPromise+Retry.h\"\n#import \"FBLPromise+Testing.h\"\n#import \"FBLPromise+Then.h\"\n#import \"FBLPromise+Timeout.h\"\n#import \"FBLPromise+Validate.h\"\n#import \"FBLPromise+Wrap.h\"\n#import \"FBLPromise.h\"\n#import \"FBLPromiseError.h\"\n#import \"FBLPromises.h\"\n\nFOUNDATION_EXPORT double FBLPromisesVersionNumber;\nFOUNDATION_EXPORT const unsigned char FBLPromisesVersionString[];\n\n",
       "header_dir": "./",
@@ -4614,6 +4639,7 @@
           "files": [
             "Sources/FBLPromises/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>2.4.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -4714,7 +4740,7 @@
         "packaging": "framework",
         "product_name": "Promises.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.2",
         "swift_versions": [
           "5.0",
@@ -4773,9 +4799,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -4787,6 +4813,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>2.4.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module Promises {\n  umbrella header \"PromisesSwift-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double PromisesVersionNumber;\nFOUNDATION_EXPORT const unsigned char PromisesVersionString[];\n\n",
@@ -4815,6 +4842,7 @@
           "files": [
             "Sources/Promises/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>2.4.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -4918,9 +4946,9 @@
         "packaging": "framework",
         "product_name": "RecaptchaInterop.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -4972,9 +5000,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -4986,6 +5014,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>101.0.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module RecaptchaInterop {\n  umbrella header \"RecaptchaInterop-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"RCAActionProtocol.h\"\n#import \"RCARecaptchaClientProtocol.h\"\n#import \"RCARecaptchaProtocol.h\"\n#import \"RecaptchaInterop.h\"\n\nFOUNDATION_EXPORT double RecaptchaInteropVersionNumber;\nFOUNDATION_EXPORT const unsigned char RecaptchaInteropVersionString[];\n\n",
@@ -5173,9 +5202,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -5195,6 +5224,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>5.2.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module firebase_core {\n  umbrella header \"firebase_core-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"dummy.h\"\n#import \"firebase_core.h\"\n#import \"FLTFirebasePlugin.h\"\n#import \"FLTFirebasePluginRegistry.h\"\n\nFOUNDATION_EXPORT double firebase_coreVersionNumber;\nFOUNDATION_EXPORT const unsigned char firebase_coreVersionString[];\n\n",
@@ -5295,7 +5325,7 @@
         "should_build": true,
         "static_framework": true,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -5386,9 +5416,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -5408,6 +5438,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>17.1.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module firebase_messaging {\n  umbrella header \"firebase_messaging-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"FLTFirebaseMessagingPlugin.h\"\n\nFOUNDATION_EXPORT double firebase_messagingVersionNumber;\nFOUNDATION_EXPORT const unsigned char firebase_messagingVersionString[];\n\n",
@@ -5441,6 +5472,7 @@
       "resource_bundles": {
         "firebase_messaging_Privacy": {
           "files": [],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>17.1.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -5524,7 +5556,7 @@
         "swift_versions": [
           "5.9"
         ],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -5609,9 +5641,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -5642,6 +5674,7 @@
         }
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module google_maps_flutter_ios {\n  umbrella header \"google_maps_flutter_ios-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"FGMAssetProvider.h\"\n#import \"FGMCATransactionWrapper.h\"\n#import \"FGMCircleController.h\"\n#import \"FGMCircleController_Test.h\"\n#import \"FGMClusterManagersController.h\"\n#import \"FGMConversionUtils.h\"\n#import \"FGMGoogleMapController.h\"\n#import \"FGMGoogleMapController_Test.h\"\n#import \"FGMGoogleMapsPlugin.h\"\n#import \"FGMGroundOverlayController.h\"\n#import \"FGMGroundOverlayController_Test.h\"\n#import \"FGMHeatmapController.h\"\n#import \"FGMHeatmapController_Test.h\"\n#import \"FGMImageUtils.h\"\n#import \"FGMMapEventDelegate.h\"\n#import \"FGMMarkerController.h\"\n#import \"FGMMarkerController_Test.h\"\n#import \"FGMMarkerUserData.h\"\n#import \"FGMPolygonController.h\"\n#import \"FGMPolygonController_Test.h\"\n#import \"FGMPolylineController.h\"\n#import \"FGMPolylineController_Test.h\"\n#import \"FGMTileOverlayController.h\"\n#import \"FGMTileOverlayController_Test.h\"\n#import \"GoogleMapsUtilsTrampoline.h\"\n#import \"google_maps_flutter_pigeon_messages.g.h\"\n\nFOUNDATION_EXPORT double google_maps_flutter_iosVersionNumber;\nFOUNDATION_EXPORT const unsigned char google_maps_flutter_iosVersionString[];\n\n",
@@ -5755,6 +5788,7 @@
           "files": [
             "google_maps_flutter_ios/Sources/google_maps_flutter_ios/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -5943,9 +5977,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -5976,6 +6010,7 @@
         }
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module google_sign_in_ios {\n  umbrella header \"google_sign_in_ios-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double google_sign_in_iosVersionNumber;\nFOUNDATION_EXPORT const unsigned char google_sign_in_iosVersionString[];\n\n",
@@ -6008,6 +6043,7 @@
           "files": [
             "google_sign_in_ios/Sources/google_sign_in_ios/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -6096,7 +6132,7 @@
         "packaging": "framework",
         "product_name": "image_picker_ios.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.0",
         "swift_versions": [
           "5.0"
@@ -6184,9 +6220,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -6217,6 +6253,7 @@
         }
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module image_picker_ios {\n  umbrella header \"image_picker_ios-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double image_picker_iosVersionNumber;\nFOUNDATION_EXPORT const unsigned char image_picker_iosVersionString[];\n\n",
@@ -6249,6 +6286,7 @@
           "files": [
             "image_picker_ios/Sources/image_picker_ios/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -6343,9 +6381,9 @@
         "packaging": "framework",
         "product_name": "nanopb.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -6397,9 +6435,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 2,
@@ -6423,6 +6461,7 @@
         }
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>3.30910.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module nanopb {\n  umbrella header \"nanopb-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"pb.h\"\n#import \"pb_common.h\"\n#import \"pb_decode.h\"\n#import \"pb_encode.h\"\n#import \"pb.h\"\n#import \"pb_decode.h\"\n#import \"pb_common.h\"\n#import \"pb.h\"\n#import \"pb_encode.h\"\n#import \"pb_common.h\"\n\nFOUNDATION_EXPORT double nanopbVersionNumber;\nFOUNDATION_EXPORT const unsigned char nanopbVersionString[];\n\n",
@@ -6476,6 +6515,7 @@
           "files": [
             "spm_resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>3.30910.0</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -6568,7 +6608,7 @@
         "should_build": true,
         "static_framework": true,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -6657,9 +6697,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -6671,6 +6711,7 @@
         "user": {}
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>9.4.8</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module permission_handler_apple {\n  umbrella header \"permission_handler_apple-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n#import \"PermissionHandlerPlugin.h\"\n\nFOUNDATION_EXPORT double permission_handler_appleVersionNumber;\nFOUNDATION_EXPORT const unsigned char permission_handler_appleVersionString[];\n\n",
@@ -6748,6 +6789,7 @@
           "files": [
             "permission_handler_apple/Sources/permission_handler_apple/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>9.4.8</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -6842,7 +6884,7 @@
         "packaging": "framework",
         "product_name": "url_launcher_ios.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.0",
         "swift_versions": [
           "5.0"
@@ -6929,9 +6971,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -6962,6 +7004,7 @@
         }
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module url_launcher_ios {\n  umbrella header \"url_launcher_ios-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double url_launcher_iosVersionNumber;\nFOUNDATION_EXPORT const unsigned char url_launcher_iosVersionString[];\n\n",
@@ -6994,6 +7037,7 @@
           "files": [
             "url_launcher_ios/Sources/url_launcher_ios/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
@@ -7080,7 +7124,7 @@
         "packaging": "framework",
         "product_name": "webview_flutter_wkwebview.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.0",
         "swift_versions": [
           "5.0"
@@ -7167,9 +7211,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -7200,6 +7244,7 @@
         }
       },
       "frameworks": [],
+      "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleExecutable</key>\n  <string>${EXECUTABLE_NAME}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>FMWK</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>${CURRENT_PROJECT_VERSION}</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
       "generated_module_map": "framework module webview_flutter_wkwebview {\n  umbrella header \"webview_flutter_wkwebview-umbrella.h\"\n\n  export *\n  module * { export * }\n}\n",
       "generated_prefix_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n",
       "generated_umbrella_header": "#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern \"C\"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n\nFOUNDATION_EXPORT double webview_flutter_wkwebviewVersionNumber;\nFOUNDATION_EXPORT const unsigned char webview_flutter_wkwebviewVersionString[];\n\n",
@@ -7232,6 +7277,7 @@
           "files": [
             "webview_flutter_wkwebview/Sources/webview_flutter_wkwebview/Resources/PrivacyInfo.xcprivacy"
           ],
+          "generated_info_plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleDevelopmentRegion</key>\n  <string>${PODS_DEVELOPMENT_LANGUAGE}</string>\n  <key>CFBundleIdentifier</key>\n  <string>${PRODUCT_BUNDLE_IDENTIFIER}</string>\n  <key>CFBundleInfoDictionaryVersion</key>\n  <string>6.0</string>\n  <key>CFBundleName</key>\n  <string>${PRODUCT_NAME}</string>\n  <key>CFBundlePackageType</key>\n  <string>BNDL</string>\n  <key>CFBundleShortVersionString</key>\n  <string>0.0.1</string>\n  <key>CFBundleSignature</key>\n  <string>????</string>\n  <key>CFBundleVersion</key>\n  <string>1</string>\n  <key>NSPrincipalClass</key>\n  <string></string>\n</dict>\n</plist>\n",
           "settings": {
             "*": {
               "CODE_SIGNING_ALLOWED": "NO",
