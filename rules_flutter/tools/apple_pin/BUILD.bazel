@@ -1,0 +1,59 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_test")
+
+# The Apple pin step (docs/apple-model.md): `flutter_apple_pin` in an app's BUILD file runs this tool,
+# which runs pin.rb with CocoaPods in the container of the Dockerfile or under Bundler with Gemfile.lock.
+
+# What the tool hands to the container or to Bundler.
+filegroup(
+    name = "pin_files",
+    srcs = [
+        "Dockerfile",
+        "Gemfile",
+        "Gemfile.lock",
+        "pin.rb",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+_SRCS = glob(["lib/**/*.dart"])
+
+_DEPS = [
+    "@tool_deps//:args",
+    "@tool_deps//:crypto",
+    "@tool_deps//:path",
+    "@tool_deps//:yaml",
+]
+
+dart_library(
+    name = "lib",
+    package_name = "apple_pin",
+    srcs = _SRCS,
+    visibility = ["//visibility:private"],
+    deps = _DEPS,
+)
+
+dart_binary(
+    name = "apple_pin",
+    package_name = "apple_pin",
+    srcs = _SRCS,
+    compile_mode = "exe",
+    main = "bin/apple_pin.dart",
+    visibility = ["//visibility:public"],
+    deps = _DEPS,
+)
+
+[dart_test(
+    name = name,
+    size = "small",
+    main = "test/%s.dart" % name,
+    deps = [
+        ":lib",
+        "@tool_deps//:crypto",
+        "@tool_deps//:path",
+        "@tool_deps//:test",
+        "@tool_deps//:yaml",
+    ],
+) for name in [
+    "app_test",
+    "check_test",
+]]

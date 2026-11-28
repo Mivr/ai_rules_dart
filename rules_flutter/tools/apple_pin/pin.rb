@@ -1,20 +1,41 @@
 # frozen_string_literal: true
 
-# Spike T17a (S9): the Apple pin step. Not for merge.
+# The Apple pin step: what stock `pod install` computed for an app's `ios/Podfile`, as one JSON file.
 #
-#   ruby pin.rb <app>/ios <out.json>
+#   ruby pin.rb --ios <app>/ios --out <model.json> --cache <dir> --pub-cache <dir> --flutter-root <dir>
 #
-# Runs CocoaPods' own installer on the app's Podfile (resolve, download, generate
-# the Pods project, run the Podfile's post_install hooks) and writes what CocoaPods
-# computed as one JSON file: per pod target its source, the files CocoaPods'
-# file accessors matched, headers with their mapped include paths, resources,
-# binary frameworks with their slices, build settings and dependencies; per
-# aggregate target what the app links and embeds. Nothing here reads a podspec or
-# a Podfile.lock as text: every value comes from a CocoaPods object.
+# `bazel run //:apple_pin` runs it (tools/apple_pin/lib), in the pinned container or under Bundler with
+# this directory's Gemfile.lock; it is not meant to be run by hand. It calls CocoaPods' own installer on
+# the app's Podfile, exactly as `pod install` does (resolve, download, generate the Pods project, run the
+# Podfile's hooks, integrate, write Podfile.lock), and then writes down what CocoaPods computed: per pod
+# target its source, the files CocoaPods' file accessors matched, headers with their include paths,
+# resources, binary frameworks with their slices, the generated module map, umbrella header and
+# Info.plist texts, build settings and dependencies; per aggregate target what the app links and embeds;
+# the Pods project's own settings. Nothing here reads a podspec, a Podfile or a Podfile.lock as text: every
+# value comes from a CocoaPods object. docs/apple-model.md describes every field.
 #
-# Environment: PUB_CACHE (named root `pub:`), FLUTTER_ROOT (`flutter:`),
-# RDF_PIN_CACHE (archives hashed once per URL), RDF_PIN_PATTERNS=1 (also write the
-# podspec's glob patterns, to compare sizes).
+# The output depends on the gems (Gemfile.lock), not on the host: for a pod that comes from a path,
+# CocoaPods hashes the podspec as JSON the `json` gem writes. Paths are written against named roots
+# (`pods:`, `app:`, `pub:`, `flutter:`), and inside setting values as `${RDF_ROOT:<root>}`.
+#
+# Options:
+#   --cache        archives hashed once per URL, git tags resolved once (the pin cache)
+#   --pub-cache    the pub cache `flutter pub get` used (named root `pub:`)
+#   --flutter-root the Flutter SDK of `ios/Flutter/Generated.xcconfig` (named root `flutter:`)
+#   --verbose      CocoaPods' own output
+
+require 'optparse'
+
+options = {}
+OptionParser.new do |parser|
+  parser.on('--ios DIR')
+  parser.on('--out FILE')
+  parser.on('--cache DIR')
+  parser.on('--pub-cache DIR')
+  parser.on('--flutter-root DIR')
+  parser.on('--verbose')
+end.parse!(into: options)
+%i[ios out cache].each { |key| abort("apple_pin: pin.rb needs --#{key}") unless options[key] }
 
 require 'cocoapods'
 require 'digest'
@@ -24,19 +45,24 @@ require 'open3'
 require 'shellwords'
 require 'yaml'
 
+# The model's schema: a reader refuses a number it does not know. Fields added within a number are
+# optional for every reader (docs/apple-model.md, "Schema").
 SCHEMA = 1
 
-ios_dir = Pathname(ARGV.fetch(0)).realpath
-out_path = File.expand_path(ARGV.fetch(1))
+# Archives fetched in parallel, beside CocoaPods' own downloads.
+FETCH_THREADS = 8
+
+ios_dir = Pathname(options[:ios]).realpath
+out_path = File.expand_path(options[:out])
 app_dir = ios_dir.parent
-pin_cache = Pathname(ENV['RDF_PIN_CACHE'] || File.join(Dir.home, '.rdf-pin-cache'))
+pin_cache = Pathname(options[:cache])
 FileUtils.mkdir_p(pin_cache)
 
 ROOTS = [
   ['pods', (ios_dir + 'Pods').to_s],
   ['app', app_dir.to_s],
-  ['pub', ENV['PUB_CACHE'] && File.realpath(ENV['PUB_CACHE'])],
-  ['flutter', ENV['FLUTTER_ROOT'] && File.realpath(ENV['FLUTTER_ROOT'])],
+  ['pub', options[:'pub-cache'] && File.realpath(options[:'pub-cache'])],
+  ['flutter', options[:'flutter-root'] && File.realpath(options[:'flutter-root'])],
 ].select { |_, dir| dir }.freeze
 
 # A path as `<root name>:<relative path>`; `abs:` marks a machine-dependent path.
@@ -49,6 +75,8 @@ def rooted(path)
   "abs:#{real}"
 end
 
+# Keys sorted, paths inside strings written against the named roots. A `false` value of a Hash is
+# written as `null` (schema 1 has always done so; readers treat both alike).
 def sorted(value)
   case value
   when Hash then value.keys.map(&:to_s).sort.to_h { |k| [k, sorted(value[k] || value[k.to_sym])] }
@@ -65,15 +93,47 @@ def run!(*cmd)
   out
 end
 
-# sha256 and size of what a URL serves, downloaded once per URL into the pin cache.
+# ---------------------------------------------------------------------------
+# Archive hashes. CocoaPods' downloader keeps no archive, so the hash of each file it fetches is taken
+# while it has the file (after its own checksum check, before it unpacks), and remembered per URL in the
+# pin cache. Only an archive CocoaPods did not fetch in this run (its pod cache had the pod, or the
+# source is a git repository Bazel fetches as GitHub's archive of the commit) is downloaded here.
+
+FETCHED = {}
+# How each archive's hash was come by in this run, for the last line of the pin's output.
+HASHED = Hash.new(0)
+HASHED_LOCK = Mutex.new
+
+module AppleModelRecordsDownloads
+  private
+
+  def verify_checksum(filename)
+    super
+    FETCHED[url.to_s] = { 'sha256' => Digest::SHA256.file(filename).hexdigest, 'size' => File.size(filename) }
+  end
+end
+Pod::Downloader::Http # loads RemoteFile
+Pod::Downloader::RemoteFile.prepend(AppleModelRecordsDownloads)
+
+def memo_path(cache, url)
+  cache + "#{Digest::SHA1.hexdigest(url)}.json"
+end
+
+# sha256 and size of what a URL serves: remembered, else what CocoaPods fetched, else downloaded.
 def hashed_url(cache, url)
-  memo = cache + "#{Digest::SHA1.hexdigest(url)}.json"
+  memo = memo_path(cache, url)
   return JSON.parse(memo.read) if memo.exist?
-  tmp = cache + "#{Digest::SHA1.hexdigest(url)}.part"
-  run!('curl', '-fsSL', '--retry', '3', '-o', tmp.to_s, url)
-  result = { 'sha256' => Digest::SHA256.file(tmp).hexdigest, 'size' => tmp.size }
-  tmp.delete
-  memo.write(JSON.generate(result))
+  result = FETCHED[url]
+  HASHED_LOCK.synchronize { HASHED[result ? :cocoapods : :fetched] += 1 }
+  unless result
+    tmp = cache + "#{Digest::SHA1.hexdigest(url)}.#{Thread.current.object_id}.part"
+    run!('curl', '-fsSL', '--retry', '3', '-o', tmp.to_s, url)
+    result = { 'sha256' => Digest::SHA256.file(tmp).hexdigest, 'size' => tmp.size }
+    tmp.delete
+  end
+  part = cache + "#{Digest::SHA1.hexdigest(url)}.#{Thread.current.object_id}.json.part"
+  part.write(JSON.generate(result))
+  part.rename(memo)
   result
 end
 
@@ -91,6 +151,27 @@ def http_type(source)
   end
 end
 
+# The commit of a git tag or branch, resolved once and remembered, as CocoaPods' own download cache
+# does per version.
+def git_commit(cache, source)
+  return source[:commit] if source[:commit]
+  ref = source[:tag] || source[:branch]
+  return nil unless ref
+  memo = cache + "#{Digest::SHA1.hexdigest("#{source[:git]} #{ref}")}.commit"
+  unless memo.exist?
+    listed = run!('git', 'ls-remote', source[:git], "refs/tags/#{ref}", "refs/tags/#{ref}^{}", "refs/heads/#{ref}")
+    lines = listed.lines.map(&:split)
+    peeled = lines.find { |_, name| name.end_with?('^{}') }
+    part = cache + "#{Digest::SHA1.hexdigest("#{source[:git]} #{ref}")}.#{Thread.current.object_id}.part"
+    part.write((peeled || lines.first)&.first.to_s)
+    part.rename(memo)
+  end
+  commit = memo.read.strip
+  commit.empty? ? nil : commit
+end
+
+GITHUB = %r{\Ahttps://github\.com/([^/]+)/([^/]+?)(\.git)?/?\z}
+
 # What Bazel has to fetch to get the tree CocoaPods' downloader produced.
 def remote_source(cache, source)
   if source[:http]
@@ -100,24 +181,11 @@ def remote_source(cache, source)
     { 'http' => source[:http], 'type' => type.to_s, 'flatten' => flatten ? true : false,
       'spec_sha256' => source[:sha256], 'spec_sha1' => source[:sha1] }.compact.merge(hashed_url(cache, source[:http]))
   elsif source[:git]
-    commit = source[:commit]
-    ref = source[:tag] || source[:branch]
-    if commit.nil? && ref
-      # A tag is resolved once and remembered, as CocoaPods' own download cache does per version.
-      memo = cache + "#{Digest::SHA1.hexdigest("#{source[:git]} #{ref}")}.commit"
-      unless memo.exist?
-        listed = run!('git', 'ls-remote', source[:git], "refs/tags/#{ref}", "refs/tags/#{ref}^{}", "refs/heads/#{ref}")
-        lines = listed.lines.map(&:split)
-        peeled = lines.find { |_, name| name.end_with?('^{}') }
-        memo.write((peeled || lines.first)&.first.to_s)
-      end
-      commit = memo.read.strip
-      commit = nil if commit.empty?
-    end
+    commit = git_commit(cache, source)
     raise "no commit for #{source}" unless commit
     result = { 'git' => source[:git], 'tag' => source[:tag]&.to_s, 'branch' => source[:branch]&.to_s,
                'commit' => commit, 'submodules' => source[:submodules] ? true : nil }.compact
-    if (m = source[:git].match(%r{\Ahttps://github\.com/([^/]+)/([^/]+?)(\.git)?/?\z})) && !source[:submodules]
+    if (m = source[:git].match(GITHUB)) && !source[:submodules]
       url = "https://github.com/#{m[1]}/#{m[2]}/archive/#{commit}.tar.gz"
       result.merge!('archive' => url, 'strip_prefix' => "#{m[2]}-#{commit}").merge!(hashed_url(cache, url))
     end
@@ -125,6 +193,31 @@ def remote_source(cache, source)
   else
     { 'unsupported' => source.keys.map(&:to_s).sort }
   end
+end
+
+# The remote sources of all pods, resolved and hashed by a few threads at once; afterwards every
+# `remote_source` call is answered from the pin cache.
+def prefetch_sources(cache, sources)
+  queue = Queue.new
+  sources.uniq.each { |source| queue << source }
+  errors = Queue.new
+  Array.new([FETCH_THREADS, queue.size].min) do
+    Thread.new do
+      loop do
+        source = begin
+          queue.pop(true)
+        rescue ThreadError
+          break
+        end
+        begin
+          remote_source(cache, source)
+        rescue StandardError => e
+          errors << e
+        end
+      end
+    end
+  end.each(&:join)
+  raise errors.pop unless errors.empty?
 end
 
 # Settings per configuration name: what all share under "*", then what differs per name.
@@ -142,7 +235,7 @@ end
 Dir.chdir(ios_dir)
 config = Pod::Config.instance
 Pod::UI.title_level = 0
-config.silent = ENV['RDF_PIN_VERBOSE'].nil?
+config.silent = !options[:verbose]
 started = Time.now
 installer = Pod::Installer.new(config.sandbox, config.podfile, config.lockfile)
 installer.repo_update = false
@@ -154,6 +247,10 @@ sandbox = config.sandbox
 lockfile = Pod::Lockfile.from_file(ios_dir + 'Podfile.lock')
 project = installer.pods_project
 project_targets = project ? project.targets.to_h { |t| [t.name, t] } : {}
+
+remote = installer.pod_targets.reject { |pt| sandbox.local?(pt.pod_name) }.map { |pt| pt.root_spec.source }
+prefetch_sources(pin_cache, remote)
+fetch_seconds = Time.now - started - install_seconds
 
 # ---------------------------------------------------------------------------
 # 2. Pub packages behind local pods (`:path` into the pub cache).
@@ -178,6 +275,11 @@ end
 def target_settings(native_target)
   return nil unless native_target
   settings_by_name(native_target.build_configurations.to_h { |c| [c.name, sorted(c.build_settings)] })
+end
+
+# The text of a file CocoaPods generated into the Pods directory, when it did.
+def generated(path)
+  path.exist? ? path.read : nil
 end
 
 pods = installer.pod_targets.sort_by(&:name).to_h do |pt|
@@ -217,7 +319,7 @@ pods = installer.pod_targets.sort_by(&:name).to_h do |pt|
 
   if native.respond_to?(:source_build_phase)
     compiled = native.source_build_phase.files_references.map(&:real_path).select(&inside).map(&rel_real).sort
-    warn "rdf pin: #{pt.name}: the Pods project compiles #{compiled.size} files, the file accessors list #{sources.size}" if compiled != sources
+    warn "apple_pin: #{pt.name}: the Pods project compiles #{compiled.size} files, the file accessors list #{sources.size}" if compiled != sources
   end
 
   xcframeworks = pt.xcframeworks.values.flatten.uniq(&:path).sort_by { |x| x.path.to_s }.map do |xc|
@@ -230,6 +332,9 @@ pods = installer.pod_targets.sort_by(&:name).to_h do |pt|
       end }
   end
 
+  # CocoaPods' Info.plist of the pod's framework, and the one of each resource bundle beside it
+  # (PodTargetInstaller names it `ResourceBundle-<bundle>-<framework plist>`).
+  info_plist = pt.info_plist_path
   marked = ->(path) { (inside.call(path) ? rel_real.call(path) : rel.call(path)) + (Pathname(path).directory? ? '/' : '') }
   bundles = accessors.flat_map { |fa| fa.resource_bundles.to_a }.group_by(&:first).sort.to_h do |name, pairs|
     # What the bundle's target copies in the Pods project: CocoaPods has already dropped what lies
@@ -242,7 +347,8 @@ pods = installer.pod_targets.sort_by(&:name).to_h do |pt|
             else
               pairs.flat_map(&:last)
             end
-    [name, { 'files' => paths.uniq.map(&marked).sort, 'settings' => target_settings(bundle_target) }.compact]
+    [name, { 'files' => paths.uniq.map(&marked).sort, 'settings' => target_settings(bundle_target),
+             'generated_info_plist' => generated(info_plist.dirname + "ResourceBundle-#{name}-#{info_plist.basename}") }.compact]
   end
   resources = accessors.flat_map(&:resources).uniq.map(&marked).sort
   privacy = (resources + bundles.values.flat_map { |b| b['files'] }).select { |f| f.end_with?('.xcprivacy') }.uniq
@@ -289,9 +395,10 @@ pods = installer.pod_targets.sort_by(&:name).to_h do |pt|
     'header_mappings_dir' => attribute.call(:header_mappings_dir).first,
     'module_map' => accessors.map(&:module_map).compact.map(&rel).first,
     'generated_module_map' => (pt.module_map_path.exist? && !pt.module_map_path.to_s.start_with?(root.to_s) ? pt.module_map_path.read : nil),
-    'generated_umbrella_header' => (pt.umbrella_header_path.exist? ? pt.umbrella_header_path.read : nil),
+    'generated_umbrella_header' => generated(pt.umbrella_header_path),
+    'generated_info_plist' => generated(info_plist),
     'prefix_header_contents' => attribute.call(:prefix_header_contents).join("\n").then { |s| s.empty? ? nil : s },
-    'generated_prefix_header' => (pt.prefix_header_path.exist? ? pt.prefix_header_path.read : nil),
+    'generated_prefix_header' => generated(pt.prefix_header_path),
     'prefix_header_file' => union.call { |fa| Array(fa.prefix_header) }.first,
     'resources' => resources,
     'resource_bundles' => bundles,
@@ -326,13 +433,6 @@ pods = installer.pod_targets.sort_by(&:name).to_h do |pt|
       'deprecated' => spec.deprecated? || !spec.deprecated_in_favor_of.nil? ? true : false,
     },
   }
-  if ENV['RDF_PIN_PATTERNS']
-    entry['patterns'] = consumers.to_h do |c|
-      [c.spec.name, sorted(%i[source_files public_header_files private_header_files project_header_files exclude_files
-                              resources resource_bundles vendored_frameworks vendored_libraries preserve_paths]
-                           .to_h { |name| [name, c.send(name)] }.reject { |_, v| v.empty? })]
-    end
-  end
   [pt.name, entry.compact]
 end
 
@@ -374,11 +474,12 @@ model = {
   'pods_project' => {
     'build_settings' => settings_by_name(
       installer.pods_project.build_configurations.to_h { |c| [c.name, sorted(c.build_settings)] }
-    )
+    ),
   },
 }
 
 text = JSON.pretty_generate(sorted(model)) + "\n"
 File.write(out_path, text)
-warn format('rdf pin: %d pod targets, %d bytes, install %.1f s, total %.1f s',
-            pods.size, text.bytesize, install_seconds, Time.now - started)
+warn format('apple_pin: %d pod targets, %d bytes; CocoaPods %.1f s, archives %.1f s (hashed from CocoaPods\' download %d, ' \
+            'downloaded %d, the rest remembered), total %.1f s',
+            pods.size, text.bytesize, install_seconds, fetch_seconds, HASHED[:cocoapods], HASHED[:fetched], Time.now - started)

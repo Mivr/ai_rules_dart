@@ -59,6 +59,7 @@ Two tiers of API:
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_apple//apple:apple.bzl", "apple_dynamic_framework_import")
 load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//flutter/private:apple_pin.bzl", _flutter_apple_pin = "flutter_apple_pin")
 load("//flutter/private:constants.bzl", _IOS_MINIMUM_OS_VERSION = "IOS_MINIMUM_OS_VERSION")
 load("//flutter/private:debug_build.bzl", _debug_build = "debug_build")
 load("//flutter/private:flutter_apple_plugin_library.bzl", _flutter_apple_plugin_library_macro = "flutter_apple_plugin_library", _flutter_xtool_apple_plugin_library = "flutter_xtool_apple_plugin_library")
@@ -121,6 +122,9 @@ flutter_xtool_ios_bundle = _flutter_xtool_ios_bundle
 # rule_test_coverage: no-actions
 flutter_ios_engine = _flutter_ios_engine
 flutter_ios_app = _flutter_ios_app
+
+# `bazel run //:apple_pin`: CocoaPods writes the app's `apple_model.json` (docs/apple-model.md).
+flutter_apple_pin = _flutter_apple_pin
 
 def flutter_ios_xcframeworks(name, application = None, minimum_os_version = IOS_MINIMUM_OS_VERSION, **kwargs):
     """Builds the xcframework set an existing Xcode app links (add-to-app).
