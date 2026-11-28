@@ -253,16 +253,16 @@
       "clean": true,
       "deduplicate_targets": true,
       "deterministic_uuids": true,
-      "disable_input_output_paths": null,
-      "generate_multiple_pod_projects": null,
-      "incremental_installation": null,
+      "disable_input_output_paths": false,
+      "generate_multiple_pod_projects": false,
+      "incremental_installation": false,
       "integrate_targets": true,
       "lock_pod_sources": true,
       "parallel_pod_download_thread_pool_size": 40,
-      "parallel_pod_downloads": null,
-      "preserve_pod_file_structure": null,
-      "share_schemes_for_development_pods": null,
-      "skip_pods_project_generation": null,
+      "parallel_pod_downloads": false,
+      "preserve_pod_file_structure": false,
+      "share_schemes_for_development_pods": false,
+      "skip_pods_project_generation": false,
       "warn_for_multiple_pod_sources": true,
       "warn_for_unused_master_specs_repo": true
     },
@@ -282,10 +282,10 @@
         "module_name": "Flutter",
         "packaging": "framework",
         "product_name": "Flutter.framework",
-        "should_build": null,
-        "static_framework": null,
+        "should_build": false,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -317,9 +317,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -458,9 +458,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -725,10 +725,10 @@
         "module_name": "GoogleMaps",
         "packaging": "framework",
         "product_name": "GoogleMaps.framework",
-        "should_build": null,
-        "static_framework": null,
+        "should_build": false,
+        "static_framework": false,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -760,9 +760,9 @@
       "dependencies": [],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 2,
@@ -945,7 +945,7 @@
         "swift_versions": [
           "5.9"
         ],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -1030,9 +1030,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -1277,7 +1277,7 @@
         "should_build": true,
         "static_framework": true,
         "swift_versions": [],
-        "uses_swift": null
+        "uses_swift": false
       },
       "build_settings": {
         "*": {
@@ -1366,9 +1366,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,
@@ -1553,7 +1553,7 @@
         "packaging": "framework",
         "product_name": "url_launcher_ios.framework",
         "should_build": true,
-        "static_framework": null,
+        "static_framework": false,
         "swift_version": "5.0",
         "swift_versions": [
           "5.0"
@@ -1640,9 +1640,9 @@
       ],
       "features": {
         "app_specs": [],
-        "deprecated": null,
-        "info_plist": null,
-        "on_demand_resources": null,
+        "deprecated": false,
+        "info_plist": false,
+        "on_demand_resources": false,
         "prepare_command": null,
         "script_phases": [],
         "subspec_count": 0,

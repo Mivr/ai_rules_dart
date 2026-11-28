@@ -118,8 +118,10 @@ Conventions every field follows:
 - **Directories** end in `/` (a bundle, an asset catalog, an `.lproj`).
 - **Settings per configuration** are `{"*": <what every configuration shares>, "<Debug|Profile|Release>":
   <what differs>}`, or only `"*"` when they agree.
-- **`false` is written as `null`** in maps the pin builds (`build.static_framework`, `build.uses_swift`
-  of a pod without Swift). A reader treats `null`, `false` and a missing key alike.
+- **Booleans** are `true` or `false`. The spike's pin (and every model written before 2026-11-28, such as
+  `e2e/ios_pods`' until it is pinned again) wrote `false` as `null` in maps it built
+  (`build.static_framework`, `build.uses_swift` of a pod without Swift, `features.deprecated`, the
+  `installation_options`). A reader treats an absent or `null` boolean as `false`.
 
 ### Top level
 

@@ -75,11 +75,10 @@ def rooted(path)
   "abs:#{real}"
 end
 
-# Keys sorted, paths inside strings written against the named roots. A `false` value of a Hash is
-# written as `null` (schema 1 has always done so; readers treat both alike).
+# Keys sorted, paths inside strings written against the named roots.
 def sorted(value)
   case value
-  when Hash then value.keys.map(&:to_s).sort.to_h { |k| [k, sorted(value[k] || value[k.to_sym])] }
+  when Hash then value.map { |k, v| [k.to_s, sorted(v)] }.sort_by(&:first).to_h
   when Array then value.map { |v| sorted(v) }
   when Pathname, Symbol then sorted(value.to_s)
   when String then ROOTS.reduce(value) { |text, (name, dir)| text.gsub(dir + '/', "${RDF_ROOT:#{name}}/") }
