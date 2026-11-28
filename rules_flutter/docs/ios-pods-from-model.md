@@ -74,8 +74,10 @@ url_launcher_ios is not in it. The model is written from the app's pubspec.lock 
 Pin again: `bazel run //:apple_pin`.
 ```
 
-Analysis sees the plugins of the app's Dart graph, not their versions: that a plugin is at another
-version than the pin recorded is the pin tool's check (`--check`).
+Of the three things the pin tool's `--check` compares (the Podfile's checksum, the pods' names and
+versions, the plugin list), analysis sees one: which plugins the app's Dart graph has. It does not
+see a plugin's version, the Podfile or `Podfile.lock`. A plugin at another version than the pin
+recorded, an edited Podfile and a pod at another version are `--check`'s to find.
 
 A plugin that ships no podspec has no pod: CocoaPods skips it and a stock build registers none of
 its classes. The build names it and asks for it in `exclude_plugins`.
