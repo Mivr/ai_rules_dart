@@ -153,7 +153,7 @@ def by_configuration(values):
 def _workspace_root(label):
     return native.package_relative_label(label).workspace_root
 
-def _search_path(word, model, name, cannot):
+def _search_path(word, model, name, cannot, workspace_root):
     """A search path of the pod author with CocoaPods' variables replaced; None when it has no place here."""
     if "OBJECT_FILE_DIR" in word:
         # Xcode's directory of object files, where a pod with Swift finds its own generated header
@@ -161,7 +161,7 @@ def _search_path(word, model, name, cannot):
         return None
     own = model["deps"][name]
     for var in ("${PODS_TARGET_SRCROOT}", "$(PODS_TARGET_SRCROOT)"):
-        word = word.replace(var, _workspace_root(own["label"]) + "/" + own["root"])
+        word = word.replace(var, workspace_root(own["label"]) + "/" + own["root"])
     for var in ("${PODS_ROOT}/", "$(PODS_ROOT)/"):
         if word.startswith(var):
             pod, _, rest = word[len(var):].partition("/")
@@ -169,20 +169,20 @@ def _search_path(word, model, name, cannot):
             if not other or not other.get("root"):
                 cannot.append("the search path %s names a pod that is not one of its dependencies in the model" % word)
                 return None
-            word = _workspace_root(other["label"]) + "/" + other["root"] + ("/" + rest if rest else "")
+            word = workspace_root(other["label"]) + "/" + other["root"] + ("/" + rest if rest else "")
     if "$(" in word or "${" in word:
         cannot.append("the search path %s has a variable these rules do not know" % word)
         return None
     return word
 
-def _author_settings(name, pod, model, out):
+def _author_settings(name, pod, model, out, workspace_root):
     """The pod author's settings (`pod_target_xcconfig`), as CocoaPods split them into words."""
     for key, words in pod["flags"]["pod"].items():
         if key == "GCC_PREPROCESSOR_DEFINITIONS":
             out.clang.extend(["-D" + w for w in words])
         elif key in ("HEADER_SEARCH_PATHS", "USER_HEADER_SEARCH_PATHS"):
             flag = "-I" if key == "HEADER_SEARCH_PATHS" else "-iquote"
-            out.clang.extend([flag + p for p in [_search_path(w, model, name, out.cannot) for w in words] if p])
+            out.clang.extend([flag + p for p in [_search_path(w, model, name, out.cannot, workspace_root) for w in words] if p])
         elif key in ("OTHER_CFLAGS", "WARNING_CFLAGS"):
             out.clang.extend(words)
         elif key == "CLANG_CXX_LANGUAGE_STANDARD":
@@ -228,7 +228,7 @@ def _definitions(settings):
     words = settings.get("GCC_PREPROCESSOR_DEFINITIONS", [])
     return [w for w in ([words] if type(words) == "string" else words) if w != "$(inherited)"]
 
-def pod_flags(name, pod, model):
+def pod_flags(name, pod, model, workspace_root = _workspace_root):
     """The compiler options of one pod.
 
     Args:
@@ -237,6 +237,7 @@ def pod_flags(name, pod, model):
         model: `MODEL` of the pod's repository: `deps` (label and root of this pod, of its
             dependencies and of the pods its settings name) and `project` (the Pods project's
             settings).
+        workspace_root: Gives the execution path of a label's repository; a test passes its own.
 
     Returns:
         A struct: `clang` (options of every C-family file, the last of them the pod author's),
@@ -247,7 +248,7 @@ def pod_flags(name, pod, model):
         cannot build) and `differs` (flags known to differ from Xcode's).
     """
     own = model["deps"][name]
-    here = _workspace_root(own["label"])
+    here = workspace_root(own["label"])
     module = pod["build"]["module_name"]
     sources = pod["sources"]
 
@@ -266,7 +267,7 @@ def pod_flags(name, pod, model):
         cannot = [],
         differs = [],
     )
-    _author_settings(name, pod, model, out)
+    _author_settings(name, pod, model, out, workspace_root)
     _target_settings(pod, out)
     _user_settings(name, pod, own["root"], out)
 
