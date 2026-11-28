@@ -1,0 +1,34 @@
+"""E2e test: the Apple pin step (`bazel run //:apple_pin`) on a small Flutter 3.47.7 app.
+
+The app is what stock 3.47.7 made: `flutter create --platforms=ios` and
+`flutter pub add url_launcher permission_handler google_maps_flutter`, with
+`enable-swift-package-manager: false` (CocoaPods mode). Its three plugins are one Swift pod
+(`url_launcher_ios`), one Objective-C pod with a resource bundle (`permission_handler_apple`) and one
+that brings a binary framework (`google_maps_flutter_ios`, with `GoogleMaps`' static xcframework).
+`apple_model.json`, `ios/Podfile`, `ios/Podfile.lock` and the Xcode project are what the pin wrote;
+`e2e.yaml` checks that the pin gives them again byte for byte and that `--check` sees a stale model.
+
+The pin needs `flutter pub get` first (the Podfile reads what it writes), and Docker or Ruby with
+Bundler; nothing else here builds.
+"""
+
+module(name = "rules_flutter_apple_pin")
+
+bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
+bazel_dep(name = "ai_rules_dart", version = "0.31.0", repo_name = "rules_dart")
+
+local_path_override(
+    module_name = "ai_rules_flutter",
+    path = "../..",
+)
+
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../../../rules_dart",
+)
+
+flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+flutter.toolchain(flutter_version = "3.47.7")
+use_repo(flutter, "flutter_toolchains")
+
+register_toolchains("@flutter_toolchains//:all")

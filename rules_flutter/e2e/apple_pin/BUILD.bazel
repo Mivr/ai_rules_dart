@@ -1,0 +1,5 @@
+load("@rules_flutter//flutter:ios.bzl", "flutter_apple_pin")
+
+# `bazel run //:apple_pin` writes apple_model.json; `-- --check` says whether it is stale,
+# `-- --reproduce` whether the pin gives it again byte for byte.
+flutter_apple_pin(name = "apple_pin")

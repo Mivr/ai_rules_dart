@@ -1,0 +1,58 @@
+schema: mivr-e2e-spec/1
+# Run after `flutter pub get` in this directory (the Podfile reads what it writes), with Docker or
+# with Ruby and Bundler: the pin picks the container when Docker answers, else the local Ruby.
+commands:
+  - name: the committed model is current
+    run: bazel run //:apple_pin -- --check
+    expect:
+      exit_code: 0
+      stdout_contains: 'apple_model.json is current (3 plugins, 6 pods)'
+  - name: the pin gives the committed model and Podfile.lock byte for byte
+    run: bazel run //:apple_pin -- --reproduce
+    expect:
+      exit_code: 0
+      stdout_contains: 'the pin gives apple_model.json byte for byte, and the same ios/Podfile.lock'
+  # What a `pod install` with the json gem 2.7.2 (a default gem of Ruby 3.3) writes for the same app:
+  # the SHA-1 of each path pod's podspec JSON, nothing else. The model need not be pinned again.
+  - name: another json gem moves only checksums, and the model stays current
+    replace_in_files:
+      - path: ios/Podfile.lock
+        from: 'google_maps_flutter_ios: 17552876e72723da1d41accc22f03b5f7afbde69'
+        to: 'google_maps_flutter_ios: 5f2ee3f5cc4fc2398574367f893e3f97bbbcea39'
+      - path: ios/Podfile.lock
+        from: 'permission_handler_apple: 92d754bbaa7361d436db2d6c3c1c2a0fdcec462e'
+        to: 'permission_handler_apple: ee2fe0fd04551b304eb002714ff067c371c822ed'
+      - path: ios/Podfile.lock
+        from: 'url_launcher_ios: 7a95fa5b60cc718a708b8f2966718e93db0cef1b'
+        to: 'url_launcher_ios: bb13df5870e8c4234ca12609d04010a21be43dfa'
+    run: bazel run //:apple_pin -- --check
+    expect:
+      exit_code: 0
+      stdout_contains: 'apple_model.json is current'
+  - name: a changed Podfile makes the model stale
+    replace_in_files:
+      - path: ios/Podfile
+        from: "# platform :ios, '15.0'"
+        to: "platform :ios, '15.0'"
+    run: bazel run //:apple_pin -- --check
+    expect:
+      non_zero: true
+      output_contains:
+        - 'apple_model.json is stale'
+        - 'ios/Podfile has changed'
+        - 'bazel run //:apple_pin'
+  - name: another version of a plugin makes the model stale and names it
+    replace_in_files:
+      - path: ios/Podfile
+        from: "platform :ios, '15.0'"
+        to: "# platform :ios, '15.0'"
+      - path: pubspec.lock
+        from: 'version: "6.4.2"'
+        to: 'version: "6.4.1"'
+    run: bazel run //:apple_pin -- --check
+    expect:
+      non_zero: true
+      output_contains:
+        - 'apple_model.json is stale'
+        - 'plugin url_launcher_ios is 6.4.1 in pubspec.lock (the model has 6.4.2)'
+      output_not_contains: 'ios/Podfile has changed'
