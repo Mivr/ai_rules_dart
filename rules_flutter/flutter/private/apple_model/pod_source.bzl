@@ -16,7 +16,8 @@ _BUILD_FILES = ["BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel", "MODULE.
 # The Info.plist CocoaPods generates for a pod's framework and for each of its resource bundles
 # (Target Support Files/<pod>/<pod>-Info.plist, ResourceBundle-<bundle>-<pod>-Info.plist): a fixed
 # text with the pod's version in it. rules_apple adds the identifier, the name and the executable;
-# Xcode's variables are written out.
+# Xcode's variables are written out. CocoaPods' text also has an empty `NSPrincipalClass`, which
+# Xcode leaves out of the plist it builds (a stock bundle has no such key), so it is not here.
 _INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -32,9 +33,7 @@ _INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleSignature</key>
   <string>????</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
-  <key>NSPrincipalClass</key>
-  <string></string>%s
+  <string>1</string>%s
 </dict>
 </plist>
 """
