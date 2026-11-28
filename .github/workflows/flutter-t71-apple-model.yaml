@@ -9,9 +9,10 @@
 #   A  stock: `flutter build ios --simulator --debug` of the same app, for the plugin lines, the
 #      bundle and Xcode's own build log (every compile command of every pod)
 #   B  every pod library of the model compiles for the simulator (one line per target)
-#   C  the app links: `//:app` (the registrant the rules generate) and `//:app_stock_registrant`
-#      (the registrant `flutter pub get` wrote)
-#   D  the stock app and both Bazel apps launch on a simulator and print the same line per plugin
+#   C  the app links: `//:app` (the registrant the rules generate; not signed, the default of a
+#      debug simulator build), `//:app_signed` (the same, signed ad hoc as Xcode signs it) and
+#      `//:app_stock_registrant` (the registrant `flutter pub get` wrote)
+#   D  the stock app and the Bazel apps launch on a simulator and print the same line per plugin
 #   E  the bundles are compared with the stock bundle (files, what each Mach-O links, privacy
 #      manifests, Info.plist keys)
 #
@@ -245,15 +246,26 @@ jobs:
             stage "C1 FAILED $(cat "$out/app.verdict")"
             exit 1
           fi
-      - name: C2 the app, with the registrant flutter pub get wrote
+      - name: C2 the app, signed ad hoc
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          if build_app app_signed; then
+            stage "C2 ok $(cat "$out/app_signed.verdict")"
+          else
+            stage "C2 FAILED $(cat "$out/app_signed.verdict")"
+            exit 1
+          fi
+      - name: C3 the app, with the registrant flutter pub get wrote
         continue-on-error: true
         run: |
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/report.sh"
           if build_app app_stock_registrant; then
-            stage "C2 ok $(cat "$out/app_stock_registrant.verdict")"
+            stage "C3 ok $(cat "$out/app_stock_registrant.verdict")"
           else
-            stage "C2 FAILED $(cat "$out/app_stock_registrant.verdict")"
+            stage "C3 FAILED $(cat "$out/app_stock_registrant.verdict")"
             exit 1
           fi
 
@@ -341,7 +353,7 @@ jobs:
             verdict="stock FAILED"
             status=1
           fi
-          for shape in app app_stock_registrant; do
+          for shape in app app_signed app_stock_registrant; do
             if [ -f "$RUNNER_TEMP/ipa/$shape.ipa" ]; then
               rm -rf "${RUNNER_TEMP:?}/$shape" && unzip -q "$RUNNER_TEMP/ipa/$shape.ipa" -d "$RUNNER_TEMP/$shape"
               bundle=$(find "$RUNNER_TEMP/$shape/Payload" -maxdepth 1 -name '*.app' | head -1)
@@ -386,7 +398,7 @@ jobs:
           fi
           listing "$stock_app" > "$out/bundle-stock.txt"
           verdict=""
-          for shape in app app_stock_registrant; do
+          for shape in app app_signed app_stock_registrant; do
             bundle=$(find "$RUNNER_TEMP/$shape/Payload" -maxdepth 1 -name '*.app' 2> /dev/null | head -1 || true)
             if [ -z "$bundle" ]; then
               verdict="$verdict $shape: not built;"
@@ -438,10 +450,12 @@ jobs:
             show "First errors, pods" errors-pods.txt 120
             show "First errors, app" errors-app.txt 120
             show "Analysis errors, app" errors-app.analysis.txt 40
+            show "First errors, app_signed" errors-app_signed.txt 80
             show "First errors, app_stock_registrant" errors-app_stock_registrant.txt 80
             show "Plugin lines, stock" plugins-stock.txt 20
             show "Plugin lines, app" plugins-app.txt 20
-            show "Bundle, app against stock" bundle-app.report.txt 120
+            show "Plugin lines, app_signed" plugins-app_signed.txt 20
+            show "Bundle, app_signed against stock" bundle-app_signed.report.txt 120
           } >> "$GITHUB_STEP_SUMMARY" || true
           ls -la "$out" || true
           # The job is red when a stage is: every stage ran, and each wrote its line.

@@ -41,6 +41,16 @@ flutter_ios_app(
     resources = ["ios/Flutter/AppFrameworkInfo.plist"],
 )
 
+# The same app signed ad hoc, as Xcode signs a simulator build: a debug simulator bundle of
+# `flutter_ios_app` is not signed unless asked. This is the bundle to set beside a stock build's.
+flutter_ios_app(
+    name = "app_signed",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iospods",
+    features = ["-apple.skip_codesign_simulator_bundles"],
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
 # The same app with the registrant `flutter pub get` wrote (`ios/Runner/GeneratedPluginRegistrant.m`,
 # Objective-C, reached from the stock AppDelegate through the project's bridging header), as an
 # app with its own registrant has it.
