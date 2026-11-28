@@ -1,0 +1,36 @@
+schema: mivr-e2e-spec/1
+# Nothing Apple runs on Linux, so a leg names its commands: the "analyse on Linux" ones there (they
+# pass on macOS too), the others on macOS. The commands from "Flutter 3.50.1" on build the same app
+# on that line: the lock `flutter pub get` of 3.50.1 writes (`line_3_50/pubspec.lock`), the same
+# pinned model. The last command edits the model and comes last.
+commands:
+  - name: the app and every pod analyse on Linux
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_stock_registrant //:pods
+  - name: every pod compiles for the simulator
+    run: bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os=15.0 //:pods @apple_model//:Pods-Runner
+  - name: the app builds for the simulator
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_stock_registrant
+  - name: Flutter 3.50.1, the app and every pod analyse on Linux
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_stock_registrant //:pods
+  - name: Flutter 3.50.1, the app builds for the simulator
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_stock_registrant
+  # A pin that does not know a plugin of the app: here the model's record of the pub package is
+  # renamed, as if `url_launcher` had been added to the pubspec after the pin.
+  - name: a model that lacks a plugin of the app is refused
+    replace_in_files:
+      - path: apple_model.json
+        from: "\"url_launcher_ios\": {\n      \"archive\""
+        to: "\"url_launcher_ios_gone\": {\n      \"archive\""
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "flutter_ios_app: //:app: the pinned model //:apple_model.json is stale: the app's iOS plugin url_launcher_ios is not in it."
+        - 'Pin again: `bazel run //:apple_pin`.'
