@@ -686,7 +686,7 @@ flutter_ios_privacy_manifests = rule(
 
 # -- flutter_ios_model_application (plugins from a pinned CocoaPods model) -----
 
-_PLUGINS_FROM_MODEL = str(Label("//flutter/private/apple_model:plugins_from_model"))
+_PLUGINS_FROM_MODEL = str(Label("//flutter/settings:plugins_from_model"))
 
 def _plugins_from_model_transition_impl(_settings, _attr):
     return {_PLUGINS_FROM_MODEL: True}

@@ -235,7 +235,7 @@ flutter_apple_plugin_library(
 # native side and its privacy manifest lies in the pod's resource bundle: the
 # package then contributes neither. The setting is on only inside such an
 # app's own configuration, and refines the plain iOS branch beside it.
-_MODEL_BRANCH = """        "@rules_flutter//flutter/private/apple_model:plugins_from_model_on": [],
+_MODEL_BRANCH = """        "@rules_flutter//flutter/settings:plugins_from_model_on": [],
 """
 
 def plugin_apple_libs_arg(name, apple_macos_srcs_dirs, apple_ios_srcs_dirs):

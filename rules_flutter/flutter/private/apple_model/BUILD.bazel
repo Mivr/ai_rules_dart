@@ -1,25 +1,9 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
-load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
 
 # Apple targets from a pinned CocoaPods model: see extension.bzl.
 
-# True in the configuration of an app that takes its CocoaPods plugins from a pinned model.
-# `flutter_ios_app` sets it, by a transition, for the Dart graph of such an app
-# (`flutter_ios_model_application`); nobody sets it on a command line. Under it a plugin package of
-# a `flutter.pub` hub contributes no Apple library and no privacy manifest of its own on iOS: the
-# model's pods are the plugins' native side.
-bool_flag(
-    name = "plugins_from_model",
-    build_setting_default = False,
-    scope = "universal",
-    visibility = ["//visibility:public"],
-)
-
-config_setting(
-    name = "plugins_from_model_on",
-    flag_values = {":plugins_from_model": "true"},
-    visibility = ["//visibility:public"],
-)
+# The setting an app with a model is built under is `//flutter/settings:plugins_from_model`: it is
+# a key of every plugin package's selects, and lives in the package their other keys live in.
 
 bzl_library(
     name = "flags",
@@ -69,5 +53,8 @@ bzl_library(
     name = "extension",
     srcs = ["extension.bzl"],
     visibility = ["//flutter:__subpackages__"],
-    deps = [":pod_source"],
+    deps = [
+        ":pod_source",
+        "@rules_dart//dart/pub:yaml",
+    ],
 )

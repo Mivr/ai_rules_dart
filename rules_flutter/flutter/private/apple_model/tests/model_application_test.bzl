@@ -25,7 +25,7 @@ fake_application = rule(
     implementation = _fake_application_impl,
     attrs = {
         "ios_plugins": attr.string_list(doc = "Plugins with a native iOS class."),
-        "_plugins_from_model": attr.label(default = "//flutter/private/apple_model:plugins_from_model"),
+        "_plugins_from_model": attr.label(default = "//flutter/settings:plugins_from_model"),
     },
 )
 
