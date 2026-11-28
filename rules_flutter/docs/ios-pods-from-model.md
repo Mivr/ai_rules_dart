@@ -9,14 +9,26 @@ of CocoaPods runs in a build.
 This is opt-in. An app that declares no model builds its plugins' Apple code as before, from their
 `flutter.pub` packages.
 
+This page is the build side. How the pin file is written, checked and what it holds is in
+[apple-model.md](apple-model.md).
+
 ## Declaring the model
 
 ```python
 # MODULE.bazel
-apple_model = use_extension("@rules_flutter//flutter/private/apple_model:extension.bzl", "apple_model")
+apple_model = use_extension("@rules_flutter//flutter:ios.bzl", "apple_model")
 apple_model.pin(model = "//:apple_model.json")
 use_repo(apple_model, "apple_model")
 ```
+
+`apple_model.pin` takes:
+
+| Attribute | |
+|---|---|
+| `model` | The pin file, checked in. |
+| `lock` | The app's `pubspec.lock`; the one beside the model unless given. The pin is compared with it (see "Errors"). |
+| `name` | The hub repository's name, `apple_model` unless given. An app with two Podfiles pins twice under two names. |
+| `pin_target` | The name of the pin target in the model's package, `apple_pin` unless given; error messages name it. |
 
 ```python
 # BUILD.bazel, beside pubspec.yaml and ios/
@@ -66,7 +78,18 @@ as dynamic frameworks), for a `build_test` over every pod.
 
 ## Errors
 
-A model that does not match the app stops the build at analysis:
+A model that does not match the app stops the build of the app, not the loading of its package (so
+the pin tool can still run there). A plugin that `pubspec.lock` has at another version than the pin
+was written for, or no longer has:
+
+```
+apple_model: //:apple_model.json is stale: //:pubspec.lock has other versions of the app's iOS
+plugins than it was written for:
+  url_launcher_ios 6.4.2 (pubspec.lock has 6.4.3)
+Pin again: `bazel run //:apple_pin`.
+```
+
+A plugin of the app that the pin does not know (added after the pin):
 
 ```
 flutter_ios_app: //:app: the pinned model //:apple_model.json is stale: the app's iOS plugin
@@ -74,10 +97,10 @@ url_launcher_ios is not in it. The model is written from the app's pubspec.lock 
 Pin again: `bazel run //:apple_pin`.
 ```
 
-Of the three things the pin tool's `--check` compares (the Podfile's checksum, the pods' names and
-versions, the plugin list), analysis sees one: which plugins the app's Dart graph has. It does not
-see a plugin's version, the Podfile or `Podfile.lock`. A plugin at another version than the pin
-recorded, an edited Podfile and a pod at another version are `--check`'s to find.
+Of the three things the pin tool's `--check` compares (the plugin list, the Podfile's checksum, the
+pods' names and versions), a build sees the first: the plugins' versions where the hub is made, and
+their names where the app's Dart graph is analysed. It does not see the Podfile or `Podfile.lock`:
+an edited Podfile and a pod at another version are `--check`'s to find.
 
 A plugin that ships no podspec has no pod: CocoaPods skips it and a stock build registers none of
 its classes. The build names it and asks for it in `exclude_plugins`.

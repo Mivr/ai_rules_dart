@@ -44,6 +44,9 @@ register_toolchains("@flutter_toolchains//:all")
 
 # The pods: one repository per source of the pin and a hub, `@apple_model`, whose `defs.bzl` has
 # the `flutter_ios_app` that takes the app's plugins from the pin.
-apple_model = use_extension("@rules_flutter//flutter/private/apple_model:extension.bzl", "apple_model")
-apple_model.pin(model = "//:apple_model.json")
+apple_model = use_extension("@rules_flutter//flutter:ios.bzl", "apple_model")
+apple_model.pin(
+    lock = "//:pubspec.lock",
+    model = "//:apple_model.json",
+)
 use_repo(apple_model, "apple_model")

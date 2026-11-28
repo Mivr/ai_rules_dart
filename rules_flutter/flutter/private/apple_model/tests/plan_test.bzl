@@ -1,8 +1,8 @@
 """Unit tests for what the extension makes of a pin: the sources' repositories and the hub."""
 
 load("@bazel_skylib//lib:partial.bzl", "partial")
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load("//flutter/private/apple_model:extension.bzl", "plan_pin")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("//flutter/private/apple_model:extension.bzl", "plan_pin", "stale_plugins")
 
 visibility(["//flutter/private/apple_model/..."])
 
@@ -28,8 +28,8 @@ def _pod(source, dependencies = [], linkage = "dynamic", should_build = True, so
         "xcconfig": {"*": {"A": "B"}},
     }
 
-def _archive(name):
-    return {"archive": "https://github.com/x/%s/archive/abc.tar.gz" % name, "commit": "abc", "git": "https://github.com/x/%s.git" % name, "sha256": "f" * 64, "strip_prefix": name + "-abc", "tag": "1.0.0"}
+def _archive(name, owner = "x", sha256 = "f" * 64):
+    return {"archive": "https://github.com/%s/%s/archive/abc.tar.gz" % (owner, name), "commit": "abc", "git": "https://github.com/%s/%s.git" % (owner, name), "sha256": sha256, "strip_prefix": name + "-abc", "tag": "1.0.0"}
 
 def _model(runner_pods):
     return {
@@ -124,6 +124,68 @@ def _hub_test_impl(ctx):
 
 _hub_test = unittest.make(_hub_test_impl)
 
+def _one_source_two_spellings_test_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # Two pods of one archive whose podspecs spell its owner `x` and `X` (Firebase's do): one
+    # repository, named from the lower-case source, so that a file system that ignores case
+    # holds it once.
+    model = _model({"*": _ALL})
+    model["pods"]["LibB"] = _pod(_archive("liba", owner = "X"), user_flags = {"GCC_PREPROCESSOR_DEFINITIONS": ["B=1"]})
+    plan = plan_pin("pin", "//:apple_model.json", model)
+    asserts.equals(env, [
+        "pin__dl_example_com_named",
+        "pin__github_com_x_liba_archive_abc",
+        "pin__github_com_x_lonely_archive_abc",
+        "pin__pub_my_plugin",
+    ], sorted(plan.sources))
+    asserts.equals(env, ["LibA", "LibB"], sorted(plan.sources["pin__github_com_x_liba_archive_abc"].spec["pods"]))
+    asserts.equals(env, "@pin__github_com_x_liba_archive_abc//:LibB", plan.hub["labels"]["LibB"])
+
+    # No two repository names of a plan differ only in case.
+    lowered = {repository.lower(): True for repository in plan.sources}
+    asserts.equals(env, len(plan.sources), len(lowered))
+    return unittest.end(env)
+
+_one_source_two_spellings_test = unittest.make(_one_source_two_spellings_test_impl)
+
+def _two_archives_one_name_impl(ctx):
+    # Another archive (another sha256) under a name that differs from LibA's only in case.
+    model = _model({"*": _ALL})
+    model["pods"]["LibB"] = _pod(_archive("liba", owner = "X", sha256 = "a" * 64))
+    plan_pin(ctx.label.name, "//:apple_model.json", model)
+    return []
+
+_two_archives_one_name = rule(
+    doc = "Plans a pin whose pods name two archives under repository names that differ only in case.",
+    implementation = _two_archives_one_name_impl,
+)
+
+def _two_archives_one_name_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "the pods LibA and LibB name two sources whose repository names differ only in case, and they are not the same archive")
+    asserts.expect_failure(env, "https://github.com/x/liba/archive/abc.tar.gz and https://github.com/X/liba/archive/abc.tar.gz")
+    return analysistest.end(env)
+
+_two_archives_one_name_test = analysistest.make(_two_archives_one_name_test_impl, expect_failure = True)
+
+def _stale_plugins_test_impl(ctx):
+    env = unittest.begin(ctx)
+    hub = plan_pin("pin", "//:apple_model.json", _model({"*": _ALL})).hub
+    asserts.equals(env, {"my_plugin": "1.2.3", "no_pod_plugin": "1.0.0"}, hub["plugin_versions"])
+    locked = {"my_plugin": {"version": "1.2.3"}, "no_pod_plugin": {"version": "1.0.0"}, "path": {"version": "1.9.1"}}
+    asserts.equals(env, [], stale_plugins(hub["plugin_versions"], locked))
+
+    # A plugin bumped or removed after the pin: the lines name it with both versions.
+    locked = {"my_plugin": {"version": "1.2.4"}, "path": {"version": "1.9.1"}}
+    asserts.equals(env, [
+        "my_plugin 1.2.3 (pubspec.lock has 1.2.4)",
+        "no_pod_plugin 1.0.0 (pubspec.lock has no such package)",
+    ], stale_plugins(hub["plugin_versions"], locked))
+    return unittest.end(env)
+
+_stale_plugins_test = unittest.make(_stale_plugins_test_impl)
+
 def _per_configuration_test_impl(ctx):
     env = unittest.begin(ctx)
     debug_only = [p for p in _ALL if p != "Lonely"]
@@ -148,6 +210,14 @@ def plan_test_suite(name):
         *[partial.make(test, size = "small") for test in [
             _sources_test,
             _hub_test,
+            _one_source_two_spellings_test,
             _per_configuration_test,
+            _stale_plugins_test,
         ]]
+    )
+    _two_archives_one_name(name = name + "_two_archives_fixture", tags = ["manual"])
+    _two_archives_one_name_test(
+        name = name + "_two_archives_one_name",
+        size = "small",
+        target_under_test = ":" + name + "_two_archives_fixture",
     )

@@ -2,7 +2,7 @@ schema: mivr-e2e-spec/1
 # Nothing Apple runs on Linux, so a leg names its commands: the "analyse on Linux" ones there (they
 # pass on macOS too), the others on macOS. The commands from "Flutter 3.50.1" on build the same app
 # on that line: the lock `flutter pub get` of 3.50.1 writes (`line_3_50/pubspec.lock`), the same
-# pinned model. The last command edits the model and comes last.
+# pinned model. The last command edits the locks and comes last.
 commands:
   - name: the app and every pod analyse on Linux
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:pods
@@ -21,16 +21,21 @@ commands:
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:pods
   - name: Flutter 3.50.1, the app builds for the simulator
     run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant
-  # A pin that does not know a plugin of the app: here the model's record of the pub package is
-  # renamed, as if `url_launcher` had been added to the pubspec after the pin.
-  - name: a model that lacks a plugin of the app is refused
+  # A plugin bumped after the pin: the lock says another version than the model was written for.
+  # Both locks are edited, so that the command means the same alone and after the 3.50.1 commands.
+  - name: a model written for another version of a plugin is refused
     replace_in_files:
-      - path: apple_model.json
-        from: "\"url_launcher_ios\": {\n      \"archive\""
-        to: "\"url_launcher_ios_gone\": {\n      \"archive\""
+      - path: pubspec.lock
+        from: 'version: "6.4.2"'
+        to: 'version: "6.4.3"'
+      - path: line_3_50/pubspec.lock
+        from: 'version: "6.4.2"'
+        to: 'version: "6.4.3"'
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app
     expect:
       non_zero: true
       output_contains:
-        - "flutter_ios_app: //:app: the pinned model //:apple_model.json is stale: the app's iOS plugin url_launcher_ios is not in it."
+        - "apple_model: //:apple_model.json is stale:"
+        - "has other versions of the app's iOS plugins than it was written for:"
+        - "url_launcher_ios 6.4.2 (pubspec.lock has 6.4.3)"
         - 'Pin again: `bazel run //:apple_pin`.'
