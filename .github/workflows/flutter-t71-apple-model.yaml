@@ -15,8 +15,12 @@
 #   D  the stock app and the Bazel apps launch on a simulator and print the same line per plugin
 #   E  the bundles are compared with the stock bundle (files, what each Mach-O links, privacy
 #      manifests, Info.plist keys)
+#   N  the leg can fail: the model with one pod's module map taken out must not build
 #
-# A second job, `cold`, builds `//:app` once on a runner that has built nothing and reports where
+# X is an experiment and decides nothing: an app of this lock that uses no plugin and has no model,
+# on a Mac, where an app's `pub_packages` are analysed for macOS.
+#
+# A second job, `cold`, builds `//:app_signed` once on a runner that has built nothing and reports where
 # the seconds go.
 #
 # No stage stops the next. Each writes one line into `stages.txt`, and a build that fails leaves
@@ -435,6 +439,77 @@ jobs:
           done
           stage "E compared:$verdict"
 
+      # ---------------------------------------------------------------- N: the leg can fail
+      - name: N a model without one pod's module map must not build
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # FirebaseInstallations says `@import FirebaseCore;`. Without the module map CocoaPods
+          # generated for FirebaseCore that import finds no module: the fault of the spike's
+          # second run, which analysis does not see and a compile must.
+          cp apple_model.json "$RUNNER_TEMP/apple_model.keep.json"
+          jq 'del(.pods.FirebaseCore.generated_module_map)' "$RUNNER_TEMP/apple_model.keep.json" > apple_model.json
+          min_os=$(jq -r '.aggregate_targets["Pods-Runner"].platform.deployment_target' apple_model.json)
+          set +e
+          # shellcheck disable=SC2086
+          bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os="$min_os" $REPORT \
+            @apple_model//:FirebaseInstallations > "$out/negative-build.log" 2>&1
+          status=$?
+          set -e
+          cp "$RUNNER_TEMP/apple_model.keep.json" apple_model.json
+          grep -a -m 3 "module 'FirebaseCore' not found" "$out/negative-build.log" | cut -c1-300 || true
+          tail -5 "$out/negative-build.log" | cut -c1-300
+          if [ "$status" != 0 ] && grep -a -q "module 'FirebaseCore' not found" "$out/negative-build.log"; then
+            stage "N ok without FirebaseCore's module map FirebaseInstallations does not build (bazel exit $status, $(grep -a -c "module 'FirebaseCore' not found" "$out/negative-build.log") times \"module 'FirebaseCore' not found\")"
+          else
+            stage "N FAILED the model without FirebaseCore's module map built, or failed on something else (bazel exit $status)"
+            exit 1
+          fi
+
+      # ---------------------------------------------------------------- X: experiment
+      - name: X experiment, an app of this lock without a model and without plugins
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # The lock has plugins whose macOS side these rules refuse without a Package.resolved
+          # (firebase_core, firebase_messaging, google_sign_in_ios). An app's `pub_packages` are
+          # every package of the lock, analysed for the execution platform, which is macOS here.
+          # Does that stop an app that depends on none of them? Analysis only.
+          cat >> BUILD.bazel <<'EOF'
+
+          load("@rules_flutter//flutter:ios.bzl", _stock_flutter_ios_app = "flutter_ios_app")
+
+          flutter_application(
+              name = "probe_flutter",
+              package_name = "ios_pods",
+              main = "lib/main.dart",
+              pub_packages = "@deps//packages",
+              tags = ["manual"],
+              deps = ["@deps//:flutter"],
+          )
+
+          _stock_flutter_ios_app(
+              name = "probe",
+              application = ":probe_flutter",
+              bundle_id = "dev.rdf.iospods",
+          )
+          EOF
+          set +e
+          # shellcheck disable=SC2086
+          bazel build --nobuild --keep_going $SIM //:probe > "$out/probe-analysis.log" 2>&1
+          status=$?
+          set -e
+          git checkout -- BUILD.bazel
+          refused=$(grep -a -o 'Flutter plugin "[a-z_]*": its macos side cannot be built' "$out/probe-analysis.log" | LC_ALL=C sort -u | tr '\n' ';' || true)
+          tail -5 "$out/probe-analysis.log" | cut -c1-300
+          if [ "$status" = 0 ]; then
+            echo "X experiment: an app without plugins and without a model analyses on this Mac (bazel exit 0)" | tee -a "$out/stages.txt"
+          else
+            echo "X experiment: an app without plugins and without a model does not analyse on this Mac (bazel exit $status): ${refused:-no macOS side named, see probe-analysis.log}" | tee -a "$out/stages.txt"
+          fi
+
       - name: Summary
         if: always()
         run: |
@@ -459,6 +534,8 @@ jobs:
             show "Plugin lines, app" plugins-app.txt 20
             show "Plugin lines, app_signed" plugins-app_signed.txt 20
             show "Bundle, app_signed against stock" bundle-app_signed.report.txt 120
+            show "The negative build" negative-build.log 30
+            show "The probe's analysis" probe-analysis.log 40
           } >> "$GITHUB_STEP_SUMMARY" || true
           ls -la "$out" || true
           # The job is red when a stage is: every stage ran, and each wrote its line.
@@ -473,7 +550,7 @@ jobs:
           path: ${{ runner.temp }}/out
           retention-days: 14
 
-  # One cold build of `//:app` on a runner that has built nothing: what a developer waits for after
+  # One cold build of `//:app_signed` on a runner that has built nothing: what a developer waits for after
   # a clone, reported as the spike's cold job reports it (fetch and analysis apart from the build,
   # the actions by kind with their seconds). Beside it stands the stock build of the first job
   # (stage A), cold on its own runner too. Not required for the first job.
@@ -493,7 +570,7 @@ jobs:
         with:
           module-root: rules_flutter/e2e/ios_pods
           repository-cache: true
-      - name: Cold build of //:app
+      - name: Cold build of //:app_signed
         run: |
           out="$RUNNER_TEMP/out"
           mkdir -p "$out"
@@ -507,10 +584,10 @@ jobs:
           status=0
           start=$(now)
           # shellcheck disable=SC2086
-          bazel build --nobuild $SIM //:app > "$out/cold-fetch.log" 2>&1 || { echo "fetch and analysis FAILED" | tee -a "$out/cold.txt"; status=1; }
+          bazel build --nobuild $SIM //:app_signed > "$out/cold-fetch.log" 2>&1 || { echo "fetch and analysis FAILED" | tee -a "$out/cold.txt"; status=1; }
           fetched=$(now)
           # shellcheck disable=SC2086
-          bazel build $SIM --execution_log_json_file="$out/cold-exec.json" //:app > "$out/cold-build.log" 2>&1 || { echo "build FAILED" | tee -a "$out/cold.txt"; status=1; }
+          bazel build $SIM --execution_log_json_file="$out/cold-exec.json" //:app_signed > "$out/cold-build.log" 2>&1 || { echo "build FAILED" | tee -a "$out/cold.txt"; status=1; }
           built=$(now)
           {
             echo "fetch and analysis (repositories, toolchains, the action graph): $(echo "$fetched - $start" | bc) s"
