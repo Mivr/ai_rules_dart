@@ -103,8 +103,8 @@ def apple_model_app_settings(hub, repository, aggregate):
         The struct `flutter_ios_app` takes as `apple_model`: `aggregate` (the library of the
         aggregate target), `frameworks` (the pods CocoaPods links as dynamic frameworks),
         `minimum_os_version` (the deployment target the pods are built for), `plugins` and
-        `plugins_without_pod` (the app's iOS plugins as the pin saw them) and `model` (the pin file,
-        for messages).
+        `plugins_without_pod` (the app's iOS plugins as the pin saw them), and for messages `model`
+        (the pin file) and `pin_command` (how it is written again).
     """
     target = hub["aggregates"].get(aggregate)
     if target == None:
