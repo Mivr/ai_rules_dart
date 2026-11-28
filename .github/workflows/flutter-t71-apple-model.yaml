@@ -1,0 +1,457 @@
+# Temporary (task T71): the macOS leg of `rules_flutter/e2e/ios_pods`, an iOS app whose CocoaPods
+# plugins are built from a pinned model. At integration the leg moves into flutter-ci.yaml /
+# flutter-full.yaml and this file goes.
+#
+# One job per Flutter line (3.47.7 first, the line the workspace is committed on; 3.50.1 with the
+# lock of that line), in stages that each leave a report, so that a failure in one says something
+# about the others:
+#
+#   A  stock: `flutter build ios --simulator --debug` of the same app, for the plugin lines, the
+#      bundle and Xcode's own build log (every compile command of every pod)
+#   B  every pod library of the model compiles for the simulator (one line per target)
+#   C  the app links: `//:app` (the registrant the rules generate) and `//:app_stock_registrant`
+#      (the registrant `flutter pub get` wrote)
+#   D  the stock app and both Bazel apps launch on a simulator and print the same line per plugin
+#   E  the bundles are compared with the stock bundle (files, what each Mach-O links, privacy
+#      manifests, Info.plist keys)
+#
+# No stage stops the next. Each writes one line into `stages.txt`, and a build that fails leaves
+# `errors-<name>.txt` (the first error lines of every action that failed), `.commands.txt` (their
+# command lines) and `.kinds.txt` (the error messages by how often they occur) in the artifact.
+name: Flutter T71 Apple model
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - task/T71-apple-model-targets
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-t71-apple-model-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-pods:
+    name: ios_pods on Flutter ${{ matrix.flutter }} (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        flutter: ["3.47.7", "3.50.1"]
+    env:
+      FLUTTER_VERSION: ${{ matrix.flutter }}
+      SIM: --ios_multi_cpus=sim_arm64 -c dbg
+      # Every error of a build in one run, and a progress line a minute instead of one a second.
+      REPORT: --keep_going --show_progress_rate_limit=60
+      BUNDLE_ID: dev.rdf.iospods
+    defaults:
+      run:
+        shell: bash
+        working-directory: rules_flutter/e2e/ios_pods
+    steps:
+      - uses: actions/checkout@v7
+      - name: The workspace on the line of this job
+        run: |
+          # The workspace is committed on 3.47.7. On another line it takes that line's lock; the
+          # pinned model is the same (every plugin is the same version).
+          if [ "$FLUTTER_VERSION" != 3.47.7 ]; then
+            line="line_$(echo "$FLUTTER_VERSION" | cut -d. -f1,2 | tr . _)"
+            sed -i '' -e "s|flutter_version = \"3.47.7\"|flutter_version = \"$FLUTTER_VERSION\"|" \
+              -e "s|lock = \"//:pubspec.lock\"|lock = \"//$line:pubspec.lock\"|" MODULE.bazel
+            cp "$line/pubspec.lock" pubspec.lock
+          fi
+          grep -n 'flutter_version\|lock = ' MODULE.bazel
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_flutter/e2e/ios_pods
+          repository-cache: true
+      - name: Tools on this runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          {
+            sw_vers
+            xcodebuild -version
+            ruby --version
+            bazel --version
+            echo "cpus: $(sysctl -n hw.ncpu || true)"
+          } 2>&1 | tee "$RUNNER_TEMP/out/tools.txt"
+          # What the stages share. A function body in parentheses runs in a subshell without `-e`:
+          # a report never stops a stage.
+          cat > "$RUNNER_TEMP/report.sh" <<'EOF'
+          out="$RUNNER_TEMP/out"
+
+          # stage <id> <ok|FAILED|skipped> <words>: one line of the stage table.
+          stage() { echo "$*" | tee -a "$out/stages.txt"; }
+
+          # target_results <bep.json> <result.txt>: one line per top-level target, `ok` or `FAILED`,
+          # and behind `<-` the targets whose actions failed under it.
+          target_results() (
+            set +e
+            jq -r 'select(.id.targetCompleted)
+              | ([.children[]? | .actionCompleted.label // empty | sub("^.*//:"; "")] | unique | join(" ")) as $causes
+              | (if .completed.success then "ok    " else "FAILED" end) + " " + (.id.targetCompleted.label | sub("^.*//:"; ""))
+                + (if $causes != "" then " <- " + $causes else "" end)' "$1" | LC_ALL=C sort -u > "$2"
+            cat "$2"
+          )
+
+          # first_errors <name> <bep.json> <build log>: for every action that failed, its kind, its
+          # target and the first error lines of what it printed (errors-<name>.txt), its command
+          # line (errors-<name>.commands.txt), and the error messages of the whole log by how often
+          # they occur (errors-<name>.kinds.txt).
+          first_errors() (
+            set +e
+            name=$1 bep=$2 log=$3
+            pattern='error[: ]|Undefined symbols|duplicate symbol|^ld: |not found|No such file'
+            : > "$out/errors-$name.txt"
+            jq -r 'select(.id.actionCompleted and .action.success != true)
+              | [.action.type, .action.label, ((.action.stderr.uri // "-") | sub("^file://"; "")), ((.action.stdout.uri // "-") | sub("^file://"; ""))]
+              | @tsv' "$bep" |
+              while IFS=$'\t' read -r type label err std; do
+                {
+                  echo "== $type $label"
+                  text=$(for file in "$err" "$std"; do [ -f "$file" ] && cat "$file"; done)
+                  if [ -z "$text" ]; then
+                    # Bazel kept no file: what it printed under this action's ERROR line in the log.
+                    text=$(awk -v label="$label" 'index($0, "ERROR: ") == 1 { n = index($0, label) ? 60 : 0 }
+                      index($0, "INFO: ") == 1 { n = 0 }
+                      n > 0 && !/^\[[0-9,]+ \/ [0-9,]+\]/ { print; n-- }' "$log")
+                  fi
+                  if echo "$text" | grep -a -q -E "$pattern"; then
+                    echo "$text" | grep -a -m 10 -B 2 -A 6 -E "$pattern" | cut -c1-500 | head -100
+                  else
+                    echo "$text" | head -40 | cut -c1-500
+                  fi
+                  echo
+                } >> "$out/errors-$name.txt"
+              done
+            jq -r 'select(.id.actionCompleted and .action.success != true)
+              | "== \(.action.type) \(.action.label)\n\((.action.commandLine // []) | join(" "))\n"' "$bep" > "$out/errors-$name.commands.txt"
+            grep -a -o -E '(fatal error|error): .*' "$log" | cut -c1-300 | LC_ALL=C sort | uniq -c | LC_ALL=C sort -rn | head -60 > "$out/errors-$name.kinds.txt"
+            # An analysis error has no action: the lines Bazel printed for it.
+            grep -a -E '^ERROR: |Error in fail: ' "$log" | cut -c1-600 | head -40 > "$out/errors-$name.analysis.txt"
+            echo "$name: $(grep -c '^== ' "$out/errors-$name.txt") actions failed"
+            head -200 "$out/errors-$name.txt"
+            head -20 "$out/errors-$name.analysis.txt"
+          )
+
+          # build_app <target>: builds //:<target> with every error kept and leaves errors-<target>.*;
+          # when it built, its .ipa is kept for the launch and the bundle listing. Prints the verdict
+          # for the stage table and fails when it did not build.
+          build_app() (
+            set +e
+            target=$1
+            # shellcheck disable=SC2086
+            /usr/bin/time -p bazel build $SIM $REPORT --build_event_json_file="$out/$target.bep.json" "//:$target" > "$out/$target-build.log" 2>&1
+            status=$?
+            tail -25 "$out/$target-build.log"
+            first_errors "$target" "$out/$target.bep.json" "$out/$target-build.log" > "$out/$target-first-errors.log"
+            head -120 "$out/$target-first-errors.log"
+            if [ "$status" = 0 ] && [ -f "bazel-bin/$target.ipa" ]; then
+              mkdir -p "$RUNNER_TEMP/ipa" && cp "bazel-bin/$target.ipa" "$RUNNER_TEMP/ipa/$target.ipa"
+              echo "//:$target built" > "$out/$target.verdict"
+              exit 0
+            fi
+            echo "//:$target FAILED, bazel exit $status, $(grep -c '^== ' "$out/errors-$target.txt") actions failed ($(grep -c '^== ObjcLink' "$out/errors-$target.txt") of them links, $(grep -c '^== SwiftCompile' "$out/errors-$target.txt") Swift compiles)" > "$out/$target.verdict"
+            exit 1
+          )
+          EOF
+
+      # ---------------------------------------------------------------- A: stock
+      - name: A stock build for the simulator
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          cp -R . "$RUNNER_TEMP/stock"
+          cd "$RUNNER_TEMP/stock"
+          rm -rf bazel-* MODULE.bazel* BUILD.bazel linux_analysis line_* e2e.yaml
+          if ! { flutter precache --ios && flutter pub get; }; then
+            stage "A FAILED flutter precache or pub get"
+            exit 1
+          fi
+          set +e
+          /usr/bin/time -p flutter build ios --simulator --debug 2>&1 | tee "$out/stock-build.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "CocoaPods the stock build ran: $(pod --version 2>&1 | tail -1) ($(command -v pod || true))"
+            # The committed lock is the pin container's (CocoaPods 1.16.2, json 3.2.0); the runner's
+            # own CocoaPods writes its version and, with another json gem, other plugin checksums.
+            echo "Podfile.lock after the stock build against the committed one: $(diff "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_pods/ios/Podfile.lock" ios/Podfile.lock | grep -c '^[<>]' || true) lines differ"
+            echo "pubspec.lock after the stock build against the one this job builds with: $(diff "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_pods/pubspec.lock" pubspec.lock | grep -c '^[<>]' || true) lines differ"
+          } | tee -a "$out/tools.txt"
+          diff "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_pods/ios/Podfile.lock" ios/Podfile.lock > "$out/podfile-lock.diff" || true
+          # Xcode's own record of the build: every command line it ran, to set beside Bazel's when
+          # a pod does not compile or link, and for the flag comparison that runs on Linux.
+          (
+            set +e
+            n=0
+            find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/Logs/Build/*.xcactivitylog' 2>/dev/null | while read -r log; do
+              n=$((n + 1))
+              cp "$log" "$out/stock-xcodebuild-$n.xcactivitylog.gz"
+            done
+          )
+          if [ "$status" = 0 ]; then stage "A ok stock build"; else stage "A FAILED stock build, exit $status"; fi
+          exit "$status"
+
+      # ---------------------------------------------------------------- B: every pod compiles
+      - name: B every pod library of the model, for the simulator
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # The 27 pods (26 aliases and the engine) and the two aggregate targets of the Podfile.
+          pods=$(bazel query 'kind("alias|objc_library|apple_dynamic_xcframework_import", @apple_model//:all) except filter("\.(framework|xcframework|modules)$", @apple_model//:all)' 2> "$out/pods-query.log" || true)
+          if [ -z "$pods" ]; then
+            tail -30 "$out/pods-query.log"
+            stage "B FAILED the query for the pods of @apple_model found none"
+            exit 1
+          fi
+          # The deployment target the app's pods get inside the app; a library built by itself
+          # would take the SDK's version.
+          min_os=$(jq -r '.aggregate_targets["Pods-Runner"].platform.deployment_target' apple_model.json)
+          set +e
+          # shellcheck disable=SC2086
+          /usr/bin/time -p bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os="$min_os" $REPORT \
+            --build_event_json_file="$out/pods.bep.json" $pods 2>&1 | tee "$out/pods-build.log" | tail -40
+          status=${PIPESTATUS[0]}
+          set -e
+          target_results "$out/pods.bep.json" "$out/pods-result.txt"
+          first_errors pods "$out/pods.bep.json" "$out/pods-build.log"
+          failed=$(grep -c '^FAILED' "$out/pods-result.txt" || true)
+          total=$(grep -c . "$out/pods-result.txt" || true)
+          if [ "$status" = 0 ] && [ "$failed" = 0 ] && [ "$total" != 0 ]; then
+            stage "B ok $total targets"
+          else
+            stage "B FAILED $failed of $total targets, bazel exit $status"
+            exit 1
+          fi
+
+      # ---------------------------------------------------------------- C: the app links
+      - name: C1 the app, with the registrant the rules generate
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          if build_app app; then
+            stage "C1 ok $(cat "$out/app.verdict")"
+          else
+            stage "C1 FAILED $(cat "$out/app.verdict")"
+            exit 1
+          fi
+      - name: C2 the app, with the registrant flutter pub get wrote
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          if build_app app_stock_registrant; then
+            stage "C2 ok $(cat "$out/app_stock_registrant.verdict")"
+          else
+            stage "C2 FAILED $(cat "$out/app_stock_registrant.verdict")"
+            exit 1
+          fi
+
+      # ---------------------------------------------------------------- D: launch
+      - name: D launch the stock app and the Bazel apps on a simulator
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone"))][0].udid')
+          if ! xcrun simctl bootstatus "$udid" -b > "$out/simulator-boot.log" 2>&1; then
+            tail -5 "$out/simulator-boot.log"
+            stage "D FAILED the simulator '$udid' did not boot"
+            exit 1
+          fi
+          tail -2 "$out/simulator-boot.log"
+          # launch <name> <.app directory>: the plugin lines the app prints, in plugins-<name>.txt.
+          # On iOS Dart's `print` goes to the system log and not to the app's stdout, so the lines
+          # are read where the Flutter tool reads them, from `log stream`; the console keeps what
+          # the process itself writes (a crash, dyld).
+          launch() (
+            set +e
+            name=$1 app=$2
+            console="$out/launch-$name.log" stream="$out/launch-$name.oslog.txt"
+            predicate="processImagePath CONTAINS \"/$(basename "$app")/\""
+            if [ ! -d "$app" ]; then
+              echo "$name: no app at $app"
+              exit 1
+            fi
+            xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1
+            xcrun simctl uninstall "$udid" "$BUNDLE_ID" > /dev/null 2>&1
+            touch "$RUNNER_TEMP/launch-$name.start"
+            if ! xcrun simctl install "$udid" "$app" > "$console" 2>&1; then
+              echo "$name: simctl install failed"
+              cat "$console"
+              exit 1
+            fi
+            xcrun simctl spawn "$udid" log stream --level debug --style compact --predicate "$predicate" > "$stream" 2>&1 &
+            stream_pid=$!
+            sleep 3
+            xcrun simctl launch --console-pty "$udid" "$BUNDLE_ID" >> "$console" 2>&1 &
+            console_pid=$!
+            for n in $(seq 1 90); do
+              sleep 2
+              grep -a -q 'rdf-pods done' "$console" "$stream" && break
+              # Stop waiting once the app is gone: its console has closed and launchd lists it no more.
+              if [ "$n" -gt 15 ] && ! kill -0 "$console_pid" 2> /dev/null &&
+                ! xcrun simctl spawn "$udid" launchctl list 2> /dev/null | grep -q "$BUNDLE_ID"; then
+                echo "$name: the app exited after about $((n * 2)) s"
+                break
+              fi
+            done
+            sleep 2
+            xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1
+            # No `wait`: a process that ignored the signal would hold the stage until the job's timeout.
+            kill "$stream_pid" "$console_pid" 2> /dev/null
+            sleep 1
+            kill -9 "$stream_pid" "$console_pid" 2> /dev/null
+            # The log store has the same lines, should the stream have missed the end; reading it
+            # takes about a minute, so only then.
+            : > "$out/launch-$name.logshow.txt"
+            if ! grep -a -q 'rdf-pods done' "$console" "$stream"; then
+              xcrun simctl spawn "$udid" log show --last 6m --style compact --predicate "$predicate" > "$out/launch-$name.logshow.txt" 2>&1
+            fi
+            cat "$console" "$stream" "$out/launch-$name.logshow.txt" | LC_ALL=C tr -d '\r' | LC_ALL=C grep -a -o 'rdf-pods .*' | awk '!seen[$0]++' > "$out/plugins-$name.txt"
+            echo "== $name: $(grep -c . "$out/plugins-$name.txt") plugin lines"
+            cat "$out/plugins-$name.txt"
+            # A crash leaves a report on the host a few seconds later.
+            sleep 5
+            find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$RUNNER_TEMP/launch-$name.start" 2> /dev/null | head -3 | while read -r report; do
+              echo "$name: crash report $report"
+              head -c 30000 "$report" > "$out/crash-$name-$(basename "$report").txt"
+            done
+            if ! grep -q '^rdf-pods done' "$out/plugins-$name.txt"; then
+              echo "$name: no 'rdf-pods done'. The end of its console:"
+              tail -15 "$console" | cut -c1-400
+              exit 1
+            fi
+          )
+          status=0
+          verdict=""
+          if launch stock "$RUNNER_TEMP/stock/build/ios/iphonesimulator/Runner.app"; then
+            verdict="stock printed $(grep -c . "$out/plugins-stock.txt") lines"
+          else
+            verdict="stock FAILED"
+            status=1
+          fi
+          for shape in app app_stock_registrant; do
+            if [ -f "$RUNNER_TEMP/ipa/$shape.ipa" ]; then
+              rm -rf "${RUNNER_TEMP:?}/$shape" && unzip -q "$RUNNER_TEMP/ipa/$shape.ipa" -d "$RUNNER_TEMP/$shape"
+              bundle=$(find "$RUNNER_TEMP/$shape/Payload" -maxdepth 1 -name '*.app' | head -1)
+              if ! launch "$shape" "$bundle"; then
+                verdict="$verdict; $shape FAILED to print every line"
+                status=1
+              elif diff "$out/plugins-stock.txt" "$out/plugins-$shape.txt" > "$out/plugins-$shape.diff"; then
+                verdict="$verdict; $shape: all $(grep -c . "$out/plugins-$shape.txt" || true) lines equal stock's"
+              else
+                cat "$out/plugins-$shape.diff"
+                verdict="$verdict; $shape DIFFERS from stock"
+                status=1
+              fi
+            else
+              verdict="$verdict; $shape was not built"
+              status=1
+            fi
+          done
+          xcrun simctl shutdown "$udid" || true
+          if [ "$status" = 0 ]; then stage "D ok $verdict"; else stage "D FAILED $verdict"; fi
+          exit "$status"
+
+      # ---------------------------------------------------------------- E: bundles against stock
+      - name: E the bundles against the stock bundle
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          listing() { # listing <.app directory>: a line per file, `path<TAB>contents`; a Mach-O file by what it links
+            (cd "$1" && find . -type f | LC_ALL=C sort | while read -r f; do
+              if file -b "$f" | grep -q 'Mach-O'; then
+                printf '%s\tmacho %s\n' "$f" "$(otool -L "$f" | tail -n +2 | awk '{print $1}' | LC_ALL=C sort | tr '\n' ' ')"
+              else
+                printf '%s\t%s\n' "$f" "$(shasum -a 256 "$f" | cut -d' ' -f1)"
+              fi
+            done)
+          }
+          stock_app="$RUNNER_TEMP/stock/build/ios/iphonesimulator/Runner.app"
+          if [ ! -d "$stock_app" ]; then
+            stage "E skipped: no stock bundle"
+            exit 1
+          fi
+          listing "$stock_app" > "$out/bundle-stock.txt"
+          verdict=""
+          for shape in app app_stock_registrant; do
+            bundle=$(find "$RUNNER_TEMP/$shape/Payload" -maxdepth 1 -name '*.app' 2> /dev/null | head -1 || true)
+            if [ -z "$bundle" ]; then
+              verdict="$verdict $shape: not built;"
+              continue
+            fi
+            listing "$bundle" > "$out/bundle-$shape.txt"
+            {
+              echo "== $shape against stock: files only in stock (<) or only in the Bazel bundle (>)"
+              diff <(cut -f1 "$out/bundle-stock.txt") <(cut -f1 "$out/bundle-$shape.txt") | grep '^[<>]' > "$out/bundle-$shape.names.diff" || true
+              cat "$out/bundle-$shape.names.diff"
+              echo "== $shape: files in both with other contents"
+              awk -F'\t' 'NR == FNR { stock[$1] = $2; next } ($1 in stock) && stock[$1] != $2 { print $1 }' \
+                "$out/bundle-stock.txt" "$out/bundle-$shape.txt" > "$out/bundle-$shape.contents.diff" || true
+              cat "$out/bundle-$shape.contents.diff"
+              echo "== $shape: what each Mach-O links (stock first, then the Bazel bundle)"
+              grep "$(printf '\tmacho ')" "$out/bundle-stock.txt" || true
+              echo "--"
+              grep "$(printf '\tmacho ')" "$out/bundle-$shape.txt" || true
+              echo "== $shape: privacy manifests (stock first, then the Bazel bundle)"
+              grep 'PrivacyInfo.xcprivacy' "$out/bundle-stock.txt" | cut -f1 || true
+              echo "--"
+              grep 'PrivacyInfo.xcprivacy' "$out/bundle-$shape.txt" | cut -f1 || true
+              echo "== $shape: Info.plist files in both, keys and values that differ (< stock, > the Bazel bundle)"
+              grep 'Info\.plist' "$out/bundle-$shape.contents.diff" | while read -r plist; do
+                echo "-- $plist"
+                diff <(plutil -p "$stock_app/$plist" 2>&1 | LC_ALL=C sort) <(plutil -p "$bundle/$plist" 2>&1 | LC_ALL=C sort) | grep '^[<>]' | cut -c1-200 || true
+              done || true
+            } > "$out/bundle-$shape.report.txt"
+            head -80 "$out/bundle-$shape.report.txt" | cut -c1-300
+            verdict="$verdict $shape: $(grep -c '^<' "$out/bundle-$shape.names.diff" || true) files only in stock, $(grep -c '^>' "$out/bundle-$shape.names.diff" || true) only in Bazel's, $(grep -c . "$out/bundle-$shape.contents.diff" || true) with other contents, Mach-O files $(grep -c "$(printf '\tmacho ')" "$out/bundle-stock.txt" || true) against $(grep -c "$(printf '\tmacho ')" "$out/bundle-$shape.txt" || true), privacy manifests $(grep -c 'PrivacyInfo.xcprivacy' "$out/bundle-stock.txt" || true) against $(grep -c 'PrivacyInfo.xcprivacy' "$out/bundle-$shape.txt" || true);"
+          done
+          stage "E compared:$verdict"
+
+      - name: Summary
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/out"
+          show() { # show <title> <file> <lines>: a file of the report, or that it is missing
+            echo "### $1"
+            echo '```'
+            if [ -f "$out/$2" ]; then head -"$3" "$out/$2" | cut -c1-400; else echo "(no $2)"; fi
+            echo '```'
+          }
+          {
+            echo "## ios_pods on Flutter $FLUTTER_VERSION"
+            show "Stages" stages.txt 40
+            show "Tools" tools.txt 20
+            show "Pods" pods-result.txt 40
+            show "First errors, pods" errors-pods.txt 120
+            show "First errors, app" errors-app.txt 120
+            show "Analysis errors, app" errors-app.analysis.txt 40
+            show "First errors, app_stock_registrant" errors-app_stock_registrant.txt 80
+            show "Plugin lines, stock" plugins-stock.txt 20
+            show "Plugin lines, app" plugins-app.txt 20
+            show "Bundle, app against stock" bundle-app.report.txt 120
+          } >> "$GITHUB_STEP_SUMMARY" || true
+          ls -la "$out" || true
+          # The job is red when a stage is: every stage ran, and each wrote its line.
+          if grep -q ' FAILED' "$out/stages.txt" 2> /dev/null || ! grep -q '^D ok' "$out/stages.txt" 2> /dev/null; then
+            echo "a stage failed, see stages.txt"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t71-apple-model-${{ matrix.flutter }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
