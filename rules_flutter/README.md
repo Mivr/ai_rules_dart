@@ -571,6 +571,9 @@ macos_application(
 
 Requires Xcode. Run `flutter create --platforms=ios .` first so `ios/Runner/` exists, and add `flutter_ios_engine` to `use_repo`.
 
+An app in CocoaPods mode can instead build its plugins from a model CocoaPods writes once (`bazel run //:apple_pin`): [docs/apple-model.md](docs/apple-model.md) for the pin and the file.
+[docs/ios-pods-from-model.md](docs/ios-pods-from-model.md) for declaring it (`apple_model.pin`) and what the build makes of it.
+
 ```starlark
 load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app")
 

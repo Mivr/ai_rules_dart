@@ -1,16 +1,16 @@
 # iOS: CocoaPods plugins from the pinned model
 
 An iOS app in CocoaPods mode can build its plugins from a description that CocoaPods writes once, the
-*pin file* (`apple_model.json`): the pin tool runs CocoaPods' own installer and writes down what it
-computed (each pod's files, header layout, settings, linkage, resources). Bazel builds from the
-result, one library per pod. No podspec, Podfile or `Podfile.lock` is read by the rules, and nothing
+*model* (`apple_model.json`): the pin step (`bazel run //:apple_pin`) runs CocoaPods' own installer and
+writes down what it computed (each pod's files, header layout, settings, linkage, resources). Bazel
+builds from the result, one library per pod. No podspec, Podfile or `Podfile.lock` is read by the rules, and nothing
 of CocoaPods runs in a build.
 
 This is opt-in. An app that declares no model builds its plugins' Apple code as before, from their
 `flutter.pub` packages.
 
-This page is the build side. How the pin file is written, checked and what it holds is in
-[apple-model.md](apple-model.md).
+This page is the build side. How the model is written (the pin step, a `flutter_apple_pin` target
+beside the app), checked and what it holds is in [apple-model.md](apple-model.md).
 
 ## Declaring the model
 
@@ -25,7 +25,7 @@ use_repo(apple_model, "apple_model")
 
 | Attribute | |
 |---|---|
-| `model` | The pin file, checked in. |
+| `model` | The model, checked in. |
 | `lock` | The app's `pubspec.lock`; the one beside the model unless given. The pin is compared with it (see "Errors"). |
 | `name` | The hub repository's name, `apple_model` unless given. An app with two Podfiles pins twice under two names. |
 | `pin_target` | The name of the pin target in the model's package, `apple_pin` unless given; error messages name it. |
@@ -79,7 +79,7 @@ as dynamic frameworks), for a `build_test` over every pod.
 ## Errors
 
 A model that does not match the app stops the build of the app, not the loading of its package (so
-the pin tool can still run there). A plugin that `pubspec.lock` has at another version than the pin
+the pin step can still run there). A plugin that `pubspec.lock` has at another version than the pin
 was written for, or no longer has:
 
 ```
@@ -97,7 +97,7 @@ url_launcher_ios is not in it. The model is written from the app's pubspec.lock 
 Pin again: `bazel run //:apple_pin`.
 ```
 
-Of the three things the pin tool's `--check` compares (the plugin list, the Podfile's checksum, the
+Of the three things the pin step's `--check` compares (the plugin list, the Podfile's checksum, the
 pods' names and versions), a build sees the first: the plugins' versions where the hub is made, and
 their names where the app's Dart graph is analysed. It does not see the Podfile or `Podfile.lock`:
 an edited Podfile and a pod at another version are `--check`'s to find.
@@ -126,6 +126,12 @@ a tag `rdf-differs=...` marks a flag known to differ from Xcode's without stoppi
   gives every configuration the same pods.
 - Podspec script phases, on-demand resources, a prefix header file, vendored dynamic libraries and
   compiler flags that differ per file are not built; a pod with one of them is refused by name.
+- The `Info.plist` of a pod's framework and of each resource bundle is written from the pod's
+  `version` with CocoaPods' fixed keys; the text the pin records (`generated_info_plist`) is not read
+  yet. For every pod of the e2e apps the two give the same keys and values, and on a Mac the 18
+  framework plists of `e2e/ios_pods` have the keys and values of Xcode's. What the recorded text could
+  add is a podspec's own `info_plist` entries, which CocoaPods merges into the framework's plist; such
+  a pod (`features.info_plist`) builds without them.
 
 ## Linux
 

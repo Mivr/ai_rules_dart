@@ -8,7 +8,8 @@ CocoaPods computed. Bazel builds from that file: no podspec, Podfile or `Podfile
 rules, and nothing of CocoaPods runs in a build.
 
 This page is about writing the model (the pin step) and about the file itself. The targets built from it
-are the `apple_model` extension's.
+are the `apple_model` extension's: [ios-pods-from-model.md](ios-pods-from-model.md) says how an app declares
+the model and what the build makes of it.
 
 ## What you run and what you check in
 
@@ -163,10 +164,10 @@ Conventions every field follows:
 - **Directories** end in `/` (a bundle, an asset catalog, an `.lproj`).
 - **Settings per configuration** are `{"*": <what every configuration shares>, "<Debug|Profile|Release>":
   <what differs>}`, or only `"*"` when they agree.
-- **Booleans** are `true` or `false`. The spike's pin (and every model written before 2026-11-28, such as
-  `e2e/ios_pods`' until it is pinned again) wrote `false` as `null` in maps it built
-  (`build.static_framework`, `build.uses_swift` of a pod without Swift, `features.deprecated`, the
-  `installation_options`). A reader treats an absent or `null` boolean as `false`.
+- **Booleans** are `true` or `false`. A model written before 2026-11-28 by the pin's prototype wrote
+  `false` as `null` in maps it built (`build.static_framework`, `build.uses_swift` of a pod without Swift,
+  `features.deprecated`, the `installation_options`). A reader treats an absent or `null` boolean as
+  `false`.
 
 ### Top level
 
@@ -201,10 +202,10 @@ Conventions every field follows:
 | `header_dir`, `header_mappings_dir` | the podspec's |
 | `module_map` | the pod's own module map, if it ships one |
 | `generated_module_map`, `generated_umbrella_header`, `generated_prefix_header` | the texts CocoaPods generated under `Target Support Files` |
-| `generated_info_plist` | **added in T70.** The `Info.plist` text CocoaPods generated for the pod's framework, with Xcode's variables as CocoaPods wrote them (`${PRODUCT_BUNDLE_IDENTIFIER}`, `${EXECUTABLE_NAME}`, `${CURRENT_PROJECT_VERSION}`, `${PODS_DEVELOPMENT_LANGUAGE}`, `${PRODUCT_NAME}`; `CFBundleShortVersionString` is the pod's version, `CFBundlePackageType` `FMWK`). Present only when CocoaPods built the pod as a framework and wrote one |
+| `generated_info_plist` | The `Info.plist` text CocoaPods generated for the pod's framework, with Xcode's variables as CocoaPods wrote them (`${PRODUCT_BUNDLE_IDENTIFIER}`, `${EXECUTABLE_NAME}`, `${CURRENT_PROJECT_VERSION}`, `${PODS_DEVELOPMENT_LANGUAGE}`, `${PRODUCT_NAME}`; `CFBundleShortVersionString` is the pod's version, `CFBundlePackageType` `FMWK`). Present only when CocoaPods built the pod as a framework and wrote one. Recorded, not read yet: the rules write the same keys and values from `version` (see ios-pods-from-model.md) |
 | `prefix_header_contents`, `prefix_header_file` | the podspec's |
 | `resources` | loose resources |
-| `resource_bundles.<bundle>` | `files` as the bundle's target in the Pods project copies them (CocoaPods has dropped what lies inside an asset catalog or `.lproj` it lists whole), `settings` of that target per configuration, and **`generated_info_plist`** (**added in T70**: the bundle's `Info.plist` as CocoaPods wrote it, `CFBundlePackageType` `BNDL`, `CFBundleVersion` `1`) |
+| `resource_bundles.<bundle>` | `files` as the bundle's target in the Pods project copies them (CocoaPods has dropped what lies inside an asset catalog or `.lproj` it lists whole), `settings` of that target per configuration, and `generated_info_plist` (the bundle's `Info.plist` as CocoaPods wrote it, `CFBundlePackageType` `BNDL`, `CFBundleVersion` `1`; recorded, not read yet) |
 | `privacy_manifests` | every `.xcprivacy` among resources and bundles |
 | `vendored` | `xcframeworks` (`path`, and per slice `identifier`, `platform`, `variant`, `archs`, `path`, `binary`, `package`, `linkage` from CocoaPods' reading of the Mach-O), `static_frameworks`, `dynamic_frameworks`, `static_libraries`, `dynamic_libraries` |
 | `frameworks`, `weak_frameworks`, `libraries` | system frameworks and libraries the podspec names |
