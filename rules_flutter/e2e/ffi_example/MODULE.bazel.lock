@@ -3417,7 +3417,7 @@
     },
     "@@ai_rules_flutter+//flutter:extensions.bzl%flutter": {
       "general": {
-        "bzlTransitiveDigest": "wxK37oKjJl7EZuYTb/g3db2YtBco8Y2KNAmvQBymwKo=",
+        "bzlTransitiveDigest": "633lztRE1Fkeotu1mQYGk6Cp8CB6vBaRxdrdk33kIvc=",
         "usagesDigest": "NKM36NX3TZ3sO0Z3uBF6kVWEh2ASHYutoEKIPlNDaz8=",
         "recordedInputs": [
           "REPO_MAPPING:,sqlite3 sqlite3+",
