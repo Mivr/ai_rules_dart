@@ -35,10 +35,27 @@ flutter_apple_pin(name = "apple_pin")  # bazel run //:apple_pin
 | Option | What it does |
 |---|---|
 | `--check` | Fails when the committed model is stale, and names what changed. Runs no CocoaPods and needs no Docker or Ruby, only `flutter pub get` done. For CI |
-| `--reproduce` | Pins again and fails unless the model and `ios/Podfile.lock` are the committed bytes; the new model is kept in the temporary directory for a look. For CI where Docker or Ruby is there |
+| `--reproduce` | Pins again and fails unless the model and the `Podfile.lock` CocoaPods generated are the committed bytes; it names the sections and pods that differ and the first line that does, and keeps the new file in the temporary directory for a look. For CI where Docker or Ruby is there |
 | `--docker`, `--local` | Where CocoaPods runs (below); without either, the container when Docker answers, else the local Ruby |
 | `--cache-dir=<dir>` | One host directory for CocoaPods' home and downloads, the gems of `--local`, and the archive hashes; `APPLE_PIN_CACHE_DIR` in the environment does the same |
 | `--verbose` | CocoaPods' own output |
+
+Every pin prints, before CocoaPods installs, which gems run it and what its caches held, and after,
+the sha256 of the two files it wrote into its own empty scratch directory; `--reproduce` then names the
+files it compared. A log alone shows a cold run from a warm one, and a comparison of this run's bytes
+from a committed file read back:
+
+```
+apple_pin: CocoaPods 1.16.2 and json 3.2.0 as the pin's Gemfile.lock locks them (<gems>/cocoapods-1.16.2), Ruby 3.4.13, Bundler 2.6.9
+apple_pin: before the install: CocoaPods' download cache <cache>/cocoapods-cache holds 0 pods, its spec repos (<cache>/cocoapods/repos) are none, ios/Pods does not exist, and the pin cache <cache>/pin remembers 0 archive hashes
+apple_pin: 6 pod targets, 112556 bytes; CocoaPods 6.7 s, archives 1.2 s (hashed from CocoaPods' download 1, downloaded 1, the rest remembered), total 8.0 s
+apple_pin: this run wrote <tmp>/apple_pin.<pid>/apple_model.json (sha256 1934a21c…) and <tmp>/apple_pin.<pid>/Podfile.lock, the Podfile.lock CocoaPods generated (sha256 8da28ca5…)
+apple_pin: compared <tmp>/apple_pin.<pid>/apple_model.json, written by this run (sha256 1934a21c…), with the committed apple_model.json (sha256 1934a21c…); and …
+apple_pin: the pin gives apple_model.json byte for byte, and the same ios/Podfile.lock
+```
+
+`ios/Podfile.lock` is the text CocoaPods generated in that run. (`pod install` itself leaves a lock that
+means the same untouched, whatever its bytes; the pin writes the generated text over it.)
 
 Pin again when the Podfile changes, or a plugin with an iOS side is added, removed or moved to another
 version, or a pod's version in `Podfile.lock` changes (`pod update`). `--check` then says, for example:
@@ -70,7 +87,10 @@ The pin runs CocoaPods with the gems of its own `Gemfile.lock` (`tools/apple_pin
   them. CocoaPods keeps its own home and cache (`~/.cocoapods`, `~/Library/Caches/CocoaPods`) unless
   `--cache-dir` is given. It needs the SDK's iOS artifacts (`flutter precache --ios`).
 
-It never runs the `pod` on `PATH`. A pin depends on its gems, not on its host: for a pod that comes from
+It never runs the `pod` on `PATH`, and `pin.rb` refuses to run unless Bundler runs it with a lock of
+the same bytes as its own `Gemfile.lock` and the loaded gems are the locked versions: `ruby pin.rb`
+alone, or an image built from another lock, stops with `pin.rb runs only under Bundler with …`. A pin
+depends on its gems, not on its host: for a pod that comes from
 a path (every Flutter plugin) CocoaPods writes the podspec again as JSON and puts the SHA-1 of that text
 into `Podfile.lock`, and the `json` gem changed how it writes an empty array between 2.7.2 and 3.2.0. With
 the same gems, Linux and macOS write the same model and the same `Podfile.lock`; with the runner's own
@@ -79,7 +99,32 @@ places of the app, the pub cache and the SDK do not matter either.
 
 If neither Docker nor `bundle` is there, the pin says so and stops.
 
+The image's Debian packages (`git`, `curl`, `ca-certificates`, `unzip`, `xz-utils`, `bzip2`, `rsync`,
+`file`, `build-essential`) are what Debian 12's archive serves when the image is built, not pinned one
+by one: the archive keeps only the newest build of each package, so a pinned version would stop the image
+from building at Debian's next point release. They do not decide the model's bytes. `curl` and `git`
+fetch what the model records by its sha256 or commit, whoever fetched it; `build-essential` compiles the
+gems' C parts, whose output their locked source decides; `rsync` and `file` copy and identify files
+CocoaPods already chose. Only an unpacker (`unzip`, or `tar` with `xz` and `bzip2`) could reach the
+model, by unpacking an archive into another tree, and the macOS leg unpacks with macOS's own `unzip` and
+`bsdtar` and writes the same bytes; an image that unpacked differently would fail the e2e app's
+`--reproduce`.
+
 ## Staleness
+
+Two checks see a stale model, and they see different things:
+
+| What changed | `bazel run //:apple_pin -- --check` | a build (the `apple_model` extension, at analysis) |
+|---|---|---|
+| A plugin with an iOS side added | yes | yes: every iOS plugin of the app's Dart graph must be one the model holds |
+| A plugin with an iOS side removed | yes | no |
+| A plugin's version | yes | no |
+| `ios/Podfile` | yes | no |
+| A pod's version in `ios/Podfile.lock` (`pod update`) | yes | no |
+| The `json` gem of whoever ran `pod install` (pods' checksums) | no, by design | no |
+
+A build sees only the app's plugin names and refuses what it cannot build, a plugin the model does not
+hold; versions, the Podfile and the pods are `--check`'s, which CI runs.
 
 `--check` compares the committed model with the app as it is, and only in what does not depend on whose
 gems ran CocoaPods:
@@ -188,9 +233,13 @@ Conventions every field follows:
 
 - Linux needs Docker (or Ruby with Bundler and the iOS artifacts); macOS needs Ruby with Bundler, or
   Docker. Neither needs Xcode. The network is needed for what CocoaPods has not cached.
+- The model does not follow the Flutter line while the plugins stay: `e2e/apple_pin`'s one model serves
+  3.47.7 and 3.50.1, whose `flutter pub get` moves only the packages the SDK pins
+  (`line_3_50/pubspec.lock`).
 - The pin costs what `pod install` costs and a little: for an app of 27 pods, 2.3 to 2.6 s when nothing
   changed. From empty caches CocoaPods' own downloads take nearly all the time.
-- CocoaPods writes what `pod install` writes: `ios/Pods/`, `ios/.symlinks/`, `ios/Podfile.lock`,
+- CocoaPods writes what `pod install` writes: `ios/Pods/`, `ios/.symlinks/`, `ios/Podfile.lock` (the
+  generated text, above),
   `ios/Flutter/Flutter.podspec`, and on the first run its build phases into `Runner.xcodeproj`.
 - Not tried: CocoaPods plugins named in a Podfile (`plugin 'cocoapods-…'`), private spec repositories
   (they need credentials in the container), `use_modular_headers!`, macOS desktop (`macos/Podfile`).

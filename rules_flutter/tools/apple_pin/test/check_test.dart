@@ -152,4 +152,21 @@ void main() {
     expect(schemaOf(<Object?>[]).problem, 'is not a JSON object');
     expect(schemaOf(<String, Object?>{}).problem, 'has no schema number');
   });
+
+  test('firstDifference names the first line that differs', () {
+    expect(firstDifference('a\nb\n', 'a\nb\n'), isEmpty);
+    expect(firstDifference('a\n"x": "1.16.2"\nc\n', 'a\n"x": "1.16.3"\nc\n'), [
+      'first difference at line 2:',
+      '  committed: "x": "1.16.2"',
+      '  the pin:   "x": "1.16.3"',
+    ]);
+    expect(firstDifference('a\n', 'a\nb\n'), [
+      'first difference at line 2:',
+      '  committed: (the text ends before this line)',
+      '  the pin:   b',
+    ]);
+    expect(firstDifference('a\n', 'a'), [
+      'the lines are the same; their line ends or the last newline differ',
+    ]);
+  });
 }

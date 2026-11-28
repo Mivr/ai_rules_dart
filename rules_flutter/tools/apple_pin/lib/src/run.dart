@@ -78,6 +78,8 @@ class PinRun {
     app.ios,
     '--out',
     out,
+    '--lock-out',
+    p.join(p.dirname(out), 'Podfile.lock'),
     '--cache',
     pinCache,
     if (pubCache case final String cache) ...['--pub-cache', cache],
@@ -87,7 +89,7 @@ class PinRun {
   ];
 
   /// Runs the pin in [mode] with [scratch] (a fresh directory the pin may write into) and returns the
-  /// path of the model it wrote.
+  /// path of the model it wrote; the Podfile.lock CocoaPods generated is `Podfile.lock` beside it.
   Future<String> run(Mode mode, Directory scratch) => switch (mode) {
     Mode.docker => _docker(scratch.path),
     Mode.local => _local(scratch.path),

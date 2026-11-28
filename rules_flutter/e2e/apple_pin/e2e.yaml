@@ -12,10 +12,32 @@ commands:
     expect:
       exit_code: 0
       stdout_contains: 'the pin gives apple_model.json byte for byte, and the same ios/Podfile.lock'
+      stderr_contains:
+        - "apple_pin: CocoaPods 1.16.2 and json 3.2.0 as the pin's Gemfile.lock locks them"
+        - 'written by this run (sha256 '
+  # The leg can fail: one byte of the staged copy's model changed, the pin no longer reproduces it, and
+  # says where. The next command puts the byte back.
+  - name: a model one byte off is not reproduced, and the difference is named
+    replace_in_files:
+      - path: apple_model.json
+        from: '"cocoapods": "1.16.2"'
+        to: '"cocoapods": "1.16.3"'
+    run: bazel run //:apple_pin -- --reproduce
+    expect:
+      non_zero: true
+      output_contains:
+        - 'the pin does not give the committed apple_model.json'
+        - 'tools differs'
+        - 'committed:     "cocoapods": "1.16.3"'
+        - 'the pin:       "cocoapods": "1.16.2"'
+      output_not_contains: 'byte for byte'
   # What a `pod install` with the json gem 2.7.2 (a default gem of Ruby 3.3) writes for the same app:
   # the SHA-1 of each path pod's podspec JSON, nothing else. The model need not be pinned again.
   - name: another json gem moves only checksums, and the model stays current
     replace_in_files:
+      - path: apple_model.json
+        from: '"cocoapods": "1.16.3"'
+        to: '"cocoapods": "1.16.2"'
       - path: ios/Podfile.lock
         from: 'google_maps_flutter_ios: 17552876e72723da1d41accc22f03b5f7afbde69'
         to: 'google_maps_flutter_ios: 5f2ee3f5cc4fc2398574367f893e3f97bbbcea39'

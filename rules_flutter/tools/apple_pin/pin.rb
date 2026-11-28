@@ -2,7 +2,8 @@
 
 # The Apple pin step: what stock `pod install` computed for an app's `ios/Podfile`, as one JSON file.
 #
-#   ruby pin.rb --ios <app>/ios --out <model.json> --cache <dir> --pub-cache <dir> --flutter-root <dir>
+#   ruby pin.rb --ios <app>/ios --out <model.json> --lock-out <Podfile.lock> --cache <dir> \
+#     --pub-cache <dir> --flutter-root <dir>
 #
 # `bazel run //:apple_pin` runs it (tools/apple_pin/lib), in the pinned container or under Bundler with
 # this directory's Gemfile.lock; it is not meant to be run by hand. It calls CocoaPods' own installer on
@@ -19,6 +20,8 @@
 # (`pods:`, `app:`, `pub:`, `flutter:`), and inside setting values as `${RDF_ROOT:<root>}`.
 #
 # Options:
+#   --lock-out     where the text of the Podfile.lock CocoaPods generated goes (CocoaPods leaves an
+#                  ios/Podfile.lock that means the same untouched, whatever its bytes)
 #   --cache        archives hashed once per URL, git tags resolved once (the pin cache)
 #   --pub-cache    the pub cache `flutter pub get` used (named root `pub:`)
 #   --flutter-root the Flutter SDK of `ios/Flutter/Generated.xcconfig` (named root `flutter:`)
@@ -30,12 +33,23 @@ options = {}
 OptionParser.new do |parser|
   parser.on('--ios DIR')
   parser.on('--out FILE')
+  parser.on('--lock-out FILE')
   parser.on('--cache DIR')
   parser.on('--pub-cache DIR')
   parser.on('--flutter-root DIR')
   parser.on('--verbose')
 end.parse!(into: options)
-%i[ios out cache].each { |key| abort("apple_pin: pin.rb needs --#{key}") unless options[key] }
+%i[ios out lock-out cache].each { |key| abort("apple_pin: pin.rb needs --#{key}") unless options[key] }
+
+# The gems are the pin's Gemfile.lock, and no other: another CocoaPods or `json` writes another model
+# (docs/apple-model.md, "Who writes it"). The container and `bundle exec` both run under Bundler with a
+# lock of these bytes; a `ruby` or `pod` from PATH does not.
+PIN_LOCK = File.join(__dir__, 'Gemfile.lock')
+unless defined?(Bundler) && Bundler.respond_to?(:default_lockfile) && Bundler.default_lockfile.file? &&
+       Bundler.default_lockfile.binread == File.binread(PIN_LOCK)
+  abort("apple_pin: pin.rb runs only under Bundler with #{PIN_LOCK} (the pin's container, or " \
+        "`bundle exec` with BUNDLE_GEMFILE beside it); here the gems are #{defined?(Bundler) ? "Bundler's #{Bundler.default_lockfile}" : "Ruby's own, without Bundler"}")
+end
 
 require 'cocoapods'
 require 'digest'
@@ -44,6 +58,15 @@ require 'json'
 require 'open3'
 require 'shellwords'
 require 'yaml'
+
+locked_gems = Bundler::LockfileParser.new(File.read(PIN_LOCK)).specs.to_h { |s| [s.name, s.version.to_s] }
+wrong_gems = Gem.loaded_specs.filter_map do |name, spec|
+  "#{name} #{spec.version} (the lock has #{locked_gems[name]})" if locked_gems.key?(name) && locked_gems[name] != spec.version.to_s
+end
+%w[cocoapods json].each { |name| wrong_gems << "#{name} is not loaded" unless Gem.loaded_specs.key?(name) }
+abort("apple_pin: the loaded gems are not those of #{PIN_LOCK}: #{wrong_gems.join(', ')}") unless wrong_gems.empty?
+warn "apple_pin: CocoaPods #{Pod::VERSION} and json #{JSON::VERSION} as the pin's Gemfile.lock locks them " \
+     "(#{Gem.loaded_specs['cocoapods'].full_gem_path}), Ruby #{RUBY_VERSION}, Bundler #{Bundler::VERSION}"
 
 # The model's schema: a reader refuses a number it does not know. Fields added within a number are
 # optional for every reader (docs/apple-model.md, "Schema").
@@ -54,6 +77,7 @@ FETCH_THREADS = 8
 
 ios_dir = Pathname(options[:ios]).realpath
 out_path = File.expand_path(options[:out])
+lock_out_path = File.expand_path(options[:'lock-out'])
 app_dir = ios_dir.parent
 pin_cache = Pathname(options[:cache])
 FileUtils.mkdir_p(pin_cache)
@@ -235,15 +259,25 @@ Dir.chdir(ios_dir)
 config = Pod::Config.instance
 Pod::UI.title_level = 0
 config.silent = !options[:verbose]
+# What there was before the install, so that a log shows a cold run as cold.
+cached_pods = Dir.glob((config.cache_root + 'Pods/{Release,External}/*/*').to_s).size
+repos = config.repos_dir.exist? ? config.repos_dir.children.map { |dir| dir.basename.to_s }.sort : []
+warn "apple_pin: before the install: CocoaPods' download cache #{config.cache_root} holds #{cached_pods} pods, " \
+     "its spec repos (#{config.repos_dir}) are #{repos.empty? ? 'none' : repos.join(', ')}, " \
+     "ios/Pods #{(ios_dir + 'Pods').exist? ? 'exists' : 'does not exist'}, " \
+     "and the pin cache #{pin_cache} remembers #{pin_cache.glob('*.json').size} archive hashes"
 started = Time.now
 installer = Pod::Installer.new(config.sandbox, config.podfile, config.lockfile)
 installer.repo_update = false
 installer.update = false
 installer.install!
 install_seconds = Time.now - started
+# What CocoaPods generated, whatever ios/Podfile.lock holds: it does not rewrite a lock that means the same.
+lock_text = installer.lockfile.to_yaml
+File.write(lock_out_path, lock_text)
 
 sandbox = config.sandbox
-lockfile = Pod::Lockfile.from_file(ios_dir + 'Podfile.lock')
+lockfile = installer.lockfile
 project = installer.pods_project
 project_targets = project ? project.targets.to_h { |t| [t.name, t] } : {}
 
@@ -461,7 +495,7 @@ model = {
   'tools' => { 'cocoapods' => Pod::VERSION },
   'podfile' => {
     'checksum' => lockfile.internal_data['PODFILE CHECKSUM'],
-    'lock_sha256' => Digest::SHA256.file(ios_dir + 'Podfile.lock').hexdigest,
+    'lock_sha256' => Digest::SHA256.hexdigest(lock_text),
     'installation_options' => sorted(config.podfile.installation_options.to_h),
     'spec_repos' => sorted(lockfile.internal_data['SPEC REPOS'] || {}),
   },
@@ -482,3 +516,5 @@ File.write(out_path, text)
 warn format('apple_pin: %d pod targets, %d bytes; CocoaPods %.1f s, archives %.1f s (hashed from CocoaPods\' download %d, ' \
             'downloaded %d, the rest remembered), total %.1f s',
             pods.size, text.bytesize, install_seconds, fetch_seconds, HASHED[:cocoapods], HASHED[:fetched], Time.now - started)
+warn "apple_pin: this run wrote #{out_path} (sha256 #{Digest::SHA256.hexdigest(text)}) and #{lock_out_path}, " \
+     "the Podfile.lock CocoaPods generated (sha256 #{Digest::SHA256.hexdigest(lock_text)})"

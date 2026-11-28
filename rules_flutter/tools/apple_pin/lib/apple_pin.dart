@@ -8,12 +8,14 @@
 /// the bytes are the committed ones.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:apple_pin/src/app.dart';
 import 'package:apple_pin/src/check.dart';
 import 'package:apple_pin/src/run.dart';
 import 'package:args/args.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 final ArgParser _parser = ArgParser()
@@ -202,20 +204,49 @@ Future<int> _pin(
   scratch.createSync(recursive: true);
   try {
     final newModel = File(await run.run(mode, scratch));
-    final List<int>? lockAfter = lock.existsSync()
-        ? lock.readAsBytesSync()
-        : null;
-    final bool lockChanged = !_same(lockBefore, lockAfter);
+    final newLock = File(p.join(p.dirname(newModel.path), 'Podfile.lock'));
+    // The scratch directory was empty: both files are what this run wrote.
+    if (!newModel.existsSync() || !newLock.existsSync()) {
+      throw PinException(
+        'the pin wrote no model or no Podfile.lock into ${scratch.path}',
+      );
+    }
+    final List<int> model = newModel.readAsBytesSync();
+    final List<int> generatedLock = newLock.readAsBytesSync();
     final committed = File(out);
-    final bool same =
-        committed.existsSync() &&
-        _same(committed.readAsBytesSync(), newModel.readAsBytesSync());
+    final List<int>? committedModel = committed.existsSync()
+        ? committed.readAsBytesSync()
+        : null;
+    final bool same = _same(committedModel, model);
+    final bool lockSame = _same(lockBefore, generatedLock);
 
     if (options.flag('reproduce')) {
-      if (lockChanged) {
-        stderr.writeln(
-          'apple_pin: CocoaPods wrote another ios/Podfile.lock than the committed one',
+      stderr.writeln(
+        'apple_pin: compared ${newModel.path}, written by this run (sha256 ${_sha(model)}), with '
+        'the committed $name (sha256 ${_sha(committedModel)}); and ${newLock.path}, the Podfile.lock '
+        "this run's CocoaPods generated (sha256 ${_sha(generatedLock)}), with the committed "
+        'ios/Podfile.lock (sha256 ${_sha(lockBefore)})',
+      );
+      if (!lockSame) {
+        final String kept = p.join(
+          tempRoot(env),
+          'apple_pin.$pid.Podfile.lock',
         );
+        newLock.copySync(kept);
+        stderr.writeln(
+          'apple_pin: CocoaPods generates another ios/Podfile.lock than the committed one; it gives '
+          '$kept',
+        );
+        if (lockBefore != null) {
+          for (final String line in firstDifference(
+            utf8.decode(lockBefore, allowMalformed: true),
+            utf8.decode(generatedLock, allowMalformed: true),
+          )) {
+            stderr.writeln('  $line');
+          }
+        }
+        // `pod install` may have rewritten it; the committed one stays.
+        if (lockBefore != null) lock.writeAsBytesSync(lockBefore);
       }
       if (!same) {
         final String kept = p.join(tempRoot(env), 'apple_pin.$pid.$name');
@@ -229,15 +260,31 @@ Future<int> _pin(
         )) {
           stderr.writeln('  $line');
         }
+        if (committedModel != null) {
+          for (final String line in firstDifference(
+            utf8.decode(committedModel, allowMalformed: true),
+            utf8.decode(model, allowMalformed: true),
+          )) {
+            stderr.writeln('  $line');
+          }
+        }
         return 1;
       }
-      if (lockChanged) return 1;
+      if (!lockSame) return 1;
       stdout.writeln(
         'apple_pin: the pin gives $name byte for byte, and the same ios/Podfile.lock',
       );
       return 0;
     }
     if (!same) newModel.copySync(out);
+    // CocoaPods leaves a Podfile.lock that means the same as its own untouched; the pin writes its text.
+    final bool lockChanged = !lockSame;
+    if (!_same(
+      lock.existsSync() ? lock.readAsBytesSync() : null,
+      generatedLock,
+    )) {
+      lock.writeAsBytesSync(generatedLock);
+    }
     stdout.writeln(
       same
           ? 'apple_pin: unchanged: $out'
@@ -245,7 +292,7 @@ Future<int> _pin(
     );
     if (lockChanged) {
       stdout.writeln(
-        'apple_pin: CocoaPods wrote ${app.podfileLock}; check it in',
+        'apple_pin: wrote ${app.podfileLock}, the one CocoaPods generated; check it in',
       );
     }
     return 0;
@@ -253,6 +300,9 @@ Future<int> _pin(
     scratch.deleteSync(recursive: true);
   }
 }
+
+String _sha(List<int>? bytes) =>
+    bytes == null ? 'none: there is no file' : sha256.convert(bytes).toString();
 
 bool _same(List<int>? a, List<int>? b) {
   if (a == null || b == null) return a == b;

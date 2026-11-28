@@ -169,3 +169,31 @@ Object? tryJson(String text) {
     return null;
   }
 }
+
+/// Where the text [now] first departs from [was], as lines to print: the line number and both lines,
+/// each cut to 160 characters. Empty when the two are equal.
+List<String> firstDifference(String was, String now) {
+  if (was == now) return const [];
+  final List<String> a = const LineSplitter().convert(was);
+  final List<String> b = const LineSplitter().convert(now);
+  var line = 0;
+  while (line < a.length && line < b.length && a[line] == b[line]) {
+    line++;
+  }
+  if (line == a.length && line == b.length) {
+    return [
+      'the lines are the same; their line ends or the last newline differ',
+    ];
+  }
+  String shown(List<String> lines) => line < lines.length
+      ? _cut(lines[line])
+      : '(the text ends before this line)';
+  return [
+    'first difference at line ${line + 1}:',
+    '  committed: ${shown(a)}',
+    '  the pin:   ${shown(b)}',
+  ];
+}
+
+String _cut(String line) =>
+    line.length > 160 ? '${line.substring(0, 160)}...' : line;
