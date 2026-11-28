@@ -55,6 +55,9 @@ extend-exclude = [
   "**/tls_fixture.dart",
   # Written by Gradle: ids made of hex (`cp_581bd78ba8e6`) land on real words.
   "**/android_model.json",
+  # Written by CocoaPods: commits, checksums and a podspec's embedded base64
+  # land on real words.
+  "**/apple_model.json",
   # Generated Android Maven lock files must stay byte-for-byte as written by pin.
   "**/rules_android_maven_install.json",
   "**/android_ide_common_30_1_3_install.json",
