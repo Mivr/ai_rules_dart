@@ -129,7 +129,9 @@ class PinRun {
 
     const out = '/apple_pin_out';
     // A host directory Docker had to create would belong to root.
-    if (cacheDir case final String dir) Directory(dir).createSync(recursive: true);
+    if (cacheDir case final String dir) {
+      Directory(dir).createSync(recursive: true);
+    }
     final mounts = <String>[
       '${cacheDir ?? cacheVolume}:$_cacheInContainer',
       '$scratch:$out',

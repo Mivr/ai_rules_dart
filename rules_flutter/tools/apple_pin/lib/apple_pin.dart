@@ -55,7 +55,8 @@ final ArgParser _parser = ArgParser()
   ..addOption(
     'cache-dir',
     help:
-        "The pin's cache (CocoaPods' home and downloads, the gems, archive hashes). Without it the "
+        "The pin's cache (CocoaPods' home and downloads, the gems, archive hashes); also "
+        'APPLE_PIN_CACHE_DIR. Without it the '
         "container keeps them in the Docker volume $cacheVolume, and --local uses CocoaPods' and "
         "Bundler's own places.",
   )
@@ -177,7 +178,13 @@ Future<int> _pin(
   final List<int>? lockBefore = lock.existsSync()
       ? lock.readAsBytesSync()
       : null;
-  final String? cacheDir = options.option('cache-dir');
+  final String? cacheDir = switch (options.option('cache-dir')) {
+    final String flag => flag,
+    _ => switch (env['APPLE_PIN_CACHE_DIR']) {
+      final String dir when dir.isNotEmpty => dir,
+      _ => null,
+    },
+  };
   final run = PinRun(
     app: app,
     toolDir: toolDir,
