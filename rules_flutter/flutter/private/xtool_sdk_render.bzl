@@ -222,10 +222,13 @@ def _llvm_binutils_scripts(llvm_rel):
     return scripts
 
 def _clang_wrapper_body(llvm_rel, triple, sysroot_path, link_args_snippet, compiler, extra_flags):
+    # `${LINK_ARGS[@]+...}` rather than a bare `"${LINK_ARGS[@]}"`: a compile-only
+    # call leaves the array empty, and bash before 4.4 (macOS's /bin/bash is 3.2)
+    # treats expanding an empty array as an unbound variable under `set -u`.
     return (
         _REPO_ROOT_PREAMBLE +
         link_args_snippet +
-        'exec "${{REPO_ROOT}}/{llvm_rel}/{compiler}" -no-canonical-prefixes -B"${{REPO_ROOT}}/{llvm_rel}" "${{LINK_ARGS[@]}}" -target "{triple}" --sysroot="${{REPO_ROOT}}/{sysroot}" -isysroot "${{REPO_ROOT}}/{sysroot}"{extra} "$@"\n'.format(
+        'exec "${{REPO_ROOT}}/{llvm_rel}/{compiler}" -no-canonical-prefixes -B"${{REPO_ROOT}}/{llvm_rel}" ${{LINK_ARGS[@]+"${{LINK_ARGS[@]}}"}} -target "{triple}" --sysroot="${{REPO_ROOT}}/{sysroot}" -isysroot "${{REPO_ROOT}}/{sysroot}"{extra} "$@"\n'.format(
             llvm_rel = llvm_rel,
             compiler = compiler,
             triple = triple,
