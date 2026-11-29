@@ -115,16 +115,24 @@ fi
 # --- 1. enumeration: the registry must match `bazel query` exactly ---
 # A failing query must fail the test with its stderr, so each result goes
 # through a variable rather than a process substitution that hides the status.
+# Sets are newline-separated lists, not `mapfile` or `declare -A`: macOS ships
+# bash 3.2, which has neither.
 repo_out="$(run_bazel query \
   "visible(//..., kind(\"$KINDS\", @rules_dart//...))")"
 ws_out="$(run_bazel query "kind(\"$KINDS\", //...)")"
-mapfile -t repo_targets < <(printf '%s\n' "$repo_out" | sort)
-mapfile -t ws_targets < <(printf '%s\n' "$ws_out" | sort)
-declare -A queried
-for t in "${repo_targets[@]}" "${ws_targets[@]}"; do queried["$t"]=1; done
-declare -A registered
-declare -A registry_expect
-declare -A seen_row
+# Whether the line $1 is one of the lines of $2. A here-string, not a pipe:
+# under `pipefail` a `grep -q` that stops reading early could fail the writer.
+in_list() { grep -Fxq -e "$1" <<<"$2"; }
+queried="$(
+  {
+    printf '%s\n' "$repo_out" | sort
+    printf '%s\n' "$ws_out" | sort
+  } | sed '/^$/d'
+)"
+registered=""
+# `label|expect` of each label's first row.
+registry_expect=""
+seen_rows=""
 for row in "${RUN_HOME_ENTRIES[@]}"; do
   label="${row%%|*}"
   rest="${row#*|}"
@@ -133,30 +141,42 @@ for row in "${RUN_HOME_ENTRIES[@]}"; do
   # One label may own several rows with different arguments (the SDK
   # pass-through runs both clean and leaking commands); only an identical
   # row twice is a mistake.
-  if [[ -n "${seen_row["$row"]:-}" ]]; then
+  if in_list "$row" "$seen_rows"; then
     note_fail "$label" "registry lists the same row twice"
     continue
   fi
-  seen_row["$row"]=1
-  registered["$label"]=1
-  if [[ -z "${registry_expect["$label"]:-}" ]]; then
-    registry_expect["$label"]="$expect"
+  seen_rows+="$row"$'\n'
+  if ! in_list "$label" "$registered"; then
+    registered+="$label"$'\n'
+    registry_expect+="$label|$expect"$'\n'
   fi
 done
-for t in "${repo_targets[@]}" "${ws_targets[@]}"; do
-  if [[ -z "${registered["$t"]:-}" ]]; then
+while IFS= read -r t; do
+  [[ -n "$t" ]] || continue
+  if ! in_list "$t" "$registered"; then
     note_fail "$t" "bazel query finds it but the registry does not list it"
   fi
-done
-for label in "${!registered[@]}"; do
-  if [[ -z "${queried["$label"]:-}" && "${registry_expect["$label"]}" != "refuse" ]]; then
+done <<<"$queried"
+while IFS= read -r line; do
+  [[ -n "$line" ]] || continue
+  label="${line%%|*}"
+  if ! in_list "$label" "$queried" && [[ "${line#*|}" != "refuse" ]]; then
     note_fail "$label" "registry lists it but bazel query finds no such runnable target"
   fi
-done
+done <<<"$registry_expect"
 
+# Plants a pub token where the Dart SDK of this host reads it for the canary
+# $1: under XDG_CONFIG_HOME on Linux, but on macOS under the canary HOME's
+# `Library/Application Support` (the SDK ignores XDG_CONFIG_HOME there), and
+# on Windows under APPDATA (the canary HOME).
 plant_credentials() {
-  mkdir -p "$1/dart"
-  cat >"$1/dart/pub-tokens.json" <<'EOF'
+  local dir="$1/cfg"
+  case "$(uname -s)" in
+    Darwin) dir="$1/home/Library/Application Support" ;;
+    MINGW* | MSYS* | CYGWIN*) dir="$1/home" ;;
+  esac
+  mkdir -p "$dir/dart"
+  cat >"$dir/dart/pub-tokens.json" <<'EOF'
 {"version":1,"hosted":[{"url":"https://pub-cache-token.example.com","token":"canary-token"}]}
 EOF
 }
@@ -207,7 +227,7 @@ for row in "${RUN_HOME_ENTRIES[@]}"; do
   mkdir -p "$canary/home" "$canary/cfg" "$canary/cache" "$canary/xc" \
     "$canary/xd" "$canary/xs"
   for d in home cfg cache xc xd xs; do echo marker >"$canary/$d/MARKER"; done
-  plant_credentials "$canary/cfg"
+  plant_credentials "$canary"
   before="$(snapshot "$canary")"
   # Only the generated launcher runs with the canary environment, with the
   # entry's arguments. The run is expected to fail for most rows; `||` keeps
