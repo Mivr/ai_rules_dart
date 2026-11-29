@@ -322,6 +322,107 @@ void main() {
     });
   });
 
+  group('add-absent', () {
+    const capabilities = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+</dict>
+</plist>
+''';
+
+    test('adds a key the base does not declare', () {
+      const appPlist = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Runner</string>
+</dict>
+</plist>
+''';
+      final String merged = merge(appPlist, [
+        capabilities,
+      ], mode: MergeMode.addAbsent);
+      expect(keysOf(merged), ['CFBundleName', 'UIRequiredDeviceCapabilities']);
+      expect(
+        valueOf(merged, 'UIRequiredDeviceCapabilities'),
+        contains('<string>arm64</string>'),
+      );
+    });
+
+    test("keeps the base's own array whole, unlike supplement", () {
+      const appPlist = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>metal</string>
+	</array>
+</dict>
+</plist>
+''';
+      final String base = valueOf(appPlist, 'UIRequiredDeviceCapabilities');
+      final String merged = merge(appPlist, [
+        capabilities,
+      ], mode: MergeMode.addAbsent);
+      expect(valueOf(merged, 'UIRequiredDeviceCapabilities'), base);
+      final String unioned = merge(appPlist, [
+        capabilities,
+      ], mode: MergeMode.supplement);
+      expect(
+        valueOf(unioned, 'UIRequiredDeviceCapabilities'),
+        contains('arm64'),
+      );
+    });
+
+    test('keeps a base value of another type', () {
+      const appPlist = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<dict>
+		<key>metal</key>
+		<true/>
+	</dict>
+</dict>
+</plist>
+''';
+      final String base = valueOf(appPlist, 'UIRequiredDeviceCapabilities');
+      final String merged = merge(appPlist, [
+        capabilities,
+      ], mode: MergeMode.addAbsent);
+      expect(valueOf(merged, 'UIRequiredDeviceCapabilities'), base);
+    });
+
+    test('the first addition that declares a key wins over a later one', () {
+      const other = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>armv7</string>
+	</array>
+</dict>
+</plist>
+''';
+      final String merged = merge(null, [
+        capabilities,
+        other,
+      ], mode: MergeMode.addAbsent);
+      final String value = valueOf(merged, 'UIRequiredDeviceCapabilities');
+      expect(value, contains('arm64'));
+      expect(value, isNot(contains('armv7')));
+    });
+  });
+
   // `flutter create`'s macOS Info.plist declares `CFBundleIconFile` as an
   // empty string for Xcode to fill in. `macos_application` generates its own
   // value from the app icon catalog, and Apple's plisttool refuses the pair:

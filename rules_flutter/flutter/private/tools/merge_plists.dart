@@ -5,7 +5,7 @@
 /// `entitlements` file, so an app that needs one extra
 /// `com.apple.security.*` key would otherwise have to take over the whole
 /// `flutter create` scaffold file. This tool merges a base plist with one or
-/// more addition plists under one of two explicit, never-wrong modes:
+/// more addition plists under one of three explicit, never-wrong modes:
 ///
 ///   --mode=strict-add  (entitlements additions, user-authored)
 ///       Additions may only *add*. A key the base already declares with an
@@ -24,6 +24,13 @@
 ///       `NSBonjourServices` or `NSLocalNetworkUsageDescription` keeps them
 ///       and still gets a debuggable VM service — where passing both plists
 ///       to rules_apple's plisttool is a hard build failure.
+///
+///   --mode=add-absent  (rules_flutter's own defaults for a key)
+///       An addition's key is added only when the base does not declare it;
+///       a key the base declares keeps the base's value byte for byte, an
+///       array included (nothing is unioned). This is what the iOS
+///       `UIRequiredDeviceCapabilities` default of a device build uses: an
+///       app that declares its own capabilities keeps exactly those.
 ///
 /// `--drop-empty <key>` removes a key from the base whose value is an empty
 /// string. It exists for one shape and says so: a `flutter create` scaffold
@@ -56,6 +63,9 @@ enum MergeMode {
 
   /// The base wins; same-key arrays are unioned.
   supplement,
+
+  /// The base wins, whole: an addition only adds keys the base lacks.
+  addAbsent,
 }
 
 /// A `<key>`/value pair from a plist's root `<dict>`. [rawValue] is the
@@ -418,6 +428,9 @@ void _mergeAdditionEntry({
         merged[entry.key] = PlistEntry(entry.key, unioned);
       }
     // Otherwise the base wins and the addition is dropped.
+    case MergeMode.addAbsent:
+      // The base wins, whole, and the addition is dropped.
+      break;
   }
 }
 
@@ -514,6 +527,7 @@ void main(List<String> args) {
   const Map<String, MergeMode> modes = {
     'strict-add': MergeMode.strictAdd,
     'supplement': MergeMode.supplement,
+    'add-absent': MergeMode.addAbsent,
   };
   final MergeMode? mode = modes[modeName];
   // Additions are no longer required: `--drop-empty` alone is a real job, and
@@ -522,7 +536,8 @@ void main(List<String> args) {
       outputPath == null ||
       (additionPaths.isEmpty && dropEmptyKeys.isEmpty)) {
     stderr.writeln(
-      'Usage: dart merge_plists.dart --mode <strict-add|supplement> '
+      'Usage: dart merge_plists.dart '
+      '--mode <strict-add|supplement|add-absent> '
       '[--base <path>] [--addition <path> ...] [--drop-empty <key> ...] '
       '--output <path>\n'
       'At least one of --addition or --drop-empty is required.',
