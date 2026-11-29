@@ -11,6 +11,8 @@ commands:
   - name: the tests pass on this host
     run: bazel test //macos_refused:main_test //fetch_refused:main_test //app:main_test --test_output=errors
     min_tests_executed: 3
+  - name: a wildcard build of the workspace with the README example succeeds on this host
+    run: bazel build --keep_going //...
   - name: a macOS build of firebase_core is refused where it reaches the plugin's macOS side
     run: bazel build --nobuild --config=mac_host @macos_refused__firebase_core//:firebase_core_apple_macos
     expect:

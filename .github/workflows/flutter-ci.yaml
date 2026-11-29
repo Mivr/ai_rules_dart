@@ -957,6 +957,7 @@ jobs:
           "--command=the apps without plugins analyse with a macOS execution platform"
           "--command=the tests analyse with a macOS execution platform"
           "--command=the tests pass on this host"
+          "--command=a wildcard build of the workspace with the README example succeeds on this host"
           "--command=a macOS build of firebase_core is refused where it reaches the plugin's macOS side"
           "--command=an iOS app with firebase_core is refused where it reaches the plugin's iOS side"
           "--command=an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side"

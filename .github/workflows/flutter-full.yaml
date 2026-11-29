@@ -270,8 +270,10 @@ jobs:
             cache-save: false
           # Apps that use no plugin, from locks whose plugins the rules refuse on Apple targets
           # (a macOS side without `swift_package_resolved`, a podspec with resources), and the
-          # README's own-registrant example. The generic step builds the apps and runs their
-          # widget tests on the Mac; the spec runs every stage on both lines by name below.
+          # README's own-registrant example. The spec runs every stage on both lines by name below
+          # (the apps build for the simulator, their widget tests pass on the Mac). The generic step
+          # skips this workspace: `//app:engine` is an iOS-only target that `//...` on a macOS host
+          # cannot build.
           - workspace: ios_lock_refusals
             scope: all
             shard: none
@@ -366,7 +368,7 @@ jobs:
       # more is built. An `apple` scope leg tests only the macOS-gated tests,
       # and fails when the query finds none.
       - name: bazel test (e2e/${{ matrix.workspace }}, ${{ matrix.scope }})
-        if: matrix.workspace != 'integration_ios' && matrix.workspace != 'smoke' && matrix.workspace != 'other_line' && !matrix.flutter
+        if: matrix.workspace != 'integration_ios' && matrix.workspace != 'smoke' && matrix.workspace != 'other_line' && matrix.workspace != 'ios_lock_refusals' && !matrix.flutter
         working-directory: rules_flutter/e2e/${{ matrix.workspace }}
         env:
           SCOPE: ${{ matrix.scope }}

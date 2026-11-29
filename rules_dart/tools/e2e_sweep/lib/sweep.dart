@@ -207,6 +207,7 @@ const Map<String, HostPlan> linuxPlans = {
       'the apps without plugins analyse with a macOS execution platform',
       'the tests analyse with a macOS execution platform',
       'the tests pass on this host',
+      'a wildcard build of the workspace with the README example succeeds on this host',
       "a macOS build of firebase_core is refused where it reaches the plugin's macOS side",
       "an iOS app with firebase_core is refused where it reaches the plugin's iOS side",
       "an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side",
