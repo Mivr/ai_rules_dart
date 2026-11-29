@@ -33,8 +33,9 @@ load(
     _render_local_target_blocks = "render_local_target_blocks",
     _with_apple_local_targets = "with_apple_local_targets",
 )
+load(":flutter_pub_apple_unbuildable.bzl", "tool_configuration_public", "unbuildable_apple_bzl")
 load(":flutter_pub_walk.bzl", "PUB_WALK_BOUND", "has_files_bound_error")
-load(":podspec_read.bzl", "apply_apple_podspec_link_settings")
+load(":podspec_read.bzl", "splice_apple_podspec_link_settings", "with_apple_podspecs")
 load(":podspec_read_xcconfig.bzl", "active_podspec_defines")
 load(":starlark_literal.bzl", "starlark_string_literal")
 load(":swiftpm_manifest.bzl", "parse_swiftpm_package")
@@ -653,19 +654,6 @@ def detect_apple_local_targets(ctx, plugin, apple, errors = None):
         ),
     )
 
-_UNBUILDABLE_BZL = """\
-\"\"\"Stands in for the Apple side of a plugin that cannot be read.\"\"\"
-
-def _flutter_apple_plugin_unbuildable_impl(ctx):
-    fail(ctx.attr.message)
-
-flutter_apple_plugin_unbuildable = rule(
-    implementation = _flutter_apple_plugin_unbuildable_impl,
-    attrs = {"message": attr.string(mandatory = True)},
-    doc = "Fails analysis with `message`: an Apple build of the plugin reaches it, no other build does.",
-)
-"""
-
 def unbuildable_apple_content(content, plugin, errors):
     """Make each refused Apple platform fail where an Apple target analyses it.
 
@@ -708,13 +696,37 @@ flutter_apple_plugin_unbuildable(
         "".join(targets)
     )
 
-def apply_apple_native_deps(ctx, plugin, apple, content):
-    """Wire a plugin's SwiftPM products and local targets into its BUILD.
+# The fields of a `detect_apple_plugin_sources` struct, which `_apple_without` copies.
+_APPLE_FIELDS = (
+    "macos_srcs",
+    "ios_srcs",
+    "macos_includes",
+    "ios_includes",
+    "macos_manifests",
+    "ios_manifests",
+    "macos_podspec",
+    "ios_podspec",
+    "macos_podspec_error",
+    "ios_podspec_error",
+)
 
-    A `Package.swift` the reader refuses does not fail the fetch: the
-    refused platform's library targets fail analysis instead
+def _apple_without(apple, refused):
+    """`apple` with no sources on the platforms of `refused`, whose native dependencies are not resolved."""
+    if not refused:
+        return apple
+    fields = {name: getattr(apple, name) for name in _APPLE_FIELDS if hasattr(apple, name)}
+    for platform in refused:
+        fields[platform + "_srcs"] = []
+    return struct(**fields)
+
+def apply_apple_native_deps(ctx, plugin, apple, content):
+    """Wire a plugin's podspec link settings, SwiftPM products and local targets into its BUILD.
+
+    A podspec or `Package.swift` the readers refuse does not fail the fetch:
+    the refused platform's library targets fail analysis instead
     (`unbuildable_apple_content`), so only an Apple build needs that side to
-    be readable.
+    be readable. A platform whose podspec is refused is refused with the
+    podspec's reason, and its native dependencies are not resolved.
 
     Args:
         ctx: The spoke's repository context.
@@ -725,10 +737,16 @@ def apply_apple_native_deps(ctx, plugin, apple, content):
     Returns:
         The BUILD content with both kinds of Apple dependency wired in.
     """
-    content = apply_apple_podspec_link_settings(ctx, content, plugin, apple)
+    apple = with_apple_podspecs(ctx, plugin, apple)
     errors = {}
-    swiftpm = detect_apple_swiftpm_deps(ctx, plugin, apple, errors)
-    local = detect_apple_local_targets(ctx, plugin, apple, errors)
+    for platform in ("macos", "ios"):
+        refusal = getattr(apple, platform + "_podspec_error", None)
+        if refusal:
+            apple_refused(errors, platform, refusal)
+    content = splice_apple_podspec_link_settings(content, plugin, apple)
+    reachable = _apple_without(apple, list(errors))
+    swiftpm = detect_apple_swiftpm_deps(ctx, plugin, reachable, errors)
+    local = detect_apple_local_targets(ctx, plugin, reachable, errors)
     content = with_apple_swiftpm_deps(
         content,
         plugin,
@@ -739,7 +757,7 @@ def apply_apple_native_deps(ctx, plugin, apple, content):
     content = with_apple_local_targets(content, plugin, "macos", empty if "macos" in errors else local.macos)
     content = with_apple_local_targets(content, plugin, "ios", empty if "ios" in errors else local.ios)
     if errors:
-        ctx.file("apple_unbuildable.bzl", _UNBUILDABLE_BZL)
+        ctx.file("apple_unbuildable.bzl", unbuildable_apple_bzl(tool_configuration_public(getattr(native, "bazel_version", ""))))
     return unbuildable_apple_content(content, plugin, errors)
 
 def with_apple_local_targets(content, plugin, platform, rendered):

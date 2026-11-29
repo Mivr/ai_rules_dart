@@ -25,8 +25,22 @@ The rules list the current stable line and the previous one (today 3.50 and
 3.47: customers that have not migrated stay on the previous line). A patch
 replaces its minor's earlier rows. A new minor does not drop the oldest listed
 line by itself: a line is dropped only on the owner's word, and then its rows,
-its `FLUTTER_SDK_LINES` entry, the `assets_tool/api_<line>` directory it alone
-names, and its `e2e/previous_line` workspace move to the line that stays.
+its `FLUTTER_SDK_LINES` entry and the `assets_tool/api_<line>` directory it
+alone names go, and `e2e/other_line` is deleted (with one line listed there is
+no other line).
+
+**Which release is the default**: the customers' line, not the newest listed
+release, until the owner says otherwise (his choice of 2026-11-29: "Back to
+3.13.5 / 3.47.7"). Today that is Flutter 3.47.7, and 3.50.1 is listed and
+selectable beside it. So a new release is listed without becoming the default:
+the `MODULE.bazel`, README and app-file items below that say "the default" run
+only when the owner moves the customers' line. `e2e/other_line` selects the
+listed line that is not the default (today 3.50.1), and the workspaces that
+exist for one line name it with a comment (`android_template` and
+`pubspec_assets`: 3.50.1; `aar_host`: the default, because its Gradle file
+names the engine; `ios_pods` and `apple_pin` name their lines). When the
+default moves, `e2e/other_line` selects the line that is then not the default,
+and is locked and pinned again with that line's stock SDK.
 
 - `flutter/private/versions.bzl` — `FLUTTER_VERSIONS` and `ARTIFACT_CHECKSUMS`
 - `flutter/private/flutter_assets_tool_versions.bzl` — the pin of the asset tool's
@@ -53,15 +67,21 @@ names, and its `e2e/previous_line` workspace move to the line that stays.
   release's API, listed in `_apis` of `flutter_assets_tool.bzl`
 - `MODULE.bazel` — `flutter_version` in the `flutter.toolchain()` call. This is
   the default: the `e2e/*` and `e2e/_overlay_tests/*` workspaces name no version
-  and inherit it, and tests take the newest version in `FLUTTER_VERSIONS`
+  and inherit it (except those that exist for one line, above), and tests take
+  the newest version in `FLUTTER_VERSIONS` only where they need "a listed
+  version", not the default
 - `README.md` — the Flutter version in the Requirements table, the
   `MODULE.bazel` snippet under Getting started, and the `FlutterSdkInfo.version`
   example under Providers
-- Every Flutter app's `pubspec.lock`: the release's packages pin versions of
-  their own dependencies, so `flutter pub get --enforce-lockfile` fails in a
-  workspace whose lock was made with the previous release. Run `flutter pub get`
-  with the new stock SDK in each (and `git checkout` the `analysis_options.yaml`
-  it rewrites)
+- Every Flutter app's `pubspec.lock`, when the default moves: the release's
+  packages pin versions of their own dependencies, so
+  `flutter pub get --enforce-lockfile` fails in a workspace whose lock was made
+  with another release. Run `flutter pub get` with the new default's stock SDK
+  in each (and `git checkout` the `analysis_options.yaml` it rewrites and the
+  Linux `generated_plugin_registrant.*` of `build_hooks` and `linux_example`,
+  and delete the files it adds outside `.gitignore`). The lock-only fixtures
+  (`dual_hub`, `podfile_lock_red`, `pub_cycle_breaks`,
+  `pub_flutter_shape_red`) have no pubspec and stay
 - Every Android app: the `com.android.application` and
   `org.jetbrains.kotlin.android` versions of `android/settings.gradle(.kts)` must
   be at least the release's floors (`errorAGPVersion`, `errorKGPVersion` in its
@@ -69,10 +89,11 @@ names, and its `e2e/previous_line` workspace move to the line that stays.
   (`bazel run //:android_pin`, after `flutter pub get`): it names the engine of the
   release it was pinned with. `e2e/aar_host` and `e2e/digest_mismatch` name the
   engine revision themselves
-- `e2e/smoke` registers a custom release (`3.50.10`) with a copy of the stock
-  artifact table: copy `ARTIFACT_CHECKSUMS` of the new release into its
-  `MODULE.bazel`, and its engine revision and source checksum, and set the
-  `fake_sdk` files to the release
+- `e2e/smoke` registers a custom release of the default (`3.47.70`) with a
+  copy of the stock artifact table: copy `ARTIFACT_CHECKSUMS` of the new
+  default into its `MODULE.bazel`, and its engine revision and source checksum,
+  and set the `fake_sdk` files to the release (on a 3.47 line it carries the
+  empty `const_finder.dart.snapshot` files the line's icon shaker names)
 
 `flutter.pub` apps, the module compiler and the asset tool use the release's own
 `flutter_tools` and Dart, so a change in either shows as a build failure of the
@@ -99,8 +120,8 @@ tool, not as a different output: read the failure for the stock change.
 8. Regenerate lock files
 
 **Verification**: `bazel test //flutter/tests:all` and `cd e2e/smoke && bazel test //...`
-on the default, `bazel test //...` with the previous line's version as the
-`MODULE.bazel` default (not committed), and `cd e2e/previous_line && bazel test //...`
+on the default, `bazel test //...` with the other line's version as the
+`MODULE.bazel` default (not committed), and `cd e2e/other_line && bazel test //...`
 
 ---
 

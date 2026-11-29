@@ -15,9 +15,10 @@ sha256.
 
 ## Release lines
 
-The tables list two stable lines: 3.50.1, the default, and 3.47.7, the previous
-line, for apps that have not migrated (`flutter.toolchain(flutter_version =
-"3.47.7")`). Where stock builds differently from one line to the next, the
+The tables list two stable lines: 3.47.7, the default, and 3.50.1, the
+current stable line (`flutter.toolchain(flutter_version = "3.50.1")`). The
+default is the line the rules' users are on, not the newest listed release: a
+workspace that names no version gets 3.47.7. Where stock builds differently from one line to the next, the
 rules follow the line of the SDK they build with, and
 `flutter/private/sdk_lines.bzl` is the one place that says how:
 `FLUTTER_SDK_LINES` has an entry per line, each field naming the stock change
@@ -34,9 +35,11 @@ rules call `flutter_sdk_line(version)`.
 
 A line is a release's `<major>.<minor>`: every patch, a custom release and a
 local SDK take their line's entry by the version they carry, and a version
-between two lines takes the older one's. `e2e/previous_line` is a project
-stock 3.47.7 made, built and shipped on that line; `rules_dart`'s
-`e2e/previous_sdk` does the same for Dart 3.13.5.
+between two lines takes the older one's. Every e2e workspace builds on the
+default unless it exists for the other line and says so; `e2e/other_line` is
+the proof of the line that is not the default: a project stock 3.47.7 made,
+locked and pinned again with stock 3.50.1, built and shipped on 3.50.1.
+`rules_dart`'s `e2e/other_sdk` does the same for Dart 3.14.1.
 
 ## Root-pin-wins selection
 
@@ -69,13 +72,13 @@ name. A `local_path` in a non-root module is always an error.
 Only the root module may register versions `versions.bzl` does not list — an
 older stable, a rebuild, an enterprise engine. Budget for it up front: every
 release needs its `engine_revision`, `source_sha256`, `material_fonts_url`,
-and one `artifact_sha256` entry per artifact the repositories fetch — 58 for
-a current release, the same set `ARTIFACT_CHECKSUMS` lists per stock version
-(`e2e/smoke`'s `3.50.10` tag copies 3.50.1's set verbatim):
+and one `artifact_sha256` entry per artifact the repositories fetch — 60 for
+each listed release, the same set `ARTIFACT_CHECKSUMS` lists per stock version
+(`e2e/smoke`'s `3.47.70` tag copies the default 3.47.7's set verbatim):
 
 ```starlark
 flutter.version(
-    version = "3.50.10",
+    version = "3.47.70",
     engine_revision = "<engine commit the artifacts are published under>",
     source_sha256 = "<sha256 of the framework source tarball>",
     material_fonts_url = "flutter_infra_release/flutter/fonts/<...>/fonts.zip",
@@ -86,7 +89,7 @@ flutter.version(
 )
 flutter.toolchain(
     name = "custom",
-    flutter_version = "3.50.10",
+    flutter_version = "3.47.70",
 )
 ```
 
@@ -109,8 +112,8 @@ origin serving the same layout (an enterprise mirror of the engine revision
 directory, a vendored source tarball). They are per-release origins, not
 general mirrors: plain host mirroring stays Bazel's job — see below.
 
-`e2e/smoke` registers release `3.50.10`, an enterprise-style rebuild label
-over 3.50.1's bytes, and resolves a toolchain from it. `material_fonts_url`
+`e2e/smoke` registers release `3.47.70`, an enterprise-style rebuild label
+over the default 3.47.7's bytes, and resolves a toolchain from it. `material_fonts_url`
 takes a GCS path as above; a full `https://` URL is used as-is.
 
 ## Offline SDKs (`local_path`)

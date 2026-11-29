@@ -1,0 +1,53 @@
+# An app without plugins and without a model, and its widget test. The lock holds
+# flutter_inappwebview_ios, whose podspec declares resources the rules do not build for plugins. The
+# app and the test do not use it, so its refusal may not stop them: it belongs to a build that
+# reaches the plugin's iOS side.
+load("@rules_flutter//flutter:defs.bzl", "flutter_application", "flutter_test")
+load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app")
+
+exports_files(["pubspec.lock"])
+
+flutter_application(
+    name = "app_flutter",
+    package_name = "fetch_refused",
+    main = "lib/main.dart",
+    deps = ["@fetch_refused//:flutter"],
+)
+
+flutter_ios_app(
+    name = "app",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.fetchrefused",
+)
+
+flutter_test(
+    name = "main_test",
+    package_name = "fetch_refused",
+    size = "small",
+    srcs = ["lib/main.dart"],
+    main = "test/main_test.dart",
+    deps = [
+        "@fetch_refused//:flutter",
+        "@fetch_refused//:flutter_test",
+    ],
+)
+
+# The same app with flutter_inappwebview_ios in its Dart graph: an iOS build reaches the plugin's iOS
+# side, and the podspec's refusal must stop it there.
+flutter_application(
+    name = "app_with_plugin_flutter",
+    package_name = "fetch_refused",
+    main = "lib/main.dart",
+    tags = ["manual"],
+    deps = [
+        "@fetch_refused//:flutter",
+        "@fetch_refused//:flutter_inappwebview_ios",
+    ],
+)
+
+flutter_ios_app(
+    name = "app_with_plugin",
+    application = ":app_with_plugin_flutter",
+    bundle_id = "dev.rdf.fetchrefused.plugin",
+    tags = ["manual"],
+)

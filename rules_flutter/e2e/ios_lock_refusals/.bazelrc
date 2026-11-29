@@ -1,0 +1,17 @@
+# Use a remote JDK so the build works without a local Java installation.
+common --java_runtime_version=remotejdk_25
+common --tool_java_language_version=25
+common --tool_java_runtime_version=remotejdk_25
+
+try-import %workspace%/.bazelrc.user
+
+# Analysis of the Apple graph on Linux (`build --nobuild`): a macOS execution platform, as on a Mac,
+# so that the Apple toolchains resolve, and a declared Xcode version. Nothing built this way can run.
+common:linux_analysis --extra_execution_platforms=@apple_support//platforms:macos_arm64
+common:linux_analysis --platforms=@apple_support//platforms:ios_sim_arm64
+common:linux_analysis --xcode_version_config=//linux_analysis:xcodes
+
+# A Mac as the host: macOS as the execution and the target platform (a test, a desktop or web build).
+common:mac_host --extra_execution_platforms=@apple_support//platforms:macos_arm64
+common:mac_host --platforms=@apple_support//platforms:macos_arm64
+common:mac_host --xcode_version_config=//linux_analysis:xcodes

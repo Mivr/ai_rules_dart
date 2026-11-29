@@ -1063,6 +1063,7 @@ bzl_library(
         ":flutter_pub_apple_byname",
         ":flutter_pub_apple_local_refusal",
         ":flutter_pub_apple_local_targets",
+        ":flutter_pub_apple_unbuildable",
         ":flutter_pub_walk",
         ":podspec_read",
         ":podspec_read_xcconfig",
@@ -1093,6 +1094,12 @@ bzl_library(
         ":swiftpm_settings",
         ":swiftpm_translate",
     ],
+)
+
+bzl_library(
+    name = "flutter_pub_apple_unbuildable",
+    srcs = ["flutter_pub_apple_unbuildable.bzl"],
+    visibility = ["//visibility:public"],
 )
 
 bzl_library(

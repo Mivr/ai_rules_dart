@@ -1,0 +1,7 @@
+.dart_tool/
+.idea/
+*.iml
+build/
+.bazelrc.user
+device/
+.flutter-plugins-dependencies
