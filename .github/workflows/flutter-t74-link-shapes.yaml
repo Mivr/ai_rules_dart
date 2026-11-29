@@ -85,9 +85,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.47.7 first, the line the workspace is committed on and the customers' line; 3.50.1
-        # joins once 3.47.7 is green.
-        flutter: ["3.47.7"]
+        # 3.47.7, the line the workspace is committed on and the customers' line, and 3.50.1 (the
+        # first step moves the workspace to that line's lock, as e2e.yaml's 3.50.1 commands do).
+        flutter: ["3.47.7", "3.50.1"]
     env:
       FLUTTER_VERSION: ${{ matrix.flutter }}
       SIM: --ios_multi_cpus=sim_arm64 -c dbg
