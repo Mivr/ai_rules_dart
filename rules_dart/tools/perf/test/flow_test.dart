@@ -255,9 +255,10 @@ packages:
       expect(row.notes, contains('exceeded 0 minutes'));
       expect(f.calls.last, 'tearDown');
     },
-    // The harness runs where `/proc` and POSIX process groups are: the fake
-    // flow's command is `sh -c 'sleep & sleep'`, and killing a Windows
-    // process does not kill the grandchildren holding its pipes.
+    // The harness runs on POSIX hosts, where it finds the tree from `/proc`
+    // (Linux) or `ps` (macOS): the fake flow's command is
+    // `sh -c 'sleep & sleep'`, and killing a Windows process does not kill
+    // the grandchildren holding its pipes.
     skip: Platform.isWindows ? 'the harness is POSIX' : null,
   );
 
