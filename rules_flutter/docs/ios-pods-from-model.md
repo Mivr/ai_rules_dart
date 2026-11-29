@@ -123,6 +123,20 @@ gives a debug build the static shape too; it is there for tests (`//:app_static`
 `e2e/ios_pods`): Flutter has no release mode on a simulator, so this is how the release shape
 launches there.
 
+Proven in CI (Xcode 26.6, Flutter 3.47.7): `//:app_device` builds and links in release and in
+profile. Its bundle embeds no pod framework, and each pod's code is in exactly one image. The
+classes the registrant names are in the app binary. Every Mach-O is arm64. Against stock's
+`--no-codesign` bundle, the bundle has the same privacy manifests and is 5 to 6% smaller.
+`//:app_static` launches on the simulator and its plugins answer as stock's do. Besides the pod
+frameworks and the bundles moved to the app root, the bundle differs from stock's in these ways:
+- The executable is named after the target.
+- `Flutter.framework` has no `Headers` or `Modules`.
+- `App.framework` is not signed.
+- The `embedded.mobileprovision` stand-in is present.
+- The resource bundles' `Info.plist` files have no build keys.
+- The app's `Info.plist` has the macro's defaults: versions, `UIDeviceFamily`, and no
+  `UIRequiredDeviceCapabilities`.
+
 Not proven: signing with a real identity, a launch on a device, App Store validation (`altool`,
 Transporter) of the bundle.
 
