@@ -24,6 +24,23 @@ bzl_library(
 )
 
 bzl_library(
+    name = "store",
+    srcs = ["store.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "path_pod",
+    srcs = ["path_pod.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":hub",
+        ":store",
+        ":targets",
+    ],
+)
+
+bzl_library(
     name = "targets",
     srcs = ["targets.bzl"],
     visibility = ["//flutter:__subpackages__"],
@@ -44,6 +61,7 @@ bzl_library(
     srcs = ["pod_source.bzl"],
     visibility = ["//flutter:__subpackages__"],
     deps = [
+        ":store",
         "//flutter/private:download",
         "@bazel_tools//tools/build_defs/repo:git_worker.bzl",
     ],

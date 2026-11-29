@@ -110,24 +110,16 @@ def _vendored(name, pod, root, cannot):
         cannot.append("it ships dynamic libraries (vendored_libraries): " + ", ".join(vendored["dynamic_libraries"]))
     return deps
 
-def _pod(name, pod, model):
-    own = model["deps"][name]
-    root = own["root"]
-    here = native.package_relative_label(own["label"]).workspace_root
-    build = pod["build"]
-    module = build["module_name"]
+def pod_refusals(pod):
+    """What of a pod's description these rules cannot build, beside its flags and its binaries.
 
-    non_arc = {s: True for s in pod["non_arc_sources"] if extension_of(s) in ("m", "mm")}
-    swift_srcs = [root + "/" + s for s in pod["sources"] if extension_of(s) == "swift"]
-    clang_srcs = [root + "/" + s for s in pod["sources"] if is_c_family(s) and s not in non_arc]
-    non_arc_srcs = [root + "/" + s for s in pod["sources"] if s in non_arc]
-    headers = [root + "/" + h for h in pod["headers"]["all"]]
-    public = native.glob(["hdr/%s/public/**" % name], allow_empty = True)
-    private = native.glob(["hdr/%s/private/**" % name], allow_empty = True)
+    Args:
+        pod: The pod's entry of the model, as the extension trimmed it.
 
-    flags = pod_flags(name, pod, model)
-    cannot = list(flags.cannot)
-    differs = list(flags.differs)
+    Returns:
+        One line per refusal, for the error of the pod's library.
+    """
+    cannot = []
     other = [s for s in pod["sources"] if extension_of(s) != "swift" and not is_c_family(s)]
     if other:
         cannot.append("it has sources these rules do not compile: " + ", ".join(sorted(other)[:5]))
@@ -136,8 +128,73 @@ def _pod(name, pod, model):
         cannot.append("its podspec has script phases")
     if features.get("on_demand_resources"):
         cannot.append("its podspec has on-demand resources")
+    if features.get("info_plist"):
+        # CocoaPods merges them into the framework's Info.plist; the rules write that file from the
+        # pod's version only, and would build the framework without them.
+        cannot.append("its podspec adds entries to the Info.plist of its framework (info_plist), which these rules do not write")
     if pod.get("prefix_header_file"):
         cannot.append("its podspec names a prefix header file (%s)" % pod["prefix_header_file"])
+    return cannot
+
+def _workspace_root(label):
+    return native.package_relative_label(label).workspace_root
+
+def fetched_store(name, pod, model):
+    """Where the generated files of a pod of a fetched source are: files of its repository.
+
+    Args:
+        name: The pod target's name in the model.
+        pod: The pod's entry of the model.
+        model: `MODEL` of the pod's repository.
+
+    Returns:
+        The struct `pod_library` takes as `store`.
+    """
+    return struct(
+        public = native.glob(["hdr/%s/public/**" % name], allow_empty = True),
+        private = native.glob(["hdr/%s/private/**" % name], allow_empty = True),
+        umbrella = native.glob(["hdr/%s/umbrella/*.h" % name], allow_empty = True),
+        module_map = native.glob(["hdr/%s/public/%s/module.modulemap" % (name, pod["build"]["module_name"])], allow_empty = True),
+        here = _workspace_root(model["deps"][name]["label"]),
+        workspace_root = _workspace_root,
+        words = lambda words: words,
+        cannot = [],
+    )
+
+def pod_library(name, pod, model, store, visibility = None):
+    """Declares the targets of one pod.
+
+    Args:
+        name: The pod target's name in the model.
+        pod: The pod's entry of the model, as the extension trimmed it.
+        model: The pods of the source or package (`pods`), the label and root of each of them and of
+            what they depend on (`deps`), the engine, the deployment target and the Pods project's
+            settings.
+        store: Where the pod's generated files are (`fetched_store`, or `path_store` of
+            `path_pod.bzl`): `public`, `private`, `umbrella` and `module_map` (labels), `here` (their
+            directory's execution path, as flags name it), `workspace_root` (of a label, for
+            `pod_flags`), `words` (turns the C-family words into the attribute's) and `cannot` (what
+            the store itself refuses).
+        visibility: Of the pod's library and framework; None for the package's default.
+    """
+    own = model["deps"][name]
+    root = own["root"]
+    here = store.here
+    build = pod["build"]
+    module = build["module_name"]
+
+    non_arc = {s: True for s in pod["non_arc_sources"] if extension_of(s) in ("m", "mm")}
+    swift_srcs = [root + "/" + s for s in pod["sources"] if extension_of(s) == "swift"]
+    clang_srcs = [root + "/" + s for s in pod["sources"] if is_c_family(s) and s not in non_arc]
+    non_arc_srcs = [root + "/" + s for s in pod["sources"] if s in non_arc]
+    headers = [root + "/" + h for h in pod["headers"]["all"]]
+    public = list(store.public)
+    private = list(store.private)
+
+    flags = pod_flags(name, pod, model, workspace_root = store.workspace_root)
+    cannot = list(store.cannot) + list(flags.cannot)
+    differs = list(flags.differs)
+    cannot.extend(pod_refusals(pod))
 
     resources = _resources(name, pod, root)
     deps = [model["deps"][d]["label"] for d in pod["dependencies"]]
@@ -157,8 +214,7 @@ def _pod(name, pod, model):
     # get that file by name, Objective-C dependents find it on the include path.
     module_map = root + "/" + pod["module_map"] if pod.get("module_map") else None
     if not module_map:
-        generated = native.glob(["hdr/%s/public/%s/module.modulemap" % (name, module)], allow_empty = True)
-        module_map = generated[0] if generated else None
+        module_map = store.module_map[0] if store.module_map else None
 
     mixed = bool(swift_srcs) and bool(clang_srcs or non_arc_srcs or public)
     if mixed and flags.has_cxx and (flags.cxx or flags.c_std):
@@ -183,7 +239,7 @@ def _pod(name, pod, model):
         configuration: [make_word(w) for d in definitions for w in ("-Xcc", "-D" + d)]
         for configuration, definitions in flags.configurations.items()
     })
-    clang_copts = cc_words(clang_copts + flags.objc_std) + by_configuration({
+    clang_copts = store.words(cc_words(clang_copts + flags.objc_std)) + by_configuration({
         configuration: cc_words(["-D" + d for d in definitions])
         for configuration, definitions in flags.configurations.items()
     })
@@ -199,9 +255,10 @@ def _pod(name, pod, model):
     )
 
     if mixed:
-        umbrella = native.glob(["hdr/%s/umbrella/*.h" % name], allow_empty = True)
+        umbrella = store.umbrella
         mixed_language_library(
             name = name,
+            visibility = visibility,
             swift_srcs = swift_srcs,
             clang_srcs = clang_srcs + headers + private,
             non_arc_srcs = non_arc_srcs,
@@ -223,6 +280,7 @@ def _pod(name, pod, model):
     elif swift_srcs:
         swift_library(
             name = name,
+            visibility = visibility,
             srcs = swift_srcs,
             module_name = module,
             copts = swift_copts,
@@ -239,6 +297,7 @@ def _pod(name, pod, model):
         swift_interop_hint(name = name + ".hint", module_name = module, module_map = module_map)
         objc_library(
             name = name,
+            visibility = visibility,
             srcs = clang_srcs + headers + private,
             non_arc_srcs = non_arc_srcs,
             hdrs = public,
@@ -266,6 +325,7 @@ def _pod(name, pod, model):
     if own["framework"]:
         ios_framework(
             name = name + ".framework",
+            visibility = visibility,
             bundle_name = module,
             bundle_id = "org.cocoapods." + _bundle_id(module),
             families = ["iphone", "ipad"],
@@ -285,4 +345,4 @@ def pod_targets(name, model):
             them and of the pods they depend on its label and root.
     """
     for pod_name, pod in model["pods"].items():
-        _pod(pod_name, pod, model)
+        pod_library(pod_name, pod, model, fetched_store(pod_name, pod, model))
