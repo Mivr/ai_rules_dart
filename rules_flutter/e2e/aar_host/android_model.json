@@ -1063,23 +1063,23 @@
                 "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.2/commons-logging-1.2.jar"
             ]
         },
-        "io/flutter/flutter_embedding_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/flutter_embedding_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar": {
-            "coordinate": "io.flutter:flutter_embedding_release:1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7",
-            "sha256": "80e643a0636f8e1fc7269cfc6ae573bdc8e3941251e72b4dce30d6dcd14d4c5b",
-            "size": 1618548,
+        "io/flutter/flutter_embedding_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar": {
+            "coordinate": "io.flutter:flutter_embedding_release:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
+            "sha256": "395504a17bbc944fb69089792a70bff1bc281d302fe736341220957bddf39b6a",
+            "size": 1584072,
             "urls": [
-                "https://storage.googleapis.com/download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/flutter_embedding_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar"
+                "https://storage.googleapis.com/download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
             ]
         },
-        "io/flutter/x86_64_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/x86_64_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar": {
-            "coordinate": "io.flutter:x86_64_release:1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7",
+        "io/flutter/x86_64_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar": {
+            "coordinate": "io.flutter:x86_64_release:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
             "native_libs": [
                 "lib/x86_64/libflutter.so"
             ],
-            "sha256": "47e4b5745f6aab2b6c004cbd2a5c74d49478ac7493489e5965a0783b713a40f9",
-            "size": 42919988,
+            "sha256": "75b8ec46ceb0a3813a78efd4dc631b188a2e507c6f10655c217d4ac761320347",
+            "size": 42484349,
             "urls": [
-                "https://storage.googleapis.com/download.flutter.io/io/flutter/x86_64_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/x86_64_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar"
+                "https://storage.googleapis.com/download.flutter.io/io/flutter/x86_64_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
             ]
         },
         "jakarta/activation/jakarta.activation-api/1.2.1/jakarta.activation-api-1.2.1.jar": {
@@ -1364,8 +1364,8 @@
         }
     },
     "classpaths": {
-        "cp_1c7cfb30b03f": [
-            "io/flutter/flutter_embedding_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/flutter_embedding_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar",
+        "cp_3d8dc2dde0f6": [
+            "io/flutter/flutter_embedding_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
             "androidx/fragment/fragment/1.7.1/fragment-1.7.1.aar",
             "androidx/window/window/1.2.0/window-1.2.0.aar",
             "androidx/window/window-java/1.2.0/window-java-1.2.0.aar",
@@ -1403,14 +1403,14 @@
             "org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar",
             "org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar",
             "org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar",
-            "io/flutter/x86_64_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/x86_64_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar",
+            "io/flutter/x86_64_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
             "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
             "com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.aar",
             "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
             "com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar"
         ],
-        "cp_7a2bb23d897d": [
-            "io/flutter/flutter_embedding_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/flutter_embedding_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar",
+        "cp_fe4cf569b2cf": [
+            "io/flutter/flutter_embedding_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
             "androidx/fragment/fragment/1.7.1/fragment-1.7.1.aar",
             "androidx/activity/activity/1.8.1/activity-1.8.1.aar",
             "androidx/loader/loader/1.0.0/loader-1.0.0.aar",
@@ -1441,7 +1441,7 @@
             "org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.jar",
             "org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.jar",
             "org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar",
-            "io/flutter/x86_64_release/1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7/x86_64_release-1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7.jar",
+            "io/flutter/x86_64_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
             "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
             "androidx/tracing/tracing/1.2.0/tracing-1.2.0.aar",
             "com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.aar",
@@ -1454,7 +1454,7 @@
         "io/flutter/plugins/GeneratedPluginRegistrant.java": "package io.flutter.plugins;\n\nimport androidx.annotation.Keep;\nimport androidx.annotation.NonNull;\nimport io.flutter.Log;\n\nimport io.flutter.embedding.engine.FlutterEngine;\n\n/**\n * Generated file. Do not edit.\n * This file is generated by the Flutter tool based on the\n * plugins that support the Android platform.\n */\n@Keep\npublic final class GeneratedPluginRegistrant {\n  private static final String TAG = \"GeneratedPluginRegistrant\";\n  public static void registerWith(@NonNull FlutterEngine flutterEngine) {\n  }\n}\n"
     },
     "inputs": {
-        "android/app/build.gradle.kts": "40c6634c832e7cc596bf05dd5c314e8dec19a8f029d5c59a707ed90077ea0796",
+        "android/app/build.gradle.kts": "4eee66e7c4df4ece240ecd153c67f2da3f276632bb15681cad73f16a8d7bba2a",
         "android/build.gradle.kts": "4e64de899669d19c4faa2bf46cb7203d611b5eddf2b0c9a0da8b307a2eb1e3e8",
         "android/gradle.properties": "d9dee78fe96651a3552d9084b0e9fa91b8a8889af91f9a39cb7a7becc1cfd547",
         "android/gradle/wrapper/gradle-wrapper.properties": "b690d26223576fe4e63889fad9a00df81945cb870b9476cc5a563152a1a88a74",
@@ -1549,9 +1549,9 @@
                                     ""
                                 ],
                                 [
-                                    "io.flutter:flutter_embedding_release:1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7",
+                                    "io.flutter:flutter_embedding_release:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
                                     2,
-                                    "80e643a0636f8e1fc7269cfc6ae573bdc8e3941251e72b4dce30d6dcd14d4c5b"
+                                    "395504a17bbc944fb69089792a70bff1bc281d302fe736341220957bddf39b6a"
                                 ],
                                 [
                                     "androidx.lifecycle:lifecycle-common:2.7.0",
@@ -1754,9 +1754,9 @@
                                     "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab"
                                 ],
                                 [
-                                    "io.flutter:x86_64_release:1.0.0-4d35714800b9266b6693a58e1225ecd7e9e45ed7",
+                                    "io.flutter:x86_64_release:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
                                     2,
-                                    "47e4b5745f6aab2b6c004cbd2a5c74d49478ac7493489e5965a0783b713a40f9"
+                                    "75b8ec46ceb0a3813a78efd4dc631b188a2e507c6f10655c217d4ac761320347"
                                 ]
                             ],
                             "library_dependencies": [
@@ -2255,7 +2255,7 @@
                             "**.[xX][mM][fF]"
                         ]
                     },
-                    "compile": "cp_7a2bb23d897d",
+                    "compile": "cp_fe4cf569b2cf",
                     "consumer_proguard_files": [
 
                     ],
@@ -2356,7 +2356,7 @@
                     "res_values": {
 
                     },
-                    "runtime": "cp_1c7cfb30b03f",
+                    "runtime": "cp_3d8dc2dde0f6",
                     "shrink_resources": false,
                     "signing": {
                         "name": "debug"
