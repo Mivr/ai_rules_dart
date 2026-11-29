@@ -33,11 +33,15 @@ flutter_ios_engine(name = "engine")
 
 # The app's own Objective-C registrant. `generated_registrant = False`
 # leaves it out of the runner, and `additional_deps` links it into the app.
+# Both libraries are iOS code that only the app builds, through its platform:
+# `manual` keeps a wildcard build such as `bazel build //...` from trying to
+# build them for the host.
 objc_library(
     name = "own_registrant",
     srcs = ["CustomPluginRegistrant.m"],
     hdrs = ["CustomPluginRegistrant.h"],
     includes = ["."],
+    tags = ["manual"],
     deps = [":engine"],
 )
 
@@ -47,6 +51,7 @@ objc_library(
 objc_library(
     name = "bridging_header",
     hdrs = ["Runner-Bridging-Header.h"],
+    tags = ["manual"],
     deps = [":own_registrant"],
 )
 
