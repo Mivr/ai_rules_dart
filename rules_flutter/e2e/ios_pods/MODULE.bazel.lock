@@ -3416,7 +3416,7 @@
     },
     "@@ai_rules_flutter+//flutter:extensions.bzl%flutter": {
       "general": {
-        "bzlTransitiveDigest": "633lztRE1Fkeotu1mQYGk6Cp8CB6vBaRxdrdk33kIvc=",
+        "bzlTransitiveDigest": "d/Iif/ZUjgR7B4kAYrKfbvgwrwLg/OWqBsQjT6NXFZo=",
         "usagesDigest": "K64cHRRCgx9a8w/7kqYxGcYlzOMHrKM5hPRXXRWdQIw=",
         "recordedInputs": [
           "REPO_MAPPING:ai_rules_dart+,dart_projects ai_rules_dart++pub+dart_projects",
