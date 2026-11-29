@@ -27,6 +27,9 @@
 #
 # No stage stops the next. The last step fails unless every stage wrote its line and none is
 # FAILED. The reports go up as artifact `t74-link-shapes-<line>`.
+#
+# A Linux job runs the workspace's Linux commands, the new device analyses among them, as Flutter
+# CI's `e2e-linux-small` runs the old ones.
 name: Flutter T74 link shapes
 
 on:
@@ -43,6 +46,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  linux-analysis:
+    name: ios_pods, the Linux commands (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: rules_flutter
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./rules_flutter/.github/actions/android-ndk
+      - name: Enable Linux sandbox user namespaces
+        run: .github/scripts/enable_linux_sandbox.sh
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_flutter
+          repository-cache: true
+      - name: Run e2e/ios_pods (its Linux commands)
+        run: >
+          bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
+          "--command=the app and every pod analyse on Linux"
+          "--command=the device apps analyse on Linux, in release"
+          "--command=the device apps analyse on Linux, in profile"
+          "--command=Flutter 3.50.1, the app and every pod analyse on Linux"
+          "--command=Flutter 3.50.1, the device apps analyse on Linux, in release"
+          "--command=Flutter 3.50.1, the device apps analyse on Linux, in profile"
+          "--command=a model written for another version of a plugin is refused"
+
   link-shapes:
     name: ios_pods link shapes on Flutter ${{ matrix.flutter }} (macos-latest)
     runs-on: macos-latest
