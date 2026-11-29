@@ -15,9 +15,10 @@
 #   F1  the edit rounds under Bazel, without any override: three edits of the path plugin's Swift
 #       file and three of its Objective-C file, each built, launched and shown to print its new line
 #   F2  the same edits under Xcode (stock), in the same job, on the same runner
-#   N   the checks fail when they should: a round whose edit no compile follows is VOID, the line
-#       check refuses a line the app did not print, and the last step's gate fails a table with a
-#       stage FAILED and one with a stage missing
+#   N   the checks fail when they should: a round whose edit no compile follows is VOID; on a
+#       fixture log, the capture keeps the app's lines and the line check refuses a line the app did
+#       not print; and the last step's gate fails a table with a stage FAILED and one with a stage
+#       missing
 #
 # Each round writes one line into `verdicts.txt` (its seconds, the actions that ran by kind, the
 # repositories fetched, the line the app printed). No stage stops the next. The last step fails
@@ -146,52 +147,91 @@ jobs:
             xcrun simctl bootstatus "$udid" -b > "$out/simulator-boot.log" 2>&1
           )
 
-          # launch <name> <.app directory>: the plugin lines the app prints, in plugins-<name>.txt.
-          # On iOS Dart's `print` goes to the system log, so the lines are read from `log stream`,
-          # where the Flutter tool reads them; the console keeps what the process itself writes.
-          # A launch that does not reach `rdf-path done` is tried once more.
+          # capture <out file> <log file>...: the app's own lines (`$MARK ...`, `rdf-path` unless set)
+          # from what a launch left, once each, in the order they came; the log of `log stream`
+          # writes "flutter: <line>" after its columns, the console writes the line and a CR.
+          capture() {
+            local file=$1
+            shift
+            # No line is an answer too, not a failure of the step (`-e`, `pipefail`).
+            cat "$@" 2> /dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C grep -a -o "${MARK:-rdf-path} .*" | awk '!seen[$0]++' > "$file" || true
+          }
+
+          # launch <name> <.app directory>: the plugin lines the app prints, in plugins-<name>.txt, as
+          # the ios_pods leg of flutter-full.yaml launches. On iOS Dart's `print` goes to the system
+          # log and not to the app's stdout, so the lines are read where the Flutter tool reads them,
+          # from `log stream`, and from the log store (`log show`) when the stream missed the end; the
+          # console keeps what the process itself writes (a crash, dyld). A launch that does not
+          # reach `<mark> done` is tried once more.
           launch() (
             set +e
-            name=$1 app=$2 udid
+            name=$1
+            app=$2
             udid=$(cat "$RUNNER_TEMP/udid")
+            mark=${MARK:-rdf-path}
+            console="$out/launch-$name.log"
+            stream="$out/launch-$name.oslog.txt"
+            store="$out/launch-$name.logshow.txt"
+            predicate="processImagePath CONTAINS \"/$(basename "$app")/\""
+            if [ -z "$udid" ] || [ ! -d "$app" ]; then
+              echo "$name: no simulator ('$udid') or no app at '$app'"
+              exit 1
+            fi
             for attempt in 1 2; do
-              console="$out/launch-$name.log" stream="$out/launch-$name.oslog.txt"
-              predicate="processImagePath CONTAINS \"/$(basename "$app")/\""
-              [ -d "$app" ] || { echo "$name: no app at $app"; exit 1; }
               xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1
               xcrun simctl uninstall "$udid" "$BUNDLE_ID" > /dev/null 2>&1
+              touch "$RUNNER_TEMP/launch-$name.start"
               if ! xcrun simctl install "$udid" "$app" > "$console" 2>&1; then
-                echo "$name: simctl install failed"; cat "$console"; exit 1
+                echo "$name: simctl install failed"
+                cat "$console"
+                exit 1
               fi
               xcrun simctl spawn "$udid" log stream --level debug --style compact --predicate "$predicate" > "$stream" 2>&1 &
               stream_pid=$!
               sleep 3
               xcrun simctl launch --console-pty "$udid" "$BUNDLE_ID" >> "$console" 2>&1 &
               console_pid=$!
-              for n in $(seq 1 60); do
+              for n in $(seq 1 90); do
                 sleep 2
-                grep -a -q 'rdf-path done' "$console" "$stream" && break
-                if [ "$n" -gt 15 ] && ! kill -0 "$console_pid" 2> /dev/null; then break; fi
+                grep -a -q "$mark done" "$console" "$stream" && break
+                # Stop waiting once the app is gone: its console has closed and launchd lists it no more.
+                if [ "$n" -gt 15 ] && ! kill -0 "$console_pid" 2> /dev/null &&
+                  ! xcrun simctl spawn "$udid" launchctl list 2> /dev/null | grep -q "$BUNDLE_ID"; then
+                  echo "$name: the app exited after about $((n * 2)) s"
+                  break
+                fi
               done
-              sleep 1
+              sleep 2
               xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1
+              # No `wait`: a process that ignored the signal would hold the stage until the timeout.
               kill "$stream_pid" "$console_pid" 2> /dev/null
               sleep 1
               kill -9 "$stream_pid" "$console_pid" 2> /dev/null
-              cat "$console" "$stream" | LC_ALL=C tr -d '\r' | LC_ALL=C grep -a -o 'rdf-path .*' | awk '!seen[$0]++' > "$out/plugins-$name.txt"
-              if grep -q '^rdf-path done' "$out/plugins-$name.txt"; then
+              : > "$store"
+              if ! grep -a -q "$mark done" "$console" "$stream"; then
+                xcrun simctl spawn "$udid" log show --last 6m --style compact --predicate "$predicate" > "$store" 2>&1
+              fi
+              capture "$out/plugins-$name.txt" "$console" "$stream" "$store"
+              echo "== $name: $(grep -c . "$out/plugins-$name.txt") lines (attempt $attempt)"
+              cat "$out/plugins-$name.txt"
+              # A crash leaves a report on the host a few seconds later.
+              sleep 5
+              find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$RUNNER_TEMP/launch-$name.start" 2> /dev/null | head -3 | while read -r report; do
+                echo "$name: crash report $report"
+                head -c 30000 "$report" > "$out/crash-$name-$(basename "$report").txt"
+              done
+              if grep -q "^$mark done" "$out/plugins-$name.txt"; then
                 [ "$attempt" = 2 ] && echo "$name" >> "$out/launched-twice.txt"
-                cat "$out/plugins-$name.txt"
                 exit 0
               fi
-              echo "$name: no 'rdf-path done' (attempt $attempt). The end of its console:"
+              echo "$name: no '$mark done' (attempt $attempt). The end of its console:"
               tail -15 "$console" | cut -c1-400
             done
             exit 1
           )
 
           # line_of <name> <plugin key>: what the last launch of <name> printed for that call.
-          line_of() { grep -a "^rdf-path $2 " "$out/plugins-$1.txt" | head -1; }
+          line_of() { grep -a "^${MARK:-rdf-path} $2 " "$out/plugins-$1.txt" 2> /dev/null | head -1 || true; }
 
           # check_line <name> <plugin key> <line>: whether the last launch of <name> printed <line>.
           check_line() { [ "$(line_of "$1" "$2")" = "$3" ]; }
@@ -435,11 +475,32 @@ jobs:
           void=$(grep '^bazel-touch-only ' "$out/verdicts.txt" || true)
           one=FAILED
           echo "$void" | grep -q ' VOID ' && one=ok
-          # Two: the line check of the rounds takes the line the last Bazel launch printed and
-          # refuses one it did not print.
+          # Two: the capture and the line check of the launches, on a fixture in the forms a launch
+          # leaves (the console, which writes CRs and none of Dart's lines; `log stream` lines; a
+          # line twice, a line with a CR, and the log store's copy of the end): the capture keeps
+          # the four lines once each in their order, the check takes a line printed, refuses one
+          # not printed, and refuses every line of an app that printed nothing.
+          fixture="$RUNNER_TEMP/n-fixture"
+          mkdir -p "$fixture"
+          printf 'dyld[1]: Runner launched\r\n' > "$fixture/console.txt"
+          {
+            echo "2026-11-29 16:58:30.100 Df Runner[1:2] (Flutter) flutter: rdf-path url_launcher OK true"
+            echo "2026-11-29 16:58:30.200 Df Runner[1:2] (Flutter) flutter: rdf-path path_greeter.swift OK swift says round 3"
+            echo "2026-11-29 16:58:30.200 Df Runner[1:2] (Flutter) flutter: rdf-path path_greeter.swift OK swift says round 3"
+            printf '2026-11-29 16:58:30.300 Df Runner[1:2] (Flutter) flutter: rdf-path path_greeter.objc OK objc says v1\r\n'
+          } > "$fixture/stream.txt"
+          {
+            echo "2026-11-29 16:58:30.300 Df Runner[1:2] (Flutter) flutter: rdf-path path_greeter.objc OK objc says v1"
+            echo "2026-11-29 16:58:30.400 Df Runner[1:2] (Flutter) flutter: rdf-path done"
+          } > "$fixture/store.txt"
+          printf '%s\n' "rdf-path url_launcher OK true" "rdf-path path_greeter.swift OK swift says round 3" \
+            "rdf-path path_greeter.objc OK objc says v1" "rdf-path done" > "$fixture/expected.txt"
+          capture "$out/plugins-n-fixture.txt" "$fixture/console.txt" "$fixture/stream.txt" "$fixture/store.txt"
           two=FAILED
-          if check_line bazel-objc-3 path_greeter.swift "rdf-path path_greeter.swift OK swift says round 3" &&
-            ! check_line bazel-objc-3 path_greeter.swift "rdf-path path_greeter.swift OK swift says round 9"; then
+          if diff "$fixture/expected.txt" "$out/plugins-n-fixture.txt" &&
+            check_line n-fixture path_greeter.swift "rdf-path path_greeter.swift OK swift says round 3" &&
+            ! check_line n-fixture path_greeter.swift "rdf-path path_greeter.swift OK swift says round 9" &&
+            ! check_line n-nothing-printed path_greeter.swift "rdf-path path_greeter.swift OK swift says round 3"; then
             two=ok
           fi
           # Three: the last step's gate passes a table of eight ok lines and fails one with a stage
@@ -451,7 +512,7 @@ jobs:
           if gate "$RUNNER_TEMP/gate-ok.txt" && ! gate "$RUNNER_TEMP/gate-failed.txt" && ! gate "$RUNNER_TEMP/gate-missing.txt"; then
             three=ok
           fi
-          verdict="touch-only round VOID: $one; line check refuses a line not printed: $two; gate fails a FAILED and a missing stage: $three"
+          verdict="touch-only round VOID: $one; capture and line check on a fixture: $two; gate fails a FAILED and a missing stage: $three"
           if [ "$one$two$three" = okokok ]; then
             stage "N ok $verdict"
           else
