@@ -171,7 +171,7 @@ jobs:
   # a hook, the replacements of sqlite3 and webcrypto and the objective_c
   # overlay are switched off (`.github/patches/apple-hooks-on.patch`), and the
   # Flutter workspaces that use them run: `ffi_example` (sqlite3) and
-  # `build_hooks`. A dispatch with `apple_hooks` set runs it. It never fails
+  # `build_hooks` (its Linux commands, whatever their `os` says). A dispatch with `apple_hooks` set runs it. It never fails
   # the run (`continue-on-error`) and is not in `conclusion.needs`; the answer
   # is in the step summary.
   apple-hooks:
@@ -212,8 +212,14 @@ jobs:
             echo "|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           for ws in ffi_example build_hooks; do
+            # build_hooks' Linux commands, whatever their `os` says: on a Mac
+            # its spec otherwise asserts the refusal the patch switches off.
+            extra=()
+            if [ "$ws" = build_hooks ]; then
+              extra=(--any-os "--command=test all targets" "--command=an empty manifest still bundles the link hook's data asset (Flutter 3.50)")
+            fi
             echo "::group::e2e/$ws"
-            if bazel run //tools/e2e_runner -- --workspace="e2e/$ws" --bazel=bazel; then
+            if bazel run //tools/e2e_runner -- --workspace="e2e/$ws" --bazel=bazel "${extra[@]}"; then
               echo "| $ws | passes with hooks on |" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "| $ws | FAILS with hooks on |" >> "$GITHUB_STEP_SUMMARY"

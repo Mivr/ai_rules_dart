@@ -18,7 +18,12 @@ const Set<String> _allowedCommandKeys = {
   'replace_in_files',
   'min_tests_executed',
   'expect',
+  'os',
 };
+
+/// The host operating-system names a command's `os` may list, as
+/// `Platform.operatingSystem` names them.
+const Set<String> commandOperatingSystems = {'linux', 'macos', 'windows'};
 
 const Set<String> _allowedExpectKeys = {
   'exit_code',
@@ -196,6 +201,7 @@ class CommandSpec {
     this.replaceInFiles = const [],
     this.minTestsExecuted,
     this.expect = const ExpectSpec(),
+    this.os = const [],
   });
 
   /// Display name of this command step.
@@ -215,6 +221,15 @@ class CommandSpec {
 
   /// Outcome assertions for this command.
   final ExpectSpec expect;
+
+  /// The host operating systems the command runs on (`linux`, `macos`,
+  /// `windows`); empty means every one. On another host the runner skips the
+  /// command, which is how a workspace says what it expects where the answer
+  /// differs: a build that works on Linux and is refused on a Mac.
+  final List<String> os;
+
+  /// Whether the command runs on [hostOs], as `Platform.operatingSystem` names it.
+  bool runsOn(String hostOs) => os.isEmpty || os.contains(hostOs);
 }
 
 /// Parsed and validated `mivr-e2e-spec/1` specification.
@@ -342,6 +357,7 @@ CommandSpec _parseCommand(
     replaceInFiles: replaceInFiles,
     minTestsExecuted: minTests,
     expect: expect,
+    os: _parseOs(raw['os'], ctx, present: raw.containsKey('os')),
   );
 }
 
@@ -569,6 +585,29 @@ List<ReplaceInFileSpec> _parseReplaceInFiles(
     result.add(ReplaceInFileSpec(path: path, from: from, to: to));
   }
   return result;
+}
+
+List<String> _parseOs(
+  Object? raw,
+  SpecErrorContext ctx, {
+  required bool present,
+}) {
+  if (!present) return const [];
+  if (raw is! YamlList || raw.isEmpty) {
+    _fail(ctx, '"os" must be a non-empty list of operating-system names');
+  }
+  final names = <String>[];
+  for (final Object? item in raw) {
+    if (item is! String || !commandOperatingSystems.contains(item)) {
+      _fail(
+        ctx,
+        '"os" names "$item", which is not one of '
+        '${commandOperatingSystems.join(', ')}',
+      );
+    }
+    names.add(item);
+  }
+  return names;
 }
 
 int? _parseMinTests(Object? raw, SpecErrorContext ctx) {

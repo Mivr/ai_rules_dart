@@ -113,6 +113,26 @@ commands:
       expect(spec.commands.single.writeFiles.single.path, 'a.txt');
       expect(spec.commands.single.writeFiles.single.content, 'alpha');
     });
+
+    test('parses os and matches the host against it', () {
+      const yaml = '''
+schema: mivr-e2e-spec/1
+commands:
+  - name: everywhere
+    run: bazel build //:all
+  - name: linux and windows
+    os: [linux, windows]
+    run: bazel test //...
+''';
+      final E2eSpec spec = parseE2eSpec(yaml, specPath: 'e2e/o/e2e.yaml');
+      final CommandSpec everywhere = spec.commands[0];
+      final CommandSpec some = spec.commands[1];
+      expect(everywhere.os, isEmpty);
+      expect(everywhere.runsOn('macos'), isTrue);
+      expect(some.os, ['linux', 'windows']);
+      expect(some.runsOn('linux'), isTrue);
+      expect(some.runsOn('macos'), isFalse);
+    });
   });
 }
 
@@ -167,6 +187,31 @@ commands:
       expect(
         () => parseE2eSpec(yaml, specPath: path),
         throwsA(_runnerError(path, 'bad-step', 'unknown key "bogus_field"')),
+      );
+    });
+
+    test('rejects an os that is empty or names an unknown host', () {
+      const empty = '''
+schema: mivr-e2e-spec/1
+commands:
+  - name: no-host
+    os: []
+    run: bazel build //:all
+''';
+      expect(
+        () => parseE2eSpec(empty, specPath: path),
+        throwsA(_runnerError(path, 'no-host', '"os" must be a non-empty list')),
+      );
+      const unknown = '''
+schema: mivr-e2e-spec/1
+commands:
+  - name: odd-host
+    os: [linux, darwin]
+    run: bazel build //:all
+''';
+      expect(
+        () => parseE2eSpec(unknown, specPath: path),
+        throwsA(_runnerError(path, 'odd-host', '"os" names "darwin"')),
       );
     });
 

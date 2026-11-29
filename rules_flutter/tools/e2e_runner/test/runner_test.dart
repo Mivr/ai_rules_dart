@@ -16,6 +16,7 @@ void main() {
   _registerScratchDeletionTests();
   _registerTestXmlExpectationTests();
   _registerCommandFilterTests();
+  _registerOsTests();
 }
 
 String _writeFakeBazel(Directory dir, String scriptBody) {
@@ -405,16 +406,21 @@ Future<void> _runDemo(
   Directory ws,
   String fakeBazel, {
   List<String>? commandFilter,
+  String? hostOs,
+  bool anyOs = false,
+  StringSink? stdoutSink,
 }) => runE2e(
   E2eRunnerOptions(
     workspacePath: ws.path,
     bazelBinary: fakeBazel,
     commandFilter: commandFilter,
+    hostOs: hostOs,
+    anyOs: anyOs,
     runtime: (
       environment: Platform.environment,
       tempParent: root,
       isWindows: false,
-      stdoutSink: null,
+      stdoutSink: stdoutSink,
       stderrSink: null,
     ),
   ),
@@ -563,6 +569,74 @@ void _registerCommandFilterTests() {
         ),
       );
       expect(run.calls.readAsLinesSync().single, endsWith(' shutdown'));
+    }, skip: Platform.isWindows ? skip : false);
+  });
+}
+
+const String _osSpecYaml = '''
+schema: mivr-e2e-spec/1
+commands:
+  - name: everywhere
+    run: bazel build //:everywhere
+  - name: linux only
+    os: [linux]
+    run: bazel build //:linux_only
+  - name: macos only
+    os: [macos]
+    run: bazel build //:macos_only
+''';
+
+void _registerOsTests() {
+  const skip = 'POSIX /bin/sh fake bazel fixture';
+  group('runE2e os', () {
+    Future<List<String>> run(
+      String hostOs, {
+      bool anyOs = false,
+      StringSink? out,
+    }) async {
+      final Directory root = Directory.systemTemp.createTempSync('runner_os_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final callsLog = File(p.join(root.path, 'calls.log'));
+      final Directory ws = _createSampleWorkspace(root, _osSpecYaml);
+      final String bazel = _writeFakeBazel(
+        root,
+        'echo "\$*" >> "${callsLog.path}"\nexit 0',
+      );
+      await _runDemo(
+        root,
+        ws,
+        bazel,
+        hostOs: hostOs,
+        anyOs: anyOs,
+        stdoutSink: out,
+      );
+      return callsLog.readAsLinesSync();
+    }
+
+    test(
+      'skips a command whose os does not name the host, saying so',
+      () async {
+        final out = StringBuffer();
+        final List<String> calls = await run('macos', out: out);
+        expect(calls, hasLength(3));
+        expect(calls[0], contains('//:everywhere'));
+        expect(calls[1], contains('//:macos_only'));
+        expect(calls[2], endsWith(' shutdown'));
+        expect(
+          out.toString(),
+          contains(
+            'skipping "linux only": it runs on linux, this host is macos',
+          ),
+        );
+      },
+      skip: Platform.isWindows ? skip : false,
+    );
+
+    test('--any-os runs every command', () async {
+      final List<String> calls = await run('windows', anyOs: true);
+      expect(calls, hasLength(4));
+      expect(calls[1], contains('//:linux_only'));
+      expect(calls[2], contains('//:macos_only'));
     }, skip: Platform.isWindows ? skip : false);
   });
 }
