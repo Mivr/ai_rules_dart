@@ -201,7 +201,14 @@ def _ios_framework_import_test_impl(ctx):
 
     return analysistest.end(env)
 
-def _fake_xcode_config_impl(_ctx):
+def _fake_xcode_config_impl(ctx):
+    # The SDK and minimum versions are fixed, so the analyses read the same
+    # numbers on every host. The Xcode version is the host's own when it has
+    # one: on a macOS host rules_swift's Swift toolchain selects its system
+    # modules on the exact Xcode version, with no default, so a made-up
+    # version matches none of them. A host without Xcode reports none.
+    host_version = ctx.attr._host_xcodes[apple_common.XcodeVersionConfig].xcode_version()
+    xcode_version = str(host_version) if host_version else "16.0"
     return [
         apple_common.XcodeVersionConfig(
             ios_sdk_version = "18.0",
@@ -214,14 +221,22 @@ def _fake_xcode_config_impl(_ctx):
             tvos_minimum_os_version = "15.0",
             macos_sdk_version = "15.0",
             macos_minimum_os_version = "13.0",
-            xcode_version = "16.0",
+            xcode_version = xcode_version,
             availability = "UNKNOWN",
-            xcode_version_flag = "16.0",
+            xcode_version_flag = xcode_version,
             include_xcode_execution_info = False,
         ),
     ]
 
-_fake_xcode_config = rule(implementation = _fake_xcode_config_impl)
+_fake_xcode_config = rule(
+    implementation = _fake_xcode_config_impl,
+    attrs = {
+        "_host_xcodes": attr.label(
+            default = "@bazel_tools//tools/cpp:host_xcodes",
+            providers = [apple_common.XcodeVersionConfig],
+        ),
+    },
+)
 
 _ios_framework_import_release_test = analysistest.make(
     _ios_framework_import_test_impl,
