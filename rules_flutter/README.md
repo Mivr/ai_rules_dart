@@ -895,6 +895,10 @@ An app that registers its plugins itself — an Objective-C runner, or a Swift r
 
 ```starlark
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app", "flutter_ios_engine")
+
+# The engine the registrant's header imports (`<Flutter/Flutter.h>`), and the app links.
+flutter_ios_engine(name = "engine")
 
 # The app's own Objective-C registrant. `generated_registrant = False`
 # leaves it out of the runner, and `additional_deps` links it into the app.
@@ -903,32 +907,41 @@ objc_library(
     srcs = ["CustomPluginRegistrant.m"],
     hdrs = ["CustomPluginRegistrant.h"],
     includes = ["."],
+    deps = [":engine"],
 )
 
 # A bridging header the Swift runner imports. Listing it here makes the
-# header an input of the runner's compile action.
+# header, and the registrant's header it imports, inputs of the runner's
+# compile action.
 objc_library(
     name = "bridging_header",
     hdrs = ["Runner-Bridging-Header.h"],
+    deps = [":own_registrant"],
 )
 
 flutter_ios_app(
     name = "my_objc_ios_app",
+    additional_deps = [":own_registrant"],
     application = ":my_app",
     bundle_id = "com.example.myapp",
+    engine = ":engine",
     generated_registrant = False,
-    additional_deps = [":own_registrant"],
     runner_deps = [":bridging_header"],
+    # The header's path from the workspace root (this BUILD file is in
+    # package `app`): the runner compiles in the execution root, where a
+    # file of the main repository has that path.
     swift_copts = [
         "-import-objc-header",
-        "$(execpath :Runner-Bridging-Header.h)",
+        "app/Runner-Bridging-Header.h",
     ],
 )
 ```
 
+Here `Runner-Bridging-Header.h` imports `CustomPluginRegistrant.h`, and the Swift `AppDelegate` calls `CustomPluginRegistrant.register(with: engineBridge.pluginRegistry)`. `e2e/ios_lock_refusals/app` builds this example.
+
 `swift_copts` is appended to the runner `swift_library`'s `copts` after the flags the macro sets itself. It is supported on the `rules_apple` backend only: the `xtool` bundle rule compiles the runner itself, so a non-empty `swift_copts` there fails at analysis with an error naming the attribute instead of being dropped.
 
-A file named by a `$(execpath ...)` flag must also be an input of the runner, for example through a target listed in `runner_deps`, because an undeclared input fails the sandbox.
+A file a flag names is given by its path from the workspace root, and must also be an input of the runner, for example through a target listed in `runner_deps`, because an undeclared input fails the sandbox. `$(execpath ...)` does not expand there: the file is not a prerequisite of the runner's `copts`, so analysis fails with "is not a declared prerequisite of this rule".
 
 `exclude_plugins` only edits a registrant the macro generates, so combining it with `generated_registrant = False` is an analysis error naming both attributes.
 
