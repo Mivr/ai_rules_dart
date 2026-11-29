@@ -45,6 +45,16 @@ AUDIT="$HERE/audit.tsv"
 FAKE_HOST="https://pub.example.com"
 FAILURES=""
 
+# The host as a registry row's mode names it (`run:linux`), and where the
+# dart CLI reads its config (pub-tokens.json among it) under a given HOME:
+# XDG_CONFIG_HOME on Linux, HOME/Library/Application Support on macOS.
+case "$(uname -s)" in
+  Linux) HOST_OS=linux ;;
+  Darwin) HOST_OS=macos ;;
+  MINGW* | MSYS* | CYGWIN*) HOST_OS=windows ;;
+  *) HOST_OS="$(uname -s)" ;;
+esac
+
 # Bazel entry point: the manager and fix agents export $BAZEL at a wrapper
 # that takes a heavy-job slot and bounds the server's idle time itself (it
 # rejects startup throttles such as --max_idle_secs), so pass no startup
@@ -87,29 +97,34 @@ registry_rows() {
   grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$REGISTRY"
 }
 
-audit_patterns() {
-  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$AUDIT" | cut -f1
-}
-
-# True if $1 is covered by audit.tsv (exact label or `prefix/...` subtree).
-audited() {
-  local label="$1" pattern
-  while IFS= read -r pattern; do
-    if [[ "$pattern" == *"/..." ]]; then
-      [[ "$label" == "${pattern%/...}"* ]] && return 0
-    elif [[ "$label" == "$pattern" ]]; then
-      return 0
-    fi
-  done < <(audit_patterns)
-  return 1
-}
-
-registered() {
-  local label="$1" row l
-  while IFS=$'\t' read -r l _ _ _ _; do
-    [[ "$l" == "$label" ]] && return 0
-  done < <(registry_rows)
-  return 1
+# Prints the labels on stdin (one per line) that neither registry.tsv nor
+# audit.tsv covers: a registry row's label, an audit row's label, or an
+# audit `prefix/...` subtree. One awk pass over both files and the labels: a
+# `while read ... done < <(producer)` per label forks for every label, and
+# on bash 3.2 (macOS) an early `return` from such a loop leaves its producer
+# behind, blocked on a pipe nobody reads.
+uncovered_labels() {
+  awk -v registry="$REGISTRY" -v audit="$AUDIT" '
+    function is_row(line) { return line !~ /^[[:space:]]*(#|$)/ }
+    function first_field(line) { sub(/\t.*/, "", line); return line }
+    BEGIN {
+      while ((getline line < registry) > 0) {
+        if (is_row(line)) known[first_field(line)] = 1
+      }
+      close(registry)
+      while ((getline line < audit) > 0) {
+        if (!is_row(line)) continue
+        pattern = first_field(line)
+        if (pattern ~ /\/\.\.\.$/) prefixes[++n] = substr(pattern, 1, length(pattern) - 4)
+        else known[pattern] = 1
+      }
+      close(audit)
+    }
+    $0 == "" || ($0 in known) { next }
+    {
+      for (i = 1; i <= n; i++) if (index($0, prefixes[i]) == 1) next
+      print
+    }'
 }
 
 check_enumeration() {
@@ -145,11 +160,9 @@ check_enumeration() {
   fi
   while IFS= read -r label; do
     [[ -z "$label" ]] && continue
-    if ! registered "$label" && ! audited "$label"; then
-      fail "unregistered runnable target: $label"
-      missing=1
-    fi
-  done <<<"$(sort -u <<<"$got")"
+    fail "unregistered runnable target: $label"
+    missing=1
+  done <<<"$(sort -u <<<"$got" | uncovered_labels)"
   # Every registry row must still resolve.
   while IFS=$'\t' read -r label _ _ _ _; do
     if [[ -z "$("${BAZ[@]}" query "$label" 2>/dev/null)" ]]; then
@@ -195,9 +208,13 @@ run_row() {
     mkdir -p "$root/$sub"
     echo "run-home canary for $label" >"$root/$sub/.run-home-marker"
   done
-  mkdir -p "$root/ext/pubcache" "$root/tmp" "$root/xdg-config/dart"
+  local config_dir="$root/xdg-config/dart"
+  if [[ "$HOST_OS" == macos ]]; then
+    config_dir="$root/home/Library/Application Support/dart"
+  fi
+  mkdir -p "$root/ext/pubcache" "$root/tmp" "$config_dir"
   printf '{"version":1,"hosted":[{"url":"%s","token":"run-home-fake-token"}]}' \
-    "$FAKE_HOST" >"$root/xdg-config/dart/pub-tokens.json"
+    "$FAKE_HOST" >"$config_dir/pub-tokens.json"
   for sub in home userprofile appdata localappdata xdg-config xdg-cache xdg-data; do
     snapshot_tree "$root/$sub" "$root/$sub.before"
   done
@@ -226,7 +243,7 @@ run_row() {
     return
   fi
   if [[ "$args" == *"token list"* ]] && ! grep -q -F "$FAKE_HOST" "$out"; then
-    fail "$label hid the caller XDG credential ($FAKE_HOST not on stdout)"
+    fail "$label hid the caller credential ($FAKE_HOST not on stdout)"
     row_failed=1
   fi
   # The file-form probe must print its own output: on a launcher that
@@ -267,8 +284,18 @@ build_row() {
 main() {
   cd "$HERE"
   check_enumeration
-  local label args policy mode
+  local label args policy mode hosts
   while IFS=$'\t' read -r label args policy mode _; do
+    # `run:linux` runs the row on Linux only, and says so elsewhere.
+    hosts=""
+    if [[ "$mode" == *:* ]]; then
+      hosts="${mode#*:}"
+      mode="${mode%%:*}"
+    fi
+    if [[ -n "$hosts" && ",$hosts," != *",$HOST_OS,"* ]]; then
+      echo "== skip: $label ($mode) runs on $hosts, this host is $HOST_OS"
+      continue
+    fi
     case "$mode" in
       run) run_row "$label" "$args" "$policy" ;;
       build) build_row "$label" ;;

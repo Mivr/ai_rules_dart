@@ -66,7 +66,10 @@ fails the run), then executes each entry under canary home dirs and fails
 naming any entry that creates, changes, or removes canary content. That
 includes the file-form probe and every help/verbose/version shape: each
 one pins both its exit code and output and leaves every canary dir
-unchanged. It runs in Linux CI.
+unchanged. It runs in Linux CI, and on macOS too, where the rows a
+registry mode marks Linux-only (`run:linux`, `build:linux`) are skipped
+and the caller credential is planted where the dart CLI reads it there
+(`HOME/Library/Application Support/dart`, not `XDG_CONFIG_HOME/dart`).
 
 ## Adding an entry point
 
