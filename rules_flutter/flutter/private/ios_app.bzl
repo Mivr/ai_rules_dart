@@ -896,9 +896,13 @@ def flutter_ios_app(
             flag the app's own sources need. Supported on the `rules_apple`
             backend only: the `xtool` bundle rule compiles the runner itself,
             so a non-empty list there fails at analysis instead of being
-            dropped. A file named by a `$(execpath ...)` flag must also be an
-            input of the runner, for example through a target listed in
-            `runner_deps`, because an undeclared input fails the sandbox.
+            dropped. A file a flag names is given by its path from the
+            workspace root (`"-import-objc-header",
+            "app/Runner-Bridging-Header.h"` for a header in package `app`),
+            and must also be an input of the runner, for example through a
+            target listed in `runner_deps`, because an undeclared input fails
+            the sandbox. `$(execpath ...)` does not expand here: the file is
+            not a prerequisite of the runner's `copts`.
         additional_deps: Extra labels appended to the final bundle's `deps`,
             after the runner, `App.framework` and the native frameworks (or,
             on `xtool`, after the bundle's runner deps). An `objc_library`
