@@ -368,7 +368,54 @@ bool _isAllowedSchemeless(
   final String? target = resolveStagedRelativeTarget(uri, from);
   if (target != null && declared.contains(target)) return true;
   final String? keyTarget = resolveFlutterKeyRelativeTarget(uri, fromKey);
-  return keyTarget != null && declaredKeys.contains(keyTarget);
+  if (keyTarget != null && declaredKeys.contains(keyTarget)) return true;
+  return _namesDeclaredLibSource(text, fromKey, declaredKeys, staged: false) ||
+      _namesDeclaredLibSource(text, from, declared, staged: true);
+}
+
+/// Whether the relative [uri] in the source at [filePath] (a multi-root key,
+/// or a staged path when [staged]) names a source in [declared] the way the
+/// front end reads it when that source is under a `lib` directory.
+///
+/// Such a source is a library of its package and is compiled under its
+/// `package:` URI, where a `..` above the package name is dropped: in
+/// `package:p/src/a.dart`, `../../b.dart` is `package:p/b.dart`, the file
+/// `lib/b.dart` of the same package (google_maps_flutter_web 0.6.5's
+/// `lib/src/types.dart` imports its own library that way). The reference is
+/// resolved with [Uri.resolve], as the front end does, and must stay a
+/// `package:` path of plain segments; the file it names under the same `lib`
+/// directory must be declared. Null-safe for every other spelling: a source
+/// in no `lib` directory, a `/`-absolute or empty path, an empty, `.`, `..`
+/// or `/`-holding segment after resolution, or a malformed URI names nothing
+/// here.
+bool _namesDeclaredLibSource(
+  String uri,
+  String filePath,
+  Set<String> declared, {
+  required bool staged,
+}) {
+  final String? path = _relativePathPart(uri);
+  if (path == null || path.isEmpty || path.startsWith('/')) return false;
+  final List<String> segments = filePath.split('/');
+  final int lib = segments.sublist(0, segments.length - 1).lastIndexOf('lib');
+  if (lib < 0) return false;
+  final String rel = segments
+      .sublist(lib + 1)
+      .where((s) => s.isNotEmpty)
+      .join('/');
+  final List<String> resolved;
+  try {
+    resolved = Uri.parse('package:p/$rel').resolve(path).pathSegments;
+  } on FormatException {
+    return false;
+  }
+  if (resolved.length < 2 || resolved.first != 'p') return false;
+  final List<String> under = resolved.sublist(1);
+  if (under.any((s) => s.isEmpty || s == '.' || s == '..' || s.contains('/'))) {
+    return false;
+  }
+  final String target = [...segments.take(lib + 1), ...under].join('/');
+  return declared.contains(staged ? normalizeStagedPath(target) : target);
 }
 
 /// The path of [filePath] under its containing `lib` directory, or null when
