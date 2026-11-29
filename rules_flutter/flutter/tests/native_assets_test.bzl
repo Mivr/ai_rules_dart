@@ -103,7 +103,12 @@ def _hook_library_impl(ctx):
         asserts.equals(env, ["hook_library.hook"], outputs, "the hook output directory")
     return analysistest.end(env)
 
-_hook_library_test = analysistest.make(_hook_library_impl)
+# Pinned to Linux: on an Apple target the hook neither compiles nor runs
+# (`_apple_hook_refused_test`), so on a macOS host the host target would test
+# the refusal instead.
+_LINUX_CONFIG = {"//command_line_option:platforms": str(Label("//flutter/platforms:linux_x64"))}
+
+_hook_library_test = analysistest.make(_hook_library_impl, config_settings = _LINUX_CONFIG)
 
 def _apple_hook_refused_impl(ctx):
     """On macOS a package's build hook neither compiles nor runs: its action fails, naming it."""
@@ -138,12 +143,25 @@ def _manifest_impl(ctx):
         asserts.equals(env, 1, len(bundles), "the bundle directory is an output")
     return analysistest.end(env)
 
-_manifest_test = analysistest.make(
+_MANIFEST_ATTRS = {
+    "style": attr.string(mandatory = True),
+    "runfiles_prefix": attr.string(),
+}
+
+_manifest_test = analysistest.make(_manifest_impl, attrs = _MANIFEST_ATTRS)
+
+# Pinned to Linux: the bundle directory is the Android and Linux layout, and an
+# Apple application puts each library in a framework instead. Debug, because
+# an AOT build for Linux is analysable only on a Linux host.
+_LINUX_DEBUG_CONFIG = {
+    "//command_line_option:compilation_mode": "dbg",
+    "//command_line_option:platforms": str(Label("//flutter/platforms:linux_x64")),
+}
+
+_linux_manifest_test = analysistest.make(
     _manifest_impl,
-    attrs = {
-        "style": attr.string(mandatory = True),
-        "runfiles_prefix": attr.string(),
-    },
+    attrs = _MANIFEST_ATTRS,
+    config_settings = _LINUX_DEBUG_CONFIG,
 )
 
 def _expect_failure_test_impl(ctx):
@@ -202,7 +220,7 @@ def native_assets_test_suite(name):
 
     # An application's bundle slot holds the libraries, so the manifest names
     # each by its file name, as flutter_tools does on Android and Linux.
-    _manifest_test(
+    _linux_manifest_test(
         name = name + "_app_manifest",
         target_under_test = "//flutter/tests/dart_asset_fixture/app:assets_app",
         style = "basename",
