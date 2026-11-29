@@ -10,7 +10,7 @@ from the Android SDK: `ANDROID_HOME`, passed with `--repo_env`.
 module(name = "rules_flutter_android_template")
 
 bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
-bazel_dep(name = "ai_rules_dart", version = "0.31.0", repo_name = "rules_dart")
+bazel_dep(name = "ai_rules_dart", version = "0.32.0", repo_name = "rules_dart")
 bazel_dep(name = "rules_kotlin", version = "2.4.20")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 
@@ -25,6 +25,11 @@ local_path_override(
 )
 
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+
+# Named, not inherited: this app is what `flutter create` of Flutter 3.50.1 wrote (`sdk: ^3.14.0`,
+# `package:material_ui`, Android Gradle plugin 9.3.1), which stock 3.47.7, the default, cannot
+# resolve; the workspace exists for the template of the newest listed release.
+flutter.toolchain(flutter_version = "3.50.1")
 flutter.pub(
     name = "deps",
     lock = "//:pubspec.lock",

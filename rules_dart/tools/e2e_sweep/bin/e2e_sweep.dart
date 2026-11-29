@@ -12,11 +12,14 @@
 ///                           (default `$TMPDIR/e2e_sweep_logs`).
 ///   --report=<file>         Also write the table to this file.
 ///   --timeout-minutes=<n>   Longest one workspace may run (default 60).
-///   --include-unrunnable    Run the workspaces the host cannot run, too.
+///   --include-unrunnable    Run the workspaces the host cannot run, too, and
+///                           the ones it runs in part (`linuxPlans`) whole.
 ///
 /// Each workspace runs through its module's `e2e_runner` (`mivr-e2e-spec/1`),
 /// which stages a copy under its own output base and removes it afterwards.
-/// Exits 1 when any workspace failed.
+/// A workspace of `linuxPlans` runs only the commands its plan names, and one
+/// that needs a step first (`flutter pub get`) is a NEEDS row, not a failure,
+/// until the step has run. Exits 1 when any workspace failed.
 library;
 
 import 'dart:io';

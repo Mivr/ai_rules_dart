@@ -10,7 +10,7 @@ package: the tool refuses it, as Flutter 3.50 does.
 module(name = "pubspec_assets_e2e")
 
 bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
-bazel_dep(name = "ai_rules_dart", version = "0.31.0", repo_name = "rules_dart")
+bazel_dep(name = "ai_rules_dart", version = "0.32.0", repo_name = "rules_dart")
 bazel_dep(name = "platforms", version = "1.1.0")
 
 local_path_override(
@@ -24,6 +24,11 @@ local_path_override(
 )
 
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+
+# Named, not inherited: the workspace tests what the asset code of Flutter 3.50's `flutter_tools`
+# decides (a package's directory read through the package config, a licence path outside the
+# package refused), which 3.47.7, the default, decides otherwise.
+flutter.toolchain(flutter_version = "3.50.1")
 flutter.pub(
     name = "deps",
     lock = "//:pubspec.lock",

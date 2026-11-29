@@ -84,7 +84,11 @@ register_toolchains(
 )
 
 dart = use_extension("//dart:extensions.bzl", "dart")
-dart.toolchain(dart_version = "3.14.1")
+
+# The default is the customers' line, Dart 3.13.5 (the Dart of Flutter
+# 3.47.7), not the newest listed version: 3.14.1 and 3.14.0 stay listed and
+# selectable with `dart.toolchain(dart_version = "3.14.1")` in the root module.
+dart.toolchain(dart_version = "3.13.5")
 
 # Besides the scanner, the pinned `yaml2json` the pub rules read pubspec files with
 # (`dart_yaml2json`), the hub naming each pinned SDK version's module compiler
