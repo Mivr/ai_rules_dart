@@ -143,8 +143,9 @@ frameworks and the bundles moved to the app root, the bundle differs from stock'
 - `App.framework` is not signed.
 - The `embedded.mobileprovision` stand-in is present.
 - The resource bundles' `Info.plist` files have no build keys.
-- The app's `Info.plist` has the macro's defaults: versions, `UIDeviceFamily`, and no
-  `UIRequiredDeviceCapabilities`.
+- The app's `Info.plist` has the macro's defaults for the versions and `UIDeviceFamily`. Like
+  stock's, it has `UIRequiredDeviceCapabilities = [arm64]` unless the app's own `Info.plist`
+  declares the key.
 
 Not proven: signing with a real identity, a launch on a device, App Store validation (`altool`,
 Transporter) of the bundle.

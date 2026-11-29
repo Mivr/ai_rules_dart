@@ -8,6 +8,7 @@ Usage: see flutter/ios.bzl for public API.
 """
 
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_apple//apple:apple.bzl", "apple_dynamic_framework_import", "apple_dynamic_xcframework_import")
 load("@rules_apple//apple:ios.bzl", "ios_application")
 load("@rules_apple//apple:resources.bzl", "apple_resource_group")
@@ -42,6 +43,20 @@ IOS_DEFAULT_MAIN_STORYBOARD = "@rules_flutter//flutter/private/runners/ios:Base.
 # the engine can advertise the service over mDNS. Matches flutter_tools'
 # xcode_backend.dart, which only adds them for non-release configurations.
 _DART_VM_SERVICE_PLIST = "@rules_flutter//flutter/private/runners/ios:DartVmServiceMdns.plist"
+
+# Xcode writes `UIRequiredDeviceCapabilities = [arm64]` into the Info.plist of
+# an arm64 device build, and nothing for the simulator; rules_apple writes
+# nothing. A device build gets it unless the app's Info.plist declares the key.
+_DEVICE = Label("@apple_support//constraints:device")
+_DEVICE_CAPABILITIES = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0">',
+    "<dict>",
+    "<key>UIRequiredDeviceCapabilities</key>",
+    "<array><string>arm64</string></array>",
+    "</dict>",
+    "</plist>",
+]
 
 def _engine_xcframework_select():
     """Selects the Flutter.xcframework engine for the active compilation mode.
@@ -339,17 +354,44 @@ def _ios_dev_infoplists(name, actual_info_plist, internal_tags):
     needs in release — could not build in `-c dbg` at all. The
     supplement merge keeps the app's own values and unions its
     NSBonjourServices with `_dartVmService._tcp`.
+
+    A device build's base is the app's Info.plist with
+    `UIRequiredDeviceCapabilities = [arm64]` added where the app does not
+    declare the key (`add-absent`: an app's own value stays whole); a
+    simulator build's base is the app's Info.plist itself.
     """
+    write_file(
+        name = "__%s_device_capabilities" % name,
+        out = "__%s_DeviceCapabilities.plist" % name,
+        content = _DEVICE_CAPABILITIES,
+        tags = internal_tags,
+    )
+    _flutter_plist_merge(
+        name = "__%s_info_plist_device" % name,
+        base = actual_info_plist,
+        additions = [":__%s_device_capabilities" % name],
+        mode = "add-absent",
+        output_basename = "Info.plist",
+        tags = internal_tags,
+    )
+    native.alias(
+        name = "__%s_info_plist_base" % name,
+        actual = select({
+            _DEVICE: ":__%s_info_plist_device" % name,
+            "//conditions:default": actual_info_plist,
+        }),
+        tags = internal_tags,
+    )
     _flutter_plist_merge(
         name = "__%s_info_plist_dev" % name,
-        base = actual_info_plist,
+        base = ":__%s_info_plist_base" % name,
         additions = [_DART_VM_SERVICE_PLIST],
         mode = "supplement",
         output_basename = "Info.plist",
         tags = internal_tags,
     )
     return select({
-        "@rules_flutter//flutter:release": [actual_info_plist],
+        "@rules_flutter//flutter:release": [":__%s_info_plist_base" % name],
         "//conditions:default": ["__%s_info_plist_dev" % name],
     })
 
@@ -807,7 +849,9 @@ def flutter_ios_app(
             with the runner's module name; an overriding plist that spells
             `UISceneDelegateClassName` out as `Runner.SceneDelegate` will not
             find the scene delegate. Keep the `$(PRODUCT_MODULE_NAME)`
-            variable, or write `<name>.SceneDelegate`.
+            variable, or write `<name>.SceneDelegate`. A device build adds
+            `UIRequiredDeviceCapabilities = [arm64]`, as Xcode does, unless
+            the plist declares that key; a declared value is kept as it is.
         version: An apple_bundle_version target. Defaults to "1.0".
         launch_storyboard: Override launch storyboard. Defaults to
             ios/Runner/Base.lproj/LaunchScreen.storyboard.

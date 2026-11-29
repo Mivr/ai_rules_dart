@@ -1387,6 +1387,15 @@ jobs:
               stage "$id FAILED $words; not arm64 alone"
               exit 1
             fi
+            # The capabilities Xcode writes for a device build; the rules write the same unless the
+            # app's Info.plist declares its own.
+            caps_stock=$(plutil -extract UIRequiredDeviceCapabilities json -o - "$stock/Info.plist" 2> /dev/null || echo none)
+            caps_ours=$(plutil -extract UIRequiredDeviceCapabilities json -o - "$ours/Info.plist" 2> /dev/null || echo none)
+            words="$words; UIRequiredDeviceCapabilities $caps_stock against $caps_ours"
+            if [ "$caps_stock" != "$caps_ours" ]; then
+              stage "$id FAILED $words"
+              exit 1
+            fi
             stage "$id ok $words"
           )
           status=0

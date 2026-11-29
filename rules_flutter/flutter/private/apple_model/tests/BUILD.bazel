@@ -1,3 +1,4 @@
+load(":device_capabilities_test.bzl", "device_capabilities_test_suite")
 load(":flags_test.bzl", "flags_test_suite")
 load(":link_shape_test.bzl", "link_shape_test_suite")
 load(":model_application_test.bzl", "model_application_test_suite")
@@ -10,3 +11,5 @@ plan_test_suite(name = "plan_test")
 model_application_test_suite(name = "model_application_test")
 
 link_shape_test_suite(name = "link_shape_test")
+
+device_capabilities_test_suite(name = "device_capabilities_test")
