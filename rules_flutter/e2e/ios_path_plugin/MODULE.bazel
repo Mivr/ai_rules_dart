@@ -1,0 +1,53 @@
+"""E2e test: an iOS app with a plugin of its own workspace, built from a pinned model, on Flutter 3.47.7.
+
+The project is what stock 3.47.7 made: `flutter create --platforms=ios`, a plugin of the workspace
+taken by `path:` (`plugins/path_greeter`, from `flutter create --template=plugin`, with Swift and an
+Objective-C file with a public header in one module) and one hosted plugin (`url_launcher`), in
+CocoaPods mode (`enable-swift-package-manager: false`). `apple_model.json` is what CocoaPods computed
+for it, written by `bazel run //:apple_pin`; `ios/Podfile.lock` is the lock of that install.
+
+The path plugin's pod is a package of this repository: `plugins/path_greeter/BUILD.bazel` declares its
+targets from the model, over the plugin's own files, so that an edit of one of them is an ordinary
+build. The hosted plugin's pod is fetched as `e2e/ios_pods` fetches its pods.
+
+Nothing here builds on Linux: `--config=linux_analysis` analyses the whole Apple graph there
+(`.bazelrc`); compiling, linking and launching need macOS.
+"""
+
+module(name = "rules_flutter_ios_path_plugin")
+
+bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
+bazel_dep(name = "ai_rules_dart", version = "0.31.0", repo_name = "rules_dart")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "apple_support", version = "2.9.1")
+bazel_dep(name = "rules_apple", version = "5.2.0")
+bazel_dep(name = "rules_cc", version = "0.2.26")
+bazel_dep(name = "rules_swift", version = "4.1.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+local_path_override(
+    module_name = "ai_rules_flutter",
+    path = "../..",
+)
+
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../../../rules_dart",
+)
+
+flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+flutter.toolchain(flutter_version = "3.47.7")
+flutter.pub(
+    name = "deps",
+    lock = "//:pubspec.lock",
+)
+use_repo(flutter, "deps", "flutter_toolchains")
+
+register_toolchains("@flutter_toolchains//:all")
+
+apple_model = use_extension("@rules_flutter//flutter:ios.bzl", "apple_model")
+apple_model.pin(
+    lock = "//:pubspec.lock",
+    model = "//:apple_model.json",
+)
+use_repo(apple_model, "apple_model")
