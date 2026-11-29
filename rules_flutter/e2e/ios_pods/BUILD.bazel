@@ -1,8 +1,10 @@
 # The stock app of `flutter create` with eight plugins, in CocoaPods mode. Its pods are the targets
-# of `@apple_model`, generated from `apple_model.json`: one library per pod, linked as CocoaPods
-# links them (18 dynamic frameworks; the six pods that declare `static_framework` in the app binary).
+# of `@apple_model`, generated from `apple_model.json`: one library per pod. In debug they are
+# linked as CocoaPods links them (18 dynamic frameworks; the six pods that declare
+# `static_framework` in the app binary); in profile and release every pod is in the app binary.
 load("@apple_model//:defs.bzl", "PODS", "flutter_ios_app")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("@rules_flutter//flutter:defs.bzl", "flutter_application")
 load("@rules_flutter//flutter:ios.bzl", "flutter_apple_pin", "flutter_ios_engine")
@@ -98,6 +100,48 @@ flutter_ios_app(
         "-import-objc-header",
         "ios/Runner/Runner-Bridging-Header.h",
     ],
+)
+
+# The app for a device, in release (`-c opt --ios_multi_cpus=arm64`) and in profile (add
+# `--@rules_flutter//flutter:profile`): the AOT engine and the app's AOT snapshot, every pod linked
+# into the app binary. rules_apple builds no device bundle without a provisioning profile, and signs
+# with the one it is given. Nothing here has a signing identity, so the profile is an empty stand-in
+# and `disable_legacy_signing` leaves every binary unsigned: the bundle `flutter build ios --release
+# --no-codesign` gives, but for the stand-in, which rules_apple embeds as `embedded.mobileprovision`.
+write_file(
+    name = "placeholder_profile",
+    out = "placeholder.mobileprovision",
+    content = [],
+)
+
+flutter_ios_app(
+    name = "app_device",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iospods",
+    features = ["disable_legacy_signing"],
+    provisioning_profile = ":placeholder.mobileprovision",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# The same for a device, signed with the profile it is given, as the released path of
+# `flutter_ios_app` signs every device build. With the stand-in it only analyses: signing needs a
+# real profile and an identity in a keychain, and neither exists here.
+flutter_ios_app(
+    name = "app_device_signed",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iospods",
+    provisioning_profile = ":placeholder.mobileprovision",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# The release link shape in debug, for a test: Flutter has no release mode on a simulator, so this
+# is how the app with every pod in its binary launches and answers from its plugins there.
+flutter_ios_app(
+    name = "app_static",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iospods",
+    pod_linkage = "static",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
 )
 
 # Every library the model describes, one target per pod: what `build --nobuild` analyses on Linux

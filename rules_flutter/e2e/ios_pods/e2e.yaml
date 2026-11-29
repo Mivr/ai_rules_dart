@@ -2,14 +2,25 @@ schema: mivr-e2e-spec/1
 # Nothing Apple runs on Linux, so a leg names its commands: the "analyse on Linux" ones there (they
 # pass on macOS too), the others on macOS. The commands from "Flutter 3.50.1" on build the same app
 # on that line: the lock `flutter pub get` of 3.50.1 writes (`line_3_50/pubspec.lock`), the same
-# pinned model. The last command edits the locks and comes last.
+# pinned model; the commands added for the device apps edit MODULE.bazel themselves, so that each
+# means the same alone. The last command edits the locks and comes last. Debug builds keep CocoaPods' own
+# linkage; the device apps in release and profile have every pod in the app binary, and so has
+# `//:app_static` in debug, the release shape for a simulator.
 commands:
   - name: the app and every pod analyse on Linux
-    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:pods
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:app_static //:pods
+  - name: the device apps analyse on Linux, in release
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device //:app_device_signed
+  - name: the device apps analyse on Linux, in profile
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device //:app_device_signed
   - name: every pod compiles for the simulator
     run: bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os=15.0 //:pods @apple_model//:Pods-Runner
   - name: the app builds for the simulator
-    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant //:app_static
+  - name: the unsigned device app builds in release
+    run: bazel build -c opt --ios_multi_cpus=arm64 //:app_device
+  - name: the unsigned device app builds in profile
+    run: bazel build -c opt --ios_multi_cpus=arm64 --@rules_flutter//flutter:profile //:app_device
   - name: Flutter 3.50.1, the app and every pod analyse on Linux
     replace_in_files:
       - path: MODULE.bazel
@@ -18,9 +29,45 @@ commands:
       - path: MODULE.bazel
         from: 'lock = "//:pubspec.lock",'
         to: 'lock = "//line_3_50:pubspec.lock",'
-    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:pods
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:app_static //:pods
+  - name: Flutter 3.50.1, the device apps analyse on Linux, in release
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device //:app_device_signed
+  - name: Flutter 3.50.1, the device apps analyse on Linux, in profile
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device //:app_device_signed
   - name: Flutter 3.50.1, the app builds for the simulator
-    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant //:app_static
+  - name: Flutter 3.50.1, the unsigned device app builds in release
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build -c opt --ios_multi_cpus=arm64 //:app_device
+  - name: Flutter 3.50.1, the unsigned device app builds in profile
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build -c opt --ios_multi_cpus=arm64 --@rules_flutter//flutter:profile //:app_device
   # A plugin bumped after the pin: the lock says another version than the model was written for.
   # Both locks are edited, so that the command means the same alone and after the 3.50.1 commands.
   - name: a model written for another version of a plugin is refused
