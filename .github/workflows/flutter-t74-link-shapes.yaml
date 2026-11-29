@@ -69,9 +69,13 @@ jobs:
           "--command=the app and every pod analyse on Linux"
           "--command=the device apps analyse on Linux, in release"
           "--command=the device apps analyse on Linux, in profile"
+          "--command=the app's Dart program compiles on Linux, in release"
+          "--command=the app's Dart program compiles on Linux, in profile"
           "--command=Flutter 3.50.1, the app and every pod analyse on Linux"
           "--command=Flutter 3.50.1, the device apps analyse on Linux, in release"
           "--command=Flutter 3.50.1, the device apps analyse on Linux, in profile"
+          "--command=Flutter 3.50.1, the app's Dart program compiles on Linux, in release"
+          "--command=Flutter 3.50.1, the app's Dart program compiles on Linux, in profile"
           "--command=a model written for another version of a plugin is refused"
 
   link-shapes:
@@ -194,8 +198,13 @@ jobs:
             name=$1 target=$2
             shift 2
             # shellcheck disable=SC2086
-            /usr/bin/time -p bazel build "$@" $REPORT --build_event_json_file="$out/$name.bep.json" "//:$target" > "$out/$name-build.log" 2>&1
+            /usr/bin/time -p bazel build "$@" $REPORT --build_event_publish_all_actions --build_event_json_file="$out/$name.bep.json" "//:$target" > "$out/$name-build.log" 2>&1
             status=$?
+            # What ran, by kind and result: with --keep_going a failed build still tells which links
+            # and Dart steps got through.
+            jq -r 'select(.id.actionCompleted) | "\(.action.type) \(if .action.success then "ok" else "FAILED" end)"' "$out/$name.bep.json" |
+              LC_ALL=C sort | uniq -c | awk '{ print $2 " " $3 " " $1 }' > "$out/$name.actions.txt"
+            ran() { awk -v kind="$1" -v result="$2" '$1 == kind && $2 == result { n += $3 } END { print n + 0 }' "$out/$name.actions.txt"; }
             tail -25 "$out/$name-build.log"
             first_errors "$name" "$out/$name.bep.json" "$out/$name-build.log" > "$out/$name-first-errors.log"
             head -120 "$out/$name-first-errors.log"
@@ -203,15 +212,16 @@ jobs:
             if [ "$status" = 0 ] && [ -n "$ipa" ] && [ -f "$ipa" ]; then
               cp "$ipa" "$RUNNER_TEMP/ipa/$name.ipa"
               rm -rf "${RUNNER_TEMP:?}/$name" && unzip -q "$RUNNER_TEMP/ipa/$name.ipa" -d "$RUNNER_TEMP/$name"
-              echo "//:$target built ($name: $(grep -E '^real ' "$out/$name-build.log" | tail -1))" > "$out/$name.verdict"
+              echo "//:$target built ($name: $(grep -E '^real ' "$out/$name-build.log" | tail -1); ran: $(ran ObjcLink ok) links, $(ran FlutterKernelCompile ok) kernel compiles, $(ran FlutterAotMacho ok) AOT snapshots)" > "$out/$name.verdict"
               exit 0
             fi
-            echo "//:$target FAILED ($name), bazel exit $status, $(grep -c '^== ' "$out/errors-$name.txt") actions failed ($(grep -c '^== ObjcLink' "$out/errors-$name.txt") of them links, $(grep -c '^== SwiftCompile' "$out/errors-$name.txt") Swift compiles)" > "$out/$name.verdict"
+            echo "//:$target FAILED ($name), bazel exit $status, $(grep -c '^== ' "$out/errors-$name.txt") actions failed ($(grep -c '^== ObjcLink' "$out/errors-$name.txt") of them links, $(grep -c '^== SwiftCompile' "$out/errors-$name.txt") Swift compiles); ran: $(ran ObjcLink ok) links ok, $(ran FlutterKernelCompile ok) kernel compiles ok, $(ran FlutterAotMacho ok) AOT snapshots ok" > "$out/$name.verdict"
             exit 1
           )
 
           # bundle_of <name>: the .app directory of a kept build, or nothing.
-          bundle_of() { find "$RUNNER_TEMP/$1/Payload" -maxdepth 1 -name '*.app' 2> /dev/null | head -1; }
+          # Never fails: a step runs with `-e -o pipefail`, and a missing bundle is an answer.
+          bundle_of() { find "$RUNNER_TEMP/$1/Payload" -maxdepth 1 -name '*.app' 2> /dev/null | head -1 || true; }
 
           # executable_of <.app directory>: its main binary.
           executable_of() { echo "$1/$(plutil -extract CFBundleExecutable raw "$1/Info.plist")"; }
@@ -685,6 +695,21 @@ jobs:
           else
             echo "X1 experiment: $(cat "$out/device_release_os.verdict")" | tee -a "$out/stages.txt"
           fi
+      # An experiment: e2e.yaml's "Dart program compiles on Linux" command, for the macOS host. It is
+      # the whole-program kernel compile of the device apps (same inputs, same kernel_filter check)
+      # without the Apple side, so it says whether a G failure is the Dart side or not.
+      - name: X2 experiment, the app's Dart program in release, for the macOS host
+        continue-on-error: true
+        run: |
+          set +e
+          # shellcheck disable=SC2086
+          bazel build -c opt $REPORT //:app_flutter > "$out_dir/dart_release-build.log" 2>&1
+          status=$?
+          tail -20 "$out_dir/dart_release-build.log"
+          grep -a -E 'is not a declared input|^ERROR: ' "$out_dir/dart_release-build.log" | cut -c1-400 | head -20 > "$out_dir/dart_release-errors.txt"
+          echo "X2 experiment: //:app_flutter -c opt for the host: bazel exit $status; $(grep -c . "$out_dir/dart_release-errors.txt") error lines" | tee -a "$out_dir/stages.txt"
+        env:
+          out_dir: ${{ runner.temp }}/out
       - name: G3 the signed device app analyses
         continue-on-error: true
         run: |
@@ -819,6 +844,8 @@ jobs:
         run: |
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/report.sh"
+          # The stage writes its line whatever fails on the way; its own status decides.
+          set +e
           status=0
           verdict=""
           check() { # check <name> <target> <simulator|device> <flags...>
@@ -851,6 +878,8 @@ jobs:
         run: |
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/report.sh"
+          # The stage writes its line whatever fails on the way; its own status decides.
+          set +e
           # The plugin classes flutter pub get's registrant names; the rules generate a registrant
           # that registers the same. Linked statically with -dead_strip, each must still be there.
           grep -o '\[[A-Za-z0-9_]* registerWithRegistrar' ios/Runner/GeneratedPluginRegistrant.m | tr -d '[' | cut -d' ' -f1 > "$RUNNER_TEMP/plugin-classes.txt"
@@ -890,6 +919,8 @@ jobs:
         run: |
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/report.sh"
+          # The stage writes its line whatever fails on the way; its own status decides.
+          set +e
           bundle=$(bundle_of device_release)
           if [ -z "$bundle" ]; then
             stage "Z FAILED no release bundle to plant a second image in"
@@ -1003,7 +1034,9 @@ jobs:
             show "Tools" tools.txt 20
             show "First errors, device release" errors-device_release.txt 120
             show "Analysis errors, device release" errors-device_release.analysis.txt 40
+            show "Actions, device release" device_release.actions.txt 60
             show "First errors, device profile" errors-device_profile.txt 80
+            show "Dart program, host release" dart_release-errors.txt 20
             show "First errors, app_static" errors-app_static.txt 80
             show "Plugin lines, stock" plugins-stock.txt 20
             show "Plugin lines, app_static" plugins-app_static.txt 20
