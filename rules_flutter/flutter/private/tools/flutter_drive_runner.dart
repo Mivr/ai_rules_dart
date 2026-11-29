@@ -345,7 +345,16 @@ class DriveSession {
     _logcat?.kill(ProcessSignal.sigkill);
     _emulator?.kill(ProcessSignal.sigkill);
     await teardownQuietly(() async {
-      await _emulator?.exitCode.timeout(const Duration(seconds: 5));
+      await _emulator?.exitCode.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          stderr.writeln(
+            'flutter_drive_test: teardown step "emulator exit" did not finish '
+            'in 5s; continuing',
+          );
+          return 0;
+        },
+      );
     });
     await teardownQuietly(() async {
       await _adb(

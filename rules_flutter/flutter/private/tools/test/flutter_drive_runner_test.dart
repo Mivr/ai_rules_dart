@@ -16,20 +16,25 @@ import '../flutter_drive_runner.dart';
 import '../flutter_integration_test_ios.dart' as sim;
 
 class _StubSpawner implements sim.CommandSpawner {
-  new(this.responder);
+  new(this.responder, {this.hangs});
 
   final List<List<String>> calls = <List<String>>[];
+  final List<List<String>> killed = <List<String>>[];
   final String Function(List<String> args) responder;
+
+  /// Commands that never exit until killed.
+  final bool Function(List<String> args)? hangs;
 
   @override
   Future<sim.SpawnedCommand> start(String exe, List<String> args) async {
     final full = <String>[exe, ...args];
     calls.add(full);
+    final bool hang = hangs?.call(full) ?? false;
     return sim.SpawnedCommand(
-      exitCode: Future<int>.value(0),
+      exitCode: hang ? Completer<int>().future : Future<int>.value(0),
       stdoutText: Future<String>.value(responder(full)),
       stderrText: Future<String>.value(''),
-      kill: () {},
+      kill: () => killed.add(full),
     );
   }
 }
@@ -128,6 +133,7 @@ void main() {
   _registerConfigTests();
   _registerIosBootTest();
   _registerIosReuseTest();
+  _registerIosSlowTerminateTest();
   _registerIosDiscoveryTests();
 }
 
@@ -307,6 +313,61 @@ void _registerIosReuseTest() {
         isTrue,
       );
       expect(spawner.calls.any((c) => c.contains('shutdown')), isFalse);
+    },
+  );
+}
+
+void _registerIosSlowTerminateTest() {
+  test(
+    'runIosDrive keeps a passed result when simctl terminate overruns',
+    () async {
+      final Directory tmp = Directory.systemTemp.createTempSync('ios_slow_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final Directory app = _writeFakeAppBundle(tmp, 'com.example.slow');
+      final spawner = _StubSpawner(
+        (cmd) => cmd.contains('list')
+            ? _simListJson(udid: 'SIM-SLOW', state: 'Shutdown')
+            : '',
+        hangs: (cmd) => cmd.contains('terminate'),
+      );
+      final cfg = IosDriveConfig(
+        app: app.path,
+        bundleId: 'com.example.slow',
+        driver: (executable: '/bin/driver', args: const <String>[]),
+        tmp: tmp.path,
+      );
+      final session = IosDriveSession(
+        cfg,
+        spawner: spawner,
+        terminateTimeout: const Duration(milliseconds: 50),
+        consoleStarter: (_, _) async => _fakeProcess(
+          Stream<List<int>>.value(
+            utf8.encode(
+              'The Dart VM service is listening on http://127.0.0.1:50123/t=/\n',
+            ),
+          ),
+        ),
+      );
+      final err = StringBuffer();
+      final int status = await IOOverrides.runZoned(
+        () =>
+            runIosDrive(cfg, session: session, runDriver: (_, _, _) async => 0),
+        stderr: () => _Capture(err),
+      );
+      expect(status, 0);
+      expect(
+        err.toString(),
+        contains(
+          'teardown step "terminate app" did not finish in 0s; continuing',
+        ),
+      );
+      expect(spawner.killed.any((c) => c.contains('terminate')), isTrue);
+      expect(
+        spawner.calls.any(
+          (c) => c.contains('shutdown') && c.contains('SIM-SLOW'),
+        ),
+        isTrue,
+      );
     },
   );
 }
