@@ -42,8 +42,10 @@
 #   e2e-linux-app:       hello_world, codegen
 #   e2e-linux-small:     smoke, dual_hub, ffi_example, ffi_plugin_example,
 #     web_example, and the Apple model's Linux half: e2e/ios_pods analysed
-#     on both Flutter lines, e2e/apple_pin's pin in its container, and
-#     e2e/ios_lock_refusals' Linux commands (apps beside refused plugins)
+#     (debug, and the device apps in release and profile) and its Dart
+#     program compiled, on both Flutter lines, e2e/apple_pin's pin in its
+#     container, and e2e/ios_lock_refusals' Linux commands (apps beside
+#     refused plugins)
 #   e2e-linux-examples:  linux_example, cross_compile_example
 #   e2e-linux-pub-scc:   pub_scc (2-cycle Android APK + 3-cycle Dart test)
 #   e2e-linux-integration: integration_web, integration_linux,
@@ -924,13 +926,24 @@ jobs:
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
       # The Apple model on Linux (docs/ios-pods-from-model.md): nothing Apple builds here, but the
       # whole graph of e2e/ios_pods analyses with a macOS execution platform and a declared Xcode,
-      # on both Flutter lines, and a model written for another plugin version is refused. Its
-      # other commands compile, link and launch, on Flutter Full's macOS legs.
+      # the debug apps and the device apps in release and profile, on both Flutter lines; the
+      # app's Dart program (the whole-program kernel of the device apps) compiles for this host;
+      # and a model written for another plugin version is refused. Its other commands compile,
+      # link and launch, on Flutter Full's macOS legs. The 3.50.1 commands run after the first of
+      # them, which moves MODULE.bazel to that line.
       - name: Run e2e/ios_pods (its Linux commands)
         run: >
           bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
           "--command=the app and every pod analyse on Linux"
+          "--command=the device apps analyse on Linux, in release"
+          "--command=the device apps analyse on Linux, in profile"
+          "--command=the app's Dart program compiles on Linux, in release"
+          "--command=the app's Dart program compiles on Linux, in profile"
           "--command=Flutter 3.50.1, the app and every pod analyse on Linux"
+          "--command=Flutter 3.50.1, the device apps analyse on Linux, in release"
+          "--command=Flutter 3.50.1, the device apps analyse on Linux, in profile"
+          "--command=Flutter 3.50.1, the app's Dart program compiles on Linux, in release"
+          "--command=Flutter 3.50.1, the app's Dart program compiles on Linux, in profile"
           "--command=a model written for another version of a plugin is refused"
       # Apps that use no plugin, from locks with plugins the rules refuse on Apple targets (a macOS
       # side without `swift_package_resolved`, a podspec with resources), and the README's
