@@ -1,18 +1,26 @@
 schema: mivr-e2e-spec/1
 # Nothing Apple runs on Linux, so a leg names its commands: those that analyse the whole Apple graph
 # (`--config=linux_analysis`) and the refusals there (they pass on macOS too), the ones that compile,
-# link and bundle ("for the simulator") on macOS. The commands from "Flutter 3.50.1" on
+# link and bundle ("for the simulator", "for a device") on macOS. `//:app_static` links every pod
+# into the app binary (`pod_linkage = "static"`), and the device app does in release and profile:
+# the path plugin's pod with them. The commands from "Flutter 3.50.1" on
 # build the same app on that line: the lock `flutter pub get` of 3.50.1 writes
 # (`line_3_50/pubspec.lock`), the same pinned model. The refusals come last: each edits the model or
 # the plugin in the staged copy, and the edits add up, so each later command expects its own line
 # among the earlier ones' or a refusal that comes before them.
 commands:
   - name: the app and every pod analyse on Linux
-    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:pods
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_static //:pods
+  - name: the device app analyses on Linux, in release
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device
+  - name: the device app analyses on Linux, in profile
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device
   - name: every pod compiles for the simulator
     run: bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os=15.0 //:pods @apple_model//:Pods-Runner
   - name: the app builds for the simulator
-    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_static
+  - name: the unsigned device app builds in release
+    run: bazel build -c opt --ios_multi_cpus=arm64 //:app_device
   - name: Flutter 3.50.1, the app and every pod analyse on Linux
     replace_in_files:
       - path: MODULE.bazel
@@ -21,9 +29,13 @@ commands:
       - path: MODULE.bazel
         from: 'lock = "//:pubspec.lock",'
         to: 'lock = "//line_3_50:pubspec.lock",'
-    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:pods
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_static //:pods
+  - name: Flutter 3.50.1, the device app analyses on Linux, in release
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device
+  - name: Flutter 3.50.1, the device app analyses on Linux, in profile
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device
   - name: Flutter 3.50.1, the app builds for the simulator
-    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_static
   # A podspec that adds entries to the framework's Info.plist: refused by name, as the rules would
   # build the framework without them.
   - name: a pod whose podspec adds Info.plist entries is refused
