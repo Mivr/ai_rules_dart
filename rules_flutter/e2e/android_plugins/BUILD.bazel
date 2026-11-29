@@ -8,6 +8,15 @@ flutter_application(
     srcs = glob(["lib/**/*.dart"]),
     main = "lib/main.dart",
     pub_packages = "@deps//packages",
+    # The app is built for Android only (the `flutter_android_app`s below transition it). The Apple
+    # sides of its plugins are not set up (firebase_messaging's needs the Firebase SwiftPM package
+    # and the hub has no `swift_package_resolved`), so on a macOS host, where `//...` would analyse
+    # `//:counter` itself as a macOS build, the target is skipped instead.
+    target_compatible_with = select({
+        "@platforms//os:ios": ["@platforms//:incompatible"],
+        "@platforms//os:macos": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
     deps = [
         "@deps//:camera",
         "@deps//:cupertino_icons",
