@@ -10,23 +10,23 @@ load(
 exports_files(["pubspec.lock"])
 
 dart_library(
-    name = "previous_sdk",
-    srcs = ["lib/previous_sdk.dart"],
+    name = "other_sdk",
+    srcs = ["lib/other_sdk.dart"],
     deps = ["@pub_deps//:path"],
 )
 
 dart_binary(
     name = "app",
     main = "bin/main.dart",
-    deps = [":previous_sdk"],
+    deps = [":other_sdk"],
 )
 
 dart_test(
-    name = "previous_sdk_test",
+    name = "other_sdk_test",
     size = "small",
-    main = "test/previous_sdk_test.dart",
+    main = "test/other_sdk_test.dart",
     deps = [
-        ":previous_sdk",
+        ":other_sdk",
         "@pub_deps//:test",
     ],
 )

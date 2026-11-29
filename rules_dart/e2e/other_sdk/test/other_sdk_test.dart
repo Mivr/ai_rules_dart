@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:previous_sdk/previous_sdk.dart';
+import 'package:other_sdk/other_sdk.dart';
 import 'package:test/test.dart';
 
 void main() {
   test('runs on the SDK this workspace selects', () {
-    expect(Platform.version, startsWith('3.13.5 '));
+    expect(Platform.version, startsWith('3.14.1 '));
   });
 
   test('a locked package resolves', () {

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:previous_sdk/previous_sdk.dart';
+import 'package:other_sdk/other_sdk.dart';
 
 void main() {
   stdout

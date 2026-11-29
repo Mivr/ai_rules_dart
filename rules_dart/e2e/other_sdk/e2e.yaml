@@ -1,7 +1,7 @@
 schema: mivr-e2e-spec/1
 commands:
   # Builds, tests, analyzes and format-checks (.bazelrc) every target on Dart
-  # 3.13.5, whose `dart format` checks the formatting.
+  # 3.14.1, the listed line that is not the default.
   - name: test
     run: bazel test --test_output=errors //...
     min_tests_executed: 1
@@ -10,5 +10,5 @@ commands:
     expect:
       exit_code: 0
       output_contains:
-        - Dart 3.13.5
+        - Dart 3.14.1
         - usr/local/bin
