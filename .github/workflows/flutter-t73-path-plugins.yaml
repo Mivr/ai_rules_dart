@@ -54,6 +54,8 @@ jobs:
       REPORT: --keep_going --show_progress_rate_limit=60
       BUNDLE_ID: dev.rdf.iosPathPlugin
       PLUGIN_SRC: plugins/path_greeter/ios/path_greeter/Sources/path_greeter
+      # The path plugin's framework binary inside an app bundle, whose digest each round records.
+      FRAMEWORK_BIN: Frameworks/path_greeter.framework/path_greeter
     defaults:
       run:
         shell: bash
@@ -126,7 +128,7 @@ jobs:
             tail -20 "$out/$target-build.log"
             first_errors "$target" "$out/$target.bep.json" "$out/$target-build.log"
             if [ "$status" = 0 ] && [ -f "bazel-bin/$target.ipa" ]; then
-              mkdir -p "$RUNNER_TEMP/ipa" && cp "bazel-bin/$target.ipa" "$RUNNER_TEMP/ipa/$target.ipa"
+              keep_ipa "bazel-bin/$target.ipa" "$target"
               exit 0
             fi
             exit 1
@@ -135,9 +137,40 @@ jobs:
           # bundle_of <target>: the .app of the target's kept .ipa, unpacked.
           bundle_of() (
             set +e
+            chmod -R u+w "${RUNNER_TEMP:?}/app-$1" 2> /dev/null
             rm -rf "${RUNNER_TEMP:?}/app-$1" && unzip -q -o "$RUNNER_TEMP/ipa/$1.ipa" -d "$RUNNER_TEMP/app-$1"
             find "$RUNNER_TEMP/app-$1/Payload" -maxdepth 1 -name '*.app' | head -1
           )
+
+          # keep_ipa <.ipa> <name>: a copy of a built .ipa as $RUNNER_TEMP/ipa/<name>.ipa. Bazel's
+          # outputs are read-only and `cp` keeps the mode, so a copy over an earlier copy fails
+          # ("Permission denied") and leaves the earlier one: the earlier copy goes first.
+          keep_ipa() {
+            mkdir -p "$RUNNER_TEMP/ipa"
+            rm -f "$RUNNER_TEMP/ipa/$2.ipa"
+            cp "$1" "$RUNNER_TEMP/ipa/$2.ipa" && chmod u+w "$RUNNER_TEMP/ipa/$2.ipa"
+          }
+
+          # sha <file>: the first 16 hex digits of its sha256, `-` when it is not there.
+          sha() {
+            if [ -f "$1" ]; then shasum -a 256 "$1" | cut -c1-16; else echo -; fi
+          }
+
+          # install_verdict <built> <installed> <built in the round before>: what the digests of the
+          # framework binary say of a round: ok; STALE_INSTALL when the simulator's copy is not the
+          # one built; STALE_BUNDLE when the bundle built holds the binary of the round before;
+          # NO_DIGEST when a digest is missing.
+          install_verdict() {
+            if [ "$1" = - ] || [ "$2" = - ]; then
+              echo NO_DIGEST
+            elif [ "$1" != "$2" ]; then
+              echo STALE_INSTALL
+            elif [ "$1" = "$3" ]; then
+              echo STALE_BUNDLE
+            else
+              echo ok
+            fi
+          }
 
           # boot: the simulator of the launches, booted; its udid in $RUNNER_TEMP/udid.
           boot() (
@@ -186,6 +219,9 @@ jobs:
                 cat "$console"
                 exit 1
               fi
+              # What the simulator installed: the digest of its copy of the framework binary.
+              container=$(xcrun simctl get_app_container "$udid" "$BUNDLE_ID" app 2> /dev/null)
+              sha "$container/$FRAMEWORK_BIN" > "$out/installed-$name.sha"
               xcrun simctl spawn "$udid" log stream --level debug --style compact --predicate "$predicate" > "$stream" 2>&1 &
               stream_pid=$!
               sleep 3
@@ -381,15 +417,26 @@ jobs:
             external=$(jq -s -r '[.[] | select(.targetLabel | startswith("@"))] | length' "$log" 2> /dev/null)
             fetched=$(gzip -dc "$out/profile-$label.json.gz" 2> /dev/null | jq -r '[.traceEvents[]? | select(.cat == "Fetching repository") | .name] | unique | join(" ")' 2> /dev/null)
             if [ "$result" = ok ] && [ -n "$must" ] && ! echo "$actions" | grep -q "$must"; then result=VOID; fi
-            printed=""
+            printed="" digests=""
             if [ "$result" = ok ] && [ -n "$key" ]; then
-              cp bazel-bin/app_signed.ipa "$RUNNER_TEMP/ipa/round.ipa"
-              if launch "bazel-$label" "$(bundle_of round)" > "$out/launch-bazel-$label.out" 2>&1; then
+              # Each round its own copy and its own unpacked bundle: nothing of a round before is
+              # reused. The digests say where an edit stops: the source, the framework binary in
+              # the bundle built, the simulator's copy of it.
+              keep_ipa bazel-bin/app_signed.ipa "round-$label"
+              app=$(bundle_of "round-$label")
+              built=$(sha "$app/$FRAMEWORK_BIN")
+              if launch "bazel-$label" "$app" > "$out/launch-bazel-$label.out" 2>&1; then
                 printed=$(line_of "bazel-$label" "$key")
               fi
-              check_line "bazel-$label" "$key" "$want" || result=WRONG_LINE
+              installed=$(cat "$out/installed-bazel-$label.sha" 2> /dev/null || echo -)
+              before=$(cat "$out/built-bazel.sha" 2> /dev/null || echo -)
+              echo "$built" > "$out/built-bazel.sha"
+              digests="swift_src=$(sha "$PLUGIN_SRC/PathGreeterPlugin.swift") objc_src=$(sha "$PLUGIN_SRC/RdfObjcGreeting.m") framework_built=$built framework_installed=$installed"
+              install=$(install_verdict "$built" "$installed" "$before")
+              [ "$install" = ok ] || result=$install
+              [ "$result" = ok ] && ! check_line "bazel-$label" "$key" "$want" && result=WRONG_LINE
             fi
-            echo "bazel-$label $result seconds=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }') actions=${actions:-none} external_actions=${external:-?} fetched=[${fetched}] printed=[${printed}]" | tee -a "$out/verdicts.txt"
+            echo "bazel-$label $result seconds=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }') actions=${actions:-none} external_actions=${external:-?} fetched=[${fetched}] ${digests:+$digests }printed=[${printed}]" | tee -a "$out/verdicts.txt"
             [ "$result" = ok ]
           )
           if [ ! -f "$RUNNER_TEMP/ipa/app_signed.ipa" ]; then
@@ -415,7 +462,7 @@ jobs:
           if [ "$bad" = 0 ]; then
             stage "F1 ok Bazel edit rounds: $(grep -c -E '^bazel-(swift|objc)-[0-9] ok ' "$out/verdicts.txt") of 6 rounds built, launched and printed their new line; repositories fetched after an edit: $(grep -E '^bazel-(swift|objc)-' "$out/verdicts.txt" | grep -c -v 'fetched=\[\]' || true) rounds"
           else
-            stage "F1 FAILED Bazel edit rounds: $bad rounds failed, were VOID or printed another line"
+            stage "F1 FAILED Bazel edit rounds: $bad rounds failed, were VOID, had a stale digest or printed another line"
             exit 1
           fi
 
@@ -437,14 +484,22 @@ jobs:
             start=$(now)
             flutter build ios --simulator --debug > "$out/stock-round-$label.log" 2>&1 || result=FAILED
             end=$(now)
-            printed=""
+            printed="" digests=""
             if [ "$result" = ok ] && [ -n "$key" ]; then
-              if launch "stock-$label" build/ios/iphonesimulator/Runner.app > "$out/launch-stock-$label.out" 2>&1; then
+              app=build/ios/iphonesimulator/Runner.app
+              built=$(sha "$app/$FRAMEWORK_BIN")
+              if launch "stock-$label" "$app" > "$out/launch-stock-$label.out" 2>&1; then
                 printed=$(line_of "stock-$label" "$key")
               fi
-              check_line "stock-$label" "$key" "$want" || result=WRONG_LINE
+              installed=$(cat "$out/installed-stock-$label.sha" 2> /dev/null || echo -)
+              before=$(cat "$out/built-stock.sha" 2> /dev/null || echo -)
+              echo "$built" > "$out/built-stock.sha"
+              digests="swift_src=$(sha "$PLUGIN_SRC/PathGreeterPlugin.swift") objc_src=$(sha "$PLUGIN_SRC/RdfObjcGreeting.m") framework_built=$built framework_installed=$installed"
+              install=$(install_verdict "$built" "$installed" "$before")
+              [ "$install" = ok ] || result=$install
+              [ "$result" = ok ] && ! check_line "stock-$label" "$key" "$want" && result=WRONG_LINE
             fi
-            echo "stock-$label $result seconds=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }') printed=[${printed}]" | tee -a "$out/verdicts.txt"
+            echo "stock-$label $result seconds=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }') ${digests:+$digests }printed=[${printed}]" | tee -a "$out/verdicts.txt"
             [ "$result" = ok ]
           )
           round warm || true
@@ -461,7 +516,7 @@ jobs:
           if [ "$bad" = 0 ]; then
             stage "F2 ok stock edit rounds: $(grep -c -E '^stock-(swift|objc)-[0-9] ok ' "$out/verdicts.txt") of 6 rounds built, launched and printed their new line"
           else
-            stage "F2 FAILED stock edit rounds: $bad rounds failed or printed another line"
+            stage "F2 FAILED stock edit rounds: $bad rounds failed, had a stale digest or printed another line"
             exit 1
           fi
 
