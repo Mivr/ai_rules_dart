@@ -105,7 +105,7 @@ more
     });
 
     test('Linux runs part of ios_pods and holds apple_pin for its step', () {
-      expect(linuxPlans['rules_flutter/ios_pods']!.commands, hasLength(3));
+      expect(linuxPlans['rules_flutter/ios_pods']!.commands, hasLength(11));
       expect(linuxPlans['rules_flutter/ios_pods']!.needs, isNull);
       expect(
         linuxPlans['rules_flutter/apple_pin']!.needs!.step,
@@ -191,7 +191,7 @@ more
           isFalse,
         );
         expect(byName['ios_pods']!.outcome, Outcome.passed);
-        expect(byName['ios_pods']!.note, 'the 3 commands this host runs');
+        expect(byName['ios_pods']!.note, 'the 11 commands this host runs');
         expect(argsOf('ios_pods').where((a) => a.startsWith('--command=')), [
           for (final c in linuxPlans['rules_flutter/ios_pods']!.commands)
             '--command=$c',

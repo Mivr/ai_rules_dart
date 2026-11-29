@@ -165,10 +165,20 @@ final class HostPlan {
 /// The commands are those the Linux CI jobs pass the runner for the same
 /// workspace (`--command=...` in the module's workflow).
 const Map<String, HostPlan> linuxPlans = {
+  // Its builds for the simulator and a device need macOS; the analyses, the
+  // Dart program and the stale-model refusal run here.
   'rules_flutter/ios_pods': HostPlan(
     commands: [
       'the app and every pod analyse on Linux',
+      'the device apps analyse on Linux, in release',
+      'the device apps analyse on Linux, in profile',
+      "the app's Dart program compiles on Linux, in release",
+      "the app's Dart program compiles on Linux, in profile",
       'Flutter 3.50.1, the app and every pod analyse on Linux',
+      'Flutter 3.50.1, the device apps analyse on Linux, in release',
+      'Flutter 3.50.1, the device apps analyse on Linux, in profile',
+      "Flutter 3.50.1, the app's Dart program compiles on Linux, in release",
+      "Flutter 3.50.1, the app's Dart program compiles on Linux, in profile",
       'a model written for another version of a plugin is refused',
     ],
   ),
