@@ -2,7 +2,9 @@
 
 A `.podspec` that ends inside an unterminated string, regex, heredoc, block
 comment, bracket, or block would otherwise be read as a truncated statement
-and silently skip every later attribute and refusal.
+and silently skip every later attribute and refusal. Such a podspec is
+refused: the reader returns the refusal, and the spoke raises it where an
+Apple build reaches the platform the podspec describes.
 """
 
 visibility(["//flutter/..."])
@@ -44,7 +46,7 @@ def _first_unclosed_bracket(tokens):
     return stack[0] if stack else None
 
 def checked_podspec_tokens(lexed, plugin, podspec_path):
-    """Return the lexed tokens, failing on unterminated lexemes or unclosed brackets.
+    """The lexed tokens, or the refusal of a podspec left open by an unterminated lexeme or bracket.
 
     Args:
         lexed: `struct(tokens, error)` from `lex_podspec_checked`.
@@ -52,11 +54,12 @@ def checked_podspec_tokens(lexed, plugin, podspec_path):
         podspec_path: Repository-relative podspec path string.
 
     Returns:
-        The token list when the podspec is lexically complete.
+        `struct(tokens, error)`: the token list when the podspec is lexically
+        complete and `error` None, or no tokens and the refusal.
     """
     if lexed.error != None:
-        fail(podspec_syntax_error(plugin, podspec_path, lexed.error.line, lexed.error.what))
+        return struct(tokens = [], error = podspec_syntax_error(plugin, podspec_path, lexed.error.line, lexed.error.what))
     open_tok = _first_unclosed_bracket(lexed.tokens)
     if open_tok != None:
-        fail(podspec_syntax_error(plugin, podspec_path, open_tok.line, "an unclosed `%s` bracket" % open_tok.text))
-    return lexed.tokens
+        return struct(tokens = [], error = podspec_syntax_error(plugin, podspec_path, open_tok.line, "an unclosed `%s` bracket" % open_tok.text))
+    return struct(tokens = lexed.tokens, error = None)

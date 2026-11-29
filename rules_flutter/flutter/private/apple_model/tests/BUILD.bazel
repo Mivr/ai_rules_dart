@@ -1,4 +1,6 @@
+load(":device_capabilities_test.bzl", "device_capabilities_test_suite")
 load(":flags_test.bzl", "flags_test_suite")
+load(":link_shape_test.bzl", "link_shape_test_suite")
 load(":model_application_test.bzl", "model_application_test_suite")
 load(":path_pod_test.bzl", "path_pod_test_suite")
 load(":plan_test.bzl", "plan_test_suite")
@@ -8,5 +10,9 @@ flags_test_suite(name = "flags_test")
 plan_test_suite(name = "plan_test")
 
 model_application_test_suite(name = "model_application_test")
+
+link_shape_test_suite(name = "link_shape_test")
+
+device_capabilities_test_suite(name = "device_capabilities_test")
 
 path_pod_test_suite(name = "path_pod_test")

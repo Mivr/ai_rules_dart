@@ -16,6 +16,10 @@ enum Outcome {
   /// The host cannot run it; [SweepResult.note] says why.
   skipped('SKIP'),
 
+  /// The workspace needs a step first that the sweep does not take (a
+  /// [Prerequisite] whose output is missing); [SweepResult.note] names it.
+  needsStep('NEEDS'),
+
   /// A directory under `e2e/` that is not a Bazel workspace.
   helper('HELPER');
 
@@ -119,6 +123,115 @@ const Map<String, String> hostSkips = {
   'rules_flutter/stock_dev_loop': 'dev-loop workspace with no spec (build //... passes by hand); its checks need a device',
 };
 
+/// A step a workspace needs before its spec can run, which the sweep does not
+/// take itself (it writes into the checkout, with a stock tool of the app's
+/// line).
+final class Prerequisite {
+  /// Creates a prerequisite.
+  const Prerequisite({
+    required this.step,
+    required this.output,
+    required this.how,
+  });
+
+  /// The step, as the row's note names it: `flutter pub get`.
+  final String step;
+
+  /// A file the step writes, relative to the workspace: the step has run when
+  /// it exists.
+  final String output;
+
+  /// How to take the step, for the note.
+  final String how;
+}
+
+/// What this host runs of one workspace, when that is not its whole spec.
+final class HostPlan {
+  /// Creates a plan.
+  const HostPlan({this.commands = const [], this.needs});
+
+  /// The names of the spec's commands this host runs (the runner's
+  /// `--command`, in the spec's order); empty runs every command.
+  final List<String> commands;
+
+  /// A step the workspace needs first, or null.
+  final Prerequisite? needs;
+}
+
+/// What a Linux x86_64 host with no device runs of the workspaces it can run
+/// only in part, or only after a step. The key is `<module>/<name>`; a
+/// workspace that is not here runs its whole spec (or is in [hostSkips]).
+///
+/// The commands are those the Linux CI jobs pass the runner for the same
+/// workspace (`--command=...` in the module's workflow).
+const Map<String, HostPlan> linuxPlans = {
+  // Its builds for the simulator and a device need macOS; the analyses, the
+  // Dart program and the stale-model refusal run here.
+  'rules_flutter/ios_pods': HostPlan(
+    commands: [
+      'the app and every pod analyse on Linux',
+      'the device apps analyse on Linux, in release',
+      'the device apps analyse on Linux, in profile',
+      "the app's Dart program compiles on Linux, in release",
+      "the app's Dart program compiles on Linux, in profile",
+      'Flutter 3.50.1, the app and every pod analyse on Linux',
+      'Flutter 3.50.1, the device apps analyse on Linux, in release',
+      'Flutter 3.50.1, the device apps analyse on Linux, in profile',
+      "Flutter 3.50.1, the app's Dart program compiles on Linux, in release",
+      "Flutter 3.50.1, the app's Dart program compiles on Linux, in profile",
+      'a model written for another version of a plugin is refused',
+    ],
+  ),
+  // Its simulator builds need macOS; the analyses, tests and refusals run here.
+  'rules_flutter/ios_lock_refusals': HostPlan(
+    commands: [
+      'the apps without plugins analyse with a macOS execution platform',
+      'the tests analyse with a macOS execution platform',
+      'the tests pass on this host',
+      "a macOS build of firebase_core is refused where it reaches the plugin's macOS side",
+      "an iOS app with firebase_core is refused where it reaches the plugin's iOS side",
+      "an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side",
+      'Flutter 3.50.1, the apps without plugins analyse with a macOS execution platform',
+      'Flutter 3.50.1, the tests analyse with a macOS execution platform',
+      'Flutter 3.50.1, the tests pass on this host',
+      "Flutter 3.50.1, a macOS build of firebase_core is refused where it reaches the plugin's macOS side",
+      "Flutter 3.50.1, an iOS app with firebase_core is refused where it reaches the plugin's iOS side",
+      "Flutter 3.50.1, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side",
+    ],
+  ),
+  'rules_flutter/apple_pin': HostPlan(
+    needs: Prerequisite(
+      step: 'flutter pub get',
+      output: 'ios/Flutter/Generated.xcconfig',
+      how:
+          'the Podfile reads what it writes: run `flutter pub get '
+          '--enforce-lockfile` in the workspace with the stock Flutter of its '
+          'line, then sweep it again (the pin needs Docker or Ruby)',
+    ),
+  ),
+};
+
+/// The runner arguments of [plan] after the workspace and client: one
+/// `--command=<name>` per command, none when it runs every command.
+List<String> planArguments(HostPlan? plan) => [
+  for (final name in plan?.commands ?? const <String>[]) '--command=$name',
+];
+
+/// The note of a row whose [plan] needs a step that has not run in the
+/// workspace at [path], or null when it can run.
+String? missingStep(HostPlan? plan, String path) {
+  final needs = plan?.needs;
+  if (needs == null || File('$path/${needs.output}').existsSync()) return null;
+  return 'needs ${needs.step} first (no ${needs.output}): ${needs.how}';
+}
+
+/// The commands' part of a passing row's note: empty when the plan runs the
+/// whole spec.
+String planNote(HostPlan? plan) {
+  final n = plan?.commands.length ?? 0;
+  return n == 0 ? '' : 'the $n commands this host runs';
+}
+
 /// Workspaces whose check is a script that runs Bazel itself, not a spec.
 ///
 /// The script runs in the workspace directory with `BAZEL` set to the client;
@@ -200,6 +313,7 @@ String renderCounts(List<SweepResult> results) {
       '${count(Outcome.passed)} passed, '
       '${count(Outcome.failed)} failed, '
       '${count(Outcome.skipped)} cannot run on this host, '
+      '${count(Outcome.needsStep)} need a step first, '
       '${count(Outcome.helper)} not workspaces; '
       '${results.where((r) => r.outcome != Outcome.helper && !r.inCi).length} '
       'workspaces no workflow names.';
@@ -236,7 +350,8 @@ final class SweepConfig {
   /// When non-empty, only `<module>/<name>` ids matching one of these.
   final List<Pattern> only;
 
-  /// Whether to run [hostSkips] too.
+  /// Whether to run [hostSkips] too, and every workspace of [linuxPlans]
+  /// whole.
   final bool includeUnrunnable;
 }
 
@@ -353,12 +468,16 @@ Future<SweepResult> _runOne(
   if (script == null && !ws.hasSpec) {
     return row(Outcome.failed, 'no e2e.yaml');
   }
+  final plan = config.includeUnrunnable ? null : linuxPlans[ws.id];
+  final missing = missingStep(plan, ws.path);
+  if (missing != null) return row(Outcome.needsStep, missing);
   final started = DateTime.now();
   final logFile = File('${config.logDir}/${ws.module}-${ws.name}.log');
   final process = script == null
       ? await Process.start(runners[ws.module]!, [
           '--workspace=${ws.path}',
           '--bazel=${config.client}',
+          ...planArguments(plan),
         ])
       : await Process.start(
           script.first,
@@ -397,6 +516,6 @@ Future<SweepResult> _runOne(
       seconds,
     );
   }
-  if (code == 0) return row(Outcome.passed, '', seconds);
+  if (code == 0) return row(Outcome.passed, planNote(plan), seconds);
   return row(Outcome.failed, failureNote(log), seconds);
 }

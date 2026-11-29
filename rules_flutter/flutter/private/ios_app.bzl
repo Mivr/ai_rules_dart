@@ -8,6 +8,7 @@ Usage: see flutter/ios.bzl for public API.
 """
 
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_apple//apple:apple.bzl", "apple_dynamic_framework_import", "apple_dynamic_xcframework_import")
 load("@rules_apple//apple:ios.bzl", "ios_application")
 load("@rules_apple//apple:resources.bzl", "apple_resource_group")
@@ -42,6 +43,20 @@ IOS_DEFAULT_MAIN_STORYBOARD = "@rules_flutter//flutter/private/runners/ios:Base.
 # the engine can advertise the service over mDNS. Matches flutter_tools'
 # xcode_backend.dart, which only adds them for non-release configurations.
 _DART_VM_SERVICE_PLIST = "@rules_flutter//flutter/private/runners/ios:DartVmServiceMdns.plist"
+
+# Xcode writes `UIRequiredDeviceCapabilities = [arm64]` into the Info.plist of
+# an arm64 device build, and nothing for the simulator; rules_apple writes
+# nothing. A device build gets it unless the app's Info.plist declares the key.
+_DEVICE = Label("@apple_support//constraints:device")
+_DEVICE_CAPABILITIES = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0">',
+    "<dict>",
+    "<key>UIRequiredDeviceCapabilities</key>",
+    "<array><string>arm64</string></array>",
+    "</dict>",
+    "</plist>",
+]
 
 def _engine_xcframework_select():
     """Selects the Flutter.xcframework engine for the active compilation mode.
@@ -339,17 +354,44 @@ def _ios_dev_infoplists(name, actual_info_plist, internal_tags):
     needs in release — could not build in `-c dbg` at all. The
     supplement merge keeps the app's own values and unions its
     NSBonjourServices with `_dartVmService._tcp`.
+
+    A device build's base is the app's Info.plist with
+    `UIRequiredDeviceCapabilities = [arm64]` added where the app does not
+    declare the key (`add-absent`: an app's own value stays whole); a
+    simulator build's base is the app's Info.plist itself.
     """
+    write_file(
+        name = "__%s_device_capabilities" % name,
+        out = "__%s_DeviceCapabilities.plist" % name,
+        content = _DEVICE_CAPABILITIES,
+        tags = internal_tags,
+    )
+    _flutter_plist_merge(
+        name = "__%s_info_plist_device" % name,
+        base = actual_info_plist,
+        additions = [":__%s_device_capabilities" % name],
+        mode = "add-absent",
+        output_basename = "Info.plist",
+        tags = internal_tags,
+    )
+    native.alias(
+        name = "__%s_info_plist_base" % name,
+        actual = select({
+            _DEVICE: ":__%s_info_plist_device" % name,
+            "//conditions:default": actual_info_plist,
+        }),
+        tags = internal_tags,
+    )
     _flutter_plist_merge(
         name = "__%s_info_plist_dev" % name,
-        base = actual_info_plist,
+        base = ":__%s_info_plist_base" % name,
         additions = [_DART_VM_SERVICE_PLIST],
         mode = "supplement",
         output_basename = "Info.plist",
         tags = internal_tags,
     )
     return select({
-        "@rules_flutter//flutter:release": [actual_info_plist],
+        "@rules_flutter//flutter:release": [":__%s_info_plist_base" % name],
         "//conditions:default": ["__%s_info_plist_dev" % name],
     })
 
@@ -640,7 +682,7 @@ def _ios_emit_error(name, meta, kwargs, message):
         testonly = kwargs.get("testonly", False),
     )
 
-def _ios_model_error(name, apple_model, backend, minimum_os_version):
+def _ios_model_error(name, apple_model, backend, minimum_os_version, pod_linkage):
     """Returns the analysis error for an app whose pinned CocoaPods model it cannot use, if any.
 
     Args:
@@ -648,11 +690,16 @@ def _ios_model_error(name, apple_model, backend, minimum_os_version):
         apple_model: The pin's settings struct, or None for an app without a model.
         backend: Apple bundling backend.
         minimum_os_version: The app's minimum iOS version.
+        pod_linkage: The caller's `pod_linkage`.
 
     Returns:
         The message, or None.
     """
+    if pod_linkage not in (None, "static"):
+        return "flutter_ios_app: %s: pod_linkage must be None or \"static\", got %r" % (name, pod_linkage)
     if not apple_model:
+        if pod_linkage:
+            return "flutter_ios_app: %s: 'pod_linkage' needs 'apple_model'; an app without a pinned model has no pods" % name
         return None
     if backend != "rules_apple":
         return (
@@ -749,6 +796,7 @@ def flutter_ios_app(
         allow_non_macho = [],
         backend = "rules_apple",
         apple_model = None,
+        pod_linkage = None,
         **kwargs):
     """Builds a Flutter iOS .app bundle from a flutter_application target.
 
@@ -801,7 +849,9 @@ def flutter_ios_app(
             with the runner's module name; an overriding plist that spells
             `UISceneDelegateClassName` out as `Runner.SceneDelegate` will not
             find the scene delegate. Keep the `$(PRODUCT_MODULE_NAME)`
-            variable, or write `<name>.SceneDelegate`.
+            variable, or write `<name>.SceneDelegate`. A device build adds
+            `UIRequiredDeviceCapabilities = [arm64]`, as Xcode does, unless
+            the plist declares that key; a declared value is kept as it is.
         version: An apple_bundle_version target. Defaults to "1.0".
         launch_storyboard: Override launch storyboard. Defaults to
             ios/Runner/Base.lproj/LaunchScreen.storyboard.
@@ -890,9 +940,13 @@ def flutter_ios_app(
             flag the app's own sources need. Supported on the `rules_apple`
             backend only: the `xtool` bundle rule compiles the runner itself,
             so a non-empty list there fails at analysis instead of being
-            dropped. A file named by a `$(execpath ...)` flag must also be an
-            input of the runner, for example through a target listed in
-            `runner_deps`, because an undeclared input fails the sandbox.
+            dropped. A file a flag names is given by its path from the
+            workspace root (`"-import-objc-header",
+            "app/Runner-Bridging-Header.h"` for a header in package `app`),
+            and must also be an input of the runner, for example through a
+            target listed in `runner_deps`, because an undeclared input fails
+            the sandbox. `$(execpath ...)` does not expand here: the file is
+            not a prerequisite of the runner's `copts`.
         additional_deps: Extra labels appended to the final bundle's `deps`,
             after the runner, `App.framework` and the native frameworks (or,
             on `xtool`, after the bundle's runner deps). An `objc_library`
@@ -922,7 +976,12 @@ def flutter_ios_app(
             know every iOS plugin of `application`; one it lacks is an analysis
             error that names the plugin and the pin command. `rules_apple`
             backend only. Unset (the default), the plugins' Apple code is built
-            from their `flutter.pub` packages.
+            from their `flutter.pub` packages. Debug builds link the pods as CocoaPods
+            links them; profile and release builds link every pod into the app binary.
+        pod_linkage: With `apple_model`: `"static"` links every pod into the app binary in debug
+            too, the shape profile and release builds have. For tests: Flutter has no release
+            mode on a simulator, so this is how that shape runs there. Unset (the default), the
+            linkage follows the mode.
         **kwargs: Passed through to `ios_application` (or `_flutter_xtool_ios_bundle`
             when `backend = "xtool"`). For `backend = "xtool"` signing with
             `certificate` (`.p12`), pass the password via
@@ -945,7 +1004,7 @@ def flutter_ios_app(
     registrant = _ios_registrant_settings(generated_registrant, exclude_plugins)
     error = (
         _ios_attribute_error(name, registrant, backend, swift_copts) or
-        _ios_model_error(name, apple_model, backend, minimum_os_version) or
+        _ios_model_error(name, apple_model, backend, minimum_os_version, pod_linkage) or
         meta.unsigned_error
     )
     if error:
@@ -953,10 +1012,12 @@ def flutter_ios_app(
         return
     if apple_model:
         # The pods are the plugins' native side: the runner sees the aggregate target of the
-        # Podfile, and what CocoaPods links dynamically is embedded as frameworks.
+        # Podfile; in debug what CocoaPods links dynamically is embedded as frameworks, in profile
+        # and release (and with `pod_linkage = "static"`) every pod is in the app binary.
         application = _ios_model_application(name, application, apple_model, exclude_plugins, meta.internal_tags)
         runner_deps = runner_deps + [apple_model.aggregate]
-        kwargs["frameworks"] = kwargs.get("frameworks", []) + apple_model.frameworks
+        if pod_linkage != "static":
+            kwargs["frameworks"] = kwargs.get("frameworks", []) + apple_model.frameworks
 
     module_name = runner_module_name("flutter_ios_app", name)
 

@@ -31,8 +31,9 @@ and the two runners' self-tests), then one command per pinned plugin and hub:
   the hub sets no `swift_package_resolved`. In CocoaPods mode eight plugins are
   refused with the unresolved pod and its locked version in the message,
   `sentry_flutter` (which ships no podspec) with the SwiftPM reason, and
-  `flutter_inappwebview_ios`, in both modes, because its podspec declares
-  resources. Four plugins resolve in CocoaPods mode.
+  `flutter_inappwebview_ios`, in both modes and where an Apple build reaches it
+  (not at fetch), because its podspec declares resources. Four plugins resolve
+  in CocoaPods mode.
 - A spoke has no Android targets (a plugin's Android side is built from the
   app's pinned Gradle model, see `docs/android-model.md`), so none of this
   evaluates an Android side.
