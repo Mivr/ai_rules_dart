@@ -1366,10 +1366,9 @@ jobs:
               echo "Flutter.framework/Flutter: $(size "$stock/Frameworks/Flutter.framework/Flutter") $(size "$ours/Frameworks/Flutter.framework/Flutter")"
               echo "every Mach-O: $(macho_total "$out/bundle-stock-$name.txt" "$stock") $(macho_total "$out/bundle-$name.txt" "$ours")"
               echo "the bundle (du -sk, KiB): $(du -sk "$stock" | cut -f1) $(du -sk "$ours" | cut -f1)"
-              # Where App.framework/App differs in size: its segments and its symbol table; and the
-              # app binary's digest, to tell a release binary from a profile one.
+              # App.framework/App's symbol table (both are stripped to the snapshot's symbols), and
+              # the app binary's digest, to tell a release binary from a profile one.
               for f in "$stock/Frameworks/App.framework/App" "$ours/Frameworks/App.framework/App"; do
-                echo "segments of $f: $(size -m "$f" 2> /dev/null | grep -E '^Segment ' | tr '\n' ' ')"
                 echo "symbols of $f: $(nm -a "$f" 2> /dev/null | grep -c .) (nm -a), $(nm -U "$f" 2> /dev/null | grep -c .) defined"
               done
               echo "app binary sha256: $(shasum -a 256 "$stock_bin" | cut -d' ' -f1) $(shasum -a 256 "$ours_bin" | cut -d' ' -f1)"
