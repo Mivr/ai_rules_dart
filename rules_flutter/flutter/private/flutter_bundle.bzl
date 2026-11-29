@@ -574,6 +574,26 @@ def _android_plugins(deps):
             found[entry.name] = implements_android(plugin_metadata(entry))
     return sorted(["%s %s" % (name, versions[name]) for name, android in found.items() if android])
 
+_PLUGINS_FROM_MODEL = str(Label("//flutter/settings:plugins_from_model"))
+_APPLE_BACKEND = str(Label("//flutter/settings:apple_backend"))
+
+def _no_apple_libraries_impl(_settings, _attr):
+    return {_PLUGINS_FROM_MODEL: True, _APPLE_BACKEND: "rules_apple"}
+
+# An app's `pub_packages` are analysed in the exec configuration, which on a Mac is a macOS one, so
+# every plugin package of the lock would reach its macOS library: an app for Android or the web
+# built on a Mac would need the macOS side of each of its plugins to be buildable (a `Package.swift`
+# the reader refuses fails analysis there). The packages are read for their files and plugin
+# records only, never their native libraries; under `plugins_from_model` a plugin package of a hub
+# brings no Apple library and no privacy manifest of its own. That branch of a package's select
+# refines the plain `@platforms//os:macos` one but not the xtool one (`macos_xtool_backend`), which
+# would be an ambiguous match: the backend is the default one here, where no Apple library is built.
+_no_apple_libraries = transition(
+    implementation = _no_apple_libraries_impl,
+    inputs = [],
+    outputs = [_PLUGINS_FROM_MODEL, _APPLE_BACKEND],
+)
+
 def _flutter_pub_packages_impl(ctx):
     return [
         dart_info_no_package(deps = ctx.attr.deps),
@@ -590,6 +610,7 @@ flutter_pub_packages = rule(
         "deps": attr.label_list(
             doc = "The lock's packages.",
             providers = [DartInfo],
+            cfg = _no_apple_libraries,
         ),
         "package_graph": attr.label(
             doc = "The lock's package graph (`@<hub>//:package_graph.json`), which the asset tool completes with the project's own package and the packages the lock does not plan.",
