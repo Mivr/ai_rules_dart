@@ -656,7 +656,13 @@ def detect_apple_local_targets(ctx, plugin, apple, errors = None):
 _UNBUILDABLE_BZL = """\
 \"\"\"Stands in for the Apple side of a plugin that cannot be read.\"\"\"
 
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+
 def _flutter_apple_plugin_unbuildable_impl(ctx):
+    # An app's `pub_packages` reach a plugin's Apple side in the execution
+    # configuration, where nothing builds it: only the packages' files are read.
+    if ctx.configuration.is_tool_configuration():
+        return [CcInfo()]
     fail(ctx.attr.message)
 
 flutter_apple_plugin_unbuildable = rule(
