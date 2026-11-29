@@ -52,5 +52,24 @@ commands:
   - name: Flutter 3.50.1, the tests pass on this host
     run: bazel test //macos_refused:main_test //fetch_refused:main_test //app:main_test --test_output=errors
     min_tests_executed: 3
+  - name: Flutter 3.50.1, a macOS build of firebase_core is refused where it reaches the plugin's macOS side
+    run: bazel build --nobuild --config=mac_host @macos_refused__firebase_core//:firebase_core_apple_macos
+    expect:
+      non_zero: true
+      output_contains:
+        - 'Flutter plugin "firebase_core": its macos side cannot be built'
+        - 'sets no `swift_package_resolved`'
+  - name: Flutter 3.50.1, an iOS app with firebase_core is refused where it reaches the plugin's iOS side
+    run: bazel build --nobuild --config=linux_analysis -c dbg //macos_refused:app_with_plugin
+    expect:
+      non_zero: true
+      output_contains: 'Flutter plugin "firebase_core": its ios side cannot be built'
+  - name: Flutter 3.50.1, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side
+    run: bazel build --nobuild --config=linux_analysis -c dbg //fetch_refused:app_with_plugin
+    expect:
+      non_zero: true
+      output_contains:
+        - 'Flutter plugin "flutter_inappwebview_ios": its ios side cannot be built'
+        - "declares resources ('Storyboards/**/*.storyboard'), which rules_flutter does not build for plugins"
   - name: Flutter 3.50.1, the apps without plugins build for the simulator
     run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //macos_refused:app //fetch_refused:app //app:my_objc_ios_app
