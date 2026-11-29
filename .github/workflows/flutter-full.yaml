@@ -268,6 +268,14 @@ jobs:
             scope: all
             shard: none
             cache-save: false
+          # Apps that use no plugin, from locks whose plugins the rules refuse on Apple targets
+          # (a macOS side without `swift_package_resolved`, a podspec with resources), and the
+          # README's own-registrant example. The generic step builds the apps and runs their
+          # widget tests on the Mac; the spec runs every stage on both lines by name below.
+          - workspace: ios_lock_refusals
+            scope: all
+            shard: none
+            cache-save: false
           # The Apple model, one leg per Flutter line, by name in the steps below (the generic
           # step skips them). ios_pods: an app whose eight CocoaPods plugins are built from the
           # pinned model; every pod compiles, the app links in three variants, each launches and
@@ -435,6 +443,11 @@ jobs:
       - name: Run e2e/drive_ios
         if: matrix.workspace == 'drive_ios'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/drive_ios --bazel=bazel
+      # The ios_lock_refusals spec: the apps analyse, build for the simulator and their tests
+      # pass, and the three refusals fire where a build reaches them, on 3.47.7 and 3.50.1.
+      - name: Run e2e/ios_lock_refusals
+        if: matrix.workspace == 'ios_lock_refusals'
+        run: bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
       # The smoke spec, as ci.yaml's deferred e2e-macos-toolchain job runs it:
       # `bazel test //...` plus its red paths (the undeclared-import compile
       # must fail on the guard refusal).

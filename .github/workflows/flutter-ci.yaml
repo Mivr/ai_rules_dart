@@ -42,7 +42,8 @@
 #   e2e-linux-app:       hello_world, codegen
 #   e2e-linux-small:     smoke, dual_hub, ffi_example, ffi_plugin_example,
 #     web_example, and the Apple model's Linux half: e2e/ios_pods analysed
-#     on both Flutter lines, e2e/apple_pin's pin in its container
+#     on both Flutter lines, e2e/apple_pin's pin in its container, and
+#     e2e/ios_lock_refusals' Linux commands (apps beside refused plugins)
 #   e2e-linux-examples:  linux_example, cross_compile_example
 #   e2e-linux-pub-scc:   pub_scc (2-cycle Android APK + 3-cycle Dart test)
 #   e2e-linux-integration: integration_web, integration_linux,
@@ -931,6 +932,26 @@ jobs:
           "--command=the app and every pod analyse on Linux"
           "--command=Flutter 3.50.1, the app and every pod analyse on Linux"
           "--command=a model written for another version of a plugin is refused"
+      # Apps that use no plugin, from locks with plugins the rules refuse on Apple targets (a macOS
+      # side without `swift_package_resolved`, a podspec with resources), and the README's
+      # own-registrant example: with a macOS execution platform, as on a Mac, they analyse and
+      # their tests pass, and each refusal fires where a build reaches the plugin, on both
+      # Flutter lines. The simulator builds run on Flutter Full's macOS leg.
+      - name: Run e2e/ios_lock_refusals (its Linux commands)
+        run: >
+          bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
+          "--command=the apps without plugins analyse with a macOS execution platform"
+          "--command=the tests analyse with a macOS execution platform"
+          "--command=the tests pass on this host"
+          "--command=a macOS build of firebase_core is refused where it reaches the plugin's macOS side"
+          "--command=an iOS app with firebase_core is refused where it reaches the plugin's iOS side"
+          "--command=an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side"
+          "--command=Flutter 3.50.1, the apps without plugins analyse with a macOS execution platform"
+          "--command=Flutter 3.50.1, the tests analyse with a macOS execution platform"
+          "--command=Flutter 3.50.1, the tests pass on this host"
+          "--command=Flutter 3.50.1, a macOS build of firebase_core is refused where it reaches the plugin's macOS side"
+          "--command=Flutter 3.50.1, an iOS app with firebase_core is refused where it reaches the plugin's iOS side"
+          "--command=Flutter 3.50.1, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side"
       # The pin step in its container (docs/apple-model.md): the committed model is current, the
       # pin gives it and Podfile.lock again byte for byte, a model one byte off is not reproduced,
       # and `--check` sees a changed Podfile and plugin. The Podfile reads what `flutter pub get`
