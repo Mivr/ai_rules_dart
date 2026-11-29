@@ -71,7 +71,7 @@ void main() {
     tearDown(() => Directory.current = savedCwd.path);
 
     test('maps a read under the working directory to its exec path', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_cwd_',
       );
       addTearDown(() => work.deleteSync(recursive: true));
@@ -85,7 +85,7 @@ void main() {
     });
 
     test('decodes percent escapes the way the front end spells them', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_pct_',
       );
       addTearDown(() => work.deleteSync(recursive: true));
@@ -98,7 +98,7 @@ void main() {
     });
 
     test('rejects reads outside the working directory', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_out_',
       );
       addTearDown(() => work.deleteSync(recursive: true));
@@ -115,7 +115,7 @@ void main() {
 
     setUp(() {
       savedCwd = Directory.current;
-      work = Directory.systemTemp.createTempSync('kernel_filter_guard_');
+      work = _tempDir('kernel_filter_guard_');
       Directory.current = work.path;
     });
     tearDown(() {
@@ -643,7 +643,7 @@ void main() {}
 
     setUp(() {
       savedCwd = Directory.current;
-      dir = Directory.systemTemp.createTempSync('kernel_filter_');
+      dir = _tempDir('kernel_filter_');
       work = Directory('${dir.path}/work')..createSync();
       Directory.current = work.path;
     });
@@ -1432,7 +1432,7 @@ void main() {}
     tearDown(() => Directory.current = savedCwd.path);
 
     test('strips the working directory', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_key_',
       );
       addTearDown(() => work.deleteSync(recursive: true));
@@ -1481,3 +1481,11 @@ void main() {}
     });
   });
 }
+
+/// A new temporary directory under its real path. The checks compare reads with
+/// `Directory.current`, which is the real path, and the system temp directory
+/// can be a symlink (macOS's `/var/folders` is `/private/var/folders`); the
+/// front end spells reads against the real working directory too.
+Directory _tempDir(String prefix) => Directory(
+  Directory.systemTemp.createTempSync(prefix).resolveSymbolicLinksSync(),
+);
