@@ -82,7 +82,14 @@ void _registerClientResolutionTests() {
         baseDirectory: dir.path,
         isWindows: true,
       );
-      expect(resolvedPath, cmdFile.absolute.path);
+      // A case-insensitive file system (macOS, Windows) finds the file under the first spelling
+      // tried, so check the file and its directory rather than the extension's case.
+      expect(p.dirname(resolvedPath), cmdDir.absolute.path);
+      expect(p.basename(resolvedPath).toLowerCase(), 'bazelisk.cmd');
+      expect(
+        FileSystemEntity.identicalSync(resolvedPath, cmdFile.path),
+        isTrue,
+      );
     });
   });
 }
