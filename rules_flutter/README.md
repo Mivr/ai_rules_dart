@@ -46,7 +46,7 @@ If `flutter build` works for you, here is what Bazel adds:
 
 | Platform | What you need |
 |---|---|
-| All | Bazel 9 or newer. The rules download Flutter 3.50.1 themselves, or 3.47.7, the previous stable line, with `flutter.toolchain(flutter_version = "3.47.7")` (see [Flutter SDK versions](docs/flutter-sdk-versions.md#release-lines)). |
+| All | Bazel 9 or newer. The rules download Flutter 3.47.7 themselves, the default (the line the rules' users are on), or 3.50.1, the current stable line, with `flutter.toolchain(flutter_version = "3.50.1")` (see [Flutter SDK versions](docs/flutter-sdk-versions.md#release-lines)). |
 | macOS | Xcode, for `rules_apple` and `rules_swift`. |
 | iOS | Xcode. The simulator needs no signing identity. A physical device does; see [Running on an iOS device](#running-on-an-ios-device). |
 | Android | The Android SDK and NDK, with `ANDROID_HOME` and `ANDROID_NDK_HOME` set. See [Android](#android). |
@@ -77,7 +77,7 @@ archive_override(
 )
 
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
-flutter.toolchain(flutter_version = "3.50.1")
+flutter.toolchain(flutter_version = "3.47.7")
 flutter.pub(
     name = "deps",
     lock = "//:pubspec.lock",
@@ -2065,7 +2065,7 @@ sdk = resolve_flutter_sdk_info(ctx)
 
 | Field | Type | Description |
 |---|---|---|
-| `version` | `str` | The Flutter SDK version, for example `"3.50.1"`. |
+| `version` | `str` | The Flutter SDK version, for example `"3.47.7"`. |
 | `engine_revision` | `str` | The engine commit hash. |
 | `dart` | `File` | Deprecated. The `dart` executable from the bundled Dart SDK; prefer `@rules_dart//dart:exec_tools_toolchain_type`. |
 | `dartaotruntime` | `File` | The runtime for AOT snapshots. |
