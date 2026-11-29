@@ -109,6 +109,15 @@ The pods get the per-configuration settings of the model: `POD_CONFIGURATION_REL
 `POD_CONFIGURATION_PROFILE=1`, the Pods project's definitions of that configuration, and Swift with
 whole-module optimization. No bitcode flag is passed (Xcode has not built bitcode since Xcode 14).
 
+`NDEBUG` differs from stock. Bazel's `-c opt` defines it for every C, C++ and Objective-C file, so
+a pod's C `assert()` is compiled out. Xcode's Release and Profile define no `NDEBUG` for the Pods
+project or the runner, so there a failed `assert()` stops the app. `NS_BLOCK_ASSERTIONS=1` (no
+`NSAssert`) is the same on both sides. `--copt=-UNDEBUG` gives stock's behaviour back for every
+file of the app; it leaves the build's tools alone. `--objccopt=-UNDEBUG` would miss a pod's
+plain C files, such as nanopb's. The optimization level differs too: Xcode compiles pods with
+`-Os`, Bazel with `-O2`. Here that made the app binary 0.09% larger, so the rules keep Bazel's
+level.
+
 **Signing.** rules_apple builds no device bundle without a provisioning profile and signs with the
 one it is given, which is the released path of `flutter_ios_app`: `provisioning_profile = ...` (see
 the README's "Running on an iOS device"). The bundle `flutter build ios --release
