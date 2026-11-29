@@ -640,7 +640,7 @@ def _ios_emit_error(name, meta, kwargs, message):
         testonly = kwargs.get("testonly", False),
     )
 
-def _ios_model_error(name, apple_model, backend, minimum_os_version):
+def _ios_model_error(name, apple_model, backend, minimum_os_version, pod_linkage):
     """Returns the analysis error for an app whose pinned CocoaPods model it cannot use, if any.
 
     Args:
@@ -648,11 +648,16 @@ def _ios_model_error(name, apple_model, backend, minimum_os_version):
         apple_model: The pin's settings struct, or None for an app without a model.
         backend: Apple bundling backend.
         minimum_os_version: The app's minimum iOS version.
+        pod_linkage: The caller's `pod_linkage`.
 
     Returns:
         The message, or None.
     """
+    if pod_linkage not in (None, "static"):
+        return "flutter_ios_app: %s: pod_linkage must be None or \"static\", got %r" % (name, pod_linkage)
     if not apple_model:
+        if pod_linkage:
+            return "flutter_ios_app: %s: 'pod_linkage' needs 'apple_model'; an app without a pinned model has no pods" % name
         return None
     if backend != "rules_apple":
         return (
@@ -749,6 +754,7 @@ def flutter_ios_app(
         allow_non_macho = [],
         backend = "rules_apple",
         apple_model = None,
+        pod_linkage = None,
         **kwargs):
     """Builds a Flutter iOS .app bundle from a flutter_application target.
 
@@ -922,7 +928,12 @@ def flutter_ios_app(
             know every iOS plugin of `application`; one it lacks is an analysis
             error that names the plugin and the pin command. `rules_apple`
             backend only. Unset (the default), the plugins' Apple code is built
-            from their `flutter.pub` packages.
+            from their `flutter.pub` packages. Debug builds link the pods as CocoaPods
+            links them; profile and release builds link every pod into the app binary.
+        pod_linkage: With `apple_model`: `"static"` links every pod into the app binary in debug
+            too, the shape profile and release builds have. For tests: Flutter has no release
+            mode on a simulator, so this is how that shape runs there. Unset (the default), the
+            linkage follows the mode.
         **kwargs: Passed through to `ios_application` (or `_flutter_xtool_ios_bundle`
             when `backend = "xtool"`). For `backend = "xtool"` signing with
             `certificate` (`.p12`), pass the password via
@@ -945,7 +956,7 @@ def flutter_ios_app(
     registrant = _ios_registrant_settings(generated_registrant, exclude_plugins)
     error = (
         _ios_attribute_error(name, registrant, backend, swift_copts) or
-        _ios_model_error(name, apple_model, backend, minimum_os_version) or
+        _ios_model_error(name, apple_model, backend, minimum_os_version, pod_linkage) or
         meta.unsigned_error
     )
     if error:
@@ -953,10 +964,12 @@ def flutter_ios_app(
         return
     if apple_model:
         # The pods are the plugins' native side: the runner sees the aggregate target of the
-        # Podfile, and what CocoaPods links dynamically is embedded as frameworks.
+        # Podfile; in debug what CocoaPods links dynamically is embedded as frameworks, in profile
+        # and release (and with `pod_linkage = "static"`) every pod is in the app binary.
         application = _ios_model_application(name, application, apple_model, exclude_plugins, meta.internal_tags)
         runner_deps = runner_deps + [apple_model.aggregate]
-        kwargs["frameworks"] = kwargs.get("frameworks", []) + apple_model.frameworks
+        if pod_linkage != "static":
+            kwargs["frameworks"] = kwargs.get("frameworks", []) + apple_model.frameworks
 
     module_name = runner_module_name("flutter_ios_app", name)
 
