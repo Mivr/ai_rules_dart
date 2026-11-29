@@ -33,7 +33,7 @@ flutter_application(
 flutter_ios_app(
     name = "app",
     application = ":app_flutter",
-    bundle_id = "dev.rdf.iospathplugin",
+    bundle_id = "dev.rdf.iosPathPlugin",
     resources = ["ios/Flutter/AppFrameworkInfo.plist"],
 )
 
@@ -42,7 +42,7 @@ flutter_ios_app(
 flutter_ios_app(
     name = "app_signed",
     application = ":app_flutter",
-    bundle_id = "dev.rdf.iospathplugin",
+    bundle_id = "dev.rdf.iosPathPlugin",
     features = ["-apple.skip_codesign_simulator_bundles"],
     resources = ["ios/Flutter/AppFrameworkInfo.plist"],
 )
