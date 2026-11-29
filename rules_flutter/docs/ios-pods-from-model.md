@@ -113,7 +113,8 @@ whole-module optimization. No bitcode flag is passed (Xcode has not built bitcod
 one it is given, which is the released path of `flutter_ios_app`: `provisioning_profile = ...` (see
 the README's "Running on an iOS device"). The bundle `flutter build ios --release
 --no-codesign` gives, not signed at all, is rules_apple's `features = ["disable_legacy_signing"]`; a
-profile is still required, and is embedded as `embedded.mobileprovision`. `e2e/ios_pods` builds
+profile is still required, and rules_apple embeds it as `embedded.mobileprovision`. The rules leave
+that file as rules_apple writes it; a bundle signed later needs the real profile in its place. `e2e/ios_pods` builds
 `//:app_device` that way with an empty stand-in for the profile, and analyses `//:app_device_signed`,
 the same app signed from the profile.
 
