@@ -44,8 +44,9 @@
 #     web_example, and the Apple model's Linux half: e2e/ios_pods analysed
 #     (debug, and the device apps in release and profile) and its Dart
 #     program compiled, on both Flutter lines, e2e/apple_pin's pin in its
-#     container, and e2e/ios_lock_refusals' Linux commands (apps beside
-#     refused plugins)
+#     container, e2e/ios_lock_refusals' Linux commands (apps beside
+#     refused plugins), and e2e/ios_path_plugin's (a plugin of the workspace:
+#     its analyses on both lines and its refusals)
 #   e2e-linux-examples:  linux_example, cross_compile_example
 #   e2e-linux-pub-scc:   pub_scc (2-cycle Android APK + 3-cycle Dart test)
 #   e2e-linux-integration: integration_web, integration_linux,
@@ -965,6 +966,28 @@ jobs:
           "--command=Flutter 3.50.1, a macOS build of firebase_core is refused where it reaches the plugin's macOS side"
           "--command=Flutter 3.50.1, an iOS app with firebase_core is refused where it reaches the plugin's iOS side"
           "--command=Flutter 3.50.1, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side"
+      # A plugin of the workspace taken by `path:` (docs/apple-model.md): e2e/ios_path_plugin's
+      # graph analyses on both Flutter lines (the debug apps, one with every pod in its binary, and
+      # the device app in release and profile), and its refusals fire by name: Info.plist entries,
+      # a prepare_command, a file added without a pin, a listed file gone, a plugin from git or
+      # outside the workspace, with the pin target still building. Its builds, launches and edit
+      # rounds are Flutter Full's macOS legs.
+      - name: Run e2e/ios_path_plugin (its Linux commands)
+        run: >
+          bazel run //tools/e2e_runner -- --workspace=e2e/ios_path_plugin --bazel=bazel
+          "--command=the app and every pod analyse on Linux"
+          "--command=the device app analyses on Linux, in release"
+          "--command=the device app analyses on Linux, in profile"
+          "--command=Flutter 3.50.1, the app and every pod analyse on Linux"
+          "--command=Flutter 3.50.1, the device app analyses on Linux, in release"
+          "--command=Flutter 3.50.1, the device app analyses on Linux, in profile"
+          "--command=a pod whose podspec adds Info.plist entries is refused"
+          "--command=a path pod whose podspec has a prepare_command is refused"
+          "--command=a file added to the path plugin without a new pin is refused"
+          "--command=a model that lists a file the path plugin does not have is refused"
+          "--command=a plugin from git is refused"
+          "--command=a plugin outside the workspace is refused"
+          "--command=the pin tool still builds while the model is refused"
       # The pin step in its container (docs/apple-model.md): the committed model is current, the
       # pin gives it and Podfile.lock again byte for byte, a model one byte off is not reproduced,
       # and `--check` sees a changed Podfile and plugin. The Podfile reads what `flutter pub get`
