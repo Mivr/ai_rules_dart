@@ -33,6 +33,7 @@ load(
     _render_local_target_blocks = "render_local_target_blocks",
     _with_apple_local_targets = "with_apple_local_targets",
 )
+load(":flutter_pub_apple_unbuildable.bzl", "tool_configuration_public", "unbuildable_apple_bzl")
 load(":flutter_pub_walk.bzl", "PUB_WALK_BOUND", "has_files_bound_error")
 load(":podspec_read.bzl", "splice_apple_podspec_link_settings", "with_apple_podspecs")
 load(":podspec_read_xcconfig.bzl", "active_podspec_defines")
@@ -653,25 +654,6 @@ def detect_apple_local_targets(ctx, plugin, apple, errors = None):
         ),
     )
 
-_UNBUILDABLE_BZL = """\
-\"\"\"Stands in for the Apple side of a plugin that cannot be read.\"\"\"
-
-load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-
-def _flutter_apple_plugin_unbuildable_impl(ctx):
-    # An app's `pub_packages` reach a plugin's Apple side in the execution
-    # configuration, where nothing builds it: only the packages' files are read.
-    if ctx.configuration.is_tool_configuration():
-        return [CcInfo()]
-    fail(ctx.attr.message)
-
-flutter_apple_plugin_unbuildable = rule(
-    implementation = _flutter_apple_plugin_unbuildable_impl,
-    attrs = {"message": attr.string(mandatory = True)},
-    doc = "Fails analysis with `message`: an Apple build of the plugin reaches it, no other build does.",
-)
-"""
-
 def unbuildable_apple_content(content, plugin, errors):
     """Make each refused Apple platform fail where an Apple target analyses it.
 
@@ -775,7 +757,7 @@ def apply_apple_native_deps(ctx, plugin, apple, content):
     content = with_apple_local_targets(content, plugin, "macos", empty if "macos" in errors else local.macos)
     content = with_apple_local_targets(content, plugin, "ios", empty if "ios" in errors else local.ios)
     if errors:
-        ctx.file("apple_unbuildable.bzl", _UNBUILDABLE_BZL)
+        ctx.file("apple_unbuildable.bzl", unbuildable_apple_bzl(tool_configuration_public(getattr(native, "bazel_version", ""))))
     return unbuildable_apple_content(content, plugin, errors)
 
 def with_apple_local_targets(content, plugin, platform, rendered):
