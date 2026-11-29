@@ -1,9 +1,11 @@
 """Repository rule for the hermetic Chrome for Testing headless shell and its runtime libraries.
 
-Downloads a pinned `chrome-headless-shell-linux64.zip` from Chrome for Testing
-along with the transitive closure of Debian 12 (bookworm) amd64 runtime shared
-libraries beyond glibc (`libc.so.6`, `libdl.so.2`, `libm.so.6`, `libpthread.so.0`)
-and the C++ runtime (`libgcc_s.so.1`, `libstdc++.so.6`).
+Downloads the pinned `chrome-headless-shell` build of Chrome for Testing for
+the host: `mac-arm64` or `mac-x64` on macOS, `linux64` elsewhere. On Linux
+it also fetches the transitive closure of Debian 12 (bookworm) amd64 runtime
+shared libraries beyond glibc (`libc.so.6`, `libdl.so.2`, `libm.so.6`,
+`libpthread.so.0`) and the C++ runtime (`libgcc_s.so.1`, `libstdc++.so.6`);
+the macOS build needs nothing beyond the system's frameworks.
 
 Note that Chromium's `debian_bullseye_amd64-sysroot` cannot be used at runtime:
 its `.so` files are link-only stubs whose relocation sections are zeroed out,
@@ -21,6 +23,16 @@ visibility(["//flutter/..."])
 CHROME_HEADLESS_SHELL_VERSION = "155.0.8059.84"
 
 CHROME_HEADLESS_SHELL_SHA256 = "a5d71b91aa996fef00517cd212b2dfb816b43055edefbe727e6fd562d4ae1f9c"
+
+# SHA-256 of `chrome-headless-shell-<platform>.zip` at
+# CHROME_HEADLESS_SHELL_VERSION, by Chrome for Testing platform. A Linux
+# binary cannot run on a Mac (the kernel refuses an ELF file), so a Mac host
+# fetches the Mac build of the same version.
+CHROME_HEADLESS_SHELL_SHA256S = {
+    "linux64": CHROME_HEADLESS_SHELL_SHA256,
+    "mac-arm64": "7f111980bcb41e908d0fa3e969a625e7777ff683c1fc43fd7759d05ec3ffe52b",
+    "mac-x64": "3c5bf34eb8daa874e8b50edf900eab618b74c1b9596e596340278eeba4ff1ae1",
+}
 
 _DEBIAN_POOL_BASE_URL = "https://deb.debian.org/debian/"
 
@@ -76,22 +88,38 @@ CHROME_RUNTIME_DEB_PACKAGES = (
     ("zlib1g", "pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb", "d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4"),
 )
 
-def chrome_headless_shell_url(version):
-    """Returns the Chrome for Testing download URL for linux64 chrome-headless-shell.
+def chrome_headless_shell_platform(os_name, os_arch):
+    """Returns the Chrome for Testing platform whose headless shell runs on a host.
+
+    Args:
+        os_name: The host OS name, as `repository_ctx.os.name` gives it.
+        os_arch: The host CPU, as `repository_ctx.os.arch` gives it.
+
+    Returns:
+        `"mac-arm64"` or `"mac-x64"` on macOS, `"linux64"` on any other host.
+    """
+    if os_name.lower().startswith("mac"):
+        return "mac-arm64" if os_arch in ("aarch64", "arm64") else "mac-x64"
+    return "linux64"
+
+def chrome_headless_shell_url(version, platform = "linux64"):
+    """Returns the Chrome for Testing download URL of chrome-headless-shell for a platform.
 
     Args:
         version: The Chrome for Testing version string substituted into the download path.
+        platform: The Chrome for Testing platform (`linux64`, `mac-arm64`, `mac-x64`).
 
     Returns:
         The download URL string; fails when `version` is empty.
     """
     if not version:
         fail("chrome-headless-shell version is required.")
-    return "https://storage.googleapis.com/chrome-for-testing-public/{version}/linux64/chrome-headless-shell-linux64.zip".format(
+    return "https://storage.googleapis.com/chrome-for-testing-public/{version}/{platform}/chrome-headless-shell-{platform}.zip".format(
         version = version,
+        platform = platform,
     )
 
-def validate_chrome_headless_shell_downloads(version, sha256, runtime_debs = CHROME_RUNTIME_DEB_PACKAGES):
+def validate_chrome_headless_shell_downloads(version, sha256, runtime_debs = CHROME_RUNTIME_DEB_PACKAGES, platform = "linux64"):
     """Validates and returns the pinned download descriptors for chrome-headless-shell and its runtime libs.
 
     Every download goes through `require_sha256` so a missing checksum fails
@@ -99,16 +127,19 @@ def validate_chrome_headless_shell_downloads(version, sha256, runtime_debs = CHR
 
     Args:
       version: The Chrome for Testing version string (e.g. `"155.0.8059.84"`).
-      sha256: Expected SHA-256 hex digest of the `chrome-headless-shell-linux64.zip` archive.
-      runtime_debs: Sequence of `(package_name, debian_pool_path, sha256)` tuples for runtime `.deb` packages.
+      sha256: Expected SHA-256 hex digest of the `chrome-headless-shell-<platform>.zip` archive.
+      runtime_debs: Sequence of `(package_name, debian_pool_path, sha256)` tuples for runtime
+        `.deb` packages; only the `linux64` build takes them.
+      platform: The Chrome for Testing platform (`linux64`, `mac-arm64`, `mac-x64`).
 
     Returns:
-      A `struct(browser_url, browser_sha256, runtime_debs)` with validated URLs and SHA-256 digests.
+      A `struct(browser_url, browser_sha256, strip_prefix, runtime_debs)` with validated URLs
+      and SHA-256 digests.
     """
-    browser_url = chrome_headless_shell_url(version)
+    browser_url = chrome_headless_shell_url(version, platform)
     verified_browser_sha256 = require_sha256(sha256, browser_url)
     verified_debs = []
-    for pkg_name, pool_path, deb_sha256 in runtime_debs:
+    for pkg_name, pool_path, deb_sha256 in (runtime_debs if platform == "linux64" else ()):
         deb_url = _DEBIAN_POOL_BASE_URL + pool_path
         verified_debs.append(struct(
             name = pkg_name,
@@ -118,6 +149,7 @@ def validate_chrome_headless_shell_downloads(version, sha256, runtime_debs = CHR
     return struct(
         browser_url = browser_url,
         browser_sha256 = verified_browser_sha256,
+        strip_prefix = "chrome-headless-shell-" + platform,
         runtime_debs = verified_debs,
     )
 
@@ -153,10 +185,14 @@ filegroup(
 
 filegroup(
     name = "runtime_libs",
-    srcs = glob([
-        "sysroot/lib/x86_64-linux-gnu/**",
-        "sysroot/usr/lib/x86_64-linux-gnu/**",
-    ]),
+    # Empty on macOS, where the browser takes nothing but the system's frameworks.
+    srcs = glob(
+        [
+            "sysroot/lib/x86_64-linux-gnu/**",
+            "sysroot/usr/lib/x86_64-linux-gnu/**",
+        ],
+        allow_empty = True,
+    ),
     visibility = ["//visibility:public"],
 )
 
@@ -172,16 +208,18 @@ filegroup(
 """
 
 def _chrome_headless_shell_repo_impl(repository_ctx):
+    platform = chrome_headless_shell_platform(repository_ctx.os.name, repository_ctx.os.arch)
     spec = validate_chrome_headless_shell_downloads(
         version = repository_ctx.attr.version,
-        sha256 = repository_ctx.attr.sha256,
+        sha256 = repository_ctx.attr.sha256s.get(platform, ""),
+        platform = platform,
     )
 
     pinned_download_and_extract(
         repository_ctx,
         url = spec.browser_url,
         sha256 = spec.browser_sha256,
-        stripPrefix = "chrome-headless-shell-linux64",
+        stripPrefix = spec.strip_prefix,
         output = "browser",
     )
 
@@ -205,15 +243,15 @@ def _chrome_headless_shell_repo_impl(repository_ctx):
 
 chrome_headless_shell_repo = repository_rule(
     _chrome_headless_shell_repo_impl,
-    doc = "Downloads Chrome for Testing chrome-headless-shell (linux64) and its pinned Debian runtime shared libraries.",
+    doc = "Downloads Chrome for Testing chrome-headless-shell for the host (linux64, mac-arm64, mac-x64) and, on Linux, its pinned Debian runtime shared libraries.",
     attrs = {
         "version": attr.string(
             default = CHROME_HEADLESS_SHELL_VERSION,
             doc = "Chrome for Testing version (e.g. '155.0.8059.84').",
         ),
-        "sha256": attr.string(
-            default = CHROME_HEADLESS_SHELL_SHA256,
-            doc = "Expected SHA-256 checksum of chrome-headless-shell-linux64.zip. Required: an empty value fails the fetch.",
+        "sha256s": attr.string_dict(
+            default = CHROME_HEADLESS_SHELL_SHA256S,
+            doc = "Expected SHA-256 checksum of chrome-headless-shell-<platform>.zip, by Chrome for Testing platform. Required for the host's platform: a missing value fails the fetch.",
         ),
     },
 )
