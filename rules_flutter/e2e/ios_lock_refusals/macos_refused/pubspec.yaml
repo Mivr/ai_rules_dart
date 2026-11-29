@@ -1,0 +1,30 @@
+name: macos_refused
+description: "An app that uses no plugin, from a lock with plugins whose macOS side the rules refuse."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+# The plugins of e2e/ios_pods, at the same versions. Without a `Package.resolved` the rules refuse the
+# macOS side of firebase_core, firebase_messaging and google_sign_in_ios. The app imports none.
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  image_picker: ^1.2.4
+  url_launcher: ^6.3.3
+  webview_flutter: ^4.14.1
+  permission_handler: ^13.0.2
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  google_sign_in: ^7.2.0
+  google_maps_flutter: ^2.19.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,19 @@
+name: fetch_refused
+description: "An app whose lock holds a plugin the rules refuse to read at fetch."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_inappwebview_ios: 1.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

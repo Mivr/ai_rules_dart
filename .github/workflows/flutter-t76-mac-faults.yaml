@@ -1,0 +1,211 @@
+# Temporary (task T76): three faults of the released rules on Apple targets, on a real Mac, in
+# `rules_flutter/e2e/ios_lock_refusals`. At integration the leg moves into flutter-full.yaml's
+# e2e-macos matrix (the task's report gives the YAML) and this file goes.
+#
+# One job per Flutter line (3.47.7, the customers' line, first; 3.50.1 with the locks of that line).
+# Each stage writes one line into `stages.txt`; a stage that fails also leaves `<stage>.log` and
+# `errors-<stage>.txt` (the ERROR lines Bazel printed). No stage stops the next.
+#
+#   F1  an app without plugins and without a model, from a lock with plugins whose macOS side the
+#       rules refuse (firebase_core, firebase_messaging, google_sign_in_ios): a. it analyses for the
+#       simulator, b. it builds for the simulator, c. its widget test passes on this Mac
+#   F2  the same for a lock with flutter_inappwebview_ios, whose podspec the rules refuse
+#   F3  the README's app with its own registrant and a bridging header builds for the simulator
+#   R   the refusals still fire where a build reaches the refused side: 1. firebase_core's macOS
+#       library, 2. an iOS app with firebase_core, 3. an iOS app with flutter_inappwebview_ios
+#
+# Before the fix F1 and F2 are FAILED on a Mac (the proof that the leg can fail); after it every
+# stage is ok.
+name: Flutter T76 Apple lock faults
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - task/T76-mac-faults
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-t76-mac-faults-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  lock-faults:
+    name: ios_lock_refusals on Flutter ${{ matrix.flutter }} (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        flutter: ["3.47.7", "3.50.1"]
+    env:
+      FLUTTER_VERSION: ${{ matrix.flutter }}
+      SIM: --ios_multi_cpus=sim_arm64 -c dbg
+      REPORT: --keep_going --show_progress_rate_limit=60
+    defaults:
+      run:
+        shell: bash
+        working-directory: rules_flutter/e2e/ios_lock_refusals
+    steps:
+      - uses: actions/checkout@v7
+      - name: The workspace on the line of this job
+        run: |
+          # The workspace is committed on 3.47.7. On 3.50.1 each hub reads the lock of that line.
+          if [ "$FLUTTER_VERSION" != 3.47.7 ]; then
+            sed -i '' -e "s|flutter_version = \"3.47.7\"|flutter_version = \"$FLUTTER_VERSION\"|" \
+              -e 's|lock = "//\([a-z_]*\):pubspec.lock"|lock = "//\1/line_3_50:pubspec.lock"|' MODULE.bazel
+          fi
+          grep -n 'flutter_version\|lock = ' MODULE.bazel
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_flutter/e2e/ios_lock_refusals
+          repository-cache: true
+      - name: Tools on this runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          {
+            git -C "$GITHUB_WORKSPACE" rev-parse HEAD
+            sw_vers
+            xcodebuild -version
+            bazel --version
+            echo "cpus: $(sysctl -n hw.ncpu || true)"
+          } 2>&1 | tee "$RUNNER_TEMP/out/tools.txt"
+          # What the stages share. A function body in parentheses runs in a subshell without `-e`:
+          # a report never stops a stage.
+          cat > "$RUNNER_TEMP/report.sh" <<'EOF'
+          out="$RUNNER_TEMP/out"
+
+          # stage <id> <ok|FAILED> <words>: one line of the stage table.
+          stage() { echo "$*" | tee -a "$out/stages.txt"; }
+
+          # errors <id>: the ERROR lines of <id>.log, and the refusals named in it.
+          errors() (
+            set +e
+            grep -a -E '^ERROR: |Error in fail: ' "$out/$1.log" | cut -c1-600 | head -40 > "$out/errors-$1.txt"
+            head -20 "$out/errors-$1.txt"
+          )
+
+          # refused <id>: the plugins whose Apple side <id>.log says cannot be built, or that a
+          # podspec refused at fetch.
+          refused() (
+            set +e
+            grep -a -o -E 'Flutter plugin "[a-z_0-9]+": (its (ios|macos) side cannot be built|ios/[a-z_0-9]+\.podspec:[0-9]+ declares [a-z_]+)' "$out/$1.log" |
+              LC_ALL=C sort -u | tr '\n' ';'
+          )
+
+          # run <id> <words> <bazel args...>: one stage that must pass.
+          run() (
+            set +e
+            id=$1 words=$2
+            shift 2
+            # shellcheck disable=SC2068
+            bazel $@ > "$out/$id.log" 2>&1
+            status=$?
+            tail -5 "$out/$id.log" | cut -c1-300
+            if [ "$status" = 0 ]; then
+              stage "$id ok $words"
+            else
+              errors "$id"
+              stage "$id FAILED $words (bazel exit $status): $(refused "$id")"
+            fi
+          )
+
+          # refusal <id> <words> <expected text> <bazel args...>: one stage that must fail, with the text.
+          refusal() (
+            set +e
+            id=$1 words=$2 expected=$3
+            shift 3
+            # shellcheck disable=SC2068
+            bazel $@ > "$out/$id.log" 2>&1
+            status=$?
+            errors "$id"
+            if [ "$status" != 0 ] && grep -a -q -F "$expected" "$out/$id.log"; then
+              stage "$id ok $words is refused (bazel exit $status): $(refused "$id")"
+            else
+              stage "$id FAILED $words was not refused with '$expected' (bazel exit $status): $(refused "$id")"
+            fi
+          )
+          EOF
+
+      - name: F1 a lock with plugins whose macOS side is refused
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # shellcheck disable=SC2086
+          run F1a "//macos_refused:app analyses" build --nobuild $REPORT $SIM //macos_refused:app
+          # shellcheck disable=SC2086
+          run F1b "//macos_refused:app builds for the simulator" build $REPORT $SIM //macos_refused:app
+          # shellcheck disable=SC2086
+          run F1c "//macos_refused:main_test passes on this Mac" test $REPORT --test_output=errors //macos_refused:main_test
+
+      - name: F2 a lock with a plugin whose podspec is refused
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # shellcheck disable=SC2086
+          run F2a "//fetch_refused:app analyses" build --nobuild $REPORT $SIM //fetch_refused:app
+          # shellcheck disable=SC2086
+          run F2b "//fetch_refused:app builds for the simulator" build $REPORT $SIM //fetch_refused:app
+          # shellcheck disable=SC2086
+          run F2c "//fetch_refused:main_test passes on this Mac" test $REPORT --test_output=errors //fetch_refused:main_test
+
+      - name: F3 the README's app with its own registrant and a bridging header
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # shellcheck disable=SC2086
+          run F3 "//app:my_objc_ios_app builds for the simulator" build $REPORT $SIM //app:my_objc_ios_app
+          find bazel-bin/app -maxdepth 1 -name "my_objc_ios_app*" 2>&1 | tee -a "$out/F3.log" || true
+
+      - name: R the refusals fire where a build reaches the refused side
+        continue-on-error: true
+        run: |
+          # shellcheck source=/dev/null
+          . "$RUNNER_TEMP/report.sh"
+          # shellcheck disable=SC2086
+          refusal R1 "firebase_core's macOS library" 'Flutter plugin "firebase_core": its macos side cannot be built' \
+            build --nobuild --platforms=@apple_support//platforms:macos_arm64 @macos_refused__firebase_core//:firebase_core_apple_macos
+          # shellcheck disable=SC2086
+          refusal R2 "an iOS app with firebase_core" 'Flutter plugin "firebase_core": its ios side cannot be built' \
+            build --nobuild $SIM //macos_refused:app_with_plugin
+          # shellcheck disable=SC2086
+          refusal R3 "an iOS app with flutter_inappwebview_ios" "declares resources ('Storyboards/**/*.storyboard')" \
+            build --nobuild $SIM //fetch_refused:app_with_plugin
+
+      - name: Summary
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/out"
+          {
+            echo "## ios_lock_refusals on Flutter $FLUTTER_VERSION"
+            echo '```'
+            cat "$out/stages.txt" 2> /dev/null || echo "(no stages.txt)"
+            echo '```'
+            for f in "$out"/errors-*.txt; do
+              [ -f "$f" ] || continue
+              echo "### $(basename "$f")"
+              echo '```'
+              head -20 "$f" | cut -c1-400
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY" || true
+          ls -la "$out" || true
+          # Red when a stage is, or when a stage wrote no line.
+          for id in F1a F1b F1c F2a F2b F2c F3 R1 R2 R3; do
+            if ! grep -q "^$id ok" "$out/stages.txt" 2> /dev/null; then
+              echo "stage $id is not ok, see stages.txt"
+              failed=1
+            fi
+          done
+          exit "${failed:-0}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t76-mac-faults-${{ matrix.flutter }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14

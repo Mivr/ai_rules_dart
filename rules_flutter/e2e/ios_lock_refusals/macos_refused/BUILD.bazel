@@ -1,0 +1,53 @@
+# An app without plugins and without a model, and its widget test. The lock holds plugins whose
+# macOS side the rules refuse without a `Package.resolved` (firebase_core, firebase_messaging,
+# google_sign_in_ios). The app and the test use none of them, so nothing of theirs may stop them,
+# on any host.
+load("@rules_flutter//flutter:defs.bzl", "flutter_application", "flutter_test")
+load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app")
+
+exports_files(["pubspec.lock"])
+
+flutter_application(
+    name = "app_flutter",
+    package_name = "macos_refused",
+    main = "lib/main.dart",
+    deps = ["@macos_refused//:flutter"],
+)
+
+flutter_ios_app(
+    name = "app",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.macosrefused",
+)
+
+flutter_test(
+    name = "main_test",
+    package_name = "macos_refused",
+    size = "small",
+    srcs = ["lib/main.dart"],
+    main = "test/main_test.dart",
+    deps = [
+        "@macos_refused//:flutter",
+        "@macos_refused//:flutter_test",
+    ],
+)
+
+# The same app with firebase_core in its Dart graph: an iOS build reaches the plugin's iOS side, which
+# is refused without a `Package.resolved`, and must say so.
+flutter_application(
+    name = "app_with_plugin_flutter",
+    package_name = "macos_refused",
+    main = "lib/main.dart",
+    tags = ["manual"],
+    deps = [
+        "@macos_refused//:firebase_core",
+        "@macos_refused//:flutter",
+    ],
+)
+
+flutter_ios_app(
+    name = "app_with_plugin",
+    application = ":app_with_plugin_flutter",
+    bundle_id = "dev.rdf.macosrefused.plugin",
+    tags = ["manual"],
+)
