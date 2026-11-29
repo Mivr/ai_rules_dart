@@ -230,7 +230,7 @@
     "@@ai_rules_dart+//dart/pub:extensions.bzl%pub": {
       "general": {
         "bzlTransitiveDigest": "TCImuOPYfpDz486LETr9gb9unxxWKMO9sVGCcKdHR8k=",
-        "usagesDigest": "b+GTWPJ7juPq0j6xgpLCZjdiwHb12HEdp33m29WZwLA=",
+        "usagesDigest": "Ngc1Ct/7dKzkhPqYFQ4X9NI0RkXF7tK7B9672rY3HP0=",
         "recordedInputs": [
           "REPO_MAPPING:ai_rules_dart+,dart_pub_scanner ai_rules_dart++dart+dart_pub_scanner",
           "FILE:@@//pubspec.lock ec4eaafac552681d8e20c202f322f0fa257baf928dcc0a1f9a7ae6a9aefc6d12",
@@ -240,7 +240,7 @@
           "REPO_MAPPING:ai_rules_dart+,dart_linux-x64 ai_rules_dart++dart+dart_linux-x64",
           "FILE:@@ai_rules_dart+//dart/ext/pub_plan.json 9a8318baca7377e3c4307c68140729577b22c816a17f7810980cdb35ca906598",
           "FILE:@@ai_rules_dart+//dart/private/tools/hook_runner/pub_plan.json f6a39248934c419f51f8672259b7de3991c860fa4ba9c1422608f981cf8868d1",
-          "FILE:@@//pubspec.yaml ac1fcf1c47581773b8fb94702dde3e36bc4fa09669a2e4f899d5ddbf4eb5bef9",
+          "FILE:@@//pubspec.yaml c00cb35b72ba6785deee803d1e297836f1cce1943926920b3d8fe232800130b3",
           "FILE:@@ai_rules_dart+//dart/ext/pubspec.yaml 169951c2e1973cc403daba2bbd1179e4a73e1f5be390d0572f69531211e5bdee",
           "FILE:@@ai_rules_dart+//dart/private/tools/hook_runner/pubspec.yaml 523cb61075895694e4dbfbe023728a430db65a9a58fc37ee3fbde83a4349c4a4"
         ],
