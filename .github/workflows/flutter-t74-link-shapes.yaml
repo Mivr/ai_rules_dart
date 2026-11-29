@@ -12,7 +12,6 @@
 #   P   stock `flutter build ios --profile --no-codesign`
 #   G1  `//:app_device` for a device in release (`-c opt --ios_multi_cpus=arm64`) builds and links
 #   G2  the same in profile (`--@rules_flutter//flutter:profile`)
-#   X1  an experiment (decides nothing): the release app with `-Os` and without NDEBUG for the pods
 #   G3  `//:app_device_signed` analyses: signing with the profile it is given, which only
 #       analyses here (no identity exists on a runner, and none is made)
 #   H1  the release bundle against stock's: files, Info.plist keys, what each Mach-O links, the
@@ -678,38 +677,6 @@ jobs:
           . "$RUNNER_TEMP/report.sh"
           # shellcheck disable=SC2086
           if build_app device_profile app_device $PROFILE; then stage "G2 ok $(cat "$out/device_profile.verdict")"; else stage "G2 FAILED $(cat "$out/device_profile.verdict")"; exit 1; fi
-      # An experiment that decides nothing: the release app with the optimization Xcode's Release
-      # gives a pod (`-Os`, GCC_OPTIMIZATION_LEVEL's default) and without the toolchain's `NDEBUG`
-      # (the Pods project's Release defines no NDEBUG), set beside G1's for size. Xcode's own flags
-      # are in stage R's log.
-      - name: X1 experiment, the release app with -Os and without NDEBUG for the pods
-        continue-on-error: true
-        run: |
-          # shellcheck source=/dev/null
-          . "$RUNNER_TEMP/report.sh"
-          # shellcheck disable=SC2086
-          if build_app device_release_os app_device $RELEASE --objccopt=-Os --objccopt=-UNDEBUG; then
-            bundle=$(bundle_of device_release_os)
-            other=$(bundle_of device_release)
-            echo "X1 experiment: built; app binary $(stat -f %z "$(executable_of "$bundle")") bytes, G1's $( [ -n "$other" ] && stat -f %z "$(executable_of "$other")" || echo none)" | tee -a "$out/stages.txt"
-          else
-            echo "X1 experiment: $(cat "$out/device_release_os.verdict")" | tee -a "$out/stages.txt"
-          fi
-      # An experiment: e2e.yaml's "Dart program compiles on Linux" command, for the macOS host. It is
-      # the whole-program kernel compile of the device apps (same inputs, same kernel_filter check)
-      # without the Apple side, so it says whether a G failure is the Dart side or not.
-      - name: X2 experiment, the app's Dart program in release, for the macOS host
-        continue-on-error: true
-        run: |
-          set +e
-          # shellcheck disable=SC2086
-          bazel build -c opt $REPORT //:app_flutter > "$out_dir/dart_release-build.log" 2>&1
-          status=$?
-          tail -20 "$out_dir/dart_release-build.log"
-          grep -a -E 'is not a declared input|^ERROR: ' "$out_dir/dart_release-build.log" | cut -c1-400 | head -20 > "$out_dir/dart_release-errors.txt"
-          echo "X2 experiment: //:app_flutter -c opt for the host: bazel exit $status; $(grep -c . "$out_dir/dart_release-errors.txt") error lines" | tee -a "$out_dir/stages.txt"
-        env:
-          out_dir: ${{ runner.temp }}/out
       - name: G3 the signed device app analyses
         continue-on-error: true
         run: |
@@ -816,6 +783,13 @@ jobs:
               echo "Flutter.framework/Flutter: $(size "$stock/Frameworks/Flutter.framework/Flutter") $(size "$ours/Frameworks/Flutter.framework/Flutter")"
               echo "every Mach-O: $(macho_total "$out/bundle-stock-$name.txt" "$stock") $(macho_total "$out/bundle-$name.txt" "$ours")"
               echo "the bundle (du -sk, KiB): $(du -sk "$stock" | cut -f1) $(du -sk "$ours" | cut -f1)"
+              # Where App.framework/App differs in size: its segments and its symbol table; and the
+              # app binary's digest, to tell a release binary from a profile one.
+              for f in "$stock/Frameworks/App.framework/App" "$ours/Frameworks/App.framework/App"; do
+                echo "segments of $f: $(size -m "$f" 2> /dev/null | grep -E '^Segment ' | tr '\n' ' ')"
+                echo "symbols of $f: $(nm -a "$f" 2> /dev/null | grep -c .) (nm -a), $(nm -U "$f" 2> /dev/null | grep -c .) defined"
+              done
+              echo "app binary sha256: $(shasum -a 256 "$stock_bin" | cut -d' ' -f1) $(shasum -a 256 "$ours_bin" | cut -d' ' -f1)"
             } > "$out/bundle-$name.report.txt" 2>&1
             head -150 "$out/bundle-$name.report.txt" | cut -c1-300
             # By the S9 decision: no pod framework embedded; every Mach-O for arm64 alone.
@@ -1036,7 +1010,6 @@ jobs:
             show "Analysis errors, device release" errors-device_release.analysis.txt 40
             show "Actions, device release" device_release.actions.txt 60
             show "First errors, device profile" errors-device_profile.txt 80
-            show "Dart program, host release" dart_release-errors.txt 20
             show "First errors, app_static" errors-app_static.txt 80
             show "Plugin lines, stock" plugins-stock.txt 20
             show "Plugin lines, app_static" plugins-app_static.txt 20

@@ -1,6 +1,8 @@
 schema: mivr-e2e-spec/1
-# Nothing Apple runs on Linux, so a leg names its commands: the "on Linux" ones there (they pass
-# on macOS too), the others on macOS. The commands from "Flutter 3.50.1" on build the same app
+# Nothing Apple runs on Linux, so a leg names its commands: the "on Linux" ones there, the others
+# on macOS. The "analyse on Linux" ones pass on macOS too; the "Dart program" ones do not (on a Mac
+# the host app is a macOS app, whose plugins' Package.swift need a `swift_package_resolved` this
+# workspace does not set). The commands from "Flutter 3.50.1" on build the same app
 # on that line: the lock `flutter pub get` of 3.50.1 writes (`line_3_50/pubspec.lock`), the same
 # pinned model (the first of them edits MODULE.bazel, the others run after it). The last command
 # edits the locks and comes last. Debug builds keep CocoaPods' own
