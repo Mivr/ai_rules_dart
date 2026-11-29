@@ -478,11 +478,19 @@ void _registerIosDiscoveryTests() {
 
 const String _pkg = 'com.example.app';
 
+// The device reports booted only once the fake emulator has started and
+// written its pid, as a real one must: otherwise a run that fails fast can kill
+// the emulator before its shell wrote the pid the cleanup check reads.
 const String _adbScript = r'''
 d="${0%/*}"
 echo "$*" >> "$d/adb.log"
 case "$*" in
-  *getprop*) if [ -e "$d/never_boot" ]; then echo 0; else echo 1; fi ;;
+  *getprop*)
+    if [ -e "$d/never_boot" ] || [ ! -s "$d/../../emulator.pid" ]; then
+      echo 0
+    else
+      echo 1
+    fi ;;
   *resolve-activity*) echo "com.example.app/.MainActivity" ;;
   *install*) if [ -e "$d/fail_install" ]; then echo nope >&2; exit 1; fi ;;
   *"logcat -v"*)
