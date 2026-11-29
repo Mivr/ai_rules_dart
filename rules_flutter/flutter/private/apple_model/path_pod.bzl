@@ -11,7 +11,9 @@ package instead of by a repository rule (`store.bzl` has the layout).
 The model is the only description: no podspec is read. A file the model lists that is not on disk, and
 a file beside the pod's sources that the model does not list, stop the pod's library at analysis with
 the pin command: stock builds a new file of a path plugin only after `pod install`, and these rules
-only after a new pin.
+only after a new pin. A podspec's `prepare_command` stops it too: CocoaPods runs it in the plugin's
+directory at every `pod install` (`Installer::PodSourceInstaller`, for a local pod), and these rules do
+not run a script in the workspace.
 """
 
 load(":hub.bzl", "apple_model_error")
@@ -66,6 +68,19 @@ def _listed(pod):
         if pod.get(key):
             paths.append(pod[key])
     return {path: True for path in paths}
+
+def path_pod_refusals(pod):
+    """What a pod of the workspace has that the rules refuse beside what they refuse for every pod.
+
+    Args:
+        pod: The pod's entry of the model.
+
+    Returns:
+        One line per refusal.
+    """
+    if pod["features"].get("prepare_command"):
+        return ["its podspec has a prepare_command, which CocoaPods runs in the plugin's directory at every `pod install`; these rules do not run it in the workspace. Do what it does in the plugin's files and take it out of the podspec, then pin again"]
+    return []
 
 def disk_check(pod, root, pin_command):
     """What the model says of a pod's files against the files of the package, as refusals.
@@ -169,7 +184,7 @@ def path_pod_targets(name, spec, pin_command, visibility = None):
             files = layout.files,
             outs = outs,
         )
-        cannot = disk_check(pod, root, pin_command)
+        cannot = path_pod_refusals(pod) + disk_check(pod, root, pin_command)
         pod_library(pod_name, pod, spec, _path_store(pod_name, pod, spec, outs, cannot), visibility = visibility)
     native.filegroup(name = name, srcs = [":" + pod_name for pod_name in sorted(spec["pods"])], tags = ["manual"])
 

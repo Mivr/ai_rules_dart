@@ -37,6 +37,18 @@ commands:
       output_contains:
         - "apple_model: pod path_greeter of //:apple_model.json cannot be built by these rules:"
         - "its podspec adds entries to the Info.plist of its framework (info_plist)"
+  # A prepare_command (on every pod of the model, as the edit cannot pick one): CocoaPods runs a path
+  # pod's in the plugin's directory at `pod install`, and these rules do not run it in the workspace.
+  - name: a path pod whose podspec has a prepare_command is refused
+    replace_in_files:
+      - path: apple_model.json
+        from: '"prepare_command": null'
+        to: '"prepare_command": "touch prepared"'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "its podspec has a prepare_command, which CocoaPods runs in the plugin's directory at every `pod install`"
   # A source file added to the plugin after the pin: stock builds it only after `pod install`, these
   # rules only after a new pin, and say so.
   - name: a file added to the path plugin without a new pin is refused

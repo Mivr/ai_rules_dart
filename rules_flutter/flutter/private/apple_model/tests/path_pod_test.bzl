@@ -3,7 +3,7 @@
 load("@bazel_skylib//lib:partial.bzl", "partial")
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//flutter/private/apple_model:extension.bzl", "plan_pin")
-load("//flutter/private/apple_model:path_pod.bzl", "disk_check")
+load("//flutter/private/apple_model:path_pod.bzl", "disk_check", "path_pod_refusals")
 load("//flutter/private/apple_model:targets.bzl", "pod_refusals")
 
 visibility(["//flutter/private/apple_model/..."])
@@ -116,6 +116,12 @@ def _info_plist_test_impl(ctx):
         "its podspec has script phases",
         "its podspec adds entries to the Info.plist of its framework (info_plist), which these rules do not write",
     ], pod_refusals(_pod({"path": "app:x"}, features = {"info_plist": True, "script_phases": [{"name": "x"}]})))
+
+    # A path pod's prepare_command: CocoaPods runs it in the plugin's directory; refused by name.
+    asserts.equals(env, [], path_pod_refusals(_pod({"path": "app:x"})))
+    asserts.equals(env, [
+        "its podspec has a prepare_command, which CocoaPods runs in the plugin's directory at every `pod install`; these rules do not run it in the workspace. Do what it does in the plugin's files and take it out of the podspec, then pin again",
+    ], path_pod_refusals(_pod({"path": "app:x"}, features = {"prepare_command": "touch x"})))
     return unittest.end(env)
 
 _info_plist_test = unittest.make(_info_plist_test_impl)

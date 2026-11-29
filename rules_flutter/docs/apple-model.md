@@ -257,8 +257,6 @@ What it needs:
   file list as CocoaPods matched it; stock builds a new file only after `pod install`, and these rules
   only after a new pin.
 
-The podspec's `prepare_command` is not run, as CocoaPods does not run it for a pod taken by path.
-
 What the refusals mean. Each names the plugin or pod and stops the build at analysis; a pin that holds a
 plugin it cannot build still loads, so `bazel run //:apple_pin` runs to write it again.
 
@@ -272,6 +270,7 @@ plugin it cannot build still loads, so `bazel run //:apple_pin` runs to write it
 | `//<dir>` calls `flutter_ios_plugin_pods()`, and the pin has no pod of this directory | the directory is not a plugin of the app the model holds, or has no podspec | pin again, or take the call out |
 | the model lists files of it that are not on disk | a source was removed or renamed after the pin | pin again |
 | files beside its sources are not in the model, so they would not be built | a Swift, Objective-C, C or C++ file or header was added after the pin | pin again |
+| its podspec has a `prepare_command` | CocoaPods runs it in the plugin's directory at every `pod install`; the rules do not run a script in the workspace | do what it does in the plugin's files, take it out of the podspec, pin again |
 | its podspec adds entries to the `Info.plist` of its framework (`info_plist`) | the rules write the framework's `Info.plist` from the model and would leave those entries out; this holds for every pod, hosted or not | take the pod out of the Podfile, or build the app with stock tooling |
 
 ## Hosts and limits
