@@ -80,6 +80,12 @@
 #   `bazel run` entry points; the subtree pattern keeps the ratchet closed
 #   over the generated manifest_validate_test_test_N targets too.
 @rules_flutter//flutter/tests/...	build/test fixtures under the acceptance gate; same runner code paths as the registry rows
+# - //flutter/private/apple_model/tests/... holds the Starlark unit and
+#   analysis tests of the Apple model's extension, flags and app check
+#   (unittest and analysistest targets and their generated _test_N
+#   members). They run under `bazel test` in the module's suite and spawn
+#   no program.
+@rules_flutter//flutter/private/apple_model/tests/...	Starlark unit and analysis tests of the Apple model; run by the module's `bazel test //...`, no CLI spawn
 # - //tools/** is outside this task's paths, but the enumeration must still
 #   account for it. These labels were enumerated once from the main module
 #   (`bazel query 'kind(".*_binary rule", //tools/...)'`) and are attested
@@ -91,6 +97,9 @@
 @rules_flutter//tools/repo_contents_cache:cache_check_test	Dart unit test over fake directory trees; no CLI spawn and no HOME writes
 @rules_flutter//tools/update_flutter_version:update_flutter_version	dev tooling outside this task's paths; needs a follow-up for CLI spawns
 @rules_flutter//tools/vm:vm_scripts	dev tooling outside this task's paths; needs a follow-up for CLI spawns
+@rules_flutter//tools/apple_pin:apple_pin	the Apple pin step, run by hand through an app's `flutter_apple_pin` target; runs CocoaPods in Docker or under Bundler, and without --cache-dir CocoaPods and Bundler keep their caches where `pod install` keeps them
+@rules_flutter//tools/apple_pin:app_test	Dart unit test over temporary app directories; no CLI spawn and no HOME writes
+@rules_flutter//tools/apple_pin:check_test	Dart unit test of the staleness check over temporary app directories; no CLI spawn and no HOME writes
 # - Platform app instances for macOS, Windows, iOS and Android, and the
 #   Android integration test, live in e2e/hello_world and
 #   e2e/integration_android (this workspace stays Linux-runnable so the

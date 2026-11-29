@@ -1,6 +1,6 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("@bazel_skylib//lib:selects.bzl", "selects")
-load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load(":apple_backend.bzl", "APPLE_BACKEND_VALUES")
 
 # Controls which Apple build backend (`rules_apple` or `xtool`) is used by
@@ -27,6 +27,28 @@ config_setting(
 config_setting(
     name = "is_rules_apple_explicit",
     flag_values = {":apple_backend": "rules_apple"},
+    visibility = ["//visibility:public"],
+)
+
+# True in the configuration of an iOS app that takes its CocoaPods plugins from a pinned model
+# (`apple_model.json`). `flutter_ios_app` sets it, by a transition, for the Dart graph of such an
+# app (`flutter_ios_model_application`); nobody sets it on a command line. Under it a plugin package
+# of a `flutter.pub` hub contributes no Apple library and no privacy manifest of its own: the
+# model's pods are the plugins' native side. It reaches the exec configuration too, where an app's
+# `pub_packages` are analysed (for the execution platform, which is macOS on a Mac).
+#
+# It lives here, beside the other keys of a plugin package's selects, so that it brings no package
+# into the closure of an app without a model.
+bool_flag(
+    name = "plugins_from_model",
+    build_setting_default = False,
+    scope = "universal",
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "plugins_from_model_on",
+    flag_values = {":plugins_from_model": "true"},
     visibility = ["//visibility:public"],
 )
 

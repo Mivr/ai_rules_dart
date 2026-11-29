@@ -1,0 +1,9 @@
+load(":flags_test.bzl", "flags_test_suite")
+load(":model_application_test.bzl", "model_application_test_suite")
+load(":plan_test.bzl", "plan_test_suite")
+
+flags_test_suite(name = "flags_test")
+
+plan_test_suite(name = "plan_test")
+
+model_application_test_suite(name = "model_application_test")

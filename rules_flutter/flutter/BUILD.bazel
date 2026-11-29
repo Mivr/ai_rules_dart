@@ -188,6 +188,7 @@ bzl_library(
     srcs = ["ios.bzl"],
     visibility = ["//visibility:public"],
     deps = [
+        "//flutter/private:apple_pin",
         "//flutter/private:constants",
         "//flutter/private:debug_build",
         "//flutter/private:flutter_apple_plugin_library",
@@ -200,6 +201,7 @@ bzl_library(
         "//flutter/private:flutter_xtool_bundle",
         "//flutter/private:ios_app",
         "//flutter/private:ios_sim_debug",
+        "//flutter/private/apple_model:extension",
         "@bazel_skylib//rules:build_test",
         "@rules_apple//apple",
         "@rules_swift//swift",
