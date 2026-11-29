@@ -116,6 +116,13 @@ more
       }
     });
 
+    test('Linux runs ios_lock_refusals but its simulator builds', () {
+      final HostPlan plan = linuxPlans['rules_flutter/ios_lock_refusals']!;
+      expect(plan.commands, hasLength(12));
+      expect(plan.commands.where((c) => c.contains('simulator')), isEmpty);
+      expect(plan.needs, isNull);
+    });
+
     test('a step not taken is a NEEDS row, counted apart from failures', () {
       const rows = [
         SweepResult(
