@@ -1,5 +1,14 @@
 schema: mivr-e2e-spec/1
 commands:
+  # A test of a Linux target runs on a Linux host only; elsewhere the test
+  # skips itself, and the build below is the check.
   - name: test all targets
+    os: [linux]
     run: bazel test //... --test_output=errors
     min_tests_executed: 1
+  # The cross-compiled Linux bundle and the analysis and format checks (an
+  # aspect under `build` here), from a host the LLVM toolchains of
+  # MODULE.bazel run on.
+  - name: the Linux bundle cross-compiles and its Dart passes the checks
+    os: [linux, macos]
+    run: bazel build //...
