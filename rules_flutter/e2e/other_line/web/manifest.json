@@ -1,6 +1,6 @@
 {
-    "name": "previous_line",
-    "short_name": "previous_line",
+    "name": "other_line",
+    "short_name": "other_line",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

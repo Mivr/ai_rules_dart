@@ -1,15 +1,19 @@
-"""E2e test: the previous stable line, Flutter 3.47.7 (Dart 3.13.5), beside the default 3.50.1.
+"""E2e test: the listed line that is not the default, Flutter 3.50.1 (Dart 3.14.0).
 
-The project is what stock 3.47.7 made: `flutter create --platforms=android,web,linux` and
-`flutter pub add shared_preferences`, with that release's `pubspec.lock`; `android_model.json` is
-the pin `bazel run //:android_pin` wrote with it. The builds here take the 3.47 line's behaviour from
-`//flutter/private:sdk_lines.bzl` (the icon font shaken from the app's kernel by `const_finder`).
+The default is the customers' line, 3.47.7; this workspace selects 3.50.1, which the rules list
+beside it. The project is what stock 3.47.7 made (`flutter create --platforms=android,web,linux` and
+`flutter pub add shared_preferences`), moved to 3.50.1 the way an app moves: its `pubspec.lock` is
+what stock 3.50.1's `flutter pub get` wrote, its Android Gradle plugin and Kotlin are 3.50's floors
+(9.1.1, 2.4.10), and `android_model.json` is the pin `bazel run //:android_pin` wrote with 3.50.1.
+The builds here take the 3.50 line's behaviour from `//flutter/private:sdk_lines.bzl` (the icon font
+shaken from the uses the compilers record). When the default moves to this line, select the listed
+line that is then not the default here, and lock and pin again with its stock SDK.
 
 The Android build takes `android.jar` and the NDK from the Android SDK: `ANDROID_HOME` and
 `ANDROID_NDK_HOME` (the *versioned* NDK directory), passed with `--repo_env`.
 """
 
-module(name = "rules_flutter_previous_line")
+module(name = "rules_flutter_other_line")
 
 bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
 bazel_dep(name = "ai_rules_dart", version = "0.31.0", repo_name = "rules_dart")
@@ -46,7 +50,7 @@ archive_override(
 )
 
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
-flutter.toolchain(flutter_version = "3.47.7")
+flutter.toolchain(flutter_version = "3.50.1")
 flutter.pub(
     name = "deps",
     lock = "//:pubspec.lock",

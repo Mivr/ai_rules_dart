@@ -1,4 +1,4 @@
-package dev.rdf.previous_line
+package dev.rdf.other_line
 
 import io.flutter.embedding.android.FlutterActivity
 

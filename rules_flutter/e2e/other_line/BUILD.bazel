@@ -1,4 +1,4 @@
-"""E2e: the project stock Flutter 3.47.7 made, built, tested and shipped on that line."""
+"""E2e: the project stock Flutter 3.47.7 made, built, tested and shipped on 3.50.1, the other line."""
 
 load("@android_model//:defs.bzl", "flutter_android_apk_test", "flutter_android_app")
 load("@rules_dart//dart:defs.bzl", "dart_analysis_config", "dart_analysis_options", "dart_test")
@@ -18,7 +18,7 @@ exports_files(["pubspec.lock"])
 # All of `lib/` in one library; the programs and the test name only their `main`.
 flutter_library(
     name = "lib",
-    package_name = "previous_line",
+    package_name = "other_line",
     srcs = glob(["lib/**/*.dart"]),
     deps = [
         "@deps//:cupertino_icons",
@@ -29,14 +29,14 @@ flutter_library(
 
 flutter_application(
     name = "app",
-    package_name = "previous_line",
+    package_name = "other_line",
     main = "lib/main.dart",
     deps = [":lib"],
 )
 
 flutter_test(
     name = "widget_test",
-    package_name = "previous_line",
+    package_name = "other_line",
     main = "test/widget_test.dart",
     pubspec = "pubspec.yaml",
     deps = [
@@ -49,7 +49,7 @@ flutter_test(
 # The release web build (`bazel test` builds it in release mode): dart2js, the icon font shaken.
 flutter_web_app(
     name = "web",
-    package_name = "previous_line",
+    package_name = "other_line",
     compiler = "dart2js",
     deps = [":lib"],
 )
@@ -115,10 +115,10 @@ flutter_linux_registrant_gen(
 flutter_linux_runner_lib_gen(
     name = "linux_runner",
     engine = ":linux_engine",
-    gtk_app_id = "dev.rdf.previous_line",
+    gtk_app_id = "dev.rdf.other_line",
     registrant = ":linux_registrant",
     target_compatible_with = ["@platforms//os:linux"],
-    window_title = "previous_line",
+    window_title = "other_line",
 )
 
 flutter_linux_bundle(
@@ -129,7 +129,8 @@ flutter_linux_bundle(
 )
 
 # Opens the release web build and the release APK: each MaterialIcons font holds the few glyphs the
-# program names, as stock 3.47.7 shakes it (67 and 8 glyphs here), not the 8661 of the full font.
+# program names, not the 8661 of the full font. On 3.50.1 the web build keeps 6 (as stock 3.50.1's
+# `flutter build web --release` does) and the APK 8; stock 3.47.7 kept 67 and 8.
 dart_test(
     name = "icon_font_test",
     size = "small",
