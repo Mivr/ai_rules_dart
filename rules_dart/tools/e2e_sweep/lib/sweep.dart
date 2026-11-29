@@ -182,6 +182,25 @@ const Map<String, HostPlan> linuxPlans = {
       'a model written for another version of a plugin is refused',
     ],
   ),
+  // Its builds for the simulator and a device need macOS; the analyses and
+  // the refusals of the path plugin run here.
+  'rules_flutter/ios_path_plugin': HostPlan(
+    commands: [
+      'the app and every pod analyse on Linux',
+      'the device app analyses on Linux, in release',
+      'the device app analyses on Linux, in profile',
+      'Flutter 3.50.1, the app and every pod analyse on Linux',
+      'Flutter 3.50.1, the device app analyses on Linux, in release',
+      'Flutter 3.50.1, the device app analyses on Linux, in profile',
+      'a pod whose podspec adds Info.plist entries is refused',
+      'a path pod whose podspec has a prepare_command is refused',
+      'a file added to the path plugin without a new pin is refused',
+      'a model that lists a file the path plugin does not have is refused',
+      'a plugin from git is refused',
+      'a plugin outside the workspace is refused',
+      'the pin tool still builds while the model is refused',
+    ],
+  ),
   // Its simulator builds need macOS; the analyses, tests and refusals run here.
   'rules_flutter/ios_lock_refusals': HostPlan(
     commands: [
