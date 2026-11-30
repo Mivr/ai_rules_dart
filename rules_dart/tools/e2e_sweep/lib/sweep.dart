@@ -172,7 +172,9 @@ const Map<String, HostPlan> linuxPlans = {
       'a model written for another version of a plugin is refused',
     ],
   ),
-  // Its simulator builds need macOS; the analyses, tests and refusals run here.
+  // The analyses with a macOS execution platform, the tests, the wildcard
+  // build and the refusals run here; the simulator builds and the refusals
+  // "on a Mac" need macOS.
   'rules_flutter/ios_lock_refusals': HostPlan(
     commands: [
       'the apps without plugins analyse with a macOS execution platform',
@@ -182,9 +184,9 @@ const Map<String, HostPlan> linuxPlans = {
       "a macOS build of firebase_core is refused where it reaches the plugin's macOS side",
       "an iOS app with firebase_core is refused where it reaches the plugin's iOS side",
       "an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side",
+      'Flutter 3.50.1, the tests pass on this host',
       'Flutter 3.50.1, the apps without plugins analyse with a macOS execution platform',
       'Flutter 3.50.1, the tests analyse with a macOS execution platform',
-      'Flutter 3.50.1, the tests pass on this host',
       "Flutter 3.50.1, a macOS build of firebase_core is refused where it reaches the plugin's macOS side",
       "Flutter 3.50.1, an iOS app with firebase_core is refused where it reaches the plugin's iOS side",
       "Flutter 3.50.1, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side",
