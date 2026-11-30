@@ -1,0 +1,5 @@
+# The plugin's iOS pod, built from the app's pinned model (`//:apple_model.json`) over the files of
+# this directory: an edit of one of them rebuilds what depends on it, and nothing is fetched.
+load("@apple_model//:defs.bzl", "flutter_ios_plugin_pods")
+
+flutter_ios_plugin_pods()

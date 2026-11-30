@@ -6,7 +6,7 @@ would otherwise have to take over the whole `flutter create` scaffold file
 and hand-maintain it. This rule runs the strict rules_flutter plist merger
 (`merge_plists.dart`) over a base plist and one or more additions.
 
-Two explicit modes, both never-wrong:
+Three explicit modes, all never-wrong:
 
   `strict-add` — additions may only add. A key the base already declares
       with an identical value dedupes silently; a different value is a hard
@@ -19,6 +19,11 @@ Two explicit modes, both never-wrong:
       keys, so an app that declares its own `NSBonjourServices` or
       `NSLocalNetworkUsageDescription` keeps them and still gets a
       debuggable VM service.
+
+  `add-absent` — an addition only adds keys the base lacks; a key the base
+      declares keeps its value whole (no union). This backs the
+      `UIRequiredDeviceCapabilities` default of an iOS device build, so an
+      app that declares its own capabilities keeps exactly those.
 """
 
 visibility(["//flutter/..."])
@@ -86,7 +91,7 @@ flutter_plist_merge = rule(
             doc = "How a key present in both the base and an addition is " +
                   "resolved. See the module docstring.",
             mandatory = True,
-            values = ["strict-add", "supplement"],
+            values = ["strict-add", "supplement", "add-absent"],
         ),
         "output_basename": attr.string(
             doc = "File name of the merged plist. Apple's rules select " +

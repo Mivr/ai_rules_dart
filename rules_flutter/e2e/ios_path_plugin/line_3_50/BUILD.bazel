@@ -1,0 +1,6 @@
+# The lock `flutter pub get` of Flutter 3.50.1 writes for this app: the packages the SDK pins differ
+# from 3.47.7's (`meta`, `vector_math`, and `listen`, which is new); both plugins are the same, and so
+# is `apple_model.json`. A leg on the 3.50 line points `flutter.pub` here. One line is not pub's: the
+# path plugin's `path:` is relative to the lock's directory, as pub writes it for a pubspec here
+# (`../plugins/path_greeter`).
+exports_files(["pubspec.lock"])

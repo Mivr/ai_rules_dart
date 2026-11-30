@@ -104,8 +104,23 @@ more
       expect(missingStep(null, ws.path), isNull);
     });
 
+    test('Linux runs the analyses and refusals of ios_path_plugin', () {
+      final plan = linuxPlans['rules_flutter/ios_path_plugin']!;
+      expect(plan.commands, hasLength(13));
+      expect(plan.needs, isNull);
+      expect(plan.commands.where((c) => c.contains('analyse')), hasLength(6));
+      // Six refusals, and the pin target still building while the model is refused.
+      expect(
+        plan.commands.where((c) => c.endsWith('is refused')),
+        hasLength(7),
+      );
+      expect(planArguments(plan), [
+        for (final c in plan.commands) '--command=$c',
+      ]);
+    });
+
     test('Linux runs part of ios_pods and holds apple_pin for its step', () {
-      expect(linuxPlans['rules_flutter/ios_pods']!.commands, hasLength(3));
+      expect(linuxPlans['rules_flutter/ios_pods']!.commands, hasLength(11));
       expect(linuxPlans['rules_flutter/ios_pods']!.needs, isNull);
       expect(
         linuxPlans['rules_flutter/apple_pin']!.needs!.step,
@@ -192,7 +207,7 @@ more
           isFalse,
         );
         expect(byName['ios_pods']!.outcome, Outcome.passed);
-        expect(byName['ios_pods']!.note, 'the 3 commands this host runs');
+        expect(byName['ios_pods']!.note, 'the 11 commands this host runs');
         expect(argsOf('ios_pods').where((a) => a.startsWith('--command=')), [
           for (final c in linuxPlans['rules_flutter/ios_pods']!.commands)
             '--command=$c',

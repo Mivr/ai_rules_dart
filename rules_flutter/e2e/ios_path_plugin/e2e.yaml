@@ -1,0 +1,140 @@
+schema: mivr-e2e-spec/1
+# Nothing Apple runs on Linux, so each command names the hosts it runs on: Linux analyses the whole
+# Apple graph (`--config=linux_analysis`, which declares an Xcode version, so no Mac runs it: rules_swift
+# picks a Mac's system modules by its exact Xcode version) and runs the refusals; a Mac compiles, links
+# and bundles ("for the simulator", "for a device"). `//:app_static` links every pod into the app binary
+# (`pod_linkage = "static"`), and the device app does in release and profile: the path plugin's pod with
+# them. The commands from "Flutter 3.50.1" on build the same app on that line: the lock `flutter pub get`
+# of 3.50.1 writes (`line_3_50/pubspec.lock`), the same pinned model. A host's first of them switches
+# the line, so each host has one command that edits MODULE.bazel and runs none of the other host's. The
+# refusals come last: each edits the model or the plugin in the staged copy, and the edits add up, so
+# each later command expects its own line among the earlier ones' or a refusal that comes before them;
+# the pin tool's build after them is Linux's too, as it checks the hub still loads under those edits.
+commands:
+  - name: the app and every pod analyse on Linux
+    os: [linux]
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_static //:pods
+  - name: the device app analyses on Linux, in release
+    os: [linux]
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device
+  - name: the device app analyses on Linux, in profile
+    os: [linux]
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device
+  - name: every pod compiles for the simulator
+    os: [macos]
+    run: bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os=15.0 //:pods @apple_model//:Pods-Runner
+  - name: the app builds for the simulator
+    os: [macos]
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_static
+  - name: the unsigned device app builds in release
+    os: [macos]
+    run: bazel build -c opt --ios_multi_cpus=arm64 //:app_device
+  - name: Flutter 3.50.1, the app and every pod analyse on Linux
+    os: [linux]
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_static //:pods
+  - name: Flutter 3.50.1, the device app analyses on Linux, in release
+    os: [linux]
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device
+  - name: Flutter 3.50.1, the device app analyses on Linux, in profile
+    os: [linux]
+    run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device
+  - name: Flutter 3.50.1, the app builds for the simulator
+    os: [macos]
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_static
+  # A podspec that adds entries to the framework's Info.plist: refused by name, as the rules would
+  # build the framework without them.
+  - name: a pod whose podspec adds Info.plist entries is refused
+    os: [linux]
+    replace_in_files:
+      - path: apple_model.json
+        from: '"info_plist": false'
+        to: '"info_plist": true'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "apple_model: pod path_greeter of //:apple_model.json cannot be built by these rules:"
+        - "its podspec adds entries to the Info.plist of its framework (info_plist)"
+  # A prepare_command (on every pod of the model, as the edit cannot pick one): CocoaPods runs a path
+  # pod's in the plugin's directory at `pod install`, and these rules do not run it in the workspace.
+  - name: a path pod whose podspec has a prepare_command is refused
+    os: [linux]
+    replace_in_files:
+      - path: apple_model.json
+        from: '"prepare_command": null'
+        to: '"prepare_command": "touch prepared"'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "its podspec has a prepare_command, which CocoaPods runs in the plugin's directory at every `pod install`"
+  # A source file added to the plugin after the pin: stock builds it only after `pod install`, these
+  # rules only after a new pin, and say so.
+  - name: a file added to the path plugin without a new pin is refused
+    os: [linux]
+    write_files:
+      plugins/path_greeter/ios/path_greeter/Sources/path_greeter/Added.swift: |
+        let added = "added after the pin"
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "files beside its sources are not in the model, so they would not be built: path_greeter/Sources/path_greeter/Added.swift."
+        - 'Pin again: `bazel run //:apple_pin`.'
+  - name: a model that lists a file the path plugin does not have is refused
+    os: [linux]
+    replace_in_files:
+      - path: apple_model.json
+        from: '"path_greeter/Sources/path_greeter/RdfObjcGreeting.m"'
+        to: '"path_greeter/Sources/path_greeter/RdfObjcGreetingGone.m"'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "the model lists files of it that are not on disk: path_greeter/Sources/path_greeter/RdfObjcGreetingGone.m."
+  # The pin as it would be of a plugin from git, and of one outside the workspace: refused where the
+  # pin is read, and the hub still loads, so that the pin can be written again.
+  - name: a plugin from git is refused
+    os: [linux]
+    replace_in_files:
+      - path: apple_model.json
+        from: '"source": "path",'
+        to: '"source": "git",'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "apple_model: //:apple_model.json: the plugin path_greeter is a git dependency of the app."
+        - "a plugin from git is not built from the model yet."
+  - name: a plugin outside the workspace is refused
+    os: [linux]
+    replace_in_files:
+      - path: apple_model.json
+        from: '"source": "git",'
+        to: '"source": "path",'
+      - path: apple_model.json
+        from: '"app:plugins/path_greeter'
+        to: '"abs:/elsewhere/path_greeter'
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "apple_model: //:apple_model.json: the plugin path_greeter comes from /elsewhere/path_greeter, outside the workspace"
+        - "Bazel builds only what is inside the workspace"
+  - name: the pin tool still builds while the model is refused
+    os: [linux]
+    run: bazel build //:apple_pin

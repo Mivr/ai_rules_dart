@@ -46,12 +46,13 @@ flutter_ios_app(
 
 `flutter_ios_app` of the pin's repository is the macro of `@rules_flutter//flutter:ios.bzl` with one
 argument set: `apple_model`, the pin. Every other argument is that macro's. Two differ in their
-default:
+default, and one is there only with a model:
 
 | Argument | With a model |
 |---|---|
 | `aggregate` | The aggregate target of the Podfile the app links. `Pods-Runner`, the one of the `Runner` target of a stock project, unless given. |
 | `minimum_os_version` | The deployment target of the Podfile (`platform :ios, '15.0'`), which the pods are built for. Another value is an analysis error. |
+| `pod_linkage` | Only with a model. Unset, debug builds link the pods as CocoaPods links them and profile and release builds link every pod into the app binary; `"static"` links every pod into the app binary in debug too (for tests, see "Release and profile builds"). |
 
 ## What the build does
 
@@ -61,9 +62,10 @@ default:
 - **One library per pod**, named as the pod, in the hub: `@apple_model//:FirebaseCore`. Swift,
   Objective-C and both in one module; resource bundles with their privacy manifests; binary
   frameworks by the linkage CocoaPods read from them. The engine is the pod `Flutter`.
-- **CocoaPods' own linkage.** A pod CocoaPods links dynamically is a framework in the app's
-  `Frameworks/` (`@apple_model//:AppAuth.framework`); a pod that declares `static_framework` (most
-  plugins) is in the app binary.
+- **CocoaPods' own linkage in debug.** A pod CocoaPods links dynamically is a framework in the
+  app's `Frameworks/` (`@apple_model//:AppAuth.framework`); a pod that declares `static_framework`
+  (most plugins) is in the app binary. Profile and release link every pod into the app binary (see
+  "Release and profile builds").
 - **The flags Xcode passes**: the pod author's settings, the settings of the pod's target in the Pods
   project (a Podfile's `post_install` writes there) and the Pods project's own, per configuration:
   `-c dbg` and `fastbuild` are CocoaPods' Debug, `-c opt` its Release, and with
@@ -75,6 +77,78 @@ default:
 
 `@apple_model//:defs.bzl` also has `PODS` (every pod of the pin) and `FRAMEWORK_PODS` (the ones linked
 as dynamic frameworks), for a `build_test` over every pod.
+
+## Release and profile builds
+
+`-c opt` is a release build and `-c opt --@rules_flutter//flutter:profile` a profile build, for a
+device with `--ios_multi_cpus=arm64`:
+
+```sh
+bazel build -c opt --ios_multi_cpus=arm64 //:app_device
+bazel build -c opt --ios_multi_cpus=arm64 --@rules_flutter//flutter:profile //:app_device
+```
+
+What is linked how:
+
+| | Debug | Profile and release |
+|---|---|---|
+| A pod CocoaPods links dynamically | its own framework in `Frameworks/` | in the app binary |
+| A pod that declares `static_framework` | in the app binary | in the app binary |
+| A vendored dynamic framework or XCFramework | embedded | embedded (it cannot be linked statically) |
+| A vendored static framework (`GoogleMaps`) | in the binary of whoever depends on it | in the app binary |
+| A pod's resource bundles and their privacy manifests | inside the pod's framework, or at the app root for a pod in the app binary | at the app root, where code in the app binary finds them, as CocoaPods places them with `use_frameworks! :linkage => :static` |
+| The engine | `Flutter.framework`, the JIT engine (simulator) | `Flutter.framework`, the profile or release AOT engine (device) |
+| The app's Dart code | `App.framework` with the kernel | `App.framework` with the app's AOT snapshot |
+
+The static shape is the S9 decision for release: one image to load at start, and nothing of a pod
+twice. Every pod's library is `alwayslink`, so the link force-loads all of its objects; with
+`-dead_strip` what the plugins register at load time stays, because the registrant names each
+plugin class and the Objective-C runtime's class lists are kept.
+
+The pods get the per-configuration settings of the model: `POD_CONFIGURATION_RELEASE=1` or
+`POD_CONFIGURATION_PROFILE=1`, the Pods project's definitions of that configuration, and Swift with
+whole-module optimization. No bitcode flag is passed (Xcode has not built bitcode since Xcode 14).
+
+`NDEBUG` differs from stock. Bazel's `-c opt` defines it for every C, C++ and Objective-C file, so
+a pod's C `assert()` is compiled out. Xcode's Release and Profile define no `NDEBUG` for the Pods
+project or the runner, so there a failed `assert()` stops the app. `NS_BLOCK_ASSERTIONS=1` (no
+`NSAssert`) is the same on both sides. `--copt=-UNDEBUG` gives stock's behaviour back for every
+file of the app; it leaves the build's tools alone. `--objccopt=-UNDEBUG` would miss a pod's
+plain C files, such as nanopb's. The optimization level differs too: Xcode compiles pods with
+`-Os`, Bazel with `-O2`. Here that made the app binary 0.09% larger, so the rules keep Bazel's
+level.
+
+**Signing.** rules_apple builds no device bundle without a provisioning profile and signs with the
+one it is given, which is the released path of `flutter_ios_app`: `provisioning_profile = ...` (see
+the README's "Running on an iOS device"). The bundle `flutter build ios --release
+--no-codesign` gives, not signed at all, is rules_apple's `features = ["disable_legacy_signing"]`; a
+profile is still required, and rules_apple embeds it as `embedded.mobileprovision`. The rules leave
+that file as rules_apple writes it; a bundle signed later needs the real profile in its place. `e2e/ios_pods` builds
+`//:app_device` that way with an empty stand-in for the profile, and analyses `//:app_device_signed`,
+the same app signed from the profile.
+
+Debug apps keep CocoaPods' own linkage. `pod_linkage = "static"` on the pin's `flutter_ios_app`
+gives a debug build the static shape too; it is there for tests (`//:app_static` of
+`e2e/ios_pods`): Flutter has no release mode on a simulator, so this is how the release shape
+launches there.
+
+Proven in CI (Xcode 26.6, Flutter 3.47.7): `//:app_device` builds and links in release and in
+profile. Its bundle embeds no pod framework, and each pod's code is in exactly one image. The
+classes the registrant names are in the app binary. Every Mach-O is arm64. Against stock's
+`--no-codesign` bundle, the bundle has the same privacy manifests and is 5 to 6% smaller.
+`//:app_static` launches on the simulator and its plugins answer as stock's do. Besides the pod
+frameworks and the bundles moved to the app root, the bundle differs from stock's in these ways:
+- The executable is named after the target.
+- `Flutter.framework` has no `Headers` or `Modules`.
+- `App.framework` is not signed.
+- The `embedded.mobileprovision` stand-in is present.
+- The resource bundles' `Info.plist` files have no build keys.
+- The app's `Info.plist` has the macro's defaults for the versions and `UIDeviceFamily`. Like
+  stock's, it has `UIRequiredDeviceCapabilities = [arm64]` unless the app's own `Info.plist`
+  declares the key.
+
+Not proven: signing with a real identity, a launch on a device, App Store validation (`altool`,
+Transporter) of the bundle.
 
 ## Errors
 
@@ -121,7 +195,8 @@ a tag `rdf-differs=...` marks a flag known to differ from Xcode's without stoppi
 - Hosted plugins only. A plugin from a path or from git, and a pod inside the app's own directory,
   stop the extension with a message.
 - The `rules_apple` backend only.
-- Proven for debug builds on the simulator. A release build takes the same link shape for now.
+- Debug builds are proven on the simulator. For profile and release device builds, what is
+  proven and what is not is at the end of "Release and profile builds".
 - Configurations other than Debug, Profile and Release (flavors) are mapped only when the Podfile
   gives every configuration the same pods.
 - Podspec script phases, on-demand resources, a prefix header file, vendored dynamic libraries and

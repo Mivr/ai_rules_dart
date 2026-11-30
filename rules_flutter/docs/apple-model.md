@@ -123,6 +123,7 @@ Two checks see a stale model, and they see different things:
 | `ios/Podfile` | yes | no |
 | A pod's version in `ios/Podfile.lock` (`pod update`) | yes | no |
 | The `json` gem of whoever ran `pod install` (pods' checksums) | no, by design | no |
+| A source file added to or removed from a plugin of the workspace (below) | no | yes: refused, with the pin command |
 
 A build sees only the app's plugin names and refuses what it cannot build, a plugin the model does not
 hold; versions, the Podfile and the pods are `--check`'s, which CI runs.
@@ -229,6 +230,48 @@ Conventions every field follows:
 | `embed_frameworks` | the frameworks CocoaPods embeds into the app, per configuration |
 | `copy_resources` | the resources CocoaPods copies into the app, per configuration |
 | `build_settings` | its target's settings in the Pods project |
+
+## A plugin of the workspace (`path:`)
+
+A plugin the app takes by `path:` from a directory of its own workspace is built from the model like a
+hosted one, with the same flags, module map, `Info.plist` and linkage, but in a package of the main
+repository: an edit of its Swift or Objective-C file is an ordinary build, and only that file's compile
+and what depends on it run again.
+
+What it needs:
+
+- The plugin lives under the app's directory (the directory of `pubspec.yaml`), for example
+  `plugins/my_plugin` with `path: plugins/my_plugin` in `pubspec.yaml`. The pin mounts only the app's
+  directory and the pub cache, and writes the plugin's directory as `app:plugins/my_plugin`.
+- The plugin's directory has a `BUILD.bazel` that declares its pod:
+
+  ```starlark
+  load("@apple_model//:defs.bzl", "flutter_ios_plugin_pods")
+
+  flutter_ios_plugin_pods()
+  ```
+
+  The pod's targets are then in that package (`//plugins/my_plugin:my_plugin`, its `.framework`), and
+  `@apple_model//:my_plugin` points at them, so the app depends on it as on any pod.
+- After a source file of the plugin is added, removed or renamed, pin again. The model holds the plugin's
+  file list as CocoaPods matched it; stock builds a new file only after `pod install`, and these rules
+  only after a new pin.
+
+What the refusals mean. Each names the plugin or pod and stops the build at analysis; a pin that holds a
+plugin it cannot build still loads, so `bazel run //:apple_pin` runs to write it again.
+
+| The message says | Why | What to do |
+|---|---|---|
+| the plugin comes from `<dir>`, outside the workspace | Bazel builds only files inside the workspace | move the plugin under the app's directory, `flutter pub get`, pin again; or take it from a pub server |
+| the plugin comes from `<dir>`, outside the app's directory, and the pin wrote it as a path of this machine (`abs:`) | the pin sees only the app's directory | move it under the app's directory and pin again |
+| the plugin is a git dependency of the app | a plugin from git is not built from the model yet | take it from a pub server, or by `path:` from a checkout under the app's directory, and pin again |
+| the plugin is a `<kind>` dependency of the app | only hosted and `path:` plugins are built from the model | the same |
+| the pod is of the plugin in `<dir>`, ... and is built in that package, which has no BUILD file | its targets are declared in its own package | write the `BUILD.bazel` above |
+| `//<dir>` calls `flutter_ios_plugin_pods()`, and the pin has no pod of this directory | the directory is not a plugin of the app the model holds, or has no podspec | pin again, or take the call out |
+| the model lists files of it that are not on disk | a source was removed or renamed after the pin | pin again |
+| files beside its sources are not in the model, so they would not be built | a Swift, Objective-C, C or C++ file or header was added after the pin | pin again |
+| its podspec has a `prepare_command` | CocoaPods runs it in the plugin's directory at every `pod install`; the rules do not run a script in the workspace | do what it does in the plugin's files, take it out of the podspec, pin again |
+| its podspec adds entries to the `Info.plist` of its framework (`info_plist`) | the rules write the framework's `Info.plist` from the model and would leave those entries out; this holds for every pod, hosted or not | take the pod out of the Podfile, or build the app with stock tooling |
 
 ## Hosts and limits
 

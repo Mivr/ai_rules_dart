@@ -1,0 +1,84 @@
+# The stock app of `flutter create` with a plugin of the workspace (`plugins/path_greeter`, by
+# `path:`) and a hosted plugin, in CocoaPods mode. The pods are built from `apple_model.json`: the
+# hosted plugin's in `@apple_model`'s repositories, the path plugin's in its own package.
+load("@apple_model//:defs.bzl", "PODS", "flutter_ios_app")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_flutter//flutter:defs.bzl", "flutter_application")
+load("@rules_flutter//flutter:ios.bzl", "flutter_apple_pin")
+
+exports_files([
+    "apple_model.json",
+    "pubspec.lock",
+])
+
+# `bazel run //:apple_pin` writes apple_model.json (after `flutter pub get`); `-- --check` says whether
+# it is stale, `-- --reproduce` whether the pin gives it again byte for byte (docs/apple-model.md).
+flutter_apple_pin(name = "apple_pin")
+
+flutter_application(
+    name = "app_flutter",
+    package_name = "ios_path_plugin",
+    main = "lib/main.dart",
+    pub_packages = "@deps//packages",
+    tags = ["manual"],
+    deps = [
+        "@deps//:flutter",
+        "@deps//:path_greeter",
+        "@deps//:url_launcher",
+    ],
+)
+
+# The app as `flutter_ios_app` makes it: the stock runner of `ios/Runner`, and the registrant the
+# rules generate from the plugins of the Dart graph.
+flutter_ios_app(
+    name = "app",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iosPathPlugin",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# The same app signed ad hoc, as Xcode signs a simulator build: the one whose edit rounds are set
+# beside stock's.
+flutter_ios_app(
+    name = "app_signed",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iosPathPlugin",
+    features = ["-apple.skip_codesign_simulator_bundles"],
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# The release link shape in debug (every pod in the app binary, the path plugin's too), for a
+# simulator, where Flutter has no release mode.
+flutter_ios_app(
+    name = "app_static",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iosPathPlugin",
+    pod_linkage = "static",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# The app for a device, in release (`-c opt --ios_multi_cpus=arm64`) and in profile, unsigned, as
+# e2e/ios_pods builds it: rules_apple builds no device bundle without a provisioning profile, so an
+# empty stand-in is given and `disable_legacy_signing` leaves every binary unsigned.
+write_file(
+    name = "placeholder_profile",
+    out = "placeholder.mobileprovision",
+    content = [],
+)
+
+flutter_ios_app(
+    name = "app_device",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iosPathPlugin",
+    features = ["disable_legacy_signing"],
+    provisioning_profile = ":placeholder.mobileprovision",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)
+
+# Every library the model describes, one target per pod, the path plugin's among them.
+build_test(
+    name = "pods",
+    tags = ["manual"],
+    targets = ["@apple_model//:" + pod for pod in PODS],
+)

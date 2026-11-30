@@ -91,6 +91,30 @@ def apple_model_hub_targets(name, hub):
             deps = by_configuration({c: [hub["labels"][p] for p in pods] for c, pods in target["pods"].items()}),
         )
 
+def app_frameworks(repository, frameworks):
+    """The pods' frameworks an app embeds, by the build's mode.
+
+    Debug keeps CocoaPods' own linkage: a pod CocoaPods links dynamically is a framework of the
+    bundle. Profile and Release link every pod statically into the app's binary, as CocoaPods does
+    with `use_frameworks! :linkage => :static`: no pod framework is embedded, and a pod's resource
+    bundles land at the root of the app, where code linked into the app binary finds them.
+    Vendored dynamic frameworks are not pod frameworks: they travel as dependencies of their pod's
+    library and are embedded in every mode.
+
+    Args:
+        repository: The hub repository, as the start of a label (`@@name//:`).
+        frameworks: A dict of CocoaPods' configurations (`Debug`, `Profile`, `Release`) to the
+            pods it links as dynamic frameworks in each.
+
+    Returns:
+        The labels of the frameworks; a `select` over the mode when the debug list is not empty.
+    """
+    return by_configuration({
+        "Debug": [repository + pod + ".framework" for pod in frameworks["Debug"]],
+        "Profile": [],
+        "Release": [],
+    })
+
 def apple_model_app_settings(hub, repository, aggregate):
     """What `flutter_ios_app` needs of a pin to take an app's plugins from it.
 
@@ -101,7 +125,8 @@ def apple_model_app_settings(hub, repository, aggregate):
 
     Returns:
         The struct `flutter_ios_app` takes as `apple_model`: `aggregate` (the library of the
-        aggregate target), `frameworks` (the pods CocoaPods links as dynamic frameworks),
+        aggregate target), `frameworks` (the pods' frameworks the app embeds: CocoaPods' dynamic
+        ones in debug, none in profile and release, see `app_frameworks`),
         `minimum_os_version` (the deployment target the pods are built for), `plugins` and
         `plugins_without_pod` (the app's iOS plugins as the pin saw them), and for messages `model`
         (the pin file) and `pin_command` (how it is written again).
@@ -111,7 +136,7 @@ def apple_model_app_settings(hub, repository, aggregate):
         fail("apple_model: %s has no aggregate target %s; it has %s." % (hub["model"], aggregate, ", ".join(sorted(hub["aggregates"])) or "none"))
     return struct(
         aggregate = repository + aggregate,
-        frameworks = by_configuration({c: [repository + pod + ".framework" for pod in pods] for c, pods in target["frameworks"].items()}),
+        frameworks = app_frameworks(repository, target["frameworks"]),
         minimum_os_version = target["min_os"],
         model = hub["model"],
         pin_command = hub["pin_command"],

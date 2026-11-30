@@ -1,0 +1,1 @@
+A file of the fixture plugin that the fixture model does not list (path_pod_test.bzl): not compiled, so not refused.
