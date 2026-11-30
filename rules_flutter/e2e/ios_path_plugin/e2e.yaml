@@ -7,9 +7,8 @@ schema: mivr-e2e-spec/1
 # them. The commands from "Flutter 3.50.1" on build the same app on that line: the lock `flutter pub get`
 # of 3.50.1 writes (`line_3_50/pubspec.lock`), the same pinned model. A host's first of them switches
 # the line, so each host has one command that edits MODULE.bazel and runs none of the other host's. The
-# refusals come last: each edits the model or the plugin in the staged copy, and the edits add up, so
-# each later command expects its own line among the earlier ones' or a refusal that comes before them;
-# the pin tool's build after them is Linux's too, as it checks the hub still loads under those edits.
+# refusals come last, each on the committed model with its own edit only (see above them); the pin
+# tool's build after them is Linux's too, as it checks the hub still loads with a file the pin lacks.
 commands:
   - name: the app and every pod analyse on Linux
     os: [linux]
@@ -55,49 +54,94 @@ commands:
         from: 'lock = "//:pubspec.lock",'
         to: 'lock = "//line_3_50:pubspec.lock",'
     run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_static
+  # The refusals each see the committed model with their own edit only. The runner keeps a command's
+  # edits for the commands after it, so each refusal first puts back what the one before it changed,
+  # and edits path_greeter's pod alone (its `from` starts at that pod's checksum): an edit of every pod
+  # would refuse url_launcher_ios too, and without `--keep_going` Bazel reports whichever refused pod
+  # its analysis meets first, which is not the same from run to run. Run alone by `--command`, a refusal
+  # after the first fails on the edit it undoes ("not found"), not on Bazel's order.
+  #
   # A podspec that adds entries to the framework's Info.plist: refused by name, as the rules would
   # build the framework without them.
   - name: a pod whose podspec adds Info.plist entries is refused
     os: [linux]
     replace_in_files:
       - path: apple_model.json
-        from: '"info_plist": false'
-        to: '"info_plist": true'
+        from: |-
+          3fae642084915e735939d24119a25a3a48f06702",
+                "compiler_flags": [],
+                "compiler_flags_by_file": {},
+                "dependencies": [
+                  "Flutter"
+                ],
+                "features": {
+                  "app_specs": [],
+                  "deprecated": false,
+                  "info_plist": false
+        to: |-
+          3fae642084915e735939d24119a25a3a48f06702",
+                "compiler_flags": [],
+                "compiler_flags_by_file": {},
+                "dependencies": [
+                  "Flutter"
+                ],
+                "features": {
+                  "app_specs": [],
+                  "deprecated": false,
+                  "info_plist": true
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app
     expect:
       non_zero: true
       output_contains:
         - "apple_model: pod path_greeter of //:apple_model.json cannot be built by these rules:"
         - "its podspec adds entries to the Info.plist of its framework (info_plist)"
-  # A prepare_command (on every pod of the model, as the edit cannot pick one): CocoaPods runs a path
-  # pod's in the plugin's directory at `pod install`, and these rules do not run it in the workspace.
+  # A prepare_command: CocoaPods runs a path pod's in the plugin's directory at `pod install`, and these
+  # rules do not run it in the workspace.
   - name: a path pod whose podspec has a prepare_command is refused
     os: [linux]
     replace_in_files:
       - path: apple_model.json
-        from: '"prepare_command": null'
-        to: '"prepare_command": "touch prepared"'
+        from: '"info_plist": true'
+        to: '"info_plist": false'
+      - path: apple_model.json
+        from: |-
+          3fae642084915e735939d24119a25a3a48f06702",
+                "compiler_flags": [],
+                "compiler_flags_by_file": {},
+                "dependencies": [
+                  "Flutter"
+                ],
+                "features": {
+                  "app_specs": [],
+                  "deprecated": false,
+                  "info_plist": false,
+                  "on_demand_resources": false,
+                  "prepare_command": null
+        to: |-
+          3fae642084915e735939d24119a25a3a48f06702",
+                "compiler_flags": [],
+                "compiler_flags_by_file": {},
+                "dependencies": [
+                  "Flutter"
+                ],
+                "features": {
+                  "app_specs": [],
+                  "deprecated": false,
+                  "info_plist": false,
+                  "on_demand_resources": false,
+                  "prepare_command": "touch prepared"
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app
     expect:
       non_zero: true
       output_contains:
+        - "apple_model: pod path_greeter of //:apple_model.json cannot be built by these rules:"
         - "its podspec has a prepare_command, which CocoaPods runs in the plugin's directory at every `pod install`"
-  # A source file added to the plugin after the pin: stock builds it only after `pod install`, these
-  # rules only after a new pin, and say so.
-  - name: a file added to the path plugin without a new pin is refused
-    os: [linux]
-    write_files:
-      plugins/path_greeter/ios/path_greeter/Sources/path_greeter/Added.swift: |
-        let added = "added after the pin"
-    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
-    expect:
-      non_zero: true
-      output_contains:
-        - "files beside its sources are not in the model, so they would not be built: path_greeter/Sources/path_greeter/Added.swift."
-        - 'Pin again: `bazel run //:apple_pin`.'
   - name: a model that lists a file the path plugin does not have is refused
     os: [linux]
     replace_in_files:
+      - path: apple_model.json
+        from: '"prepare_command": "touch prepared"'
+        to: '"prepare_command": null'
       - path: apple_model.json
         from: '"path_greeter/Sources/path_greeter/RdfObjcGreeting.m"'
         to: '"path_greeter/Sources/path_greeter/RdfObjcGreetingGone.m"'
@@ -111,6 +155,9 @@ commands:
   - name: a plugin from git is refused
     os: [linux]
     replace_in_files:
+      - path: apple_model.json
+        from: '"path_greeter/Sources/path_greeter/RdfObjcGreetingGone.m"'
+        to: '"path_greeter/Sources/path_greeter/RdfObjcGreeting.m"'
       - path: apple_model.json
         from: '"source": "path",'
         to: '"source": "git",'
@@ -135,6 +182,23 @@ commands:
       output_contains:
         - "apple_model: //:apple_model.json: the plugin path_greeter comes from /elsewhere/path_greeter, outside the workspace"
         - "Bazel builds only what is inside the workspace"
+  # A source file added to the plugin after the pin: stock builds it only after `pod install`, these
+  # rules only after a new pin, and say so. Last of the refusals, as the runner cannot delete the file.
+  - name: a file added to the path plugin without a new pin is refused
+    os: [linux]
+    replace_in_files:
+      - path: apple_model.json
+        from: '"abs:/elsewhere/path_greeter'
+        to: '"app:plugins/path_greeter'
+    write_files:
+      plugins/path_greeter/ios/path_greeter/Sources/path_greeter/Added.swift: |
+        let added = "added after the pin"
+    run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "files beside its sources are not in the model, so they would not be built: path_greeter/Sources/path_greeter/Added.swift."
+        - 'Pin again: `bazel run //:apple_pin`.'
   - name: the pin tool still builds while the model is refused
     os: [linux]
     run: bazel build //:apple_pin
