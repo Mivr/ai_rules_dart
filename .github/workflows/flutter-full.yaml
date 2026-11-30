@@ -133,7 +133,10 @@ jobs:
     name: E2E full (${{ matrix.workspace }}${{ matrix.flutter && format(', Flutter {0}', matrix.flutter) || '' }}, macos-latest)
     needs: dedupe
     if: needs.dedupe.outputs.skip-macos != 'true'
-    runs-on: macos-latest
+    # The repository variable MAC_RUNNER names the label of a self-hosted Mac
+    # (`ai-rules-mac`); while it is set, pushes, nightlies and dispatches run
+    # these legs there. A pull request never does: its code is not the owner's.
+    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || 'macos-latest' }}
     # Cold nightly and `uncached` runs rebuild every workspace from scratch; fork
     # policy caps every job at 300 minutes on the free runners, and a cold
     # leg takes under an hour.
