@@ -61,6 +61,12 @@ runs:
           rc="$(cygpath -u "${ProgramData:-C:\\ProgramData}")/bazel.bazelrc"
           add_line "$rc" "common --announce_rc"
           add_line "$rc" "common --downloader_config=$(cygpath -m "$cfg")"
+        elif [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+          # A self-hosted machine's /etc/bazel.bazelrc is its owner's and the
+          # runner has no sudo; ~/.bazelrc is rewritten by setup-bazel. Such a
+          # machine keeps its repository cache, so it goes without the mirror.
+          echo "Self-hosted runner: no rc file written, Bazel uses Maven Central only"
+          exit 0
         else
           rc=/etc/bazel.bazelrc
           tmp="$(mktemp)"
