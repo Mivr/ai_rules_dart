@@ -3,6 +3,8 @@ commands:
   - name: build host app
     run: bazel build //:host_app_apk
   - name: test aar host on emulator
+    # The emulator needs /dev/kvm, which only a Linux host has.
+    os: [linux]
     run: bazel test //... --test_output=errors
     min_tests_executed: 1
     expect:
@@ -18,6 +20,8 @@ commands:
       output_contains:
         - 'lib/arm64-v8a/libwrong_machine.so is not a native library of arm64-v8a: its ELF machine is 62, and arm64-v8a is 183'
   - name: host app fails when AAR is left out
+    # The emulator needs /dev/kvm, which only a Linux host has.
+    os: [linux]
     replace_in_files:
       - path: BUILD.bazel
         from: 'aars = [":wrong_machine_aar"],'

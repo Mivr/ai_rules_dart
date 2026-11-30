@@ -34,11 +34,17 @@ local_path_override(
     path = "../../../rules_dart",
 )
 
+# The hermetic LLVM toolchain builds the Linux bundle on Linux, and cross-compiles it from macOS
+# (`e2e.yaml` builds it for `linux_x64` on either host).
 register_toolchains(
     "@llvm//toolchain:linux_aarch64_to_linux_aarch64",
     "@llvm//toolchain:linux_aarch64_to_linux_x86_64",
     "@llvm//toolchain:linux_x86_64_to_linux_aarch64",
     "@llvm//toolchain:linux_x86_64_to_linux_x86_64",
+    "@llvm//toolchain:macos_aarch64_to_linux_aarch64",
+    "@llvm//toolchain:macos_aarch64_to_linux_x86_64",
+    "@llvm//toolchain:macos_x86_64_to_linux_aarch64",
+    "@llvm//toolchain:macos_x86_64_to_linux_x86_64",
     dev_dependency = True,
 )
 

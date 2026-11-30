@@ -4,13 +4,19 @@ schema: mivr-e2e-spec/1
 # hermetic Linux sandbox with the minimal mount set. Bazel keys the action on
 # declared inputs only, so the strict build runs after `bazel clean` with no
 # disk cache: a cached success of the first build must not satisfy it. Linux
-# only, with user namespaces enabled.
+# only, with user namespaces enabled: the hermetic sandbox flags are
+# linux-sandbox ones, which Bazel ignores elsewhere. The macOS sandbox
+# (`darwin-sandbox`, a sandbox-exec profile) restricts writes and the network
+# but leaves the whole filesystem readable, and Windows has no sandbox, so no
+# host but Linux can refuse the read; there only the default build runs.
 commands:
   - name: the default build succeeds
     run: bazel build //:canary
   - name: clean
+    os: [linux]
     run: bazel clean
   - name: the strict build fails naming the undeclared read
+    os: [linux]
     run: >-
       bazel build //:canary --disk_cache= --experimental_use_hermetic_linux_sandbox --sandbox_add_mount_pair=/lib64 --sandbox_add_mount_pair=/lib/x86_64-linux-gnu --sandbox_add_mount_pair=/usr/lib/x86_64-linux-gnu --sandbox_add_mount_pair=/etc/ld.so.cache
     expect:

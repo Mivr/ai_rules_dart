@@ -133,7 +133,10 @@ jobs:
     name: E2E full (${{ matrix.workspace }}${{ matrix.flutter && format(', Flutter {0}', matrix.flutter) || '' }}, macos-latest)
     needs: dedupe
     if: needs.dedupe.outputs.skip-macos != 'true'
-    runs-on: macos-latest
+    # The repository variable MAC_RUNNER names the label of a self-hosted Mac
+    # (`ai-rules-mac`); while it is set, pushes, nightlies and dispatches run
+    # these legs there. A pull request never does: its code is not the owner's.
+    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || 'macos-latest' }}
     # Cold nightly and `uncached` runs rebuild every workspace from scratch; fork
     # policy caps every job at 300 minutes on the free runners, and a cold
     # leg takes under an hour.
@@ -335,15 +338,32 @@ jobs:
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
           echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       # The repository cache is shared per OS with push CI (same key files).
+      # A self-hosted Mac keeps its caches between jobs: it restores and saves
+      # none (each restore is gigabytes at the speed of its network) and uses
+      # its own copies, set in the step after this one.
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
-          repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: ${{ matrix['cache-save'] && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref_type != 'tag' && !inputs.uncached }}
+          repository-cache: ${{ runner.environment == 'self-hosted' && 'false' || env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
+          cache-save: ${{ matrix['cache-save'] && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref_type != 'tag' && !inputs.uncached && runner.environment != 'self-hosted' }}
+      # On a drive other than the startup disk, macOS writes a file safely
+      # through `.TemporaryItems` at the root of that drive, which the darwin
+      # sandbox does not allow, and Apple's tools that write so fail there
+      # (appintentsmetadataprocessor: "Exception during writing compiled data").
+      - name: Use the self-hosted runner's own repository cache
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+          volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
+          case "$volume" in
+            / | /System/Volumes/Data) ;;
+            *) echo "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
+          esac
+          cat ~/.bazelrc
       # Workspaces with shard `none` have no push-CI macOS content and rebuild
       # from the repository cache; the rest restore their push shard's key.
       - name: Restore disk cache
-        if: matrix.shard != 'none' && github.event_name != 'schedule' && !inputs.uncached
+        if: matrix.shard != 'none' && github.event_name != 'schedule' && !inputs.uncached && runner.environment != 'self-hosted'
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:

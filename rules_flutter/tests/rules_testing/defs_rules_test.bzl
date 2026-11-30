@@ -30,6 +30,11 @@ def _flutter_native_library_analysis_test(name):
         name = name,
         impl = _flutter_native_library_analysis_test_impl,
         target = name + "_subject",
+        # The library file is named for the target platform (.so on Linux,
+        # .dylib on macOS), so the case is analysed for Linux on every host.
+        config_settings = {
+            "//command_line_option:platforms": str(Label("//flutter/platforms:linux_x64")),
+        },
     )
 
 def defs_rules_test_suite(name):

@@ -20,7 +20,7 @@ void main() {
 
     setUp(() {
       savedCwd = Directory.current;
-      dir = Directory.systemTemp.createTempSync('kernel_define_flagfiles_');
+      dir = _tempDir('kernel_define_flagfiles_');
       Directory.current = dir.path;
     });
     tearDown(() {
@@ -223,7 +223,7 @@ void main() {
     // and the fail-closed report checks. The behavioral suites above prove
     // each check fires; these pin the shape they check.
     KernelInputsManifest readLines(List<String> lines) {
-      final Directory dir = Directory.systemTemp.createTempSync(
+      final Directory dir = _tempDir(
         'contract_manifest_',
       );
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -281,3 +281,11 @@ void main() {
     });
   });
 }
+
+/// A new temporary directory under its real path. The checks compare reads with
+/// `Directory.current`, which is the real path, and the system temp directory
+/// can be a symlink (macOS's `/var/folders` is `/private/var/folders`); the
+/// front end spells reads against the real working directory too.
+Directory _tempDir(String prefix) => Directory(
+  Directory.systemTemp.createTempSync(prefix).resolveSymbolicLinksSync(),
+);

@@ -298,9 +298,16 @@ flutter_apple_plugins_aggregator(
     target_compatible_with = ["@platforms//os:macos"],
 )
 
+# `ios_simulator_build_test` links this app on a macOS host, so it has what an
+# app needs: the shipped runner delegates (the entry point) and the
+# conventional `ios/Runner/Info.plist`.
 flutter_ios_app(
     name = "ios_app",
-    srcs = ["data/Plugin.swift"],
+    srcs = [
+        "data/Plugin.swift",
+        "//flutter/private/runners/ios:AppDelegate.swift",
+        "//flutter/private/runners/ios:SceneDelegate.swift",
+    ],
     application = ":app",
     bundle_id = "com.example.corpus",
 )

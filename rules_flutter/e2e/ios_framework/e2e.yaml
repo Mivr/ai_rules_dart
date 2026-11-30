@@ -1,0 +1,9 @@
+schema: mivr-e2e-spec/1
+commands:
+  # The xcframework set is an Apple build, and its test reads the Mach-O files: macOS only, as
+  # Flutter Full's macOS leg runs it. Its x86_64 simulator slice is AOT code from the engine's
+  # darwin-x64 gen_snapshot, an x86_64 binary: on Apple silicon the host needs Rosetta 2.
+  - name: test all targets
+    os: [macos]
+    run: bazel test //... --test_output=errors
+    min_tests_executed: 1

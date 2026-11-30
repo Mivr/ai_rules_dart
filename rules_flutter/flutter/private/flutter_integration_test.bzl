@@ -209,6 +209,23 @@ def _ios_integration_test(name, package_name, deps, ios_bundle_id, ios_runner_sr
         **kwargs
     )
 
+_LINUX = Label("@platforms//os:linux")
+
+def _with_linux_constraint(target_compatible_with):
+    """Returns `target_compatible_with` with `@platforms//os:linux` in it, once.
+
+    Args:
+        target_compatible_with: The caller's constraints: a list, or a `select`.
+
+    Returns:
+        The constraints, `@platforms//os:linux` added unless the list names it already.
+    """
+    if type(target_compatible_with) == "list":
+        for value in target_compatible_with:
+            if native.package_relative_label(value) == _LINUX:
+                return target_compatible_with
+    return [_LINUX] + target_compatible_with
+
 def flutter_integration_test(
         name,
         package_name = "",
@@ -303,6 +320,9 @@ def flutter_integration_test(
             kwargs = kwargs,
         )
     elif platform == "linux":
+        # The GTK app runs under the hermetic Xvfb: a Linux target, so another
+        # host skips the test rather than failing its analysis.
+        kwargs["target_compatible_with"] = _with_linux_constraint(kwargs.get("target_compatible_with", []))
         linux_integration_test_rule(
             name = name,
             package_name = resolved_package_name,

@@ -7,7 +7,15 @@ import 'package:test/test.dart';
 
 void main() {
   late Directory tmp;
-  setUp(() => tmp = Directory.systemTemp.createTempSync('stock_tool_test'));
+  // Resolved, because the PATH lookup resolves symlinks and the system temp directory can be
+  // one (macOS's /var/folders is /private/var/folders).
+  setUp(
+    () => tmp = Directory(
+      Directory.systemTemp
+          .createTempSync('stock_tool_test')
+          .resolveSymbolicLinksSync(),
+    ),
+  );
   tearDown(() => tmp.deleteSync(recursive: true));
 
   /// A directory shaped like a Flutter SDK, with [version] in its cache file.

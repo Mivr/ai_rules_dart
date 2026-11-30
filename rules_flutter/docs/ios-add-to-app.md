@@ -138,5 +138,8 @@ plugin, and the macro over them. Its macOS-only
 - the plugin's xcframework carries the plugin's compiled code.
 
 The workspace is part of the `e2e-macos` matrix in
-`.github/workflows/full.yaml`, so a plain `bazel test //...` in it runs the
-proof on macOS.
+`.github/workflows/flutter-full.yaml`, so a plain `bazel test //...` in it runs the
+proof on macOS; its `e2e.yaml` runs the same through the e2e runner. The
+x86_64 simulator slice is compiled by the engine's `darwin-x64` `gen_snapshot`,
+an x86_64 binary, so on Apple silicon the build needs Rosetta 2 (without it the
+action fails with "Bad CPU type in executable").

@@ -17,8 +17,10 @@ load(
 load(
     "//flutter/private:chrome_headless_shell_repo.bzl",
     "CHROME_HEADLESS_SHELL_SHA256",
+    "CHROME_HEADLESS_SHELL_SHA256S",
     "CHROME_HEADLESS_SHELL_VERSION",
     "CHROME_RUNTIME_DEB_PACKAGES",
+    "chrome_headless_shell_platform",
     "chrome_headless_shell_url",
     "validate_chrome_headless_shell_downloads",
 )
@@ -61,6 +63,23 @@ def _chrome_headless_shell_pins_test_impl(ctx):
     asserts.equals(env, len(CHROME_RUNTIME_DEB_PACKAGES), len(validated.runtime_debs))
     for entry in validated.runtime_debs:
         asserts.equals(env, 64, len(entry.sha256))
+    asserts.equals(env, "chrome-headless-shell-linux64", validated.strip_prefix)
+
+    # A Mac host fetches the Mac build: a Linux binary does not run there.
+    asserts.equals(env, "mac-arm64", chrome_headless_shell_platform("mac os x", "aarch64"))
+    asserts.equals(env, "mac-x64", chrome_headless_shell_platform("mac os x", "x86_64"))
+    asserts.equals(env, "linux64", chrome_headless_shell_platform("linux", "amd64"))
+    asserts.equals(env, CHROME_HEADLESS_SHELL_SHA256, CHROME_HEADLESS_SHELL_SHA256S["linux64"])
+    for platform in ("mac-arm64", "mac-x64"):
+        mac = validate_chrome_headless_shell_downloads(
+            CHROME_HEADLESS_SHELL_VERSION,
+            CHROME_HEADLESS_SHELL_SHA256S[platform],
+            platform = platform,
+        )
+        asserts.true(env, mac.browser_url.endswith("/%s/chrome-headless-shell-%s.zip" % (platform, platform)))
+        asserts.equals(env, "chrome-headless-shell-" + platform, mac.strip_prefix)
+        asserts.equals(env, 64, len(mac.browser_sha256))
+        asserts.equals(env, [], mac.runtime_debs)
     return unittest.end(env)
 
 def _linux_headless_runtime_pins_test_impl(ctx):

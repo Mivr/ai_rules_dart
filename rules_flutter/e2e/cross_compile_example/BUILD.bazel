@@ -1,4 +1,5 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
 load("@rules_dart//dart:defs.bzl", "dart_analysis_config", "dart_analysis_options")
 load("@rules_flutter//flutter:defs.bzl", "flutter_application", "flutter_library")
 load("@rules_flutter//flutter:linux.bzl", "flutter_linux_app")
@@ -25,12 +26,17 @@ flutter_linux_app(
 )
 
 # Linux push CI runs `bazel test //...` in this workspace and executes this
-# natively. On macOS it skips itself through `target_compatible_with` (there
-# is no Linux test toolchain on that host), so the macOS cross-compile flow
-# (`bazel build :cross_linux`) is unaffected.
+# natively. On another host it skips itself: `.bazelrc` makes Linux the
+# target platform everywhere, and a test for a Linux target runs only on a
+# Linux execution platform, which a Mac does not have ("No matching toolchain
+# found for type @bazel_tools//tools/test:default_test_toolchain_type"). So the
+# test is incompatible unless the host itself is Linux, and the macOS
+# cross-compile flow stays `bazel build //...`.
 build_test(
     name = "cross_linux_build_test",
-    target_compatible_with = ["@platforms//os:linux"],
+    target_compatible_with = ["@platforms//os:linux"] + (
+        [] if "@platforms//os:linux" in HOST_CONSTRAINTS else ["@platforms//:incompatible"]
+    ),
     targets = [":cross_linux"],
 )
 

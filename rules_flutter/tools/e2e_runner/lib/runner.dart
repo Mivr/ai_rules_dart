@@ -53,6 +53,8 @@ class E2eRunnerOptions {
     required this.bazelBinary,
     this.specPath,
     this.commandFilter,
+    this.anyOs = false,
+    this.hostOs,
     this.runtime = _defaultRuntimeConfig,
   });
 
@@ -70,6 +72,13 @@ class E2eRunnerOptions {
   /// An empty list, a blank name, or a name matching no spec command fails
   /// closed before any command runs.
   final List<String>? commandFilter;
+
+  /// Whether to run commands whatever host their `os` names.
+  final bool anyOs;
+
+  /// The host the commands' `os` is matched against (defaults to
+  /// `Platform.operatingSystem`).
+  final String? hostOs;
 
   /// Environment, scratch parent, platform, and output stream overrides.
   final RunnerRuntimeConfig runtime;
@@ -297,7 +306,17 @@ Future<void> runE2e(E2eRunnerOptions options) async {
       childEnv: childEnv,
       windowsMode: win,
     );
+    final String host = options.hostOs ?? Platform.operatingSystem;
     for (final int i in _selectCommandIndices(spec, options.commandFilter)) {
+      final CommandSpec command = spec.commands[i];
+      if (!options.anyOs && !command.runsOn(host)) {
+        options.stdoutSink?.writeln(
+          '==> [${p.basename(options.workspacePath)}] skipping '
+          '"${command.name}": it runs on ${command.os.join(', ')}, '
+          'this host is $host',
+        );
+        continue;
+      }
       await _executeStep(state, index: i);
     }
   } finally {
