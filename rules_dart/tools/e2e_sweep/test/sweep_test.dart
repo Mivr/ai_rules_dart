@@ -135,6 +135,7 @@ more
       final HostPlan plan = linuxPlans['rules_flutter/ios_lock_refusals']!;
       expect(plan.commands, hasLength(13));
       expect(plan.commands.where((c) => c.contains('simulator')), isEmpty);
+      expect(plan.commands.where((c) => c.contains('on a Mac')), isEmpty);
       expect(plan.needs, isNull);
     });
 
