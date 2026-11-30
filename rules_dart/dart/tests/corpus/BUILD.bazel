@@ -191,9 +191,16 @@ dart_code_asset(
     prebuilt = ":prebuilt_library",
 )
 
+# Link hooks do not run for Apple targets yet (`APPLE_HOOK_OSES` in
+# `build_hooks.bzl`): there the action fails by design, so `//...` skips it.
 dart_link_hook(
     name = "link_hook",
     recorded_uses = "uses.json",
+    target_compatible_with = select({
+        "@platforms//os:ios": ["@platforms//:incompatible"],
+        "@platforms//os:macos": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
     deps = [":corpus_lib"],
 )
 

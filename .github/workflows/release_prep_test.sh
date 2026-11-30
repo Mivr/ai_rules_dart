@@ -7,7 +7,9 @@ unset CDPATH
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 prep="$here/release_prep.sh"
-work="$(mktemp -d)"
+# The physical path: a macOS temp directory (/var) is a symlink to /private/var,
+# and the fakes record the physical directories they run in.
+work="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work"' EXIT
 real_git="$(command -v git)"
 
@@ -298,7 +300,7 @@ fi
 [ "$(sort -u "$D/docs.dirs")" = "$D/repo/rules_dart" ] || fail "the docs were built in $(sort -u "$D/docs.dirs"), not in rules_dart/"
 grep -qF -- "--module=rules_dart --tag=rules_dart-v0.29.0" "$D/tool.calls" || fail "release tool call: $(cat "$D/tool.calls")"
 [ "$(cat "$D/tool.dir")" = "$D/repo/rules_dart/tools" ] || fail "the tool ran in $(cat "$D/tool.dir")"
-grep -qF -- "--config $D/repo/rules_dart/cliff.toml --strip header rules_dart-v0.28.9..rules_dart-v0.29.0" "$D/cliff.calls" ||
+grep -qF -- "--config $D/repo/rules_dart/cliff.toml --strip header --tag rules_dart-v0.29.0 rules_dart-v0.28.9..rules_dart-v0.29.0" "$D/cliff.calls" ||
   fail "git-cliff call: $(cat "$D/cliff.calls")"
 grep -qF -- "--workdir $D/repo" "$D/cliff.calls" || fail "git-cliff does not work in the repository root"
 want_stdout "- a changelog entry"
@@ -365,7 +367,7 @@ want_stdout 'urls = ["https://github.com/Mivr/ai_rules_dart/releases/download/ru
 want_stdout "integrity = \"$(integrity_of "$D/dart_asset")\""
 want_stdout 'strip_prefix = "rules_dart-0.28.9"'
 want_stdout 'strip_prefix = "rules_flutter-0.30.3"'
-grep -qF -- "rules_flutter/cliff.toml --strip header rules_flutter-v0.30.2..rules_flutter-v0.30.3" "$D/cliff.calls" || fail "git-cliff call: $(cat "$D/cliff.calls")"
+grep -qF -- "rules_flutter/cliff.toml --strip header --tag rules_flutter-v0.30.3 rules_flutter-v0.30.2..rules_flutter-v0.30.3" "$D/cliff.calls" || fail "git-cliff call: $(cat "$D/cliff.calls")"
 finish_case
 
 # Case 5: a digest that differs from the downloaded archive stops the release.

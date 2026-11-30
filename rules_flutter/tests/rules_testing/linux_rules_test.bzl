@@ -18,6 +18,13 @@ load(":rule_coverage.bzl", "expect_action", "expect_default_outputs", "expect_no
 
 visibility(["//tests/..."])
 
+# Every case analyses its subject for Linux on every host: the engine rule
+# takes libflutter_linux_gtk.so from the toolchain the target platform
+# resolves, and on a macOS host that is the macOS engine.
+_LINUX_CONFIG = {
+    "//command_line_option:platforms": str(Label("//flutter/platforms:linux_x64")),
+}
+
 def _linux_engine_test_impl(env, target):
     env.expect.that_target(target).has_provider(DefaultInfo)
     env.expect.that_target(target).has_provider(CcInfo)
@@ -32,6 +39,7 @@ def _linux_engine_test(name):
         name = name,
         impl = _linux_engine_test_impl,
         target = name + "_subject",
+        config_settings = _LINUX_CONFIG,
     )
 
 def _linux_plugin_library_test_impl(env, target):
@@ -63,6 +71,7 @@ def _linux_plugin_library_test(name):
         name = name,
         impl = _linux_plugin_library_test_impl,
         target = name + "_subject",
+        config_settings = _LINUX_CONFIG,
     )
 
 def _linux_runner_lib_gen_test_impl(env, target):
@@ -93,6 +102,7 @@ def _linux_runner_lib_gen_test(name):
         name = name,
         impl = _linux_runner_lib_gen_test_impl,
         target = name + "_subject",
+        config_settings = _LINUX_CONFIG,
     )
 
 def _linux_registrant_gen_test_impl(env, target):
@@ -118,6 +128,7 @@ def _linux_registrant_gen_test(name):
         name = name,
         impl = _linux_registrant_gen_test_impl,
         target = name + "_subject",
+        config_settings = _LINUX_CONFIG,
     )
 
 def _linux_bundle_test_impl(env, target):
@@ -160,6 +171,7 @@ def _linux_bundle_test(name):
         name = name,
         impl = _linux_bundle_test_impl,
         target = name + "_subject",
+        config_settings = _LINUX_CONFIG,
     )
 
 def _linux_app_test_impl(env, target):
@@ -186,6 +198,7 @@ def _linux_app_test(name):
         name = name,
         impl = _linux_app_test_impl,
         target = name + "_subject",
+        config_settings = _LINUX_CONFIG,
     )
 
 def linux_rules_test_suite(name):

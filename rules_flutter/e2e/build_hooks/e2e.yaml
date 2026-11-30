@@ -1,8 +1,26 @@
 schema: mivr-e2e-spec/1
 commands:
+  # Build hooks run where hooks run: Linux and Windows.
   - name: test all targets
+    os: [linux, windows]
     run: bazel test //... --test_output=errors
     min_tests_executed: 4
   - name: an empty manifest still bundles the link hook's data asset (Flutter 3.50)
+    os: [linux, windows]
     run: bazel test -c opt //:empty_manifest_bundle_test --test_output=errors
     min_tests_executed: 1
+  # Apple targets refuse a hook that has no Bazel replacement (sqlite3,
+  # webcrypto, objective_c have one), by the package's name: native_add and
+  # native_link have none, and whichever hook action runs first names its
+  # package. That refusal is what a Mac must give until build hooks are proven
+  # on macOS CI; when they are, this command goes and the two above run
+  # everywhere.
+  - name: a build hook is refused on Apple targets, naming the package
+    os: [macos]
+    run: bazel test //:hooks_test --test_output=errors
+    expect:
+      non_zero: true
+      output_regex:
+        - 'the build hook of package:native_(add|link) does not run for macos'
+      output_contains:
+        - Only sqlite3, webcrypto and objective_c have a Bazel replacement there

@@ -287,7 +287,9 @@ bazel_docs shutdown >/dev/null 2>&1 || true
 
 printf '%s\n\n' "$SNIPPET"
 printf '%s\n\n' "$TOOLS_NOTE"
+# `--tag` names the version even when the tagged commit touches only the other
+# module, which the `include_paths` of the configuration leave out of the range.
 # git-cliff comes from rules_multitool in the tools/ module of rules_dart; the
 # work directory is the repository, the configuration the module's own.
 (cd "$TOOLS" && bazel run "${quiet[@]}" @multitool//tools/git-cliff -- \
-  --workdir "$ROOT" --config "$ROOT/$MODULE/cliff.toml" --strip header "${BASE}..${TAG}")
+  --workdir "$ROOT" --config "$ROOT/$MODULE/cliff.toml" --strip header --tag "$TAG" "${BASE}..${TAG}")

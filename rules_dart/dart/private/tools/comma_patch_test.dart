@@ -237,6 +237,136 @@ void main(List<String> args) {
     });
   });
 
+  group('resignMachOAdHoc', () {
+    // A thin 64-bit Mach-O: header, a 4096-byte `__TEXT` segment, and an
+    // `LC_CODE_SIGNATURE` reserving 1024 zero bytes at offset 4196, so its
+    // signature covers two pages (4096 bytes, then 100).
+    Uint8List syntheticMachO() {
+      const sigOffset = 4196;
+      final bytes = Uint8List(sigOffset + 1024);
+      ByteData.sublistView(bytes)
+        ..setUint32(0, 0xfeedfacf, Endian.little)
+        ..setUint32(4, 0x0100000c, Endian.little)
+        ..setUint32(12, 6, Endian.little)
+        ..setUint32(16, 2, Endian.little)
+        ..setUint32(20, 88, Endian.little)
+        ..setUint32(32, 0x19, Endian.little)
+        ..setUint32(36, 72, Endian.little)
+        ..setUint64(64, 0x2000, Endian.little)
+        ..setUint64(80, 4096, Endian.little)
+        ..setUint32(104, 0x1d, Endian.little)
+        ..setUint32(108, 16, Endian.little)
+        ..setUint32(112, sigOffset, Endian.little)
+        ..setUint32(116, 1024, Endian.little);
+      bytes.setRange(40, 46, '__TEXT'.codeUnits);
+      for (var i = 120; i < sigOffset; i++) {
+        bytes[i] = (i * 7) & 0xff;
+      }
+      return bytes;
+    }
+
+    String hex(List<int> bytes) =>
+        [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
+
+    test('leaves bytes that are not a signed Mach-O unchanged', () {
+      final elf = Uint8List.fromList([
+        0x7f,
+        0x45,
+        0x4c,
+        0x46,
+        ...List.filled(60, 1),
+      ]);
+      final before = Uint8List.fromList(elf);
+      expect(patch.resignMachOAdHoc(elf), isNull);
+      expect(elf, before);
+      expect(patch.resignMachOAdHoc(Uint8List(0)), isNull);
+    });
+
+    test('writes an ad-hoc SHA-256 CodeDirectory over every page', () {
+      final Uint8List bytes = syntheticMachO();
+      final code = Uint8List.fromList(bytes.sublist(0, 4196));
+      expect(patch.resignMachOAdHoc(bytes), isNull);
+      // The signed contents are untouched; only the signature region changes.
+      expect(bytes.sublist(0, 4196), code);
+      final sig = ByteData.sublistView(bytes, 4196);
+      expect(sig.getUint32(0), 0xfade0cc0); // embedded signature
+      expect(sig.getUint32(8), 1); // one blob
+      expect(sig.getUint32(12), 0); // the CodeDirectory slot
+      final int cd = sig.getUint32(16);
+      expect(sig.getUint32(cd), 0xfade0c02); // CodeDirectory
+      expect(sig.getUint32(cd + 12), 0x2); // ad-hoc
+      expect(sig.getUint32(cd + 24), 0); // no special slots
+      expect(sig.getUint32(cd + 28), 2); // two code pages
+      expect(sig.getUint32(cd + 32), 4196); // code limit
+      expect(sig.getUint8(cd + 36), 32); // hash size
+      expect(sig.getUint8(cd + 37), 2); // SHA-256
+      expect(sig.getUint8(cd + 39), 12); // 4096-byte pages
+      expect(sig.getUint32(cd + 48), 0); // no team identifier
+      expect(sig.getUint64(cd + 64), 0); // exec segment base: __TEXT
+      expect(sig.getUint64(cd + 72), 4096); // exec segment limit: __TEXT
+      final int ident = cd + sig.getUint32(cd + 20);
+      expect(
+        String.fromCharCodes(bytes.sublist(4196 + ident, 4196 + ident + 8)),
+        'snapshot',
+      );
+      final int hashes = 4196 + cd + sig.getUint32(cd + 16);
+      // `shasum -a 256` of the two pages.
+      expect(
+        hex(bytes.sublist(hashes, hashes + 32)),
+        '453c73c33845bfccc76e9e6646bed17d200288f5b3caca369079dbddff260822',
+      );
+      expect(
+        hex(bytes.sublist(hashes + 32, hashes + 64)),
+        '56fee4b12b280ea1e7c1b550002bb18b342ccbd7229cd4b147ea07aa1a691294',
+      );
+    });
+
+    test('refuses a signature region too small for the new signature', () {
+      final Uint8List bytes = syntheticMachO();
+      ByteData.sublistView(bytes).setUint32(116, 64, Endian.little);
+      expect(patch.resignMachOAdHoc(bytes), contains('does not fit'));
+    });
+
+    test('a patched macOS SDK snapshot verifies as signed', () {
+      final codesign = File('/usr/bin/codesign');
+      if (!Platform.isMacOS || !codesign.existsSync()) {
+        markTestSkipped('needs a macOS host');
+        return;
+      }
+      for (final sdkDir in sdkDirs) {
+        final input = File(
+          '$sdkDir/bin/snapshots/gen_kernel_aot.dart.snapshot',
+        );
+        if (!input.existsSync()) continue;
+        final out = File('${tmp.path}/signed_${sdkDirs.indexOf(sdkDir)}');
+        expect(
+          patch.patchSnapshotFile(
+            inputPath: input.path,
+            outputPath: out.path,
+            sdkVersion: 'test-sdk',
+            snapshotKind: 'gen_kernel',
+          ),
+          isNull,
+        );
+        final Uint8List head = out.readAsBytesSync().sublist(0, 4);
+        if (ByteData.sublistView(head).getUint32(0, Endian.little) !=
+            0xfeedfacf) {
+          continue; // An SDK whose snapshots are not Mach-O needs no signature.
+        }
+        final ProcessResult result = Process.runSync(codesign.path, [
+          '--verify',
+          '--strict',
+          out.path,
+        ]);
+        expect(
+          result.exitCode,
+          0,
+          reason: '$sdkDir: ${result.stdout}${result.stderr}',
+        );
+      }
+    });
+  });
+
   group('runPatchCli', () {
     test('rejects missing and unknown arguments without touching files', () {
       expect(patch.runPatchCli([]), 2);

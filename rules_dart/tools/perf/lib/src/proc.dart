@@ -85,28 +85,12 @@ final class Exceeded implements Exception {
       'exceeded ${limit.inMinutes} minutes: ${cmd.argv.join(' ')}';
 }
 
-/// Kills [root] and every process below it (from `/proc`), children first
-/// found, so none is left holding the output pipes.
+/// Kills [root] and every process below it, children first found, so none
+/// is left holding the output pipes.
 void killTree(int root) {
   final children = <int, List<int>>{};
-  try {
-    for (final e in Directory('/proc').listSync(followLinks: false)) {
-      final pid = int.tryParse(
-        e.uri.pathSegments.lastWhere((p) => p.isNotEmpty),
-      );
-      if (pid == null) continue;
-      try {
-        final stat = File('/proc/$pid/stat').readAsStringSync();
-        final ppid = int.parse(
-          stat.substring(stat.lastIndexOf(')') + 2).split(' ')[1],
-        );
-        (children[ppid] ??= []).add(pid);
-      } on Object {
-        // Gone already.
-      }
-    }
-  } on FileSystemException {
-    // A process left while listing: kill what was found.
+  for (final (pid, ppid) in _parentLinks()) {
+    (children[ppid] ??= []).add(pid);
   }
   final all = <int>[];
   final todo = [root];
@@ -118,6 +102,47 @@ void killTree(int root) {
   for (final pid in all) {
     Process.killPid(pid, ProcessSignal.sigkill);
   }
+}
+
+/// Every running process with its parent, as `(pid, ppid)`: from `/proc`
+/// where there is one (Linux), else from `ps` (macOS and the other BSDs).
+List<(int, int)> _parentLinks() {
+  final links = <(int, int)>[];
+  if (Directory('/proc/self').existsSync()) {
+    try {
+      for (final e in Directory('/proc').listSync(followLinks: false)) {
+        final pid = int.tryParse(
+          e.uri.pathSegments.lastWhere((p) => p.isNotEmpty),
+        );
+        if (pid == null) continue;
+        try {
+          final stat = File('/proc/$pid/stat').readAsStringSync();
+          final ppid = int.parse(
+            stat.substring(stat.lastIndexOf(')') + 2).split(' ')[1],
+          );
+          links.add((pid, ppid));
+        } on Object {
+          // Gone already.
+        }
+      }
+    } on FileSystemException {
+      // A process left while listing: kill what was found.
+    }
+    return links;
+  }
+  try {
+    final ps = Process.runSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=']);
+    for (final line in (ps.stdout as String).split('\n')) {
+      final f = line.trim().split(RegExp(r'\s+'));
+      if (f.length != 2) continue;
+      final pid = int.tryParse(f[0]);
+      final ppid = int.tryParse(f[1]);
+      if (pid != null && ppid != null) links.add((pid, ppid));
+    }
+  } on ProcessException {
+    // No `ps` (Windows): only the root is killed.
+  }
+  return links;
 }
 
 /// Runs [cmd], appending its output to [log] when given. A command that

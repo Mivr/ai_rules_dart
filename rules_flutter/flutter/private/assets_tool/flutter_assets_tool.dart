@@ -208,6 +208,7 @@ Future<int> _run(String command, ArgResults args) async {
     const LocalProcessManager(),
     dartBinary: dartBinary,
     transformers: _pairs(args.multiOption('transformer'), _abs),
+    fontSubset: artifacts.getArtifactPath(Artifact.fontSubset),
   );
   final Directory project = _stageProject(
     fs,
@@ -1094,7 +1095,8 @@ void _explainMissingFiles(
 }
 
 /// Runs an asset transformer's `dart run <package>` as the Bazel-built
-/// executable of that package. Every other process runs as asked.
+/// executable of that package, and hands font-subset its input so that its
+/// stdin is always closed. Every other process runs as asked.
 ///
 /// `dart run` resolves the package against pub's own package config and
 /// cache, and re-resolves (with the network) when it sees another; the
@@ -1105,11 +1107,15 @@ class _TransformerShim implements ProcessManager {
     this._delegate, {
     required this.dartBinary,
     required this.transformers,
+    required this.fontSubset,
   });
 
   final ProcessManager _delegate;
   final String dartBinary;
   final Map<String, String> transformers;
+
+  /// The font-subset the icon tree shaker starts.
+  final String fontSubset;
 
   List<Object> _map(List<Object> command) {
     if (command.length < 3 ||
@@ -1136,14 +1142,19 @@ class _TransformerShim implements ProcessManager {
     bool includeParentEnvironment = true,
     bool runInShell = false,
     io.ProcessStartMode mode = io.ProcessStartMode.normal,
-  }) => _delegate.start(
-    _map(command),
-    workingDirectory: workingDirectory,
-    environment: environment,
-    includeParentEnvironment: includeParentEnvironment,
-    runInShell: runInShell,
-    mode: mode,
-  );
+  }) async {
+    final io.Process process = await _delegate.start(
+      _map(command),
+      workingDirectory: workingDirectory,
+      environment: environment,
+      includeParentEnvironment: includeParentEnvironment,
+      runInShell: runInShell,
+      mode: mode,
+    );
+    return command.isNotEmpty && '${command.first}' == fontSubset
+        ? _DeliveredStdinProcess(process)
+        : process;
+  }
 
   @override
   Future<io.ProcessResult> run(
@@ -1190,6 +1201,78 @@ class _TransformerShim implements ProcessManager {
   @override
   bool killPid(int pid, [io.ProcessSignal signal = io.ProcessSignal.sigterm]) =>
       _delegate.killPid(pid, signal);
+}
+
+/// How long font-subset's input (a line of code points) may take to reach it.
+const Duration _stdinDeadline = Duration(minutes: 2);
+
+/// A started process whose stdin takes its input whole and is always closed.
+///
+/// The icon tree shaker writes the code points to font-subset's stdin and
+/// closes it only when the write succeeds: a write that fails (a pipe the
+/// kernel has no buffer for while the host is out of pipe memory) leaves
+/// stdin open, font-subset waiting for the end of its input and the tool
+/// waiting for font-subset to exit, until Bazel's timeout. Here a write only
+/// collects the bytes, and the close delivers them and closes the pipe. When
+/// that fails or takes longer than [_stdinDeadline], the process is killed,
+/// so its exit code fails the build, naming font-subset, instead of hanging.
+class _DeliveredStdinProcess implements io.Process {
+  _DeliveredStdinProcess(this._process);
+
+  final io.Process _process;
+
+  @override
+  late final io.IOSink stdin = io.IOSink(
+    _StdinDelivery(_process),
+    encoding: io.systemEncoding,
+  );
+
+  @override
+  Stream<List<int>> get stdout => _process.stdout;
+
+  @override
+  Stream<List<int>> get stderr => _process.stderr;
+
+  @override
+  Future<int> get exitCode => _process.exitCode;
+
+  @override
+  int get pid => _process.pid;
+
+  @override
+  bool kill([io.ProcessSignal signal = io.ProcessSignal.sigterm]) =>
+      _process.kill(signal);
+}
+
+/// Collects what is written to a process's stdin and delivers it on close.
+class _StdinDelivery implements StreamConsumer<List<int>> {
+  _StdinDelivery(this._process);
+
+  final io.Process _process;
+  final io.BytesBuilder _bytes = io.BytesBuilder(copy: false);
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) =>
+      stream.forEach(_bytes.add);
+
+  @override
+  Future<void> close() async {
+    final io.IOSink target = _process.stdin;
+    try {
+      target.add(_bytes.takeBytes());
+      final Future<void> closed = target.close();
+      // A close that outlives the deadline must not surface as an
+      // uncaught error after the kill below.
+      closed.ignore();
+      await closed.timeout(_stdinDeadline);
+    } on Object catch (error) {
+      io.stderr.writeln(
+        'flutter_assets_tool: could not hand process ${_process.pid} its '
+        'input on stdin ($error); stopping it',
+      );
+      _process.kill(io.ProcessSignal.sigkill);
+    }
+  }
 }
 
 /// Lists every directory in path order.

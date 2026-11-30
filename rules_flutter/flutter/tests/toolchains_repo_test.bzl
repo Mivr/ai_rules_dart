@@ -816,19 +816,37 @@ def toolchains_repo_test_suite(name):
         tags = ["manual"],
     )
 
+    # A macOS host resolves a macOS target only for its own CPU: there is no
+    # same-OS desktop cross toolchain (`_t3_test`), and the other CPU's host
+    # toolchain needs an execution platform of that CPU. A Linux or Windows
+    # host resolves both through its desktop cross toolchains.
     analysis_tests = []
-    for suffix, dbg_rule in [
-        ("ios_arm64_dbg", _ios_arm64_dbg_test),
-        ("ios_x64_dbg", _ios_x64_dbg_test),
-        ("macos_arm64_dbg", _macos_arm64_dbg_test),
-        ("macos_x64_dbg", _macos_x64_dbg_test),
+    for suffix, dbg_rule, compatible in [
+        ("ios_arm64_dbg", _ios_arm64_dbg_test, []),
+        ("ios_x64_dbg", _ios_x64_dbg_test, []),
+        ("macos_arm64_dbg", _macos_arm64_dbg_test, select({
+            "@platforms//os:macos": ["@platforms//cpu:aarch64"],
+            "//conditions:default": [],
+        })),
+        ("macos_x64_dbg", _macos_x64_dbg_test, select({
+            "@platforms//os:macos": ["@platforms//cpu:x86_64"],
+            "//conditions:default": [],
+        })),
     ]:
         t_app = "%s_app_%s" % (name, suffix)
-        dbg_rule(name = t_app, target_under_test = ":" + name + "_apple_cross_app")
+        dbg_rule(
+            name = t_app,
+            target_under_test = ":" + name + "_apple_cross_app",
+            target_compatible_with = compatible,
+        )
         analysis_tests.append(":" + t_app)
 
         t_aot = "%s_aot_%s" % (name, suffix)
-        dbg_rule(name = t_aot, target_under_test = ":" + name + "_apple_cross_aot")
+        dbg_rule(
+            name = t_aot,
+            target_under_test = ":" + name + "_apple_cross_aot",
+            target_compatible_with = compatible,
+        )
         analysis_tests.append(":" + t_aot)
 
     for suffix, fail_rule in [

@@ -1,16 +1,27 @@
 schema: mivr-e2e-spec/1
-# Nothing Apple runs on Linux, so a leg names its commands: the "analyse on Linux" ones there (they
-# pass on macOS too), the others on macOS. The commands from "Flutter 3.50.1" on build the same app
-# on that line: the lock `flutter pub get` of 3.50.1 writes (`line_3_50/pubspec.lock`), the same
-# pinned model. The last command edits the locks and comes last.
+# Nothing Apple runs on Linux, so each command names the hosts it runs on. On Linux the app and
+# its pods are analysed under `--config=linux_analysis`, which declares an Xcode version; on a Mac
+# the same targets are analysed against the host's own Xcode instead (rules_swift picks a Mac's
+# system modules by its exact Xcode version, so the declared one matches nothing there), and then
+# built for the simulator. The commands from "Flutter 3.50.1" on build the same app on that line:
+# the lock `flutter pub get` of 3.50.1 writes (`line_3_50/pubspec.lock`), the same pinned model.
+# A host runs one of each pair of commands that edit files. The last command edits the locks and
+# comes last.
 commands:
   - name: the app and every pod analyse on Linux
+    os: [linux]
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:pods
+  - name: the app and every pod analyse against the host's Xcode
+    os: [macos]
+    run: bazel build --nobuild -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 //:app //:app_signed //:app_stock_registrant //:pods
   - name: every pod compiles for the simulator
+    os: [macos]
     run: bazel build -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 --ios_minimum_os=15.0 //:pods @apple_model//:Pods-Runner
   - name: the app builds for the simulator
+    os: [macos]
     run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant
   - name: Flutter 3.50.1, the app and every pod analyse on Linux
+    os: [linux]
     replace_in_files:
       - path: MODULE.bazel
         from: 'flutter.toolchain(flutter_version = "3.47.7")'
@@ -19,11 +30,23 @@ commands:
         from: 'lock = "//:pubspec.lock",'
         to: 'lock = "//line_3_50:pubspec.lock",'
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_stock_registrant //:pods
+  - name: Flutter 3.50.1, the app and every pod analyse against the host's Xcode
+    os: [macos]
+    replace_in_files:
+      - path: MODULE.bazel
+        from: 'flutter.toolchain(flutter_version = "3.47.7")'
+        to: 'flutter.toolchain(flutter_version = "3.50.1")'
+      - path: MODULE.bazel
+        from: 'lock = "//:pubspec.lock",'
+        to: 'lock = "//line_3_50:pubspec.lock",'
+    run: bazel build --nobuild -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 //:app //:app_signed //:app_stock_registrant //:pods
   - name: Flutter 3.50.1, the app builds for the simulator
+    os: [macos]
     run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_stock_registrant
   # A plugin bumped after the pin: the lock says another version than the model was written for.
   # Both locks are edited, so that the command means the same alone and after the 3.50.1 commands.
   - name: a model written for another version of a plugin is refused
+    os: [linux]
     replace_in_files:
       - path: pubspec.lock
         from: 'version: "6.4.2"'
@@ -32,6 +55,23 @@ commands:
         from: 'version: "6.4.2"'
         to: 'version: "6.4.3"'
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app
+    expect:
+      non_zero: true
+      output_contains:
+        - "apple_model: //:apple_model.json is stale:"
+        - "has other versions of the app's iOS plugins than it was written for:"
+        - "url_launcher_ios 6.4.2 (pubspec.lock has 6.4.3)"
+        - 'Pin again: `bazel run //:apple_pin`.'
+  - name: a model written for another version of a plugin is refused on a Mac
+    os: [macos]
+    replace_in_files:
+      - path: pubspec.lock
+        from: 'version: "6.4.2"'
+        to: 'version: "6.4.3"'
+      - path: line_3_50/pubspec.lock
+        from: 'version: "6.4.2"'
+        to: 'version: "6.4.3"'
+    run: bazel build --nobuild -c dbg --platforms=@apple_support//platforms:ios_sim_arm64 //:app
     expect:
       non_zero: true
       output_contains:

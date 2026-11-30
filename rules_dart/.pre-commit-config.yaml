@@ -55,12 +55,15 @@ repos:
         files: ^\.github/workflows/release_gate(_test)?\.sh$
         pass_filenames: false
   # Enforce the commit message policy in AGENTS.md: a conventional-commit
-  # subject and the `Changelog:` trailer rules
+  # subject and the `Changelog:` trailer rules. prek passes the message file
+  # relative to this directory (in a linked worktree, a `../` path into the
+  # main checkout's `.git/worktrees/`), so it is made absolute before the
+  # `cd` into the tools workspace.
   - repo: local
     hooks:
       - id: commit-message
         name: commit message policy
-        entry: bash -c 'cd tools && exec bazel run --ui_event_filters=-info --noshow_progress --show_result=0 //changelog:check -- "$@"' _
+        entry: bash -c 'f="$1"; case "$f" in /*) ;; *) f="$PWD/$f" ;; esac; cd tools && exec bazel run --ui_event_filters=-info --noshow_progress --show_result=0 //changelog:check -- "$f"' _
         language: system
         stages: [commit-msg]
   - repo: https://github.com/pre-commit/mirrors-prettier

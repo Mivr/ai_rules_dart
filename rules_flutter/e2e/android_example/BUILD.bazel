@@ -346,5 +346,4 @@ dart_test(
         "UNTRACKED_APK": "$(rootpath :app_untracked_apk)",
     },
     main = "test/verify_android_widget_tracking_test.dart",
-    target_compatible_with = ["@platforms//os:linux"],
 )

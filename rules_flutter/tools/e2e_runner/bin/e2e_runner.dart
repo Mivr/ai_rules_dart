@@ -31,6 +31,11 @@ ArgParser _buildParser() => ArgParser()
         'when empty or when a name matches no command.',
   )
   ..addFlag(
+    'any-os',
+    negatable: false,
+    help: 'Run commands whatever host their `os` names.',
+  )
+  ..addFlag(
     'help',
     abbr: 'h',
     negatable: false,
@@ -85,6 +90,7 @@ Future<void> main(List<String> arguments) async {
         commandFilter: parsed.wasParsed('command')
             ? parsed['command'] as List<String>
             : null,
+        anyOs: parsed['any-os'] as bool,
         runtime: (
           environment: Platform.environment,
           tempParent: null,

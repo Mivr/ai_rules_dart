@@ -12,14 +12,20 @@ commands:
     # peaked at 8 GB of swap and a load of 22 in this phase.
     run: bazel build //... --worker_quit_after_build --worker_max_instances=2
   - name: test all targets
+    # The emulator needs /dev/kvm, which only a Linux host has.
+    os: [linux]
     run: bazel test //... --test_output=errors
     min_tests_executed: 4
   - name: Android emulator passing driver
+    # The emulator needs /dev/kvm, which only a Linux host has.
+    os: [linux]
     run: bazel test //apps/sub:drive_pass_test --test_output=errors
     expect:
       exit_code: 0
       test_log_contains: DRIVE_PASS_OK
   - name: Android emulator failing driver
+    # The emulator needs /dev/kvm, which only a Linux host has.
+    os: [linux]
     run: bazel test //apps/sub:drive_fail_test --test_output=errors
     expect:
       non_zero: true

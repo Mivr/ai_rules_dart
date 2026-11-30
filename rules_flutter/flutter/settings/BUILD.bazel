@@ -35,7 +35,10 @@ config_setting(
 # app (`flutter_ios_model_application`); nobody sets it on a command line. Under it a plugin package
 # of a `flutter.pub` hub contributes no Apple library and no privacy manifest of its own: the
 # model's pods are the plugins' native side. It reaches the exec configuration too, where an app's
-# `pub_packages` are analysed (for the execution platform, which is macOS on a Mac).
+# `pub_packages` are analysed (for the execution platform, which is macOS on a Mac). The packages
+# of `flutter_pub_packages` (an app's `pub_packages`) are analysed with it set, for every app: they
+# are read for their files and plugin records, and an app for Android or the web built on a Mac
+# must not need its plugins' macOS sides.
 #
 # It lives here, beside the other keys of a plugin package's selects, so that it brings no package
 # into the closure of an app without a model.

@@ -23,7 +23,7 @@ void main() {
     const allowed = {'.dart_tool/package_config.json'};
 
     test('accepts declared and allowed reads spelt exec-root-relative', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_ru_',
       );
       addTearDown(() => work.deleteSync(recursive: true));
@@ -44,7 +44,7 @@ void main() {
     });
 
     test('refuses absolute reads outside the working directory by default', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_ro_',
       );
       addTearDown(() => work.deleteSync(recursive: true));
@@ -64,7 +64,7 @@ void main() {
     test('refuses a read under a root that only the argv names', () {
       // No manifest entry allows it: the argv `--filesystem-root` alone
       // widens nothing, so the mirrored read is undeclared.
-      final Directory parent = Directory.systemTemp.createTempSync(
+      final Directory parent = _tempDir(
         'kernel_filter_rm_',
       );
       addTearDown(() => parent.deleteSync(recursive: true));
@@ -90,7 +90,7 @@ void main() {
     });
 
     test('collapses repeated slashes before the declared-set comparison', () {
-      final Directory work = Directory.systemTemp.createTempSync(
+      final Directory work = _tempDir(
         'kernel_filter_sl_',
       );
       final Directory saved = Directory.current;
@@ -116,7 +116,7 @@ void main() {
     });
 
     test('the test-only mirror excuse accepts a mirrored created library', () {
-      final Directory parent = Directory.systemTemp.createTempSync(
+      final Directory parent = _tempDir(
         'kernel_filter_rm_',
       );
       addTearDown(() => parent.deleteSync(recursive: true));
@@ -141,7 +141,7 @@ void main() {
     });
 
     test('the mirror excuse still refuses escapes and outside reads', () {
-      final Directory parent = Directory.systemTemp.createTempSync(
+      final Directory parent = _tempDir(
         'kernel_filter_rb_',
       );
       addTearDown(() => parent.deleteSync(recursive: true));
@@ -170,7 +170,7 @@ void main() {
 
     setUp(() {
       savedCwd = Directory.current;
-      work = Directory.systemTemp.createTempSync('kernel_filter_subset_');
+      work = _tempDir('kernel_filter_subset_');
       Directory.current = work.path;
     });
     tearDown(() {
@@ -234,3 +234,11 @@ void main() {
     });
   });
 }
+
+/// A new temporary directory under its real path. The checks compare reads with
+/// `Directory.current`, which is the real path, and the system temp directory
+/// can be a symlink (macOS's `/var/folders` is `/private/var/folders`); the
+/// front end spells reads against the real working directory too.
+Directory _tempDir(String prefix) => Directory(
+  Directory.systemTemp.createTempSync(prefix).resolveSymbolicLinksSync(),
+);
