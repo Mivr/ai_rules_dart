@@ -801,7 +801,7 @@ jobs:
             head -120 "$out/$name-first-errors.log"
             ipa=$(bazel cquery "$@" "//:$target" --output=files 2> /dev/null | grep '\.ipa$' | head -1)
             if [ "$status" = 0 ] && [ -n "$ipa" ] && [ -f "$ipa" ]; then
-              cp "$ipa" "$RUNNER_TEMP/ipa/$name.ipa"
+              mkdir -p "$RUNNER_TEMP/ipa" && cp "$ipa" "$RUNNER_TEMP/ipa/$name.ipa"
               rm -rf "${RUNNER_TEMP:?}/$name" && unzip -q "$RUNNER_TEMP/ipa/$name.ipa" -d "$RUNNER_TEMP/$name"
               echo "//:$target built ($name: $(grep -E '^real ' "$out/$name-build.log" | tail -1); ran: $(ran ObjcLink ok) links, $(ran FlutterKernelCompile ok) kernel compiles, $(ran FlutterAotMacho ok) AOT snapshots)" > "$out/$name.verdict"
               exit 0
