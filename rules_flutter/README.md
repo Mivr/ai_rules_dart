@@ -46,7 +46,7 @@ If `flutter build` works for you, here is what Bazel adds:
 
 | Platform | What you need |
 |---|---|
-| All | Bazel 9 or newer. The rules download Flutter 3.50.1 themselves, or 3.47.7, the previous stable line, with `flutter.toolchain(flutter_version = "3.47.7")` (see [Flutter SDK versions](docs/flutter-sdk-versions.md#release-lines)). |
+| All | Bazel 9 or newer. The rules download Flutter 3.47.7 themselves, the default (the line the rules' users are on), or 3.50.1, the current stable line, with `flutter.toolchain(flutter_version = "3.50.1")` (see [Flutter SDK versions](docs/flutter-sdk-versions.md#release-lines)). |
 | macOS | Xcode, for `rules_apple` and `rules_swift`. |
 | iOS | Xcode. The simulator needs no signing identity. A physical device does; see [Running on an iOS device](#running-on-an-ios-device). |
 | Android | The Android SDK and NDK, with `ANDROID_HOME` and `ANDROID_NDK_HOME` set. See [Android](#android). |
@@ -60,7 +60,7 @@ If `flutter build` works for you, here is what Bazel adds:
 
 ```starlark
 bazel_dep(name = "ai_rules_flutter", version = "<version>", repo_name = "rules_flutter")
-bazel_dep(name = "ai_rules_dart", version = "0.31.1", repo_name = "rules_dart")
+bazel_dep(name = "ai_rules_dart", version = "0.32.0", repo_name = "rules_dart")
 
 archive_override(
     module_name = "ai_rules_flutter",
@@ -77,7 +77,7 @@ archive_override(
 )
 
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
-flutter.toolchain(flutter_version = "3.50.1")
+flutter.toolchain(flutter_version = "3.47.7")
 flutter.pub(
     name = "deps",
     lock = "//:pubspec.lock",
@@ -111,12 +111,12 @@ Two extensions cover the rest. A root-registered custom release (an older stable
 
 #### Overriding `rules_dart`
 
-`rules_flutter` uses APIs from [`ai_rules_dart`](https://github.com/Mivr/ai_rules_dart) (`@rules_dart//dart:defs.bzl` and `@rules_dart//dart:utils.bzl`) that are not in upstream's `rules_dart` releases on the Bazel Central Registry. Its floor is `ai_rules_dart` 0.31.1, released on GitHub under that module name with `repo_name = "rules_dart"`. The `archive_override` pair in [MODULE.bazel](#modulebazel) above is the supported setup; every downloaded byte is verified against its `integrity` hash.
+`rules_flutter` uses APIs from [`ai_rules_dart`](https://github.com/Mivr/ai_rules_dart) (`@rules_dart//dart:defs.bzl` and `@rules_dart//dart:utils.bzl`) that are not in upstream's `rules_dart` releases on the Bazel Central Registry. Its floor is `ai_rules_dart` 0.32.0, released on GitHub under that module name with `repo_name = "rules_dart"`. The `archive_override` pair in [MODULE.bazel](#modulebazel) above is the supported setup; every downloaded byte is verified against its `integrity` hash.
 
 To live at the heads instead of these releases (local development against a checkout of this repository), replace the two `archive_override` blocks with overrides onto your clone, which holds both modules. Because Bzlmod ignores module overrides in non-root modules, the overrides go in your root `MODULE.bazel`:
 
 ```starlark
-bazel_dep(name = "ai_rules_dart", version = "0.31.1", repo_name = "rules_dart")
+bazel_dep(name = "ai_rules_dart", version = "0.32.0", repo_name = "rules_dart")
 
 git_override(
     module_name = "ai_rules_dart",
@@ -468,7 +468,7 @@ What a plain consumer's module graph pulls in, by feature. Floors are what `rule
 
 | Feature | Modules | Notes |
 |---|---|---|
-| Every app | `ai_rules_dart` 0.31.1 (repo_name `rules_dart`; the `Mivr` fork release, taken via `archive_override` above), `bazel_skylib`, `platforms`, `package_metadata` | Dart compilation, hooks, codegen. |
+| Every app | `ai_rules_dart` 0.32.0 (repo_name `rules_dart`; the `Mivr` fork release, taken via `archive_override` above), `bazel_skylib`, `platforms`, `package_metadata` | Dart compilation, hooks, codegen. |
 | iOS / macOS bundles | `rules_apple` ≥ 4.5.3, `rules_swift`, `apple_support`, `rules_cc` | 4.5.3 is the proven floor: `e2e/min_versions` pins it exactly and builds both Apple legs. `rules_swift`/`apple_support` float to the graph's maxima (4.5.3 accepts Swift at compatibility level 3). |
 | Android (APK, bundle, AAR) | `rules_kotlin` ≥ 2.3.0, `rules_java` | The app's Android side is built from its pinned Gradle model with AGP's own tools, fetched by the hashes in the pin: no `rules_android`, no `rules_jvm_external`, no Maven lock file and no Go toolchain. `rules_kotlin` compiles the Kotlin of the app and its plugins on the standard library Gradle resolved; 2.3.0 is the oldest release whose compiler reads the Kotlin 2.4.0 of a Flutter 3.47 app, and each workspace declares the release it wants (`e2e/min_versions` builds on the floor). |
 | xtool Darwin backend (opt-in) | `llvm` 0.8.19, exec-host toolchain archive only | Needs only `flutter.darwin_sdk(url = ..., sha256 = ...)` or `flutter.darwin_sdk(path = ...)` in the root module — no other `MODULE.bazel` lines. Plain consumers fetch no LLVM archive and register no LLVM toolchain (see `docs/dependencies.md`). |
@@ -895,40 +895,58 @@ An app that registers its plugins itself — an Objective-C runner, or a Swift r
 
 ```starlark
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app", "flutter_ios_engine")
+
+# The engine the registrant's header imports (`<Flutter/Flutter.h>`), and the app links.
+flutter_ios_engine(name = "engine")
 
 # The app's own Objective-C registrant. `generated_registrant = False`
 # leaves it out of the runner, and `additional_deps` links it into the app.
+# Both libraries are iOS code that only the app builds, through its platform:
+# `manual` keeps a wildcard build such as `bazel build //...` from trying to
+# build them for the host.
 objc_library(
     name = "own_registrant",
     srcs = ["CustomPluginRegistrant.m"],
     hdrs = ["CustomPluginRegistrant.h"],
     includes = ["."],
+    tags = ["manual"],
+    deps = [":engine"],
 )
 
 # A bridging header the Swift runner imports. Listing it here makes the
-# header an input of the runner's compile action.
+# header, and the registrant's header it imports, inputs of the runner's
+# compile action.
 objc_library(
     name = "bridging_header",
     hdrs = ["Runner-Bridging-Header.h"],
+    tags = ["manual"],
+    deps = [":own_registrant"],
 )
 
 flutter_ios_app(
     name = "my_objc_ios_app",
+    additional_deps = [":own_registrant"],
     application = ":my_app",
     bundle_id = "com.example.myapp",
+    engine = ":engine",
     generated_registrant = False,
-    additional_deps = [":own_registrant"],
     runner_deps = [":bridging_header"],
+    # The header's path from the workspace root (this BUILD file is in
+    # package `app`): the runner compiles in the execution root, where a
+    # file of the main repository has that path.
     swift_copts = [
         "-import-objc-header",
-        "$(execpath :Runner-Bridging-Header.h)",
+        "app/Runner-Bridging-Header.h",
     ],
 )
 ```
 
+Here `Runner-Bridging-Header.h` imports `CustomPluginRegistrant.h`, and the Swift `AppDelegate` calls `CustomPluginRegistrant.register(with: engineBridge.pluginRegistry)`. `e2e/ios_lock_refusals/app` builds this example.
+
 `swift_copts` is appended to the runner `swift_library`'s `copts` after the flags the macro sets itself. It is supported on the `rules_apple` backend only: the `xtool` bundle rule compiles the runner itself, so a non-empty `swift_copts` there fails at analysis with an error naming the attribute instead of being dropped.
 
-A file named by a `$(execpath ...)` flag must also be an input of the runner, for example through a target listed in `runner_deps`, because an undeclared input fails the sandbox.
+A file a flag names is given by its path from the workspace root, and must also be an input of the runner, for example through a target listed in `runner_deps`, because an undeclared input fails the sandbox. `$(execpath ...)` does not expand there: the file is not a prerequisite of the runner's `copts`, so analysis fails with "is not a declared prerequisite of this rule".
 
 `exclude_plugins` only edits a registrant the macro generates, so combining it with `generated_registrant = False` is an analysis error naming both attributes.
 
@@ -2065,7 +2083,7 @@ sdk = resolve_flutter_sdk_info(ctx)
 
 | Field | Type | Description |
 |---|---|---|
-| `version` | `str` | The Flutter SDK version, for example `"3.50.1"`. |
+| `version` | `str` | The Flutter SDK version, for example `"3.47.7"`. |
 | `engine_revision` | `str` | The engine commit hash. |
 | `dart` | `File` | Deprecated. The `dart` executable from the bundled Dart SDK; prefer `@rules_dart//dart:exec_tools_toolchain_type`. |
 | `dartaotruntime` | `File` | The runtime for AOT snapshots. |

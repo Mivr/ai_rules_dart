@@ -498,6 +498,55 @@ void main() {}
       expect(errors.single, contains("import '../secret.dart'"));
     });
 
+    test('allows a lib/ import climbing above its package to its own lib', () {
+      // google_maps_flutter_web 0.6.5, lib/src/types.dart: the front end
+      // reads `package:p/src/types.dart` + `../../p.dart` as
+      // `package:p/p.dart`, the declared lib/p.dart.
+      const lib = 'class C {}\n';
+      const types = 'ext/p/lib/src/types.dart';
+      const climb = "import '../../p.dart';\n";
+      expect(check({'ext/p/lib/p.dart': lib, types: climb}), isEmpty);
+      expect(
+        check({'ext/p/lib/p.dart': lib, types: climb}, const ['ext']),
+        isEmpty,
+      );
+      expect(
+        check({
+          'ext/p/lib/src/a/b.dart': lib,
+          'ext/p/lib/src/deep/c.dart': "import '../../../../src/a/b.dart';\n",
+        }),
+        isEmpty,
+      );
+    });
+
+    test('refuses a lib/ climb naming an undeclared file of its lib', () {
+      // Declared nowhere, on the host beside and above the importer.
+      write('ext/p/lib/q.dart', 'class Q {}\n');
+      write('ext/p/q.dart', 'class Q {}\n');
+      write('ext/q.dart', 'class Q {}\n');
+      for (final uri in const [
+        '../../q.dart',
+        '../../../q.dart',
+        '../../%2e%2e/q.dart',
+        '../../a%2Fq.dart',
+        '../..//q.dart',
+      ]) {
+        expect(
+          check({'ext/p/lib/src/types.dart': "import '$uri';\n"}),
+          hasLength(1),
+          reason: uri,
+        );
+      }
+      // Outside lib/ the app scheme applies: no package name to stop at.
+      expect(
+        check({
+          'ext/p/lib/p.dart': 'class C {}\n',
+          'ext/p/test/src/t.dart': "import '../../p.dart';\n",
+        }),
+        hasLength(1),
+      );
+    });
+
     test('refuses an absolute path import', () {
       final _Errors errors = check({
         'lib/main.dart': "import '/etc/hostname';\nvoid main() {}\n",

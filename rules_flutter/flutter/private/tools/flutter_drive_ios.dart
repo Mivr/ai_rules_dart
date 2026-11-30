@@ -120,6 +120,7 @@ class IosDriveSession {
     CommandSpawner? spawner,
     this.consoleStarter = ConsoleProcess.start,
     this.waitVmTimeout = const Duration(seconds: 300),
+    this.terminateTimeout = const Duration(seconds: 60),
   }) : spawner = spawner ?? ProcessCommandSpawner();
 
   /// The run's inputs.
@@ -133,6 +134,9 @@ class IosDriveSession {
 
   /// Time budget to wait for the Dart VM service line on the launch console.
   final Duration waitVmTimeout;
+
+  /// Time budget for `simctl terminate` when the session is torn down.
+  final Duration terminateTimeout;
 
   String? _udid;
   String? _bundleId;
@@ -344,27 +348,37 @@ class IosDriveSession {
     final String id = udid;
     final String appBundle = bundleId;
     if (id.isNotEmpty && _launched && appBundle.isNotEmpty) {
-      await teardownQuietly(
-        () => _simctl('terminate app', <String>[
-          'terminate',
-          id,
-          appBundle,
-        ], const Duration(seconds: 60)),
-      );
+      await _teardownStep('terminate app', <String>[
+        'terminate',
+        id,
+        appBundle,
+      ], terminateTimeout);
     }
     if (id.isNotEmpty && _bootedHere) {
-      await teardownQuietly(
-        () => _simctl('shut down simulator', <String>[
-          'shutdown',
-          id,
-        ], const Duration(seconds: 120)),
-      );
+      await _teardownStep('shut down simulator', <String>[
+        'shutdown',
+        id,
+      ], const Duration(seconds: 120));
     }
     final Directory? dir = _scratch;
     if (dir != null && dir.existsSync()) {
       cleanupQuietly(() => dir.deleteSync(recursive: true));
     }
   }
+
+  /// One teardown `simctl` call: a step that overruns [limit] is reported on
+  /// stderr and skipped, so a slow simulator cannot change a decided result.
+  Future<void> _teardownStep(String step, List<String> args, Duration limit) =>
+      teardownQuietly(() async {
+        try {
+          await _simctl(step, args, limit);
+        } on StepTimeout {
+          stderr.writeln(
+            'flutter_drive_test: teardown step "$step" did not finish in '
+            '${limit.inSeconds}s; continuing',
+          );
+        }
+      });
 }
 
 /// Boots, launches and drives on the simulator; always cleans up. Returns the

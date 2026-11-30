@@ -328,7 +328,8 @@ def detect_apple_plugin_sources(ctx, package_name, plugin_block):
 
     Returns:
         `struct(macos_srcs, ios_srcs, macos_includes, ios_includes,
-        macos_manifests, ios_manifests)`.
+        macos_manifests, ios_manifests, macos_podspec, ios_podspec,
+        macos_podspec_error, ios_podspec_error)`.
     """
     apple_macos_srcs_dirs = []
     apple_ios_srcs_dirs = []
@@ -384,6 +385,10 @@ def detect_apple_plugin_sources(ctx, package_name, plugin_block):
         ios_manifests = podspecs.ios_manifests,
         macos_podspec = podspecs.macos_podspec,
         ios_podspec = podspecs.ios_podspec,
+        # A podspec the reader refuses refuses its platform where an Apple
+        # build reaches it (`apply_apple_native_deps`), not the fetch.
+        macos_podspec_error = podspecs.macos_error,
+        ios_podspec_error = podspecs.ios_error,
     )
 
 # Plugin template renderers moved out of `flutter_pub_package.bzl` (which

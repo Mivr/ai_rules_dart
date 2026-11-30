@@ -1,0 +1,62 @@
+"""E2e test: apps that use no plugin, from locks that hold plugins the rules refuse on Apple targets.
+
+A refusal belongs to the build that reaches the refused thing. Each package holds an app without
+plugins and without a model, its widget test, and a lock that `flutter pub get` wrote for its pubspec
+(on Flutter 3.47.7; `line_3_50/` has the lock of 3.50.1):
+
+- `macos_refused`: plugins whose macOS side is refused without a `Package.resolved`. On a Mac an app's
+  `pub_packages` are analysed for the execution platform, which is macOS.
+- `fetch_refused`: flutter_inappwebview_ios, whose podspec declares resources the rules do not build
+  for plugins.
+- `app`: the README's example of an app with its own registrant and a bridging header.
+
+On Linux `--config=linux_analysis` analyses the Apple graph with a macOS execution platform, which is
+what a Mac does; compiling, linking and launching need macOS.
+"""
+
+module(name = "rules_flutter_ios_lock_refusals")
+
+bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
+bazel_dep(name = "ai_rules_dart", version = "0.32.0", repo_name = "rules_dart")
+bazel_dep(name = "apple_support", version = "2.9.1")
+bazel_dep(name = "rules_apple", version = "5.2.0")
+bazel_dep(name = "rules_cc", version = "0.2.26")
+bazel_dep(name = "rules_swift", version = "4.1.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+local_path_override(
+    module_name = "ai_rules_flutter",
+    path = "../..",
+)
+
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../../../rules_dart",
+)
+
+flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+flutter.toolchain(flutter_version = "3.47.7")
+flutter.pub(
+    name = "macos_refused",
+    lock = "//macos_refused:pubspec.lock",
+)
+flutter.pub(
+    name = "fetch_refused",
+    lock = "//fetch_refused:pubspec.lock",
+)
+flutter.pub(
+    name = "own_registrant",
+    lock = "//app:pubspec.lock",
+)
+use_repo(
+    flutter,
+    "fetch_refused",
+    # The refused sides, built by name where e2e.yaml shows that the refusals still fire.
+    "fetch_refused__flutter_inappwebview_ios",
+    "flutter_toolchains",
+    "macos_refused",
+    "macos_refused__firebase_core",
+    "own_registrant",
+)
+
+register_toolchains("@flutter_toolchains//:all")

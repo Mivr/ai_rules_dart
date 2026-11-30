@@ -319,6 +319,51 @@ end
 
 _legacy_privacy_and_darwin_discovery_test = unittest.make(_legacy_privacy_and_darwin_discovery_test_impl)
 
+def _refusal_is_per_platform_test_impl(ctx):
+    """A podspec the reader refuses refuses its platform's libraries, not the fetch, and not the other platform."""
+    env = unittest.begin(ctx)
+    refused = read_plugin_podspec(_INAPPWEBVIEW_PODSPEC, "ios/flutter_inappwebview_ios.podspec", "flutter_inappwebview_ios", "ios")
+    asserts.true(env, "declares resources ('Storyboards/**/*.storyboard')" in refused.error, refused.error)
+    asserts.equals(env, [], refused.frameworks + refused.libraries + refused.privacy_manifests + refused.defines)
+    asserts.equals(env, None, read_plugin_podspec(_WEBRTC_PODSPEC, "ios/flutter_webrtc.podspec", "flutter_webrtc", "ios").error)
+    unclosed = read_plugin_podspec("Pod::Spec.new do |s|\n  s.frameworks = ['A'\nend\n", "ios/u.podspec", "u", "ios")
+    asserts.true(env, "is not closed before the end of the file" in unclosed.error, unclosed.error)
+
+    # A plugin with both Apple sides whose iOS podspec is refused: only the iOS side.
+    files = {
+        "ios/Classes/Plugin.swift": "import Flutter\n",
+        "ios/both.podspec": "Pod::Spec.new do |s|\n  s.vendored_frameworks = 'Foo.xcframework'\nend\n",
+        "macos/Classes/Plugin.swift": "import FlutterMacOS\n",
+        "macos/both.podspec": "Pod::Spec.new do |s|\n  s.frameworks = 'AppKit'\nend\n",
+    }
+    dirs = {
+        "ios": ["ios/Classes", "ios/both.podspec"],
+        "ios/Classes": ["ios/Classes/Plugin.swift"],
+        "macos": ["macos/Classes", "macos/both.podspec"],
+        "macos/Classes": ["macos/Classes/Plugin.swift"],
+    }
+    mock = _make_mock_repo_ctx(files, dirs = dirs)
+    plugin_block = struct(platforms = {"ios": {"pluginClass": "P"}, "macos": {"pluginClass": "P"}})
+    detected = detect_apple_plugin_sources(mock, "both", plugin_block)
+    asserts.equals(env, None, detected.ios_podspec)
+    asserts.true(env, "declares vendored_frameworks ('Foo.xcframework')" in detected.ios_podspec_error, detected.ios_podspec_error)
+    asserts.equals(env, None, detected.macos_podspec_error)
+    asserts.equals(env, ["AppKit"], detected.macos_podspec.frameworks)
+
+    written = {}
+    mock_with_file = struct(attr = mock.attr, path = mock.path, read = mock.read, file = lambda path, content: written.update({path: content}))
+    base = apple_plugin_targets("both", ["ios/Classes"], [], "ios") + apple_plugin_targets("both", ["macos/Classes"], [], "macos")
+    wired = apply_apple_native_deps(mock_with_file, "both", detected, base)
+    asserts.true(env, 'name = "both_apple_ios_unbuildable"' in wired, wired)
+    asserts.true(env, '":both_apple_ios_unbuildable",' in wired, wired)
+    asserts.true(env, "its ios side cannot be built" in wired, wired)
+    asserts.false(env, "both_apple_macos_unbuildable" in wired, wired)
+    asserts.true(env, 'sdk_frameworks = ["AppKit"],' in wired, wired)
+    asserts.equals(env, ["apple_unbuildable.bzl"], written.keys())
+    return unittest.end(env)
+
+_refusal_is_per_platform_test = unittest.make(_refusal_is_per_platform_test_impl)
+
 def _error_message_wording_test_impl(ctx):
     """Verify exact Message 5 wording and `xtool` `weak_sdk_frameworks` refusal helper."""
     env = unittest.begin(ctx)
@@ -366,16 +411,26 @@ _plugin_macro_surface_test = unittest.make(
 )
 
 def _podspec_failure_probe_impl(ctx):
-    """Invoke podspec parsing, multiple-podspec scan, or spoke dep wiring for `analysistest` failure checks."""
+    """Fail analysis with the refusal podspec parsing, the multiple-podspec scan, or spoke dep wiring returns.
+
+    The reader returns a refusal instead of failing the fetch; the probe
+    raises it, so that `analysistest` checks its words. In `before_deps` mode
+    the probe raises the spoke BUILD content when it refuses the iOS side, so
+    the checks see that side's refusal there.
+    """
     mode = ctx.attr.mode
     if mode == "parse":
-        read_plugin_podspec(ctx.attr.text, ctx.attr.path, ctx.attr.plugin, ctx.attr.platform)
+        res = read_plugin_podspec(ctx.attr.text, ctx.attr.path, ctx.attr.plugin, ctx.attr.platform)
+        if res.error:
+            fail(res.error)
     elif mode == "multi":
         mock_ctx = _make_mock_repo_ctx(
             {"ios/zeta.podspec": "", "ios/alpha.podspec": ""},
             dirs = {"ios": ["ios/zeta.podspec", "ios/alpha.podspec"]},
         )
-        detect_apple_podspecs(mock_ctx, ctx.attr.plugin, [], ["ios/Classes"], False, False)
+        detected = detect_apple_podspecs(mock_ctx, ctx.attr.plugin, [], ["ios/Classes"], False, False)
+        if detected.ios_error:
+            fail(detected.ios_error)
     elif mode == "before_deps":
         mock_ctx = _make_mock_repo_ctx({"ios/flutter_inappwebview_ios.podspec": _INAPPWEBVIEW_PODSPEC})
         mock_with_bad_pod = struct(
@@ -391,14 +446,17 @@ def _podspec_failure_probe_impl(ctx):
             ),
             path = mock_ctx.path,
             read = mock_ctx.read,
+            file = lambda _path, _content: None,
         )
         build_txt = apple_plugin_targets("flutter_inappwebview_ios", ["ios/Classes"], [], "ios")
-        apply_apple_native_deps(
+        content = apply_apple_native_deps(
             mock_with_bad_pod,
             "flutter_inappwebview_ios",
             struct(macos_srcs = [], ios_srcs = ["ios/Classes"]),
             build_txt,
         )
+        if "_apple_ios_unbuildable" in content:
+            fail(content)
     return [DefaultInfo(files = depset())]
 
 _podspec_failure_probe = rule(
@@ -547,11 +605,18 @@ _FAILURE_CASES = [
         ['Flutter plugin "multi_pkg": multiple podspecs found in ios: alpha.podspec, zeta.podspec'],
         mode = "multi",
     ),
+    # The podspec refuses the iOS side before its native dependencies are
+    # resolved (the hub's native-deps file is missing here, which would fail
+    # the fetch), and the refusal stands in the iOS libraries' place.
     _fail_case(
         "before_deps_order",
         "flutter_inappwebview_ios",
         "",
-        ['Flutter plugin "flutter_inappwebview_ios": ios/flutter_inappwebview_ios.podspec:17 declares resources'],
+        [
+            'name = "flutter_inappwebview_ios_apple_ios_unbuildable"',
+            'Flutter plugin \\"flutter_inappwebview_ios\\": its ios side cannot be built: ' +
+            'Flutter plugin \\"flutter_inappwebview_ios\\": ios/flutter_inappwebview_ios.podspec:17 declares resources',
+        ],
         mode = "before_deps",
     ),
 ]
@@ -661,6 +726,7 @@ def podspec_read_test_suite(name):
         _all_value_forms_test,
         _scoping_and_platforms_test,
         _legacy_privacy_and_darwin_discovery_test,
+        _refusal_is_per_platform_test,
         _error_message_wording_test,
     )
     native.test_suite(
