@@ -921,6 +921,7 @@ jobs:
             stage "A FAILED flutter precache or pub get"
             exit 1
           fi
+          touch "$RUNNER_TEMP/stock-debug.start"
           set +e
           /usr/bin/time -p flutter build ios --simulator --debug 2>&1 | tee "$out/stock-build.log"
           status=${PIPESTATUS[0]}
@@ -938,7 +939,7 @@ jobs:
           (
             set +e
             n=0
-            find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/Logs/Build/*.xcactivitylog' 2>/dev/null | while read -r log; do
+            find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/Logs/Build/*.xcactivitylog' -newer "$RUNNER_TEMP/stock-debug.start" 2>/dev/null | while read -r log; do
               n=$((n + 1))
               cp "$log" "$out/stock-xcodebuild-$n.xcactivitylog.gz"
             done
@@ -1606,9 +1607,11 @@ jobs:
         run: |
           # shellcheck source=/dev/null
           . "$RUNNER_TEMP/report.sh"
-          # A plugin under edit is a local one: Bazel does not build from an edited file of a fetched
-          # repository. Until path plugins land, the plugin's repository is copied and every round,
-          # the warm one too, builds with the copy in its place; the edit goes into the copy.
+          # url_launcher_ios is a hosted plugin: its pod is built in a fetched repository, and Bazel
+          # does not build from an edited file there. So its repository is copied and every round, the
+          # warm one too, builds with the copy in its place (`--override_repository`); the edit goes
+          # into the copy. A plugin of the workspace taken by `path:` needs no copy: its pod is a
+          # package of the main repository (e2e/ios_path_plugin's F1 edits one in place).
           fetched=$(find "$(bazel info output_base)/external" -maxdepth 1 -name '*apple_model__pub_url_launcher_ios' | head -1 || true)
           override=""
           plugin_file=""
@@ -2003,6 +2006,7 @@ jobs:
             stage "A FAILED flutter pub get"
             exit 1
           fi
+          touch "$RUNNER_TEMP/stock-debug.start"
           set +e
           /usr/bin/time -p flutter build ios --simulator --debug 2>&1 | tee "$out/stock-build.log"
           status=${PIPESTATUS[0]}
@@ -2014,7 +2018,7 @@ jobs:
           while read -r log; do
             n=$((n + 1))
             cp "$log" "$out/stock-xcodebuild-$n.xcactivitylog.gz"
-          done < <(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/Logs/Build/*.xcactivitylog' 2>/dev/null)
+          done < <(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*/Logs/Build/*.xcactivitylog' -newer "$RUNNER_TEMP/stock-debug.start" 2>/dev/null)
           if [ "$status" = 0 ]; then stage "A ok stock build"; else stage "A FAILED stock build, exit $status"; fi
           exit "$status"
 
