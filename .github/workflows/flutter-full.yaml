@@ -1842,21 +1842,29 @@ jobs:
             cat "$@" 2> /dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C grep -a -o "${MARK:-rdf-path} .*" | awk '!seen[$0]++' > "$file" || true
           }
 
-          # launch <name> <.app directory>: the plugin lines the app prints, in plugins-<name>.txt, as
-          # the ios_pods leg of flutter-full.yaml launches. On iOS Dart's `print` goes to the system
-          # log and not to the app's stdout, so the lines are read where the Flutter tool reads them,
-          # from `log stream`, and from the log store (`log show`) when the stream missed the end; the
-          # console keeps what the process itself writes (a crash, dyld). A launch that does not
-          # reach `<mark> done` is tried once more.
+          # launch <name> <.app directory> <reference>: the plugin lines the app prints, in
+          # plugins-<name>.txt, as the ios_pods leg of flutter-full.yaml launches. On iOS Dart's
+          # `print` goes to the system log and not to the app's stdout, so the lines are read where
+          # the Flutter tool reads them, from `log stream`; the console keeps what the process itself
+          # writes (a crash, dyld). The stream can attach late and miss the first lines, so the log
+          # store is read too, from this launch's start, for this app's process: when the end is
+          # missing, when the lines are not <reference> (the stock app's), and always when
+          # <reference> is `-` (stock itself, and an edit round, whose one new line must not be lost
+          # either). The store's lines replace the stream's only when they end with `<mark> done` and
+          # hold every line the stream had. A launch without `<mark> done`, or whose lines are not
+          # <reference>, is tried once more. Exits 1 without `<mark> done`, 2 when the lines are
+          # still not <reference>.
           launch() (
             set +e
             name=$1
             app=$2
+            reference=$3
             udid=$(cat "$RUNNER_TEMP/udid")
             mark=${MARK:-rdf-path}
             console="$out/launch-$name.log"
             stream="$out/launch-$name.oslog.txt"
             store="$out/launch-$name.logshow.txt"
+            plugins="$out/plugins-$name.txt"
             predicate="processImagePath CONTAINS \"/$(basename "$app")/\""
             if [ -z "$udid" ] || [ ! -d "$app" ]; then
               echo "$name: no simulator ('$udid') or no app at '$app'"
@@ -1866,6 +1874,7 @@ jobs:
               xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1
               xcrun simctl uninstall "$udid" "$BUNDLE_ID" > /dev/null 2>&1
               touch "$RUNNER_TEMP/launch-$name.start"
+              started=$(date '+%Y-%m-%d %H:%M:%S%z')
               if ! xcrun simctl install "$udid" "$app" > "$console" 2>&1; then
                 echo "$name: simctl install failed"
                 cat "$console"
@@ -1895,28 +1904,46 @@ jobs:
               kill "$stream_pid" "$console_pid" 2> /dev/null
               sleep 1
               kill -9 "$stream_pid" "$console_pid" 2> /dev/null
+              capture "$plugins" "$console" "$stream"
               : > "$store"
-              if ! grep -a -q "$mark done" "$console" "$stream"; then
-                xcrun simctl spawn "$udid" log show --last 6m --style compact --predicate "$predicate" > "$store" 2>&1
+              # Reading the store takes time, so only when the stream's lines are in doubt.
+              if [ "$reference" = - ] || ! grep -q "^$mark done" "$plugins" || ! cmp -s "$reference" "$plugins"; then
+                xcrun simctl spawn "$udid" log show --start "$started" --style compact --predicate "$predicate" > "$store" 2>&1
+                capture "$plugins.store" "$store"
+                if grep -q "^$mark done" "$plugins.store" && ! grep -F -x -v -f "$plugins.store" "$plugins" | grep -q .; then
+                  if ! cmp -s "$plugins.store" "$plugins"; then
+                    echo "$name: the stream missed lines the log store has"
+                    echo "$name" >> "$out/launch-store.txt"
+                  fi
+                  mv "$plugins.store" "$plugins"
+                else
+                  capture "$plugins" "$console" "$stream" "$store"
+                  rm -f "$plugins.store"
+                fi
               fi
-              capture "$out/plugins-$name.txt" "$console" "$stream" "$store"
-              echo "== $name: $(grep -c . "$out/plugins-$name.txt") lines (attempt $attempt)"
-              cat "$out/plugins-$name.txt"
+              echo "== $name: $(grep -c . "$plugins") lines (attempt $attempt)"
+              cat "$plugins"
               # A crash leaves a report on the host a few seconds later.
               sleep 5
               find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$RUNNER_TEMP/launch-$name.start" 2> /dev/null | head -3 | while read -r report; do
                 echo "$name: crash report $report"
                 head -c 30000 "$report" > "$out/crash-$name-$(basename "$report").txt"
               done
-              if grep -q "^$mark done" "$out/plugins-$name.txt"; then
+              if grep -q "^$mark done" "$plugins"; then
                 [ "$attempt" = 2 ] && echo "$name" >> "$out/launched-twice.txt"
-                exit 0
+                if [ "$reference" = - ] || cmp -s "$reference" "$plugins"; then exit 0; fi
+                echo "$name: its lines are not the reference's, in the stream or the log store (attempt $attempt)"
+                [ "$attempt" = 2 ] && exit 2
+              else
+                echo "$name: no '$mark done' (attempt $attempt). The end of its console:"
+                tail -15 "$console" | cut -c1-400
               fi
-              echo "$name: no '$mark done' (attempt $attempt). The end of its console:"
-              tail -15 "$console" | cut -c1-400
             done
             exit 1
           )
+
+          # stored <name pattern>: the launches whose lines came from the log store, for a stage line.
+          stored() { grep -E "$1" "$out/launch-store.txt" 2> /dev/null | tr '\n' ' ' | sed 's/ $//' || true; }
 
           # line_of <name> <plugin key>: what the last launch of <name> printed for that call.
           line_of() { grep -a "^${MARK:-rdf-path} $2 " "$out/plugins-$1.txt" 2> /dev/null | head -1 || true; }
@@ -2061,7 +2088,7 @@ jobs:
             exit 1
           fi
           status=0
-          if launch stock "$RUNNER_TEMP/stock/build/ios/iphonesimulator/Runner.app"; then
+          if launch stock "$RUNNER_TEMP/stock/build/ios/iphonesimulator/Runner.app" -; then
             verdict="stock printed $(grep -c . "$out/plugins-stock.txt") lines"
           else
             verdict="stock FAILED"
@@ -2071,7 +2098,11 @@ jobs:
             if [ ! -f "$RUNNER_TEMP/ipa/$shape.ipa" ]; then
               verdict="$verdict; $shape was not built"
               status=1
-            elif ! launch "$shape" "$(bundle_of "$shape")"; then
+              continue
+            fi
+            launched=0
+            launch "$shape" "$(bundle_of "$shape")" "$out/plugins-stock.txt" || launched=$?
+            if [ "$launched" = 1 ]; then
               verdict="$verdict; $shape FAILED to print every line"
               status=1
             elif diff "$out/plugins-stock.txt" "$out/plugins-$shape.txt" > "$out/plugins-$shape.diff"; then
@@ -2083,6 +2114,8 @@ jobs:
             fi
           done
           [ -f "$out/launched-twice.txt" ] && verdict="$verdict; launched a second time: $(tr '\n' ' ' < "$out/launched-twice.txt")"
+          from_store=$(stored '^(stock|app|app_signed|app_static)$')
+          [ -n "$from_store" ] && verdict="$verdict; lines from the log store: $from_store"
           if [ "$status" = 0 ]; then stage "D ok $verdict"; else stage "D FAILED $verdict"; fi
           exit "$status"
 
@@ -2122,7 +2155,7 @@ jobs:
               keep_ipa bazel-bin/app_signed.ipa "round-$label"
               app=$(bundle_of "round-$label")
               built=$(sha "$app/$FRAMEWORK_BIN")
-              if launch "bazel-$label" "$app" > "$out/launch-bazel-$label.out" 2>&1; then
+              if launch "bazel-$label" "$app" - > "$out/launch-bazel-$label.out" 2>&1; then
                 printed=$(line_of "bazel-$label" "$key")
               fi
               installed=$(cat "$out/installed-bazel-$label.sha" 2> /dev/null || echo -)
@@ -2156,10 +2189,11 @@ jobs:
           round touch-only SwiftCompile || true
           git checkout -- "$PLUGIN_SRC"
           bad=$(grep '^bazel-' "$out/verdicts.txt" | grep -v '^bazel-touch-only ' | grep -c -v ' ok ' || true)
+          from_store=$(stored '^bazel-')
           if [ "$bad" = 0 ]; then
-            stage "F1 ok Bazel edit rounds: $(grep -c -E '^bazel-(swift|objc)-[0-9] ok ' "$out/verdicts.txt") of 6 rounds built, launched and printed their new line; repositories fetched after an edit: $(grep -E '^bazel-(swift|objc)-' "$out/verdicts.txt" | grep -c -v 'fetched=\[\]' || true) rounds"
+            stage "F1 ok Bazel edit rounds: $(grep -c -E '^bazel-(swift|objc)-[0-9] ok ' "$out/verdicts.txt") of 6 rounds built, launched and printed their new line; repositories fetched after an edit: $(grep -E '^bazel-(swift|objc)-' "$out/verdicts.txt" | grep -c -v 'fetched=\[\]' || true) rounds${from_store:+; lines from the log store: $from_store}"
           else
-            stage "F1 FAILED Bazel edit rounds: $bad rounds failed, were VOID, had a stale digest or printed another line"
+            stage "F1 FAILED Bazel edit rounds: $bad rounds failed, were VOID, had a stale digest or printed another line${from_store:+; lines from the log store: $from_store}"
             exit 1
           fi
 
@@ -2188,7 +2222,7 @@ jobs:
             if [ "$result" = ok ] && [ -n "$key" ]; then
               app=build/ios/iphonesimulator/Runner.app
               built=$(sha "$app/$FRAMEWORK_BIN")
-              if launch "stock-$label" "$app" > "$out/launch-stock-$label.out" 2>&1; then
+              if launch "stock-$label" "$app" - > "$out/launch-stock-$label.out" 2>&1; then
                 printed=$(line_of "stock-$label" "$key")
               fi
               installed=$(cat "$out/installed-stock-$label.sha" 2> /dev/null || echo -)
@@ -2213,10 +2247,11 @@ jobs:
             round "objc-$n" path_greeter.objc "rdf-path path_greeter.objc OK objc says round $n" || true
           done
           bad=$(grep '^stock-' "$out/verdicts.txt" | grep -c -v ' ok ' || true)
+          from_store=$(stored '^stock-')
           if [ "$bad" = 0 ]; then
-            stage "F2 ok stock edit rounds: $(grep -c -E '^stock-(swift|objc)-[0-9] ok ' "$out/verdicts.txt") of 6 rounds built, launched and printed their new line"
+            stage "F2 ok stock edit rounds: $(grep -c -E '^stock-(swift|objc)-[0-9] ok ' "$out/verdicts.txt") of 6 rounds built, launched and printed their new line${from_store:+; lines from the log store: $from_store}"
           else
-            stage "F2 FAILED stock edit rounds: $bad rounds failed, had a stale digest or printed another line"
+            stage "F2 FAILED stock edit rounds: $bad rounds failed, had a stale digest or printed another line${from_store:+; lines from the log store: $from_store}"
             exit 1
           fi
 
