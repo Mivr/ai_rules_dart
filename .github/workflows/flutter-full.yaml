@@ -889,15 +889,23 @@ jobs:
             exit 1
           fi
           tail -2 "$out/simulator-boot.log"
-          # launch <name> <.app directory>: the plugin lines the app prints, in plugins-<name>.txt.
-          # On iOS Dart's `print` goes to the system log and not to the app's stdout, so the lines
-          # are read where the Flutter tool reads them, from `log stream`; the console keeps what
-          # the process itself writes (a crash, dyld).
+          # launch <name> <.app directory> <reference>: the plugin lines the app prints, in
+          # plugins-<name>.txt. On iOS Dart's `print` goes to the system log and not to the app's
+          # stdout, so the lines are read where the Flutter tool reads them, from `log stream`; the
+          # console keeps what the process itself writes (a crash, dyld). The stream can attach late
+          # and miss the first lines, so the log store is read too, from this launch's start, for
+          # this app's process: when the end is missing, when the lines are not <reference> (the
+          # stock app's), and always when <reference> is `-` (stock itself, the reference). The
+          # store's lines replace the stream's only when they end with 'rdf-pods done' and hold
+          # every line the stream had. Exits 1 without 'rdf-pods done', 2 when the lines are still
+          # not <reference>.
           launch() (
             set +e
-            name=$1 app=$2
-            console="$out/launch-$name.log" stream="$out/launch-$name.oslog.txt"
+            name=$1 app=$2 reference=$3
+            console="$out/launch-$name.log" stream="$out/launch-$name.oslog.txt" store="$out/launch-$name.logshow.txt"
+            plugins="$out/plugins-$name.txt"
             predicate="processImagePath CONTAINS \"/$(basename "$app")/\""
+            lines() { cat "$@" | LC_ALL=C tr -d '\r' | LC_ALL=C grep -a -o 'rdf-pods .*' | awk '!seen[$0]++'; }
             if [ ! -d "$app" ]; then
               echo "$name: no app at $app"
               exit 1
@@ -905,6 +913,7 @@ jobs:
             xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1
             xcrun simctl uninstall "$udid" "$BUNDLE_ID" > /dev/null 2>&1
             touch "$RUNNER_TEMP/launch-$name.start"
+            started=$(date '+%Y-%m-%d %H:%M:%S%z')
             if ! xcrun simctl install "$udid" "$app" > "$console" 2>&1; then
               echo "$name: simctl install failed"
               cat "$console"
@@ -931,39 +940,54 @@ jobs:
             kill "$stream_pid" "$console_pid" 2> /dev/null
             sleep 1
             kill -9 "$stream_pid" "$console_pid" 2> /dev/null
-            # The log store has the same lines, should the stream have missed the end; reading it
-            # takes about a minute, so only then.
-            : > "$out/launch-$name.logshow.txt"
-            if ! grep -a -q 'rdf-pods done' "$console" "$stream"; then
-              xcrun simctl spawn "$udid" log show --last 6m --style compact --predicate "$predicate" > "$out/launch-$name.logshow.txt" 2>&1
+            lines "$console" "$stream" > "$plugins"
+            : > "$store"
+            # Reading the store takes about a minute, so only when the stream's lines are in doubt.
+            if [ "$reference" = - ] || ! grep -q '^rdf-pods done' "$plugins" || ! cmp -s "$reference" "$plugins"; then
+              xcrun simctl spawn "$udid" log show --start "$started" --style compact --predicate "$predicate" > "$store" 2>&1
+              lines "$store" > "$plugins.store"
+              if grep -q '^rdf-pods done' "$plugins.store" && ! grep -F -x -v -f "$plugins.store" "$plugins" | grep -q .; then
+                if ! cmp -s "$plugins.store" "$plugins"; then
+                  echo "$name: the stream missed lines the log store has"
+                  echo "$name" >> "$RUNNER_TEMP/launch-store.list"
+                fi
+                mv "$plugins.store" "$plugins"
+              else
+                lines "$console" "$stream" "$store" > "$plugins"
+                rm -f "$plugins.store"
+              fi
             fi
-            cat "$console" "$stream" "$out/launch-$name.logshow.txt" | LC_ALL=C tr -d '\r' | LC_ALL=C grep -a -o 'rdf-pods .*' | awk '!seen[$0]++' > "$out/plugins-$name.txt"
-            echo "== $name: $(grep -c . "$out/plugins-$name.txt") plugin lines"
-            cat "$out/plugins-$name.txt"
+            echo "== $name: $(grep -c . "$plugins") plugin lines"
+            cat "$plugins"
             # A crash leaves a report on the host a few seconds later.
             sleep 5
             find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$RUNNER_TEMP/launch-$name.start" 2> /dev/null | head -3 | while read -r report; do
               echo "$name: crash report $report"
               head -c 30000 "$report" > "$out/crash-$name-$(basename "$report").txt"
             done
-            if ! grep -q '^rdf-pods done' "$out/plugins-$name.txt"; then
+            if ! grep -q '^rdf-pods done' "$plugins"; then
               echo "$name: no 'rdf-pods done'. The end of its console:"
               tail -15 "$console" | cut -c1-400
               exit 1
             fi
+            if [ "$reference" != - ] && ! cmp -s "$reference" "$plugins"; then
+              exit 2
+            fi
           )
           status=0
           verdict=""
-          # launch_again <name> <.app directory>: a launch that did not print every line is tried once
-          # more, and the stage line says which app needed it.
+          # launch_again <name> <.app directory> <reference>: a launch that did not print every line,
+          # or printed lines that are not stock's even in the log store, is tried once more, and the
+          # stage line says which app needed it. Returns the second launch's exit status.
           launch_again() {
             launch "$@" && return 0
-            echo "$1: the launch did not print every line; trying it once more"
+            echo "$1: the launch did not print every line, or not stock's; trying it once more"
             retried="$retried $1"
             launch "$@"
           }
           retried=""
-          if launch_again stock "$RUNNER_TEMP/stock/build/ios/iphonesimulator/Runner.app"; then
+          : > "$RUNNER_TEMP/launch-store.list"
+          if launch_again stock "$RUNNER_TEMP/stock/build/ios/iphonesimulator/Runner.app" -; then
             verdict="stock printed $(grep -c . "$out/plugins-stock.txt") lines"
           else
             verdict="stock FAILED"
@@ -973,7 +997,9 @@ jobs:
             if [ -f "$RUNNER_TEMP/ipa/$shape.ipa" ]; then
               rm -rf "${RUNNER_TEMP:?}/$shape" && unzip -q "$RUNNER_TEMP/ipa/$shape.ipa" -d "$RUNNER_TEMP/$shape"
               bundle=$(find "$RUNNER_TEMP/$shape/Payload" -maxdepth 1 -name '*.app' | head -1)
-              if ! launch_again "$shape" "$bundle"; then
+              launched=0
+              launch_again "$shape" "$bundle" "$out/plugins-stock.txt" || launched=$?
+              if [ "$launched" = 1 ]; then
                 verdict="$verdict; $shape FAILED to print every line"
                 status=1
               elif diff "$out/plugins-stock.txt" "$out/plugins-$shape.txt" > "$out/plugins-$shape.diff"; then
@@ -990,6 +1016,7 @@ jobs:
           done
           xcrun simctl shutdown "$udid" || true
           if [ -n "$retried" ]; then verdict="$verdict; launched a second time:$retried"; fi
+          if [ -s "$RUNNER_TEMP/launch-store.list" ]; then verdict="$verdict; lines from the log store:$(tr '\n' ' ' < "$RUNNER_TEMP/launch-store.list" | sed 's/^/ /; s/ $//')"; fi
           if [ "$status" = 0 ]; then stage "D ok $verdict"; else stage "D FAILED $verdict"; fi
           exit "$status"
 
