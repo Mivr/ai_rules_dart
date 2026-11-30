@@ -272,9 +272,11 @@ jobs:
           # (a macOS side without `swift_package_resolved`, a podspec with resources), and the
           # README's own-registrant example. The step below names the spec's commands a Mac runs, on
           # both lines: the widget tests pass, the refusals fire as a Mac reaches them, and the apps
-          # build for the simulator. The analyses with a declared Xcode run on Linux (flutter-ci.yaml's
-          # e2e-linux-small). The generic step skips this workspace: `//app:engine` is an iOS-only
-          # target that `//...` on a macOS host cannot build.
+          # build for the simulator; on the default line also a wildcard build of the workspace. The
+          # analyses with a declared Xcode run on Linux (flutter-ci.yaml's e2e-linux-small). The
+          # generic step skips this workspace: the step below runs its tests, the wildcard build and
+          # the simulator builds by name, and the generic step was red here before the README's
+          # libraries became `manual` and has not been shown since.
           - workspace: ios_lock_refusals
             scope: all
             shard: none
@@ -446,15 +448,17 @@ jobs:
       - name: Run e2e/drive_ios
         if: matrix.workspace == 'drive_ios'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/drive_ios --bazel=bazel
-      # The ios_lock_refusals spec's Mac commands, on 3.47.7 and 3.50.1: the tests pass, the three
-      # refusals fire where a build on a Mac reaches them (no `--config`, the Mac's own Xcode), and
-      # the apps build for the simulator. The commands with `--config=linux_analysis` or
-      # `--config=mac_host` declare an Xcode a Mac does not have; they run on Linux.
+      # The ios_lock_refusals spec's Mac commands, on 3.47.7 and 3.50.1: the tests pass, a wildcard
+      # build of the workspace succeeds (3.47.7 only), the three refusals fire where a build on a Mac
+      # reaches them (no `--config`, the Mac's own Xcode), and the apps build for the simulator. The
+      # commands with `--config=linux_analysis` or `--config=mac_host` declare an Xcode a Mac does
+      # not have; they run on Linux.
       - name: Run e2e/ios_lock_refusals
         if: matrix.workspace == 'ios_lock_refusals'
         run: >
           bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
           "--command=the tests pass on this host"
+          "--command=a wildcard build of the workspace with the README example succeeds on this host"
           "--command=on a Mac, a macOS build of firebase_core is refused where it reaches the plugin's macOS side"
           "--command=on a Mac, an iOS app with firebase_core is refused where it reaches the plugin's iOS side"
           "--command=on a Mac, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side"

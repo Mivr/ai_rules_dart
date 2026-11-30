@@ -2,8 +2,8 @@ schema: mivr-e2e-spec/1
 # A leg names its commands (`--command=...`). Linux runs the analyses "with a macOS execution
 # platform", the refusals after them, the tests and the wildcard build: `--config=linux_analysis` and
 # `--config=mac_host` declare an Xcode for a host that has none, so those commands do not run on a Mac,
-# whose installed Xcodes do not include it. A Mac runs the tests, the refusals "on a Mac" (the same
-# builds with no `--config`) and the builds "for the simulator". The commands from "Flutter 3.50.1" on
+# whose installed Xcodes do not include it. A Mac runs the tests, the wildcard build, the refusals "on a
+# Mac" (the same builds with no `--config`) and the builds "for the simulator". The commands from "Flutter 3.50.1" on
 # are the same on that line, with the locks `flutter pub get` of 3.50.1 wrote
 # (`<package>/line_3_50/pubspec.lock`); the first of them, which both hosts run, switches the line.
 commands:
