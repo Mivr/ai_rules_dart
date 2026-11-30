@@ -314,9 +314,20 @@ jobs:
           module-root: rules_flutter
           repository-cache: ${{ runner.environment == 'self-hosted' && 'false' || env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
           cache-save: ${{ matrix['cache-save'] && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref_type != 'tag' && !inputs.uncached && runner.environment != 'self-hosted' }}
+      # On a drive other than the startup disk, macOS writes a file safely
+      # through `.TemporaryItems` at the root of that drive, which the darwin
+      # sandbox does not allow, and Apple's tools that write so fail there
+      # (appintentsmetadataprocessor: "Exception during writing compiled data").
       - name: Use the self-hosted runner's own repository cache
         if: runner.environment == 'self-hosted'
-        run: echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+        run: |
+          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+          volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
+          case "$volume" in
+            / | /System/Volumes/Data) ;;
+            *) echo "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
+          esac
+          cat ~/.bazelrc
       # Workspaces with shard `none` have no push-CI macOS content and rebuild
       # from the repository cache; the rest restore their push shard's key.
       - name: Restore disk cache
