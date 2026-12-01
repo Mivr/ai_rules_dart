@@ -3,7 +3,8 @@
 //
 //   ApkCheck --apk app.apk [--split name=split.apk ...] [--class Lpkg/Name; ...] [--no-class ...]
 //            [--entry path ...] [--no-entry glob ...] [--split-class name=Lpkg/Name; ...]
-//            [--version-name 1.0.0] [--aapt2 path]
+//            [--version-name 1.0.0] [--version-code 4] [--badging "application-label:'Name'" ...]
+//            [--aapt2 path]
 package rules_flutter.android.testing;
 
 import java.io.ByteArrayOutputStream;
@@ -144,14 +145,16 @@ public final class ApkCheck {
         check(apk.dataOffsets.get(n) % 4 == 0, n + " is stored and not aligned to 4 bytes");
       }
     }
-    if (opt.containsKey("--version-name")) {
+    if (opt.containsKey("--version-name") || opt.containsKey("--version-code") || opt.containsKey("--badging")) {
       Process p = new ProcessBuilder(opt.get("--aapt2").get(0), "dump", "badging", apk.path).redirectErrorStream(true).start();
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       p.getInputStream().transferTo(out);
       p.waitFor();
       String badging = out.toString(StandardCharsets.UTF_8);
-      for (String v : opt.get("--version-name")) check(badging.contains("versionName='" + v + "'"), apk.path + " does not have versionName " + v + ": " + badging.lines().findFirst().orElse(""));
+      for (String v : opt.getOrDefault("--version-name", List.of())) check(badging.contains("versionName='" + v + "'"), apk.path + " does not have versionName " + v + ": " + badging.lines().findFirst().orElse(""));
       for (String v : opt.getOrDefault("--version-code", List.of())) check(badging.contains("versionCode='" + v + "'"), apk.path + " does not have versionCode " + v);
+      // A line of the badging, as aapt2 prints it (`application-label:'Name'`), checks what the merged manifest says.
+      for (String line : opt.getOrDefault("--badging", List.of())) check(badging.lines().anyMatch(line::equals), apk.path + " has no badging line " + line + ":\n" + badging);
     }
 
     // The splits: together the same app; each project's code in its own split.

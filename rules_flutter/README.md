@@ -1088,7 +1088,9 @@ in. A build takes `android.jar` and the NDK's `llvm-strip` from the Android SDK 
 | `//:app_release_sign`, `_bundle_sign` | `bazel run` targets that sign a release whose signing configuration is not the debug one, outside the build. |
 
 `flutter_android_app` takes `application`, `variant` (a variant of the Gradle project: `debug`,
-`profile`, `release`, `devRelease`, ...), `abis`, `split_per_abi`, `native_built_elsewhere` and `aars`.
+`profile`, `release`, `devRelease`, ...), `abis`, `split_per_abi`, `native_built_elsewhere`, `aars`
+and `manifest_values` (manifest placeholders set in Bazel, over the pin's, for values that must not be
+pinned).
 The application id, manifests, resources, SDK levels, signing configuration, flavors and plugins are
 the Gradle project's. `flutter_android_apk_test` and `flutter_android_bundle_test` (same `defs.bzl`)
 check what was built. Release signing, what differs from the stock outputs, what is not built and

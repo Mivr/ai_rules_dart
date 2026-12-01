@@ -901,6 +901,7 @@ def android_model_app(
         split_per_abi = False,
         native_built_elsewhere = [],
         aars = [],
+        manifest_values = {},
         visibility = None):
     """The Android app of a pinned Gradle model, one variant of it.
 
@@ -934,6 +935,10 @@ def android_model_app(
         `flutter_android_aar` in a native host app (add-to-app). Each gives its manifest to the merge,
         its classes to the dex and its native libraries and assets to the APK. Maven AARs are not
         named here: they are in the pin.
+      manifest_values: manifest placeholders (`${name}` in a manifest) set in Bazel, for values that
+        must not be pinned: a secret, or one that changes from build to build. Each is merged over the
+        variant's `manifestPlaceholders` of the pin, and Bazel's value wins; the same values go to
+        every APK and the bundle of `name`. It may be a `select()`.
       visibility: visibility of `name`, `name_apk` and the per-ABI APKs.
 
     Returns:
@@ -1111,6 +1116,7 @@ def android_model_app(
             ] + aar_manifests,
             properties = properties,
             placeholders = v["manifest_placeholders"],
+            placeholder_overrides = manifest_values,
             namespace = v["namespace"],
             # The features AGP's ProcessApplicationManifest passes for an application.
             merger_features = ["REMOVE_TOOLS_DECLARATIONS"] + (["DEBUGGABLE"] if debuggable else []),

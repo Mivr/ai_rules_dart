@@ -4,7 +4,7 @@ load("@rules_java//java:defs.bzl", "java_test")
 
 def _quoted(value):
     """One argument of the test, as `args` wants it: `$` and the shell's characters kept."""
-    return "'%s'" % value.replace("$", "$$")
+    return "'%s'" % value.replace("$", "$$").replace("'", "'\\''")
 
 def android_apk_test(
         name,
@@ -20,6 +20,7 @@ def android_apk_test(
         split_entries = {},
         version_name = None,
         version_code = None,
+        badging = [],
         signed = True,
         **kwargs):
     """Builds `app`'s APKs and checks them.
@@ -42,6 +43,8 @@ def android_apk_test(
       split_entries: split name to an entry that must be in that split and in no other.
       version_name: the versionName of the manifest.
       version_code: the versionCode of the manifest.
+      badging: lines that `aapt2 dump badging` must print for the APK, whole, for example
+        `application-label:'My App'`: what the merged manifest says.
       signed: False for a release whose signing configuration is not the debug one: the build must
         leave it unsigned.
       **kwargs: common test attributes.
@@ -69,6 +72,8 @@ def android_apk_test(
         args += ["--version-name", version_name]
     if version_code != None:
         args += ["--version-code", str(version_code)]
+    for line in badging:
+        args += ["--badging", _quoted(line)]
     if not signed:
         args += ["--signed", "false"]
     java_test(
