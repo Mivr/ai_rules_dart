@@ -17,13 +17,13 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@rules_dart//dart:providers.bzl", "DartInfo")
 load("@rules_dart//dart:utils.bzl", "DartDefinesInfo", "MODULAR_KERNEL_ATTRS", "MODULAR_KERNEL_TOOLCHAINS", "dart_link_hook_actions", "link_hook_runner_attr")
-load("//flutter:providers.bzl", "FlutterApplicationInfo", "FlutterInfo")
+load("//flutter:providers.bzl", "FlutterApplicationInfo")
 load("//flutter/private:code_assets.bzl", "FLUTTER_CODE_ASSETS_ATTRS", "flutter_code_assets")
 load("//flutter/private:common.bzl", "COPY_TO_DIRECTORY_TOOLCHAINS", "FLUTTER_APPLICATION_ATTRS", "FLUTTER_DEPS_DOC", "PLATFORM_CONSTRAINT_ATTRS", "check_hook_errors", "collect_native_libs", "declare_flutter_assets_dir", "detect_target_platform", "flutter_build_mode", "flutter_compile_kernel", "make_kernel_inputs", "make_kernel_target", "resolve_flutter_sdk_info")
 load("//flutter/private:flutter_aot_compile.bzl", "flutter_aot_elf_action", "flutter_aot_gen_snapshot_flags", "flutter_aot_macho_action", "is_android_arm", "macho_snapshot_options")
 load("//flutter/private:flutter_bundle.bzl", "BUNDLE_ATTRS", "flutter_bundle", "implements_android", "lock_android_plugins")
 load("//flutter/private:flutter_defines_files.bzl", "DART_DEFINES_DOC", "app_defines_transition", "effective_flavor")
-load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps")
+load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps", "flutter_info_forward_aspect", "flutter_infos_of")
 load("//flutter/private:flutter_kernel_module.bzl", "flutter_app_kernel_module_aspect")
 load("//flutter/private:layering_check.bzl", "LAYERING_CHECK_ASPECT", "LAYERING_CHECK_ATTRS", "layering_check_for", "layering_toolchains")
 
@@ -165,11 +165,7 @@ def _compile_application_aot(ctx, flutter_sdk_info, is_debug, is_ios, is_macos, 
 def _collect_application_native_libs(ctx):
     """Collects native shared libraries from native_deps + transitive plugin deps."""
     native_libs = collect_native_libs(ctx.attr.native_deps)
-    transitive_native_depsets = [
-        dep[FlutterInfo].transitive_native_libs
-        for dep in ctx.attr.deps
-        if FlutterInfo in dep
-    ]
+    transitive_native_depsets = [info.transitive_native_libs for info in flutter_infos_of(ctx.attr.deps)]
     if transitive_native_depsets:
         # lint-allow: depset-flatten terminal: the application bundles its closure's native libraries, once
         native_libs.extend(depset(transitive = transitive_native_depsets).to_list())
@@ -469,7 +465,7 @@ flutter_application = rule(
             "deps": attr.label_list(
                 doc = FLUTTER_DEPS_DOC,
                 providers = [DartInfo],
-                aspects = [flutter_app_kernel_module_aspect, LAYERING_CHECK_ASPECT],
+                aspects = [flutter_app_kernel_module_aspect, LAYERING_CHECK_ASPECT, flutter_info_forward_aspect],
                 cfg = app_defines_transition,
             ),
             # Configured like `deps`, so the app and its modules read one defines file.

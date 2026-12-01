@@ -6,8 +6,11 @@ Construction goes through here so no caller decides how a field merges: a rule
 that does not contribute on a channel must still forward its dependencies'
 values, and writing `depset()` instead silently drops them.
 
-Reading does not go through here: `FlutterInfo` stays public and is indexed
-directly by every consumer.
+Reading a dependency goes through here too, by `flutter_info_of()`: a plain
+`dart_library` carries no `FlutterInfo`, so what the plugins below it put there
+reaches its dependents on `flutter_info_forward_aspect`'s provider instead, and
+every attribute a rule reads `FlutterInfo` from carries that aspect. A target
+that provides `FlutterInfo` is read for it directly.
 
 This mirrors `dart_info()` in rules_dart, deliberately — the two providers
 travel together and a reader who has understood one should recognise the other.
@@ -22,6 +25,53 @@ load("@rules_dart//dart:utils.bzl", "owned_package_records")
 load("//flutter:providers.bzl", "FlutterInfo")
 
 visibility(["//flutter/..."])
+
+_ForwardedFlutterInfo = provider(
+    doc = """What the dependencies of a target without `FlutterInfo` put there.
+
+Private, and a separate provider rather than a `FlutterInfo` the aspect hands a
+plain `dart_library`, so it never clashes with one the target provides itself
+and nothing outside these rules mistakes the target for a Flutter one.""",
+    fields = {
+        "info": "`FlutterInfo`: the dependencies' channels merged, with no plugin of its own and none near.",
+    },
+)
+
+def flutter_info_of(dep):
+    """The `FlutterInfo` a dependency carries, its own or forwarded through it.
+
+    A target that provides `FlutterInfo` is read for it. A target that does not,
+    such as a plain `dart_library` over a plugin, is read for what
+    `flutter_info_forward_aspect` forwarded through it, which the attribute
+    `dep` came from must carry.
+
+    Args:
+      dep: A dependency target.
+
+    Returns:
+      A `FlutterInfo`, or None when nothing below `dep` contributes one.
+    """
+    if FlutterInfo in dep:
+        return dep[FlutterInfo]
+    if _ForwardedFlutterInfo in dep:
+        return dep[_ForwardedFlutterInfo].info
+    return None
+
+def flutter_infos_of(deps):
+    """The `FlutterInfo` of each dependency that carries one (`flutter_info_of`).
+
+    Args:
+      deps: Dependency targets.
+
+    Returns:
+      The list of `FlutterInfo`s, in the order of `deps`.
+    """
+    infos = []
+    for dep in deps:
+        info = flutter_info_of(dep)
+        if info != None:
+            infos.append(info)
+    return infos
 
 def _merge_depsets(dep_infos, direct, field):
     """Merges one plain depset channel: this target's files over its dependencies'."""
@@ -279,8 +329,13 @@ def collect_flutter_plugin_deps(deps):
     of what a plugin dependency contributes. Both are terminal: the plugin
     depset is expanded here, once.
 
+    A plugin reached through a dependency without `FlutterInfo` (a plain
+    `dart_library`) is collected from what `flutter_info_forward_aspect`
+    forwarded through it, and is never direct: the dependency declares no
+    plugin, so nothing it forwards is a plugin the application names.
+
     Args:
-        deps: Targets that may provide `FlutterInfo`.
+        deps: Targets that may carry `FlutterInfo` (`flutter_info_of`).
 
     Returns:
         A struct with `all_plugins` (one plugin struct per name, in the
@@ -288,7 +343,8 @@ def collect_flutter_plugin_deps(deps):
         dependencies'), and one depset per plugin library kind, plus
         `apple_privacy_manifests`.
     """
-    infos = [(dep, dep[FlutterInfo]) for dep in deps if FlutterInfo in dep]
+    infos = [(dep, flutter_info_of(dep)) for dep in deps]
+    infos = [(dep, info) for dep, info in infos if info != None]
     direct = {}
     for dep, info in infos:
         for name in _direct_names(dep, info):
@@ -325,13 +381,15 @@ def flutter_info(
     constructor is an error, and a hand-built struct missing a field fails when
     its field is read here.
 
-    A `deps` entry with no `FlutterInfo` is skipped rather than an error: a
-    Flutter target's `deps` legally holds plain `dart_library` targets, and
-    every caller would otherwise re-derive that check.
+    A `deps` entry with no `FlutterInfo` of its own is read for what
+    `flutter_info_forward_aspect` forwarded through it (`flutter_info_of`),
+    and skipped when nothing was: a Flutter target's `deps` legally holds
+    plain `dart_library` targets, and the plugins below one still reach the
+    application. Such an entry declares no plugin, so it makes none near.
 
     Args:
       deps: Targets whose `FlutterInfo` contributions are merged in. Entries
-        without one are ignored.
+        that carry none are ignored.
       plugins: Plugin metadata structs this target declares. Deduplicated by
         name against the dependencies' plugins, this target's first.
       asset_channels: A `flutter_asset_channels()` struct with this target's
@@ -351,13 +409,17 @@ def flutter_info(
         plugin_libraries = flutter_plugin_libraries()
     if native_channels == None:
         native_channels = flutter_native_channels()
-    dep_infos = [dep[FlutterInfo] for dep in deps if FlutterInfo in dep]
+    dep_infos = flutter_infos_of(deps)
 
     near = {}
     for info in dep_infos:
         for name in info.own_plugins:
             near[name] = True
 
+    return _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, native_channels, near.keys())
+
+def _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, native_channels, near_plugins):
+    """The `FlutterInfo` of `flutter_info()`, over dependency infos already read."""
     assets = _merge_asset_channels(dep_infos, asset_channels)
     libraries = _merge_plugin_libraries(dep_infos, plugin_libraries)
     native = _merge_native_channels(dep_infos, native_channels)
@@ -371,7 +433,7 @@ def flutter_info(
             transitive = [info.plugins for info in dep_infos],
         ),
         own_plugins = tuple([p.name for p in plugins]),
-        near_plugins = tuple(near.keys()),
+        near_plugins = tuple(near_plugins),
         transitive_native_libs = native.transitive_native_libs,
         native_lib_sources = native.native_lib_sources,
         binding_contracts = native.binding_contracts,
@@ -381,6 +443,72 @@ def flutter_info(
         apple_privacy_manifests = assets.apple_privacy_manifests,
         data_assets = native.data_assets,
     )
+
+# Every channel of `FlutterInfo` but `own_plugins` and `near_plugins`, which
+# name plugins rather than carry them.
+_CHANNELS = (
+    "plugins",
+    "transitive_native_libs",
+    "native_lib_sources",
+    "binding_contracts",
+    "apple_plugin_libraries",
+    "linux_plugin_libraries",
+    "windows_plugin_libraries",
+    "apple_privacy_manifests",
+    "data_assets",
+)
+
+def _carries_anything(info):
+    """Whether any channel of `info` holds something. A depset's truth is constant-time."""
+    for field in _CHANNELS:
+        if getattr(info, field):
+            return True
+    return False
+
+def _flutter_info_forward_aspect_impl(target, ctx):
+    # A target with `FlutterInfo` of its own merged its dependencies already,
+    # through `flutter_info()`, whose rule carries this aspect on its `deps`.
+    if FlutterInfo in target:
+        return []
+    deps = getattr(ctx.rule.attr, "deps", None)
+    if type(deps) != "list":
+        return []
+    infos = [info for info in flutter_infos_of(deps) if _carries_anything(info)]
+
+    # Most of a Dart graph reaches no plugin: it forwards nothing, and costs
+    # no provider.
+    if not infos:
+        return []
+
+    # A chain of plain libraries over one contributor hands its info on as it
+    # is, when it names no plugin of its own or near one, as a forwarded one
+    # never does.
+    if len(infos) == 1 and not infos[0].own_plugins and not infos[0].near_plugins:
+        return [_ForwardedFlutterInfo(info = infos[0])]
+
+    # The target declares no plugin, so none of its dependencies' plugins is
+    # near it: a plugin reached through it is never one an application names.
+    return [_ForwardedFlutterInfo(info = _build_flutter_info(
+        infos,
+        plugins = [],
+        asset_channels = flutter_asset_channels(),
+        plugin_libraries = flutter_plugin_libraries(),
+        native_channels = flutter_native_channels(),
+        near_plugins = (),
+    ))]
+
+flutter_info_forward_aspect = aspect(
+    implementation = _flutter_info_forward_aspect_impl,
+    attr_aspects = ["deps"],
+    doc = """Forwards `FlutterInfo` through a dependency that does not provide it.
+
+A plain `dart_library` carries no `FlutterInfo`, and a pub package with no
+plugin block, assets, fonts or shaders is one; a plugin below it would
+otherwise reach no application. On such a target this returns its `deps`'
+`FlutterInfo` merged, on a private provider that `flutter_info_of()` reads.
+Every rule attribute read for `FlutterInfo` carries it: `flutter_info()`'s
+callers', the applications' and the integration tests'.""",
+)
 
 # The attribute `flutter_library` and `flutter_plugin` share for a package's
 # link hook, which `flutter_application` runs for the assets it lists in

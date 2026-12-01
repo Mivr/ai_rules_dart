@@ -3,6 +3,7 @@
 load("@rules_dart//dart:defs.bzl", "dart_analysis_config", "dart_analysis_options", "dart_test")
 load("@rules_flutter//flutter:defs.bzl", "flutter_application")
 load("@rules_flutter//flutter:linux.bzl", "flutter_linux_registrant_gen")
+load(":plugin_set.bzl", "plugin_set")
 
 exports_files(["pubspec.lock"])
 
@@ -17,7 +18,8 @@ dart_analysis_config(
 )
 
 # Application 1: deps fed_sp and fed_wrapper.
-# Endorsed default fed_sp_linux wins over transitive alternative fed_alt_linux.
+# Endorsed default fed_sp_linux wins over transitive alternative fed_alt_linux,
+# which the application still reaches, through the plain Dart package fed_wrapper.
 flutter_application(
     name = "app_sp_wrapper",
     package_name = "federated_plugins",
@@ -34,6 +36,11 @@ flutter_application(
 
 flutter_linux_registrant_gen(
     name = "app_sp_wrapper_registrant",
+    application = ":app_sp_wrapper",
+)
+
+plugin_set(
+    name = "app_sp_wrapper_plugins",
     application = ":app_sp_wrapper",
 )
 
@@ -79,15 +86,39 @@ flutter_linux_registrant_gen(
     application = ":app_sp_alt_linux",
 )
 
-# Reads the three generated registrant files and verifies each registers
-# exactly the required federated implementation.
+# Application 4: deps fed_wrapper only.
+# fed_alt_linux, reached only through the plain Dart package fed_wrapper, is the
+# one implementation, and is registered.
+flutter_application(
+    name = "app_wrapper_only",
+    package_name = "federated_plugins",
+    srcs = ["lib/main.dart"],
+    main = "lib/main.dart",
+    # An application names only its own plugins in its pubspec.
+    pubspec = "apps/wrapper_only/pubspec.yaml",
+    deps = [
+        "@deps//:fed_wrapper",
+        "@deps//:flutter",
+    ],
+)
+
+flutter_linux_registrant_gen(
+    name = "app_wrapper_only_registrant",
+    application = ":app_wrapper_only",
+)
+
+# Reads the generated registrant files and verifies each registers
+# exactly the required federated implementation, and reads the plugins
+# app_sp_wrapper registers from.
 dart_test(
     name = "registrants_test",
     size = "small",
     data = [
         ":app_sp_alt_linux_registrant",
         ":app_sp_chain_registrant",
+        ":app_sp_wrapper_plugins",
         ":app_sp_wrapper_registrant",
+        ":app_wrapper_only_registrant",
     ],
     main = "test/registrants_test.dart",
 )

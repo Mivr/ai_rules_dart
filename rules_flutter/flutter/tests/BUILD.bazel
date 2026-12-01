@@ -67,6 +67,7 @@ load(":path_package_test.bzl", "path_package_test_suite")
 load(":platform_bundle_test.bzl", "platform_bundle_test_suite")
 load(":plist_merge_test.bzl", "plist_merge_test_suite")
 load(":plugin_federation_test.bzl", "plugin_federation_test_suite")
+load(":plugin_hop_test.bzl", "plugin_hop_test_suite")
 load(":plugin_registrant_test.bzl", "plugin_registrant_test_suite")
 load(":podfile_lock_test.bzl", "podfile_lock_test_suite")
 load(":podspec_read_test.bzl", "podspec_read_test_suite")
@@ -208,6 +209,8 @@ plist_merge_test_suite(name = "plist_merge_test")
 web_test_suite(name = "web_test")
 
 flutter_info_test_suite(name = "flutter_info_test")
+
+plugin_hop_test_suite(name = "plugin_hop_test")
 
 flutter_integration_test_test_suite(name = "flutter_integration_test_test")
 
