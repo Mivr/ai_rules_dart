@@ -651,6 +651,59 @@ Each setting, and what it saves:
 
 None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 
+### Diagnosing slow incremental builds
+
+An executable's debug kernel is compiled one library at a time (`DartKernel`
+actions, the module compiler) and then linked (`DartKernelLink`, `kernel_link`).
+Both run as persistent workers that keep state between requests: the module
+compiler keeps the front end's state for the last two targets and environments
+(target platform, widget-creation tracking, experiments, defines) with the
+outlines it loaded, and `kernel_link` keeps the `index.json`, base keys and
+`.dill` files it read, within 128 MB. A build is slow when that state is
+dropped, so the workers can say when and why:
+
+```
+# .bazelrc
+build:worker_timing --worker_extra_flag=DartKernel=--worker-timing
+build:worker_timing --worker_extra_flag=DartKernelLink=--worker-timing
+```
+
+`bazel build --config=worker_timing //app` then writes one line per request to
+each worker's log, `$(bazel info output_base)/bazel-workers/worker-<n>-DartKernel.log`
+(and `-DartKernelLink.log`):
+
+```
+module_compiler: timing //lib:util total=412ms read=1ms init=38ms compile=350ms check=2ms write=21ms state=fresh outlines=12 passes=1 loaded=12 exit=0 rss=610MB reason=evicted: requests for 2 other targets or environments came since (the worker keeps 2)
+kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms index=2ms walk=0ms read=12ms write=17ms kernels=140 hits=279 reads=2 stale=1 evicted=0 uncacheable=0 cache=96MB exit=0 reason=changed: 1 cached inputs had new contents
+```
+
+- The phases (`read`, `init`, `compile`, `check`, `write`; for the link `index`,
+  `walk`, `read`, `write`) are milliseconds, after `total`. `failed` is the time
+  of a compile that threw and was compiled again from a fresh state.
+- `state=kept` means the module compiler reused its state; `state=fresh` comes
+  with a `reason`: `cold-start` (a new worker process), `new` (a target or
+  environment it has no state for), `evicted` (two others came since),
+  `max-rss` (the worker's `--max-rss-mb=N` budget, if you set one with
+  `--worker_extra_flag=DartKernel=--max-rss-mb=N`, dropped it), `retry` (an
+  internal front-end error), or `reset` (the front end started over: the
+  platform or an option changed). `loaded` counts the dependency outlines it
+  read again, of `outlines`.
+- `kernel_link` counts the inputs its caches served (`hits`), the ones it read
+  from disk (`reads`), and of those the ones whose cached copy changed
+  (`stale`); `evicted` entries went to stay within the budget.
+
+The flag is not part of any action key, so turning it on or off rebuilds
+nothing, but Bazel starts new worker processes for new flags: the first request
+of each is a cold start. It reaches only actions that run as workers. The
+kernel actions set their own environment, so `--action_env` does not reach
+them; `RULES_DART_WORKER_TIMING=1` turns the line on for the tools run by hand.
+Add `--worker_verbose` to see when Bazel starts and destroys workers, and why. For
+the build as a whole, `--profile=/tmp/profile.json.gz` writes a trace of every
+action (open it in `chrome://tracing` or ui.perfetto.dev, or summarize it with
+`bazel analyze-profile`), and `--execution_log_json_file=/tmp/exec.json` lists
+each action that ran, with its inputs and whether it ran in a worker, from a
+cache or in a sandbox.
+
 ### Static analysis and formatting
 
 `dart analyze` and the `dart format` check run as an aspect, `dart_analyze`,

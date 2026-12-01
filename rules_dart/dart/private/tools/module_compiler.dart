@@ -50,6 +50,11 @@
 // diagnostic) is compiled once more from a fresh state, so a build never
 // fails on a state the worker kept; a retry that succeeds is reported on
 // stderr, the worker's log, with the requests that state served before.
+//
+// With `--worker-timing` (or `RULES_DART_WORKER_TIMING=1`; see
+// `lib/worker_timing.dart`) each request also writes one line to stderr: the
+// time each phase took, whether the front end's state was kept or started
+// over, and why it started over.
 
 import 'dart:async';
 import 'dart:convert';
@@ -82,6 +87,7 @@ import 'package:yaml/yaml.dart' show loadYaml;
 import 'lib/layering_message.dart';
 import 'lib/worker_protocol.dart';
 import 'lib/worker_serve.dart';
+import 'lib/worker_timing.dart';
 import 'module_outline.dart';
 import 'package_config.dart' show materializePackageConfig;
 
@@ -290,11 +296,20 @@ class _DeclaredFileSystem implements FileSystem {
 typedef _LeftOut = ({String reason, List<Uri> files, List<Uri> sources});
 
 class Compiler {
-  Compiler({this.persistent = false, this.maxRssMb});
+  Compiler({this.persistent = false, this.maxRssMb, this.timing = false});
 
   /// Whether requests come from Bazel with a digest for each input.
   final bool persistent;
   final int? maxRssMb;
+
+  /// Whether each request writes its timing line to stderr.
+  final bool timing;
+
+  /// The timing of the request being compiled, when [timing] is on.
+  WorkerTiming? _timing;
+
+  /// How many requests this compiler has served.
+  int _requests = 0;
 
   /// The front end's state, by target and environment, least recently used
   /// first. The front end starts over when either changes, and a build
@@ -311,10 +326,18 @@ class Compiler {
   /// The keys of the states a test poisoned (`--poison-state-for-test`).
   final Set<String> _poisoned = {};
 
-  void _drop(String key) {
+  /// Why the state of each key was dropped, for the timing line of the next
+  /// request that starts it over.
+  final Map<String, String> _dropped = {};
+  static const _maxDropped = 16;
+
+  void _drop(String key, String reason) {
     _states.remove(key);
     _served.remove(key);
     _poisoned.remove(key);
+    _dropped.remove(key);
+    _dropped[key] = reason;
+    if (_dropped.length > _maxDropped) _dropped.remove(_dropped.keys.first);
   }
 
   /// The file a `package:` URI names under the request's package config. A
@@ -329,7 +352,49 @@ class Compiler {
   /// state it used is dropped and the request is compiled once more from a
   /// fresh state. Only when that throws too does the request fail, with both
   /// traces.
+  ///
+  /// After each request the state is dropped when the process holds more
+  /// than [maxRssMb], and with [timing] the request's timing line goes to
+  /// stderr.
   Future<int> compile(
+    List<String> rawArgs,
+    Map<String, Uint8List> digests,
+    StringBuffer log,
+  ) async {
+    final WorkerTiming? timing = _timing = this.timing
+        ? WorkerTiming(_tool)
+        : null;
+    var code = 1;
+    try {
+      return code = await _compileOnce(rawArgs, digests, log);
+    } finally {
+      _requests++;
+      final int? budget = maxRssMb;
+      final int rss = budget != null || timing != null
+          ? ProcessInfo.currentRss
+          : 0;
+      if (budget != null && rss > budget << 20) {
+        final reason =
+            'max-rss: the worker held ${rss >> 20} MB after a request, over '
+            '--max-rss-mb=$budget';
+        for (final String key in _states.keys.toList()) {
+          _drop(key, reason);
+        }
+        timing?.fact('dropped', 'all');
+      }
+      if (timing != null) {
+        timing
+          ..fact('exit', code)
+          ..fact('rss', '${rss >> 20}MB');
+        stderr.writeln(timing.line());
+        _timing = null;
+      }
+    }
+  }
+
+  /// [compile], less the bookkeeping every request ends with: the memory
+  /// budget and the timing line.
+  Future<int> _compileOnce(
     List<String> rawArgs,
     Map<String, Uint8List> digests,
     StringBuffer log,
@@ -338,6 +403,9 @@ class Compiler {
       final List<String>? args = materializePackageConfig(rawArgs, log);
       if (args == null) return 64;
       final request = Request(args);
+      _timing?.subject = request.label.isNotEmpty
+          ? request.label
+          : '${request.output}';
       final String key = request.stateKey;
       final List<String> served = [...?_served[key]];
       final first = StringBuffer();
@@ -353,7 +421,13 @@ class Compiler {
       } catch (e, s) {
         (error, stack) = (e, s);
       }
-      _drop(key);
+      final String firstLine = '$error'.split('\n').first;
+      _drop(
+        key,
+        'retry: an internal front-end error, compiled again from a fresh '
+        'state ($firstLine)',
+      );
+      _timing?.lap('failed');
       final second = StringBuffer();
       try {
         final watch = Stopwatch()..start();
@@ -384,7 +458,11 @@ class Compiler {
       } on FormatException {
         rethrow;
       } catch (e, s) {
-        _drop(key);
+        _drop(
+          key,
+          'failed: the previous request threw from a fresh state too '
+          '($firstLine)',
+        );
         log.writeln(
           '$_tool: $error\n$stack\n'
           '$_tool: the same request from a fresh state failed too: $e\n$s',
@@ -394,11 +472,6 @@ class Compiler {
     } on FormatException catch (e) {
       log.writeln('$_tool: ${e.message}');
       return 64;
-    } finally {
-      final int? budget = maxRssMb;
-      if (budget != null && ProcessInfo.currentRss > budget << 20) {
-        _states.keys.toList().forEach(_drop);
-      }
     }
   }
 
@@ -480,14 +553,30 @@ class Compiler {
     ], files);
     final flags = TargetFlags(trackCreationLocations: r.trackWidgetCreation);
     final String stateKey = r.stateKey;
+    final WorkerTiming? timing = _timing;
+    timing?.lap('read');
     if (_states.containsKey(stateKey)) {
       if (_poisoned.contains(stateKey)) {
         throw StateError('the front-end state was poisoned by a test');
       }
+      timing?.fact('state', 'kept');
     } else {
       _served.remove(stateKey);
       _poisoned.remove(stateKey);
+      final String? dropped = _dropped.remove(stateKey);
+      if (timing != null) {
+        timing
+          ..fact('state', 'fresh')
+          ..reason(
+            dropped ??
+                (_requests == 0
+                    ? 'cold-start: the first request of this worker'
+                    : 'new: the first request for this target and '
+                          'environment (the worker keeps $_maxStates)'),
+          );
+      }
     }
+    timing?.fact('outlines', outlines.length);
     (_served[stateKey] ??= []).add(r.output!);
     if (_served[stateKey]!.length > _maxServed) _served[stateKey]!.removeAt(0);
     final sourceSet = r.sources.toSet();
@@ -499,8 +588,13 @@ class Compiler {
     while (true) {
       final out = StringBuffer();
       final errors = <fe.CfeDiagnosticMessage>[];
+      final fe.InitializedCompilerState? kept = _states.remove(stateKey);
+      // What the front end had loaded of each input, to count what it loads.
+      final List<Object?>? before = timing == null
+          ? null
+          : [for (final Uri dill in outlines) kept?.workerInputCache?[dill]];
       final state = await fe.initializeIncrementalCompiler(
-        _states.remove(stateKey),
+        kept,
         {'target=${r.target}', 'track=${r.trackWidgetCreation}'},
         platform,
         _fileUri(r.packages!),
@@ -520,7 +614,30 @@ class Compiler {
       );
       _states[stateKey] = state;
       while (_states.length > _maxStates) {
-        _drop(_states.keys.first);
+        _drop(
+          _states.keys.first,
+          'evicted: requests for $_maxStates other targets or environments '
+          'came since (the worker keeps $_maxStates)',
+        );
+        timing?.count('evicted');
+      }
+      if (timing != null) {
+        timing.count('passes');
+        if (kept != null &&
+            !identical(kept.incrementalCompiler, state.incrementalCompiler)) {
+          timing.reason(
+            'reset: the front end started over (the platform or an '
+            'option changed)',
+          );
+        }
+        timing.count(
+          'loaded',
+          [
+            for (final (int i, Uri dill) in outlines.indexed)
+              if (!identical(before![i], state.workerInputCache?[dill])) dill,
+          ].length,
+        );
+        timing.lap('init');
       }
       _keepOneOutlinePerLibrary(state, [platform, ...outlines]);
       state.options.onDiagnostic = (fe.CfeDiagnosticMessage message) {
@@ -538,6 +655,7 @@ class Compiler {
       } finally {
         state.options.onDiagnostic = null;
       }
+      timing?.lap('compile');
       final Component component = result.component;
       final Map<Uri, Uri> fromDill = state.libraryToInputDill!;
       final translator = await state.processedOpts.getUriTranslator();
@@ -593,6 +711,7 @@ class Compiler {
           return 1;
         }
       }
+      timing?.lap('check');
       if (r.entry) {
         if (errors.isNotEmpty) {
           log.write(out);
@@ -634,6 +753,7 @@ class Compiler {
           // Nothing is kept: the module is empty.
           await _write(r, component, [], leftOut, fileSystem);
           _writeUnused(r, const []);
+          timing?.lap('write');
           return 0;
         }
       }
@@ -688,6 +808,7 @@ class Compiler {
       // used.
       if (leftOut.isNotEmpty) {
         _writeUnused(r, const []);
+        timing?.lap('write');
         return 0;
       }
       final needed = <Uri?>{
@@ -708,6 +829,7 @@ class Compiler {
                 !files.read.contains(_fileUri(path)))
               path,
       ]);
+      timing?.lap('write');
       return 0;
     }
   }
@@ -1490,7 +1612,9 @@ Future<void> main(List<String> argv) async {
   int? maxRssMb;
   var persistent = false;
   final rest = <String>[];
-  for (final String arg in argv) {
+  final args = argv.toList();
+  final bool timing = takeWorkerTiming(args);
+  for (final String arg in args) {
     if (arg == '--persistent_worker') {
       persistent = true;
     } else if (arg.startsWith('--max-rss-mb=')) {
@@ -1499,7 +1623,11 @@ Future<void> main(List<String> argv) async {
       rest.add(arg);
     }
   }
-  final compiler = Compiler(persistent: persistent, maxRssMb: maxRssMb);
+  final compiler = Compiler(
+    persistent: persistent,
+    maxRssMb: maxRssMb,
+    timing: timing,
+  );
   if (persistent) {
     await serveWorker(
       input: stdin,

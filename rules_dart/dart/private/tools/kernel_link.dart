@@ -30,6 +30,11 @@
 // `--persistent_worker` binary protobuf protocol over stdin/stdout, caching
 // parsed `index.json` manifests, `--base-keys` sets, and `.dill` bytes across
 // requests.
+//
+// With `--worker-timing` (or `RULES_DART_WORKER_TIMING=1`; see
+// `lib/worker_timing.dart`) each request also writes one line to stderr: the
+// time each phase took, what the caches served and read, and why they dropped
+// what they kept.
 
 import 'dart:async';
 import 'dart:convert';
@@ -40,6 +45,9 @@ import 'dart:typed_data';
 // an implicit exec tool of every `dart_library`, so it takes no
 // `dart_library` dependency (that would be a cycle).
 import 'lib/worker_protocol.dart';
+import 'lib/worker_timing.dart';
+
+const _tool = 'kernel_link';
 
 /// A kernel an index lists: its file, its `<dir>:<dill>` key, and what it defines and imports.
 class _Kernel {
@@ -126,6 +134,30 @@ class KernelLinkCache {
   int get baseKeysEntryCount => _baseKeysCache.length;
   int get dillEntryCount => _dillCache.length;
 
+  // What the caches did since the last [takeCounts].
+  int _hits = 0;
+  int _reads = 0;
+  int _stale = 0;
+  int _evicted = 0;
+  int _uncacheable = 0;
+
+  /// What the caches did since the last call, and resets it: `hits`, inputs
+  /// served from a cache; `reads`, inputs read from disk; `stale`, of those,
+  /// inputs whose cached copy was dropped because it changed; `evicted`,
+  /// entries dropped to stay within the byte budgets; `uncacheable`, inputs
+  /// too large to keep.
+  Map<String, int> takeCounts() {
+    final counts = <String, int>{
+      'hits': _hits,
+      'reads': _reads,
+      'stale': _stale,
+      'evicted': _evicted,
+      'uncacheable': _uncacheable,
+    };
+    _hits = _reads = _stale = _evicted = _uncacheable = 0;
+    return counts;
+  }
+
   /// Returns an unpinned copy of [bytes] when it views a larger [ByteBuffer].
   static Uint8List _unpin(Uint8List bytes) =>
       bytes.buffer.lengthInBytes == bytes.lengthInBytes
@@ -205,16 +237,19 @@ class KernelLinkCache {
           oldestDillKey!,
         )!;
         _dillBytesTotal -= removed.byteSize;
+        _evicted++;
       } else if (oldestIndexTick != null && oldestIndexTick == minTick) {
         final _CachedEntry<List<_Kernel>> removed = _indexCache.remove(
           oldestIndexKey!,
         )!;
         _indexBytesTotal -= removed.byteSize;
+        _evicted++;
       } else if (oldestBaseTick != null) {
         final _CachedEntry<Set<String>> removed = _baseKeysCache.remove(
           oldestBaseKey!,
         )!;
         _baseKeysBytesTotal -= removed.byteSize;
+        _evicted++;
       }
     }
   }
@@ -227,6 +262,7 @@ class KernelLinkCache {
         _indexCache.keys.first,
       )!;
       _indexBytesTotal -= removed.byteSize;
+      _evicted++;
     }
     _evictForTotalBudget(entryBytes);
   }
@@ -243,6 +279,7 @@ class KernelLinkCache {
           _sameBytes(digest, cached.inputDigest!)) {
         cached.tick = ++_clock;
         _indexCache[normDir] = cached;
+        _hits++;
         return cached.value;
       }
       _indexBytesTotal -= cached.byteSize;
@@ -262,8 +299,11 @@ class KernelLinkCache {
         _indexCache[normDir] = cached;
         _indexBytesTotal += entryBytes;
       }
+      _hits++;
       return cached.value;
     }
+    _reads++;
+    if (cached != null) _stale++;
 
     final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     final List<_Kernel> kernels = [
@@ -275,6 +315,9 @@ class KernelLinkCache {
           (scc['imports'] as List).cast<String>()..sort(),
         ),
     ];
+    if (entryBytes > maxIndexCacheBytes || entryBytes > maxCacheBytes) {
+      _uncacheable++;
+    }
     if (entryBytes <= maxIndexCacheBytes && entryBytes <= maxCacheBytes) {
       _makeRoomForIndex(entryBytes);
       _indexCache[normDir] = _CachedEntry(
@@ -297,6 +340,7 @@ class KernelLinkCache {
         _baseKeysCache.keys.first,
       )!;
       _baseKeysBytesTotal -= removed.byteSize;
+      _evicted++;
     }
     _evictForTotalBudget(entryBytes);
   }
@@ -312,6 +356,7 @@ class KernelLinkCache {
           _sameBytes(digest, cached.inputDigest!)) {
         cached.tick = ++_clock;
         _baseKeysCache[key] = cached;
+        _hits++;
         return cached.value;
       }
       _baseKeysBytesTotal -= cached.byteSize;
@@ -331,8 +376,11 @@ class KernelLinkCache {
         _baseKeysCache[key] = cached;
         _baseKeysBytesTotal += entryBytes;
       }
+      _hits++;
       return cached.value;
     }
+    _reads++;
+    if (cached != null) _stale++;
 
     final keys = <String>{};
     for (final String line in const LineSplitter().convert(
@@ -340,6 +388,9 @@ class KernelLinkCache {
     )) {
       final String trimmed = line.trim();
       if (trimmed.isNotEmpty) keys.add(trimmed);
+    }
+    if (entryBytes > maxBaseKeysCacheBytes || entryBytes > maxCacheBytes) {
+      _uncacheable++;
     }
     if (entryBytes <= maxBaseKeysCacheBytes && entryBytes <= maxCacheBytes) {
       _makeRoomForBaseKeys(entryBytes);
@@ -366,19 +417,26 @@ class KernelLinkCache {
           _sameBytes(digest, cached.inputDigest!)) {
         cached.tick = ++_clock;
         _dillCache[key] = cached;
+        _hits++;
         return cached.value;
       }
       _dillBytesTotal -= cached.byteSize;
+      _stale++;
     }
 
     final Uint8List bytes = _unpin(File(path).readAsBytesSync());
     final int entryBytes = bytes.length;
+    _reads++;
+    if (entryBytes > maxSingleDillBytes || entryBytes > maxCacheBytes) {
+      _uncacheable++;
+    }
     if (entryBytes <= maxSingleDillBytes && entryBytes <= maxCacheBytes) {
       while (_dillBytesTotal + entryBytes > maxCacheBytes &&
           _dillCache.isNotEmpty) {
         final String oldestKey = _dillCache.keys.first;
         final _CachedEntry<Uint8List> removed = _dillCache.remove(oldestKey)!;
         _dillBytesTotal -= removed.byteSize;
+        _evicted++;
       }
       _evictForTotalBudget(entryBytes);
       _dillCache[key] = _CachedEntry(
@@ -396,22 +454,65 @@ class KernelLinkCache {
 
 Future<void> main(List<String> args) async {
   final List<String> expanded = expandParamFiles(args);
+  final bool timing = takeWorkerTiming(expanded);
   if (expanded.contains('--persistent_worker')) {
-    await _runPersistentWorker();
+    await _runPersistentWorker(timing: timing);
     return;
   }
   final cache = KernelLinkCache();
-  final int code = linkOne(expanded, cache: cache, errSink: stderr);
+  final WorkerTiming? timed = timing ? WorkerTiming(_tool) : null;
+  final int code = linkOne(
+    expanded,
+    cache: cache,
+    errSink: stderr,
+    timing: timed,
+  );
+  if (timed != null) _reportTiming(timed, cache, code, 0);
   if (code != 0) exit(code);
 }
 
-Future<void> _runPersistentWorker() async {
+/// Writes [timing]'s line to stderr, with what [cache] did for the request;
+/// [served] is how many requests came before it.
+void _reportTiming(
+  WorkerTiming timing,
+  KernelLinkCache cache,
+  int code,
+  int served,
+) {
+  final Map<String, int> counts = cache.takeCounts();
+  counts.forEach(timing.fact);
+  timing
+    ..fact('cache', '${(cache.totalBytes + (1 << 19)) >> 20}MB')
+    ..fact('exit', code);
+  if (served == 0) {
+    timing.reason('cold-start: the first request of this worker');
+  }
+  if (counts['stale']! > 0) {
+    timing.reason('changed: ${counts['stale']} cached inputs had new contents');
+  }
+  if (counts['evicted']! > 0) {
+    timing.reason(
+      'evicted: ${counts['evicted']} cached inputs, to stay within '
+      '${cache.maxCacheBytes >> 20} MB',
+    );
+  }
+  if (counts['uncacheable']! > 0) {
+    timing.reason(
+      'uncacheable: ${counts['uncacheable']} inputs over the size limits',
+    );
+  }
+  stderr.writeln(timing.line());
+}
+
+Future<void> _runPersistentWorker({required bool timing}) async {
   final cache = KernelLinkCache();
+  var served = 0;
   await for (final bytes in WorkerFrames(stdin)) {
     final request = WorkerRequest.read(bytes, copyDigests: false);
     if (request.cancel) continue;
     final output = StringBuffer();
     var code = 1;
+    final WorkerTiming? timed = timing ? WorkerTiming(_tool) : null;
     try {
       final List<String> expanded = expandParamFiles(request.arguments);
       code = linkOne(
@@ -419,6 +520,7 @@ Future<void> _runPersistentWorker() async {
         cache: cache,
         inputs: request.inputs,
         errSink: output,
+        timing: timed,
       );
     } on Object catch (e, st) {
       // A worker must answer every request, so this stays broad; the error
@@ -431,6 +533,8 @@ Future<void> _runPersistentWorker() async {
         ..writeln(st);
       code = 1;
     }
+    if (timed != null) _reportTiming(timed, cache, code, served);
+    served++;
     stdout.add(
       WorkerResponse(
         exitCode: code,
@@ -447,9 +551,11 @@ int linkOne(
   required KernelLinkCache cache,
   Map<String, Uint8List>? inputs,
   required StringSink errSink,
+  WorkerTiming? timing,
 }) {
   final _LinkArgs parsed = _parseLinkArgs(rawArgs);
   final String output = parsed.paths[0];
+  timing?.subject = output;
   final _Kernel? entry;
   final Iterable<String> depDirs;
   if (parsed.seedModules.isEmpty) {
@@ -470,6 +576,7 @@ int linkOne(
   final Set<String> baseKeys = parsed.baseKeysPath != null
       ? cache.baseKeysOf(parsed.baseKeysPath!, inputs)
       : const <String>{};
+  timing?.lap('index');
 
   final walker = _LinkWalker(
     owner: indexed.owner,
@@ -485,6 +592,7 @@ int linkOne(
 
   final List<_Kernel> linked = [if (entry != null) entry, ...walker.order];
   if (!_checkDuplicateDefines(linked, errSink)) return 1;
+  timing?.lap('walk');
 
   _emitLinked((
     output: output,
@@ -495,6 +603,7 @@ int linkOne(
     writeKeysPath: parsed.writeKeysPath,
     cache: cache,
     inputs: inputs,
+    timing: timing,
   ));
   return 0;
 }
@@ -658,6 +767,7 @@ typedef _LinkedOutput = ({
   String? writeKeysPath,
   KernelLinkCache cache,
   Map<String, Uint8List>? inputs,
+  WorkerTiming? timing,
 });
 
 /// Concatenates the platform and linked kernels into [output], and records
@@ -679,6 +789,9 @@ void _emitLinked(_LinkedOutput linked) {
   for (final kernel in emitted) {
     outBuilder.add(linked.cache.dillBytesOf(kernel.path, linked.inputs));
   }
+  linked.timing
+    ?..lap('read')
+    ..fact('kernels', emitted.length);
   File(linked.output).writeAsBytesSync(outBuilder.takeBytes());
 
   if (writeKeysPath != null) {
@@ -691,6 +804,7 @@ void _emitLinked(_LinkedOutput linked) {
     }
     File(writeKeysPath).writeAsStringSync(keysOut.toString());
   }
+  linked.timing?.lap('write');
 }
 
 /// Decodes the `inputs` map from a raw `WorkRequest` protobuf payload,
