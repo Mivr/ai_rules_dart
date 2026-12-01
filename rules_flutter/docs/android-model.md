@@ -74,6 +74,59 @@ the network for what Gradle has not resolved before. A build needs the Android S
 stubs of `java.lang.invoke`, which R8 links against) and the NDK's `llvm-strip`; `ANDROID_HOME` names
 it. Everything else is fetched by the hashes in the pin.
 
+### Without the Android SDK
+
+A machine without the Android SDK (no `ANDROID_HOME`), or with an SDK that lacks a package the pin
+names (`platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`, ...), still loads
+`@android_model//:defs.bzl`. The package's other targets build as usual: the web build, the iOS app,
+the widget tests, the libraries. Only the Android targets are refused, when they are built (the app's
+targets and its tests, and what depends on them), with the reason and what to do:
+
+```
+android_model: ANDROID_HOME is not set. ... (pass --repo_env=ANDROID_HOME=<sdk>).
+android_model: /opt/android-sdk lacks ndk;28.2.13676358. Install with: sdkmanager "ndk;28.2.13676358"
+```
+
+Installing the package, or setting `ANDROID_HOME`, is seen by the next build. `e2e/aar_host` checks
+all three cases.
+
+### The NDK's C toolchains (`rules_android_ndk`)
+
+The Android build itself takes nothing from `ANDROID_NDK_HOME`: `llvm-strip` comes from the NDK
+package of the SDK above. `rules_android_ndk` is needed only for native code on the Dart side (FFI
+libraries, `package:jni`, a package's build hook), which Bazel compiles with the NDK's C toolchains:
+
+```starlark
+bazel_dep(name = "rules_android_ndk", version = "0.1.5")  # 0.1.5 or newer
+
+android_ndk_repository_extension = use_extension("@rules_android_ndk//:extension.bzl", "android_ndk_repository_extension")
+use_repo(android_ndk_repository_extension, "androidndk")
+
+register_toolchains("@androidndk//:all")
+```
+
+- **Version.** 0.1.5 is the first release that loads on Bazel 9; 0.1.2 and 0.1.3 use a `cc_library`
+  builtin that Bazel 9 removed.
+- **16 KB pages.** 0.1.5 links every arm64 library with a 4 KB page size, and a device that boots with
+  16 KB pages refuses to load it: the APK builds and installs, and the app dies on launch. The fix is
+  upstream but not in a release yet; the e2e workspaces take it with an override until one has it:
+
+  ```starlark
+  archive_override(
+      module_name = "rules_android_ndk",
+      sha256 = "0f566314be1257379d42630e068618169e410e4ecf964b28e0c72559e2196658",
+      strip_prefix = "rules_android_ndk-987213e7f982de48696f3b9cd031ff4e3e065c7c",
+      urls = ["https://github.com/bazelbuild/rules_android_ndk/archive/987213e7f982de48696f3b9cd031ff4e3e065c7c.tar.gz"],
+  )
+  ```
+
+- **`ANDROID_NDK_HOME`** names the versioned directory (`$ANDROID_HOME/ndk/<version>`, not its
+  `ndk/` parent), with `--repo_env`. `rules_android_ndk` fails the fetch of `@androidndk` without it,
+  and `register_toolchains("@androidndk//:all")` in `MODULE.bazel` makes every build of the workspace
+  fetch it, the web and iOS ones too. For a workspace that also builds on machines without the
+  Android SDK, register the NDK's toolchains for Android builds only, in `.bazelrc`
+  (`build:android --extra_toolchains=@androidndk//:all`), and build Android with `--config=android`.
+
 ## What is built
 
 | Model item | Target | Actions |
