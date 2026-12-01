@@ -273,6 +273,32 @@ The lock must belong to the root module. A `relative: true` path resolves in the
 
 `flutter.pub` serves every entry of the lock from where `flutter pub get` took it, on rules_dart's pub planner: a hosted package from its server (pub.dev or any other, the archive from the listing's `archive_url`), a `git` package from the commit `resolved-ref` names at its `path` (the `ref`, a branch say, is not read), a `path` package as above, and an `sdk` package from the Flutter SDK (`flutter`, `flutter_test`, `flutter_driver`, `flutter_localizations`, `flutter_web_plugins`, `integration_test`, `flutter_goldens` and `fuchsia_remote_debug_protocol`; `sky_engine` comes with the toolchain). `dependency_overrides` and `pubspec_overrides.yaml` need nothing of their own: the lock holds the overriding entry with its source. Any other `sdk` package, any other `source`, and a path outside the workspace fail the extension evaluation naming the hub, the package and what to do. A server that needs a token gets it from a Bazel credential helper, the same way as for `pub.from_lock`; see rules_dart's `docs/pub.md` (Private servers and tokens). `e2e/pub_sources` builds an app with a git package from a repository subdirectory and a path plugin.
 
+### Plugin overlays
+
+When a package's generated BUILD file is not what you need, an overlay replaces it. Name a tree of `<package>/<version>/BUILD.bazel.tpl` files with `flutter.plugin_overlays(roots = ["//overlays:BUILD.bazel"])`; `<version>` may be `1.2.3`, `1.2`, `1`, or left out, and the most specific one present wins. `{PKG}`, `{VERSION}`, `{LANGUAGE_VERSION}`, `{HUB_NAME}` and `{DEPS}` in the template are filled in for the locked package. `ext/` in this repository holds the overlays rules_flutter ships.
+
+An overlay for a plugin declares a `flutter_plugin` and states the plugin's per-platform metadata in `plugin_platforms_json`, a JSON string in one of two shapes, which give the same plugin:
+
+```starlark
+# Flat, as the hub writes it. `implements` may be spelled `__implements__`.
+plugin_platforms_json = json.encode({
+    "android": {"package": "com.example.camera", "pluginClass": "CameraPlugin"},
+    "ios": {"pluginClass": "CameraPlugin"},
+    "implements": "camera",
+}),
+
+# The pubspec's own `flutter.plugin` block, copied as it is.
+plugin_platforms_json = json.encode({
+    "platforms": {
+        "android": {"package": "com.example.camera", "pluginClass": "CameraPlugin"},
+        "ios": {"pluginClass": "CameraPlugin"},
+    },
+    "implements": "camera",
+}),
+```
+
+The implements key is optional. Platform names are `android`, `ios`, `linux`, `macos`, `web` and `windows`, each an object of that platform's pubspec keys (`pluginClass`, `dartPluginClass`, `package`, `fileName`, `default_package`, `ffiPlugin`). Any other key (a misnamed platform such as `mac`), a mix of the two shapes, or a platform that is not an object fails analysis, naming the plugin and both shapes. A platform the pubspec names that Flutter does not build for, such as a fork's `ohos`, is left out of the generated targets.
+
 ### Breaking a repository cycle
 
 When pub resolves two packages that depend on each other — `dio` and `dio_web_adapter` are the common pair — one Bazel repository per package forms a repository cycle: `flutter.pub` creates a spoke for each, and each spoke names the other's spoke in `deps`. `flutter.pub` now merges pub dependency cycles into a single spoke automatically, so `cycle_breaks` is no longer needed for cycles (and remains only as an optional edge-dropping override when explicitly desired). `cycle_breaks` drops only the named spoke-to-spoke edges; both packages still get their spokes, hub aliases, and `android:all_android_plugin_libs` entries.
