@@ -1,4 +1,4 @@
-load("@android_model_flavored//:defs.bzl", "flutter_android_app")
+load("@android_model_flavored//:defs.bzl", "flutter_android_apk_test", "flutter_android_app")
 load("@rules_flutter//flutter:android.bzl", "flutter_android_pin")
 load("@rules_flutter//flutter:defs.bzl", "flutter_application", "flutter_integration_test")
 
@@ -76,4 +76,35 @@ flutter_integration_test(
         "@deps//:flutter_test",
         "@deps//:integration_test",
     ],
+)
+
+# The manifest's label is the placeholder `${appLabel}`, which each flavor of the Gradle file sets
+# (`manifestPlaceholders`), so the pin has it. Without `manifest_values` the APK has the pin's value.
+flutter_android_app(
+    name = "android_dev",
+    application = ":app_dev",
+    variant = "devDebug",
+)
+
+flutter_android_apk_test(
+    name = "android_dev_test",
+    app = "android_dev",
+    badging = ["application-label:'Flavored Dev'"],
+)
+
+# `manifest_values` is set in Bazel, never pinned, and wins over the pin's value. It goes through a
+# `select()` as an attribute does.
+flutter_android_app(
+    name = "android_prod",
+    application = ":app_prod",
+    manifest_values = select({
+        "//conditions:default": {"appLabel": "Flavored from Bazel"},
+    }),
+    variant = "prodDebug",
+)
+
+flutter_android_apk_test(
+    name = "android_prod_test",
+    app = "android_prod",
+    badging = ["application-label:'Flavored from Bazel'"],
 )

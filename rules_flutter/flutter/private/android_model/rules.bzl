@@ -480,7 +480,7 @@ def _rdf_manifest_merge_impl(ctx):
     args.add("--type", ctx.attr.merge_type)
     for k, v in ctx.attr.properties.items():
         args.add("--property", "%s=%s" % (k, v))
-    for k, v in ctx.attr.placeholders.items():
+    for k, v in (ctx.attr.placeholders | ctx.attr.placeholder_overrides).items():
         args.add("--placeholder", "%s=%s" % (k, v))
     args.add_all(ctx.attr.merger_features, before_each = "--feature")
     args.add("--out", out)
@@ -496,7 +496,8 @@ rdf_manifest_merge = rule(
         "merger_features": attr.string_list(),
         "namespace": attr.string(mandatory = True),
         "overlays": attr.label_list(allow_files = True, doc = "Build type and flavor manifests, highest priority first."),
-        "placeholders": attr.string_dict(),
+        "placeholder_overrides": attr.string_dict(doc = "Placeholders set in Bazel (`manifest_values` of the app), over `placeholders`."),
+        "placeholders": attr.string_dict(doc = "The manifest placeholders of the pin."),
         "properties": attr.string_dict(),
         "tool": attr.label(executable = True, cfg = "exec", mandatory = True),
     },

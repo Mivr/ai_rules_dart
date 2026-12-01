@@ -218,6 +218,38 @@ as that one's id and the differences (where Gradle orders the two alike; it does
 every variant the pin of an app with nine plugins is about 1.8 times the pin of its debug variant
 alone, where it was 2.2 times.
 
+## Manifest placeholders set in Bazel
+
+The pin records each variant's `manifestPlaceholders` (the `${name}` values of a manifest), and the
+manifest merge substitutes them. A value Gradle computes when it is evaluated (from the environment,
+`local.properties` or a file the build writes) is frozen in the checked-in pin. For a value that must
+not be pinned, a secret or one that changes from build to build, set it in Bazel instead:
+
+```starlark
+flutter_android_app(
+    name = "app",
+    application = ":counter",
+    manifest_values = {"mapsApiKey": "..."},
+)
+```
+
+`manifest_values` is merged over the variant's placeholders of the pin, and Bazel's value wins. It
+may name a placeholder that Gradle does not set. The values go to every output of the target (the
+split APKs, `_apk`, the per-ABI APKs and the bundle) and to the merge of the app's manifest, which
+fills the placeholders of the plugins' and libraries' manifests too, as in a stock build. It is an
+attribute like any other, so it can be a `select()`, for example on a `--define` or a flag of the
+workspace; there is no per-variant form, because one target builds one variant. A secret in
+`manifest_values` is in the merged manifest of the APK, and so in Bazel's outputs and caches, as it
+is in a stock build's.
+
+`flutter_integration_test(android_app = ...)` calls the macro it is given without these values;
+pass a function of a `.bzl` file that adds them:
+
+```starlark
+def flutter_android_app_with_key(**kwargs):
+    flutter_android_app(manifest_values = {"mapsApiKey": "..."}, **kwargs)
+```
+
 ## Release and profile builds
 
 ```starlark

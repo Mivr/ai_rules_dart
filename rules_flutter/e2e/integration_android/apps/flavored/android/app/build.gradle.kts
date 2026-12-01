@@ -35,9 +35,13 @@ android {
         create("dev") {
             dimension = "env"
             applicationIdSuffix = ".dev"
+            // `android:label` of the manifest. `//apps/flavored:android_prod` sets it in Bazel
+            // instead (`manifest_values`), over this value of the pin.
+            manifestPlaceholders["appLabel"] = "Flavored Dev"
         }
         create("prod") {
             dimension = "env"
+            manifestPlaceholders["appLabel"] = "Flavored Prod"
         }
     }
 
