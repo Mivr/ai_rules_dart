@@ -4,6 +4,7 @@ version: 0.0.0
 publish_to: none
 
 environment:
+  # Dart 3.13+. Run the tests with bazel test //flutter/private/tools/...
   sdk: ^3.13.0
 
 dev_dependencies:
