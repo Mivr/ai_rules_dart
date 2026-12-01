@@ -157,6 +157,16 @@ dart_test(
     deps = ["@ext_pub_deps//:test"],
 )
 
+# The timing line the kernel workers write with `--worker-timing`: its format,
+# and what turns it on.
+dart_test(
+    name = "worker_timing_test",
+    size = "small",
+    srcs = ["lib/worker_timing.dart"],
+    main = "worker_timing_test.dart",
+    deps = ["@ext_pub_deps//:test"],
+)
+
 # Unit tests for the shared worker-protocol library: pin the behaviour every
 # build-action runner inherits, so a regression here blocks a behaviour
 # change in any tool.
@@ -575,7 +585,10 @@ dart_binary(
 # `srcs` instead.
 dart_binary(
     name = "kernel_link",
-    srcs = ["lib/worker_protocol.dart"],
+    srcs = [
+        "lib/worker_protocol.dart",
+        "lib/worker_timing.dart",
+    ],
     code_assets_from_deps = False,
     compile_mode = "aot-snapshot",
     main = "kernel_link.dart",
@@ -589,7 +602,10 @@ dart_binary(
 # `aot_tools_parity_test` uses it, to compare the two forms' output bytes.
 dart_binary(
     name = "kernel_link_reference",
-    srcs = ["lib/worker_protocol.dart"],
+    srcs = [
+        "lib/worker_protocol.dart",
+        "lib/worker_timing.dart",
+    ],
     code_assets_from_deps = False,
     compile_mode = "kernel",
     main = "kernel_link.dart",
@@ -603,6 +619,7 @@ dart_test(
     srcs = [
         "kernel_link.dart",
         "lib/worker_protocol.dart",
+        "lib/worker_timing.dart",
     ],
     args = [
         "$(rlocationpath :kernel_link)",
@@ -630,6 +647,7 @@ filegroup(
         "lib/layering_message.dart",
         "lib/worker_protocol.dart",
         "lib/worker_serve.dart",
+        "lib/worker_timing.dart",
         "module_compiler.dart",
         "module_outline.dart",
         "package_config.dart",
