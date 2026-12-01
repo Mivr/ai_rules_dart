@@ -1,0 +1,31 @@
+load("//flutter:defs.bzl", "flutter_plugin")
+load("//flutter/tests:plugin_hop_test.bzl", "cc_info_stub")
+
+# A plugin with a Dart class on Android and the desktops and a macOS native library,
+# reached by the fixtures beside it only through plain `dart_library` targets.
+# Its own Bazel package, for its own `lib_root`.
+flutter_plugin(
+    name = "plugin",
+    package_name = "plugin_hop_plugin",
+    srcs = ["lib/plugin.dart"],
+    dart_plugin_class = "PluginHopPlugin",
+    macos_libs = [":plugin_macos"],
+    # Every desktop platform as well, so the registrant of the host (the
+    # configuration `plugin_hop_test`'s app checks are analysed in) registers
+    # it on a Linux, macOS or Windows CI machine alike.
+    platforms = [
+        "android",
+        "linux",
+        "macos",
+        "windows",
+    ],
+    tags = ["manual"],
+    visibility = ["//flutter/tests:__subpackages__"],
+)
+
+# Stands in for the plugin's macOS native code: a `CcInfo` with nothing in it,
+# so the fixture needs no C++ toolchain for any platform it is analysed for.
+cc_info_stub(
+    name = "plugin_macos",
+    tags = ["manual"],
+)

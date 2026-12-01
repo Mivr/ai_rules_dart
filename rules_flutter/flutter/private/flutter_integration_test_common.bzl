@@ -19,10 +19,6 @@ load(
     "runfiles_path",
 )
 load(
-    "//flutter:providers.bzl",
-    "FlutterInfo",
-)
-load(
     "//flutter/private:app_entrypoint.bzl",
     "app_scheme_location",
     "compile_kernel_package_config",
@@ -60,6 +56,7 @@ load(
 load(
     "//flutter/private:flutter_info.bzl",
     "collect_flutter_plugin_deps",
+    "flutter_infos_of",
 )
 load(
     "//flutter/private:flutter_integration_test_ios.bzl",
@@ -498,11 +495,7 @@ def integration_test_native_libs(ctx):
         The native library File list.
     """
     native_libs = collect_native_libs(ctx.attr.native_deps)
-    transitive_native_depsets = [
-        dep[FlutterInfo].transitive_native_libs
-        for dep in ctx.attr.deps
-        if FlutterInfo in dep
-    ]
+    transitive_native_depsets = [info.transitive_native_libs for info in flutter_infos_of(ctx.attr.deps)]
     if transitive_native_depsets:
         # lint-allow: depset-flatten terminal: the application bundles its closure's native libraries, once
         native_libs.extend(depset(transitive = transitive_native_depsets).to_list())

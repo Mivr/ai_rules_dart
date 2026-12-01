@@ -49,7 +49,7 @@ If `flutter build` works for you, here is what Bazel adds:
 | All | Bazel 9 or newer. The rules download Flutter 3.47.7 themselves, the default (the line the rules' users are on), or 3.50.1, the current stable line, with `flutter.toolchain(flutter_version = "3.50.1")` (see [Flutter SDK versions](docs/flutter-sdk-versions.md#release-lines)). |
 | macOS | Xcode, for `rules_apple` and `rules_swift`. |
 | iOS | Xcode. The simulator needs no signing identity. A physical device does; see [Running on an iOS device](#running-on-an-ios-device). |
-| Android | The Android SDK and NDK, with `ANDROID_HOME` and `ANDROID_NDK_HOME` set. See [Android](#android). |
+| Android | The Android SDK with the packages the pin names, the NDK among them, at `ANDROID_HOME`. `ANDROID_NDK_HOME` only for native code on the Dart side (FFI, `package:jni`), through `rules_android_ndk` 0.1.5 or newer. Without the SDK, the other platforms still build. See [Android](#android). |
 | Linux | A C++ toolchain. From macOS, an LLVM cross-toolchain. |
 | Windows | MSVC for native builds. From macOS or Linux, a C++ cross-toolchain, debug builds only. |
 | Web | Nothing extra. Compiling Dart to WASM or JavaScript is fully hermetic. |
@@ -272,6 +272,32 @@ The lock must belong to the root module. A `relative: true` path resolves in the
 ### Other dependency sources
 
 `flutter.pub` serves every entry of the lock from where `flutter pub get` took it, on rules_dart's pub planner: a hosted package from its server (pub.dev or any other, the archive from the listing's `archive_url`), a `git` package from the commit `resolved-ref` names at its `path` (the `ref`, a branch say, is not read), a `path` package as above, and an `sdk` package from the Flutter SDK (`flutter`, `flutter_test`, `flutter_driver`, `flutter_localizations`, `flutter_web_plugins`, `integration_test`, `flutter_goldens` and `fuchsia_remote_debug_protocol`; `sky_engine` comes with the toolchain). `dependency_overrides` and `pubspec_overrides.yaml` need nothing of their own: the lock holds the overriding entry with its source. Any other `sdk` package, any other `source`, and a path outside the workspace fail the extension evaluation naming the hub, the package and what to do. A server that needs a token gets it from a Bazel credential helper, the same way as for `pub.from_lock`; see rules_dart's `docs/pub.md` (Private servers and tokens). `e2e/pub_sources` builds an app with a git package from a repository subdirectory and a path plugin.
+
+### Plugin overlays
+
+When a package's generated BUILD file is not what you need, an overlay replaces it. Name a tree of `<package>/<version>/BUILD.bazel.tpl` files with `flutter.plugin_overlays(roots = ["//overlays:BUILD.bazel"])`; `<version>` may be `1.2.3`, `1.2`, `1`, or left out, and the most specific one present wins. `{PKG}`, `{VERSION}`, `{LANGUAGE_VERSION}`, `{HUB_NAME}` and `{DEPS}` in the template are filled in for the locked package. `ext/` in this repository holds the overlays rules_flutter ships.
+
+An overlay for a plugin declares a `flutter_plugin` and states the plugin's per-platform metadata in `plugin_platforms_json`, a JSON string in one of two shapes, which give the same plugin:
+
+```starlark
+# Flat, as the hub writes it. `implements` may be spelled `__implements__`.
+plugin_platforms_json = json.encode({
+    "android": {"package": "com.example.camera", "pluginClass": "CameraPlugin"},
+    "ios": {"pluginClass": "CameraPlugin"},
+    "implements": "camera",
+}),
+
+# The pubspec's own `flutter.plugin` block, copied as it is.
+plugin_platforms_json = json.encode({
+    "platforms": {
+        "android": {"package": "com.example.camera", "pluginClass": "CameraPlugin"},
+        "ios": {"pluginClass": "CameraPlugin"},
+    },
+    "implements": "camera",
+}),
+```
+
+The implements key is optional. Platform names are `android`, `ios`, `linux`, `macos`, `web` and `windows`, each an object of that platform's pubspec keys (`pluginClass`, `dartPluginClass`, `package`, `fileName`, `default_package`, `ffiPlugin`). Any other key (a misnamed platform such as `mac`), a mix of the two shapes, or a platform that is not an object fails analysis, naming the plugin and both shapes. A platform the pubspec names that Flutter does not build for, such as a fork's `ohos`, is left out of the generated targets.
 
 ### Breaking a repository cycle
 
@@ -1076,7 +1102,12 @@ flutter_android_app(name = "app_release", application = ":my_app", variant = "re
 The app has its stock Android project (`flutter create --platforms=android .`). `bazel run
 //:android_pin` runs the project's own Gradle wrapper once and writes `android_model.json`; check it
 in. A build takes `android.jar` and the NDK's `llvm-strip` from the Android SDK (`ANDROID_HOME`, with
-`--repo_env`) and everything else by the hashes in the pin.
+`--repo_env`) and everything else by the hashes in the pin. Without the SDK, or without a package the
+pin names, the package still loads and its other targets build; the Android targets fail when they
+are built, saying what to set or which `sdkmanager` command installs what is missing (see
+[Without the Android SDK](docs/android-model.md#without-the-android-sdk), and
+[the NDK's C toolchains](docs/android-model.md#the-ndks-c-toolchains-rules_android_ndk) for native
+code on the Dart side).
 
 | Target | What |
 |---|---|
@@ -1088,7 +1119,9 @@ in. A build takes `android.jar` and the NDK's `llvm-strip` from the Android SDK 
 | `//:app_release_sign`, `_bundle_sign` | `bazel run` targets that sign a release whose signing configuration is not the debug one, outside the build. |
 
 `flutter_android_app` takes `application`, `variant` (a variant of the Gradle project: `debug`,
-`profile`, `release`, `devRelease`, ...), `abis`, `split_per_abi`, `native_built_elsewhere` and `aars`.
+`profile`, `release`, `devRelease`, ...), `abis`, `split_per_abi`, `native_built_elsewhere`, `aars`
+and `manifest_values` (manifest placeholders set in Bazel, over the pin's, for values that must not be
+pinned).
 The application id, manifests, resources, SDK levels, signing configuration, flavors and plugins are
 the Gradle project's. `flutter_android_apk_test` and `flutter_android_bundle_test` (same `defs.bzl`)
 check what was built. Release signing, what differs from the stock outputs, what is not built and

@@ -1,7 +1,8 @@
 // Tests the `kernel_link` persistent worker's top-level error handler: a
 // request that fails before linking still gets an answered response, and the
 // error is also written to stderr (Bazel keeps worker stderr in the worker
-// log).
+// log). And its timing line (`--worker-timing`): one per request, naming what
+// the caches served and why they dropped what they kept, and none when off.
 
 import 'dart:async';
 import 'dart:convert';
@@ -58,7 +59,7 @@ void main(List<String> args) {
         int code,
         String output,
         int requestId,
-      ) = await _readResponseForTest(proc.stdout)
+      ) = await _readResponseForTest(StreamIterator(proc.stdout))
           .timeout(const Duration(minutes: 2));
       expect(requestId, 5);
       expect(code, 1);
@@ -68,7 +69,162 @@ void main(List<String> args) {
       expect(await stderrFuture, contains('unhandled exception'));
     },
   );
+
+  group('with --worker-timing', () {
+    final String? skip = _toolDillPath.isEmpty
+        ? 'kernel_link worker not in runfiles'
+        : null;
+
+    /// Writes an entry module that imports the one library of a dependency
+    /// module, and returns the link's arguments.
+    List<String> writeModules() {
+      File('${_tmp.path}/entry/index.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"version": 1, "sccs": [{"dill": "entry.dill", "defines": [], '
+          '"imports": ["dep/lib/a.dart"]}]}',
+        );
+      File('${_tmp.path}/entry/entry.dill').writeAsStringSync('entry');
+      File('${_tmp.path}/dep/index.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"version": 1, "sccs": [{"dill": "0.dill", '
+          '"defines": ["dep/lib/a.dart"], "imports": []}]}',
+        );
+      File('${_tmp.path}/dep/0.dill').writeAsStringSync('dep');
+      return [
+        '${_tmp.path}/out.dill',
+        '${_tmp.path}/entry',
+        '${_tmp.path}/dep',
+      ];
+    }
+
+    /// Each input's digest, as Bazel sends it: [dep] for the dependency's
+    /// kernel.
+    Map<String, Uint8List> digests(int dep) => {
+      for (final (String path, int digest) in [
+        ('entry/index.json', 1),
+        ('entry/entry.dill', 2),
+        ('dep/index.json', 3),
+        ('dep/0.dill', dep),
+      ])
+        '${_tmp.path}/$path': Uint8List.fromList([digest]),
+    };
+
+    test(
+      'writes one line per request: the phases, what the caches did, and '
+      'why they dropped what they kept',
+      skip: skip,
+      () async {
+        final List<String> args = writeModules();
+        final Process proc = await Process.start(_dartBin, [
+          _toolDillPath,
+          '--persistent_worker',
+          '--worker-timing',
+        ]);
+        final Future<String> stderrFuture = proc.stderr
+            .transform(utf8.decoder)
+            .join();
+        final responses = StreamIterator<List<int>>(proc.stdout);
+        for (final (int id, int dep) in [(1, 4), (2, 4), (3, 5)]) {
+          proc.stdin.add(_requestFrameForTest(args, id, inputs: digests(dep)));
+          await proc.stdin.flush();
+          final (
+            int code,
+            String output,
+            int requestId,
+          ) = await _readResponseForTest(responses)
+              .timeout(const Duration(minutes: 2));
+          expect((code, output, requestId), (0, '', id));
+        }
+        await proc.stdin.close();
+        expect(await proc.exitCode, 0);
+        expect(File('${_tmp.path}/out.dill').readAsStringSync(), 'entrydep');
+        final List<String> lines = const LineSplitter().convert(
+          await stderrFuture,
+        );
+        final phases =
+            'kernel_link: timing ${RegExp.escape(args.first)} '
+            r'total=\d+ms index=\d+ms walk=\d+ms read=\d+ms write=\d+ms '
+            'kernels=2';
+        expect(lines, [
+          matches(
+            RegExp(
+              '^$phases hits=0 reads=4 stale=0 evicted=0 uncacheable=0 '
+              'cache=0MB exit=0 '
+              r'reason=cold-start: the first request of this worker$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^$phases hits=4 reads=0 stale=0 evicted=0 uncacheable=0 '
+              r'cache=0MB exit=0$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^$phases hits=3 reads=1 stale=1 evicted=0 uncacheable=0 '
+              'cache=0MB exit=0 '
+              r'reason=changed: 1 cached inputs had new contents$',
+            ),
+          ),
+        ]);
+      },
+    );
+
+    test('writes nothing when it is off', skip: skip, () async {
+      final List<String> args = writeModules();
+      final Process proc = await Process.start(_dartBin, [
+        _toolDillPath,
+        '--persistent_worker',
+      ]);
+      final Future<String> stderrFuture = proc.stderr
+          .transform(utf8.decoder)
+          .join();
+      proc.stdin.add(_requestFrameForTest(args, 1, inputs: digests(4)));
+      await proc.stdin.flush();
+      final (int code, _, _) = await _readResponseForTest(
+        StreamIterator<List<int>>(proc.stdout),
+      ).timeout(const Duration(minutes: 2));
+      expect(code, 0);
+      await proc.stdin.close();
+      expect(await proc.exitCode, 0);
+      expect(await stderrFuture, isEmpty);
+    });
+
+    test(
+      'is on by itself with $_timingEnv=1, and off without it',
+      skip: skip,
+      () async {
+        final List<String> args = writeModules();
+        final ProcessResult on = await Process.run(
+          _dartBin,
+          [_toolDillPath, ...args],
+          environment: {_timingEnv: '1'},
+        );
+        expect(on.exitCode, 0, reason: '${on.stderr}');
+        expect(
+          on.stderr,
+          matches(
+            RegExp(
+              r'^kernel_link: timing \S+ total=\d+ms .* exit=0 '
+              r'reason=cold-start: the first request of this worker\n$',
+            ),
+          ),
+        );
+        final ProcessResult off = await Process.run(
+          _dartBin,
+          [_toolDillPath, ...args],
+          environment: {_timingEnv: ''},
+        );
+        expect(off.exitCode, 0, reason: '${off.stderr}');
+        expect(off.stderr, isEmpty);
+      },
+    );
+  });
 }
+
+const _timingEnv = 'RULES_DART_WORKER_TIMING';
 
 void _writeVarintForTest(BytesBuilder out, int value) {
   var rest = value;
@@ -79,12 +235,31 @@ void _writeVarintForTest(BytesBuilder out, int value) {
   out.addByte(rest);
 }
 
-/// One framed `WorkRequest` carrying [arguments] as request [requestId].
-Uint8List _requestFrameForTest(List<String> arguments, int requestId) {
+/// One framed `WorkRequest` carrying [arguments] and the digest of each of
+/// [inputs] as request [requestId].
+Uint8List _requestFrameForTest(
+  List<String> arguments,
+  int requestId, {
+  Map<String, Uint8List> inputs = const {},
+}) {
   final message = BytesBuilder();
   for (final argument in arguments) {
     message.addByte(0x0a);
     final Uint8List bytes = utf8.encode(argument);
+    _writeVarintForTest(message, bytes.length);
+    message.add(bytes);
+  }
+  for (final MapEntry<String, Uint8List> input in inputs.entries) {
+    final entry = BytesBuilder()..addByte(0x0a);
+    final Uint8List path = utf8.encode(input.key);
+    _writeVarintForTest(entry, path.length);
+    entry
+      ..add(path)
+      ..addByte(0x12);
+    _writeVarintForTest(entry, input.value.length);
+    entry.add(input.value);
+    final Uint8List bytes = entry.toBytes();
+    message.addByte(0x12);
     _writeVarintForTest(message, bytes.length);
     message.add(bytes);
   }
@@ -97,13 +272,14 @@ Uint8List _requestFrameForTest(List<String> arguments, int requestId) {
   return frame.toBytes();
 }
 
-/// Reads one framed `WorkResponse` as (exit code, output, request id).
+/// Reads one framed `WorkResponse` from [it] as (exit code, output, request
+/// id). Bytes after the response are dropped, so [it] serves one worker that
+/// answers one request at a time.
 Future<(int, String, int)> _readResponseForTest(
-  Stream<List<int>> source,
+  StreamIterator<List<int>> it,
 ) async {
   final buf = <int>[];
   var pos = 0;
-  final it = StreamIterator<List<int>>(source);
   Future<int> byte() async {
     while (pos >= buf.length) {
       if (!await it.moveNext()) {

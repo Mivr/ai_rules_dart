@@ -33,6 +33,7 @@ load(
     "resolve_flutter_sdk_info",
 )
 load("//flutter/private:flutter_bundle.bzl", write_web_bundle = "flutter_web_bundle")
+load("//flutter/private:flutter_info.bzl", "flutter_info_forward_aspect")
 load(
     "//flutter/private:flutter_integration_test_bootstrap.bzl",
     "make_web_integration_bootstrap_content",
@@ -396,7 +397,7 @@ _INTEGRATION_TEST_ATTRS = dict(COMMON_INTEGRATION_TEST_ATTRS)
 _INTEGRATION_TEST_ATTRS["deps"] = attr.label_list(
     doc = FLUTTER_DEPS_DOC,
     providers = [DartInfo],
-    aspects = [flutter_kernel_module_aspect, LAYERING_CHECK_ASPECT],
+    aspects = [flutter_kernel_module_aspect, LAYERING_CHECK_ASPECT, flutter_info_forward_aspect],
 )
 _INTEGRATION_TEST_ATTRS["compiler"] = attr.string(
     doc = "Web compiler: 'dart2js' (default) or 'dart2wasm'.",

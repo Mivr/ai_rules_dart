@@ -27,7 +27,7 @@ load(
     _collect_define_flagfiles = "collect_define_flagfiles",
     _merge_dart_defines = "merge_dart_defines",
 )
-load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps")
+load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps", "flutter_info_forward_aspect")
 load(
     "//flutter/private:flutter_kernel_module.bzl",
     "compile_flutter_modular_app_kernel",
@@ -857,6 +857,7 @@ KERNEL_COMPILE_ATTRS = {
     "deps": attr.label_list(
         doc = "`dart_library` or `flutter_library` dependencies.",
         providers = [DartInfo],
+        aspects = [flutter_info_forward_aspect],
     ),
     "defines": attr.string_list(doc = "Dart environment defines (-D flags)."),
 } | EXTRA_DART_DEFINES_ATTR | BUILD_MODE_ATTR
@@ -879,6 +880,7 @@ FLUTTER_APPLICATION_ATTRS = KERNEL_COMPILE_ATTRS | {
     "deps": attr.label_list(
         doc = FLUTTER_DEPS_DOC,
         providers = [DartInfo],
+        aspects = [flutter_info_forward_aspect],
     ),
     "native_deps": attr.label_list(
         doc = "cc_library targets providing shared libraries for dart:ffi.",

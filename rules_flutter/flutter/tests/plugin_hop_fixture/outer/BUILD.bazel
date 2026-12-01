@@ -1,0 +1,11 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A second plain Dart library, over the first: the plugin is two hops down.
+dart_library(
+    name = "outer",
+    package_name = "plugin_hop_outer",
+    srcs = ["lib/outer.dart"],
+    tags = ["manual"],
+    visibility = ["//flutter/tests:__subpackages__"],
+    deps = ["//flutter/tests/plugin_hop_fixture/wrapper"],
+)

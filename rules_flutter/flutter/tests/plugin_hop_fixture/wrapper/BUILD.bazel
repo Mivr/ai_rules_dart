@@ -1,0 +1,12 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A plain Dart library over the plugin: no `FlutterInfo` of its own, like a pub
+# package with no plugin block that depends on a plugin.
+dart_library(
+    name = "wrapper",
+    package_name = "plugin_hop_wrapper",
+    srcs = ["lib/wrapper.dart"],
+    tags = ["manual"],
+    visibility = ["//flutter/tests:__subpackages__"],
+    deps = ["//flutter/tests/plugin_hop_fixture/plugin"],
+)

@@ -19,7 +19,7 @@ load("@rules_dart//dart:defs.bzl", "dart_library")
 load("@rules_dart//dart:providers.bzl", "DartInfo")
 load("@rules_dart//dart:utils.bzl", "dart_info", "dart_info_no_package", "dart_package_identity")
 load("//flutter:providers.bzl", "FlutterInfo")
-load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps", "flutter_asset_channels", "flutter_info", "flutter_native_channels")
+load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps", "flutter_asset_channels", "flutter_info", "flutter_info_forward_aspect", "flutter_native_channels")
 
 visibility(["//flutter/tests/..."])
 
@@ -182,7 +182,7 @@ def _graph_node_impl(ctx):
 graph_node = rule(
     implementation = _graph_node_impl,
     attrs = {
-        "deps": attr.label_list(providers = [DartInfo]),
+        "deps": attr.label_list(providers = [DartInfo], aspects = [flutter_info_forward_aspect]),
         "plugin": attr.string(doc = "Name of the plugin this node is, or empty for a library."),
         "version": attr.string(doc = "A pub-resolved version for a third-party pub package, or empty for app-owned code."),
     },
@@ -197,7 +197,7 @@ def _application_collector_impl(ctx):
 
 application_collector = rule(
     implementation = _application_collector_impl,
-    attrs = {"deps": attr.label_list(providers = [DartInfo])},
+    attrs = {"deps": attr.label_list(providers = [DartInfo], aspects = [flutter_info_forward_aspect])},
     doc = "Collects plugins from `deps` the way `flutter_application` does.",
 )
 
@@ -231,13 +231,22 @@ def _graph_tests(name):
     # Every order of the same three deps, behind one app-owned library.
     graph_node(name = name + "_lib_wrapper_first", deps = [n("a_wrapper"), n("alt"), n("sp")], tags = t)
     graph_node(name = name + "_lib_alt_first", deps = [n("alt"), n("a_wrapper"), n("sp")], tags = t)
+
+    # A plain `dart_library` wrapper, with no `FlutterInfo` of its own, and an
+    # app-owned library over it: what it forwards is never direct.
+    dart_library(name = name + "_dart_wrapper", package_name = "dart_wrapper", deps = [n("alt")], tags = t)
+    graph_node(name = name + "_lib_over_dart_wrapper", deps = [n("dart_wrapper")], tags = t)
     application_collector(name = name + "_app_pub_wrapper", deps = [n("sp"), n("pub_wrapper")], tags = t)
+    application_collector(name = name + "_app_dart_wrapper", deps = [n("sp"), n("dart_wrapper")], tags = t)
+    application_collector(name = name + "_app_lib_over_dart_wrapper", deps = [n("sp"), n("lib_over_dart_wrapper")], tags = t)
     application_collector(name = name + "_app_owned_wrapper", deps = [n("sp"), n("a_wrapper")], tags = t)
     application_collector(name = name + "_app_lib_wrapper_first", deps = [n("lib_wrapper_first")], tags = t)
     application_collector(name = name + "_app_lib_alt_first", deps = [n("lib_alt_first")], tags = t)
     both = ["alt", "sp"]
     for case, direct in {
         "pub_wrapper": ["sp"],
+        "dart_wrapper": ["sp"],
+        "lib_over_dart_wrapper": ["sp"],
         "owned_wrapper": both,
         "lib_wrapper_first": both,
         "lib_alt_first": both,
@@ -248,7 +257,7 @@ def _graph_tests(name):
             direct = direct,
             plugins = both,
         )
-    return [n("direct_" + case) for case in ["pub_wrapper", "owned_wrapper", "lib_wrapper_first", "lib_alt_first"]]
+    return [n("direct_" + case) for case in ["pub_wrapper", "dart_wrapper", "lib_over_dart_wrapper", "owned_wrapper", "lib_wrapper_first", "lib_alt_first"]]
 
 def flutter_info_test_suite(name):
     """Defines the `flutter_info()` constructor tests.

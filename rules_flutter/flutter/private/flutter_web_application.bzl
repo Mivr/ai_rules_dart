@@ -40,7 +40,7 @@ load(
     "resolve_flutter_sdk_info",
 )
 load("//flutter/private:flutter_bundle.bzl", "BUNDLE_ATTRS", write_web_bundle = "flutter_web_bundle")
-load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps")
+load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps", "flutter_info_forward_aspect")
 load("//flutter/private:flutter_kernel_module.bzl", "MODULAR_KERNEL_ATTRS", "flutter_kernel_module_aspect")
 load(
     "//flutter/private:flutter_web_compile.bzl",
@@ -670,7 +670,7 @@ _WEB_APPLICATION_ATTRS = KERNEL_COMPILE_ATTRS | {
 _WEB_APPLICATION_ATTRS["deps"] = attr.label_list(
     doc = FLUTTER_DEPS_DOC,
     providers = [DartInfo],
-    aspects = [flutter_kernel_module_aspect, LAYERING_CHECK_ASPECT],
+    aspects = [flutter_kernel_module_aspect, LAYERING_CHECK_ASPECT, flutter_info_forward_aspect],
 )
 _WEB_APPLICATION_ATTRS.update(MODULAR_KERNEL_ATTRS | LAYERING_CHECK_ATTRS | BUNDLE_ATTRS)
 

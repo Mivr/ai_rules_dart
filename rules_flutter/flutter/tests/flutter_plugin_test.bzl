@@ -5,7 +5,9 @@ load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//flutter:providers.bzl", "FlutterApplePluginInfo", "FlutterInfo")
 load("//flutter/private:flutter_bundle.bzl", "FlutterPubPackagesInfo", "flutter_pub_packages")
+load("//flutter/private:flutter_info.bzl", "plugin_metadata")
 load("//flutter/private:flutter_plugin.bzl", "build_plugin_struct", "flutter_plugin")
+load("//flutter/private:plugin_registrant.bzl", "make_registrant_content")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
 
 visibility(["//flutter/tests/..."])
@@ -134,6 +136,47 @@ def _apple_libs_missing_provider_fails_test_impl(ctx):
 
 _apple_libs_missing_provider_fails_test = analysistest.make(
     _apple_libs_missing_provider_fails_test_impl,
+    expect_failure = True,
+)
+
+def _plugin_shape_test_impl(ctx):
+    """`plugin_platforms_json` in either shape gives this plugin and this registrant."""
+    env = analysistest.begin(ctx)
+    entries = analysistest.target_under_test(env)[FlutterInfo].plugins.to_list()
+    plugins = [plugin_metadata(e) for e in entries if e.name == ctx.attr.package_name]
+    asserts.equals(env, 1, len(plugins))
+    plugin = plugins[0]
+    asserts.equals(env, json.decode(ctx.attr.expected_platforms_json), plugin.platforms)
+    asserts.equals(env, ctx.attr.expected_implements, plugin.implements)
+
+    # The symptom of a dropped platform: the Android Dart registrant has no entry for the plugin.
+    registrant = make_registrant_content([plugin], "android")
+    asserts.true(
+        env,
+        ctx.attr.expected_android_dart_class in registrant,
+        "Android registrant lacks %s:\n%s" % (ctx.attr.expected_android_dart_class, registrant),
+    )
+    return analysistest.end(env)
+
+_plugin_shape_test = analysistest.make(
+    _plugin_shape_test_impl,
+    attrs = {
+        "expected_android_dart_class": attr.string(mandatory = True),
+        "expected_implements": attr.string(),
+        "expected_platforms_json": attr.string(mandatory = True),
+        "package_name": attr.string(mandatory = True),
+    },
+)
+
+def _plugin_shape_error_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    for message in ctx.attr.messages:
+        asserts.expect_failure(env, message)
+    return analysistest.end(env)
+
+_plugin_shape_error_test = analysistest.make(
+    _plugin_shape_error_test_impl,
+    attrs = {"messages": attr.string_list(mandatory = True)},
     expect_failure = True,
 )
 
@@ -292,6 +335,8 @@ def flutter_plugin_test_suite(name):
         target_under_test = ":" + name + "_lock_packages",
     )
 
+    shape_tests = _plugin_shape_tests(name)
+
     small_unittest_suite(name + "_unit", *_UNIT_TESTS)
 
     native.test_suite(
@@ -302,5 +347,116 @@ def flutter_plugin_test_suite(name):
             ":" + name + "_explicit_attr_routing",
             ":" + name + "_bare_apple_libs_fails",
             ":" + name + "_lock_android_plugins",
-        ],
+        ] + shape_tests,
     )
+
+# The per-platform metadata of one plugin, as a pubspec's `flutter.plugin.platforms` holds it.
+_SHAPE_PLATFORMS = {
+    "android": {
+        "dartPluginClass": "ShapeAndroid",
+        "package": "com.example.shape",
+        "pluginClass": "ShapePlugin",
+    },
+    "ios": {"pluginClass": "ShapePlugin"},
+    "web": {"fileName": "shape_web.dart", "pluginClass": "ShapeWeb"},
+}
+
+def _plugin_shape_tests(name):
+    """`plugin_platforms_json`: both accepted shapes give one plugin; anything else fails analysis.
+
+    Args:
+      name: The suite name, prefixed to every target.
+
+    Returns:
+      The test labels.
+    """
+    tests = []
+
+    # Accepted: the flat shape (either implements key) and the pubspec's own shape.
+    accepted = {
+        "flat": _SHAPE_PLATFORMS | {"__implements__": "shape"},
+        "flat_implements": _SHAPE_PLATFORMS | {"implements": "shape"},
+        "pubspec": {"implements": "shape", "platforms": _SHAPE_PLATFORMS},
+    }
+    for shape, value in accepted.items():
+        plugin = name + "_shape_" + shape + "_plugin"
+        flutter_plugin(
+            name = plugin,
+            package_name = "shape_plugin",
+            plugin_platforms_json = json.encode(value),
+            tags = ["manual"],
+        )
+        _plugin_shape_test(
+            name = name + "_shape_" + shape,
+            target_under_test = ":" + plugin,
+            package_name = "shape_plugin",
+            expected_platforms_json = json.encode(_SHAPE_PLATFORMS),
+            expected_implements = "shape",
+            expected_android_dart_class = "ShapeAndroid",
+        )
+        tests.append(":" + name + "_shape_" + shape)
+
+    # The pubspec shape without `implements` is a plugin that implements nothing.
+    flutter_plugin(
+        name = name + "_shape_pubspec_plain_plugin",
+        package_name = "shape_plugin",
+        plugin_platforms_json = json.encode({"platforms": _SHAPE_PLATFORMS}),
+        tags = ["manual"],
+    )
+    _plugin_shape_test(
+        name = name + "_shape_pubspec_plain",
+        target_under_test = ":" + name + "_shape_pubspec_plain_plugin",
+        package_name = "shape_plugin",
+        expected_platforms_json = json.encode(_SHAPE_PLATFORMS),
+        expected_implements = "",
+        expected_android_dart_class = "ShapeAndroid",
+    )
+    tests.append(":" + name + "_shape_pubspec_plain")
+
+    # Rejected, each naming the plugin, what is wrong, and both shapes.
+    shapes = [
+        "{\"android\": {...}, \"ios\": {...}, \"__implements__\": \"<package>\"}",
+        "{\"platforms\": {\"android\": {...}, \"ios\": {...}}, \"implements\": \"<package>\"}",
+    ]
+    rejected = {
+        # A misnamed platform would otherwise be dropped as silently as the wrapper was.
+        "unknown_key": (
+            _SHAPE_PLATFORMS | {"mac": {"pluginClass": "ShapePlugin"}},
+            ["unknown key \"mac\""],
+        ),
+        "unknown_pubspec_key": (
+            {"platforms": _SHAPE_PLATFORMS, "pluginClass": "ShapePlugin"},
+            ["unknown key \"pluginClass\""],
+        ),
+        "unknown_platform": (
+            {"platforms": _SHAPE_PLATFORMS | {"ohos": {"pluginClass": "ShapePlugin"}}},
+            ["unknown platform \"ohos\""],
+        ),
+        "mixed": (
+            {"android": _SHAPE_PLATFORMS["android"], "platforms": {"ios": _SHAPE_PLATFORMS["ios"]}},
+            ["mixes the two shapes", "\"platforms\" beside \"android\""],
+        ),
+        "mixed_implements": (
+            {"__implements__": "shape", "platforms": _SHAPE_PLATFORMS},
+            ["mixes the two shapes", "\"platforms\" beside \"__implements__\""],
+        ),
+        "non_dict_platform": (
+            {"android": "ShapePlugin"},
+            ["platform \"android\" is a string, not an object"],
+        ),
+    }
+    for case, (value, messages) in rejected.items():
+        plugin = name + "_shape_" + case + "_plugin"
+        flutter_plugin(
+            name = plugin,
+            package_name = "shape_plugin",
+            plugin_platforms_json = json.encode(value),
+            tags = ["manual"],
+        )
+        _plugin_shape_error_test(
+            name = name + "_shape_" + case + "_fails",
+            target_under_test = ":" + plugin,
+            messages = ["plugin \"shape_plugin\""] + messages + shapes,
+        )
+        tests.append(":" + name + "_shape_" + case + "_fails")
+    return tests

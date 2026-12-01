@@ -24,8 +24,9 @@ load("@rules_swift//swift:swift.bzl", "SwiftInfo")
 load("//flutter:providers.bzl", "FlutterApplePluginInfo", "FlutterDataAssetInfo")
 load("//flutter/private:common.bzl", "collect_binding_contracts", "collect_native_libs")
 load("//flutter/private:flutter_desktop_plugin_info.bzl", "FlutterLinuxPluginInfo", "FlutterWindowsPluginInfo")
-load("//flutter/private:flutter_info.bzl", "LINK_HOOK_ATTR", "flutter_asset_channels", "flutter_info", "flutter_native_channels", "flutter_plugin_libraries")
+load("//flutter/private:flutter_info.bzl", "LINK_HOOK_ATTR", "flutter_asset_channels", "flutter_info", "flutter_info_forward_aspect", "flutter_native_channels", "flutter_plugin_libraries")
 load("//flutter/private:flutter_library.bzl", "SKY_ENGINE_ATTR", "flutter_analyzable_info")
+load("//flutter/private:flutter_pubspec.bzl", "FLUTTER_PLUGIN_PLATFORMS")
 load("//flutter/private:native_sources.bzl", "collect_native_source_pairs", "native_sources_aspect")
 
 visibility(["//flutter/..."])
@@ -116,24 +117,93 @@ _apple_plugin_aspect = aspect(
     doc = "Collects Apple plugin info from the `swift_library` targets a plugin owns.",
 )
 
-def _plugin_platforms_and_implements(ctx):
+# The two shapes `plugin_platforms_json` takes, as every rejection states them.
+_PLUGIN_PLATFORMS_SHAPES = (
+    "plugin_platforms_json takes one of two shapes:\n" +
+    "  {\"android\": {...}, \"ios\": {...}, \"__implements__\": \"<package>\"}\n" +
+    "  {\"platforms\": {\"android\": {...}, \"ios\": {...}}, \"implements\": \"<package>\"}\n" +
+    "The implements key is optional; the first shape also accepts \"implements\". Platforms are " +
+    ", ".join(FLUTTER_PLUGIN_PLATFORMS) + "."
+)
+
+_FLAT_IMPLEMENTS_KEYS = ("__implements__", "implements")
+
+def _json_type(value):
+    """The JSON name of a decoded value's type, for a message."""
+    return {"dict": "an object", "list": "an array", "string": "a string", "bool": "a boolean", "NoneType": "null"}.get(type(value), "a number")
+
+def _reject_plugin_platforms(label, package_name, problem):
+    fail("%s: plugin_platforms_json of plugin \"%s\" %s.\n%s" % (label, package_name, problem, _PLUGIN_PLATFORMS_SHAPES))
+
+def decode_plugin_platforms_json(label, package_name, text):
+    """Decode `plugin_platforms_json` into its platforms and implements.
+
+    Takes the flat shape the hub writes, `{"android": {...},
+    "__implements__": "<package>"}` (`implements` also accepted), and the
+    pubspec's own `flutter.plugin` shape, `{"platforms": {"android": {...}},
+    "implements": "<package>"}`; both give the same result. Anything else fails
+    analysis naming the target, the plugin and both shapes: a key that is
+    neither a platform Flutter builds for nor the shape's implements key, the two
+    shapes mixed, or a platform whose value is not an object. Without this a
+    wrapper key such as `platforms` was read as a platform and every real one
+    silently dropped.
+
+    Args:
+        label: The `flutter_plugin` target, for the message.
+        package_name: The plugin's package name, for the message.
+        text: The attribute's JSON.
+
+    Returns:
+        Tuple of (platforms_dict, implements_string).
+    """
+
+    data = json.decode(text)
+    if type(data) != "dict":
+        _reject_plugin_platforms(label, package_name, "is %s, not an object" % _json_type(data))
+
+    if "platforms" in data:
+        others = sorted([k for k in data if k not in ("platforms", "implements")])
+        flat = [k for k in others if k in FLUTTER_PLUGIN_PLATFORMS or k in _FLAT_IMPLEMENTS_KEYS]
+        if flat:
+            _reject_plugin_platforms(label, package_name, "mixes the two shapes: \"platforms\" beside \"%s\"" % flat[0])
+        if others:
+            _reject_plugin_platforms(label, package_name, "has unknown key \"%s\"" % others[0])
+        platforms = data["platforms"]
+        if type(platforms) != "dict":
+            _reject_plugin_platforms(label, package_name, "has \"platforms\" that is %s, not an object" % _json_type(platforms))
+        implements = data.get("implements", "")
+        unknown_platform = "has unknown platform \"%s\" in \"platforms\""
+    else:
+        given = [k for k in _FLAT_IMPLEMENTS_KEYS if k in data]
+        if len(given) > 1:
+            _reject_plugin_platforms(label, package_name, "names both \"__implements__\" and \"implements\"")
+        implements = data[given[0]] if given else ""
+        platforms = {k: v for k, v in data.items() if k not in _FLAT_IMPLEMENTS_KEYS}
+        unknown_platform = "has unknown key \"%s\""
+
+    if implements == None:
+        implements = ""
+    if type(implements) != "string":
+        _reject_plugin_platforms(label, package_name, "has an implements that is %s, not a string" % _json_type(implements))
+    for platform in sorted(platforms):
+        if platform not in FLUTTER_PLUGIN_PLATFORMS:
+            _reject_plugin_platforms(label, package_name, unknown_platform % platform)
+        if type(platforms[platform]) != "dict":
+            _reject_plugin_platforms(label, package_name, "is invalid: platform \"%s\" is %s, not an object" % (platform, _json_type(platforms[platform])))
+    return platforms, implements
+
+def _plugin_platforms_and_implements(ctx, package_name):
     """Decode the plugin's per-platform metadata and implements from its attrs.
 
     Args:
         ctx: Rule context.
+        package_name: The plugin's package name.
 
     Returns:
         Tuple of (platforms_dict, implements_string).
     """
     if ctx.attr.plugin_platforms_json:
-        data = json.decode(ctx.attr.plugin_platforms_json)
-        implements = ""
-        if type(data) == "dict":
-            if "__implements__" in data and type(data["__implements__"]) == "string":
-                implements = data.pop("__implements__")
-            elif "implements" in data and type(data["implements"]) == "string":
-                implements = data.pop("implements")
-        return data, implements
+        return decode_plugin_platforms_json(ctx.label, package_name, ctx.attr.plugin_platforms_json)
     plugin_platforms = {}
     for p in ctx.attr.platforms:
         info = {}
@@ -325,7 +395,7 @@ def _flutter_plugin_impl(ctx):
     # Build plugin metadata.
     # If plugin_platforms_json is set, decode it directly.
     # Otherwise construct from scalar attrs (for manual BUILD files).
-    plugin_platforms, implements = _plugin_platforms_and_implements(ctx)
+    plugin_platforms, implements = _plugin_platforms_and_implements(ctx, package_name)
     plugin = build_plugin_struct(
         name = package_name,
         plugin_platforms = plugin_platforms,
@@ -396,6 +466,7 @@ flutter_plugin = rule(
         "deps": attr.label_list(
             doc = "Dart/Flutter library dependencies.",
             providers = [DartInfo],
+            aspects = [flutter_info_forward_aspect],
         ),
         "data": attr.label_list(
             doc = "The package's own files outside `lib/`: its `pubspec.yaml`, its licence, and " +
@@ -428,7 +499,17 @@ flutter_plugin = rule(
             doc = "Dart-only plugin class name (for Dart-side registration).",
         ),
         "plugin_platforms_json": attr.string(
-            doc = "JSON-encoded per-platform metadata dict. Overrides platforms/plugin_class/dart_plugin_class if set.",
+            doc = "JSON-encoded per-platform metadata, as a pubspec's `flutter.plugin` states it. " +
+                  "Overrides `platforms`, `plugin_class`, `dart_plugin_class` and `android_package` if set. " +
+                  "Takes one of two shapes, which give the same plugin: flat, " +
+                  "`{\"android\": {\"package\": \"com.example\", \"pluginClass\": \"ExamplePlugin\"}, " +
+                  "\"ios\": {\"pluginClass\": \"ExamplePlugin\"}, \"__implements__\": \"example\"}` " +
+                  "(what the pub hub writes; `implements` is accepted for `__implements__`), or the " +
+                  "pubspec's own, `{\"platforms\": {\"android\": {...}, \"ios\": {...}}, \"implements\": \"example\"}`. " +
+                  "The implements key is optional in both. Platform names are `android`, `ios`, `linux`, " +
+                  "`macos`, `web` and `windows`, each mapping to an object of that platform's pubspec keys " +
+                  "(`pluginClass`, `dartPluginClass`, `package`, `fileName`, `default_package`, `ffiPlugin`, ...). " +
+                  "Any other key, a mix of the two shapes, or a platform that is not an object fails analysis.",
         ),
         # Every attribute that leaves Dart for native code takes `native_defines_reset`: native code is configured
         # once, whatever environment the application's Dart modules compile with.

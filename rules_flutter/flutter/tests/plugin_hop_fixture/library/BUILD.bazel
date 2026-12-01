@@ -1,0 +1,12 @@
+load("//flutter:defs.bzl", "flutter_library")
+
+# A Flutter library over the plain Dart ones: its own `FlutterInfo` must hold
+# the plugin they reach.
+flutter_library(
+    name = "library",
+    package_name = "plugin_hop_library",
+    srcs = ["lib/library.dart"],
+    tags = ["manual"],
+    visibility = ["//flutter/tests:__subpackages__"],
+    deps = ["//flutter/tests/plugin_hop_fixture/outer"],
+)

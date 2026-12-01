@@ -7,6 +7,12 @@
 ///    and not `fed_alt_linux`.
 /// 3. `app_sp_alt_linux` (deps `fed_sp` and `fed_alt_linux` directly): registers
 ///    `fed_alt_linux` and not `fed_sp_linux`.
+/// 4. `app_wrapper_only` (deps `fed_wrapper`, a plain Dart package over
+///    `fed_alt_linux`): registers `fed_alt_linux`, the one implementation.
+///
+/// And `app_sp_wrapper` reaches `fed_alt_linux` through `fed_wrapper`: it is
+/// among the plugins the application registers from, not direct, so the
+/// endorsed default wins over it rather than it going unseen.
 library;
 
 import 'dart:io';
@@ -76,8 +82,45 @@ bool _verifyRegistrant({
   return passed;
 }
 
+bool _verifyPluginSet({
+  required String application,
+  required String relativeFile,
+  required Map<String, String> expected,
+}) {
+  final lines = File(_resolvePath(relativeFile)).readAsLinesSync();
+  final found = {
+    for (final line in lines.where((l) => l.isNotEmpty))
+      line.split(' ').first: line.split(' ').last,
+  };
+  var passed = true;
+  for (final MapEntry(key: plugin, value: kind) in expected.entries) {
+    if (found[plugin] != kind) {
+      stderr.writeln(
+        'FAIL: application $application: expected $plugin $kind among its '
+        'plugins, found ${found[plugin] ?? 'none'} in $relativeFile',
+      );
+      passed = false;
+    }
+  }
+  if (passed) {
+    stdout.writeln(
+      'ok: application $application registers from ${expected.keys.join(', ')}',
+    );
+  }
+  return passed;
+}
+
 void main() {
   final results = [
+    _verifyPluginSet(
+      application: 'app_sp_wrapper',
+      relativeFile: 'app_sp_wrapper_plugins.txt',
+      expected: const {
+        'fed_sp': 'direct',
+        'fed_sp_linux': 'indirect',
+        _altPlugin: 'indirect',
+      },
+    ),
     _verifyRegistrant(
       application: 'app_sp_wrapper',
       relativeFile: 'app_sp_wrapper_registrant_native_plugin_registrant.cc',
@@ -97,6 +140,14 @@ void main() {
     _verifyRegistrant(
       application: 'app_sp_alt_linux',
       relativeFile: 'app_sp_alt_linux_registrant_native_plugin_registrant.cc',
+      expectedPlugin: _altPlugin,
+      expectedClass: _altPluginClass,
+      forbiddenPlugin: _defaultPlugin,
+      forbiddenClass: _defaultPluginClass,
+    ),
+    _verifyRegistrant(
+      application: 'app_wrapper_only',
+      relativeFile: 'app_wrapper_only_registrant_native_plugin_registrant.cc',
       expectedPlugin: _altPlugin,
       expectedClass: _altPluginClass,
       forbiddenPlugin: _defaultPlugin,

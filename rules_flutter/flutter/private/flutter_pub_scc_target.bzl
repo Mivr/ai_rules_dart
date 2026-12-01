@@ -12,7 +12,7 @@ and a member target, reached through its `library`, is that module.
 load("@rules_dart//dart:providers.bzl", "DartInfo", "DartKernelInfo")
 load("@rules_dart//dart:utils.bzl", "dart_analyzable_info")
 load("//flutter:providers.bzl", "FlutterInfo")
-load("//flutter/private:flutter_info.bzl", "flutter_info")
+load("//flutter/private:flutter_info.bzl", "flutter_info", "flutter_info_forward_aspect")
 load("//flutter/private:flutter_library.bzl", "SKY_ENGINE_ATTR")
 
 visibility(["//flutter/..."])
@@ -54,6 +54,7 @@ flutter_pub_scc_member_target = rule(
         "deps": attr.label_list(
             default = [],
             providers = [DartInfo],
+            aspects = [flutter_info_forward_aspect],
             doc = "Dependencies leaving the SCC.",
         ),
         "_sky_engine": SKY_ENGINE_ATTR,

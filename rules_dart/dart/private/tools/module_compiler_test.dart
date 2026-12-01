@@ -123,13 +123,15 @@ List<String> _common(String packageConfig, List<String> packages) => [
   '-Ddart.vm.product=false',
 ];
 
-ProcessResult _run(List<String> args) {
+ProcessResult _run(List<String> args, {Map<String, String>? environment}) {
   final int out = args.indexOf('--output');
   Directory('${_ws.path}/${args[out + 1]}').parent.createSync(recursive: true);
-  return Process.runSync(_dartaotruntime, [
-    _tool,
-    ...args,
-  ], workingDirectory: _ws.path);
+  return Process.runSync(
+    _dartaotruntime,
+    [_tool, ...args],
+    workingDirectory: _ws.path,
+    environment: environment,
+  );
 }
 
 void _compile(List<String> args) {
@@ -239,12 +241,14 @@ class _Worker {
     _process.stderr.transform(utf8.decoder).listen(_log.write);
   }
 
-  static Future<_Worker> start() async => _Worker._(
-    await Process.start(_dartaotruntime, [
-      _tool,
-      '--persistent_worker',
-    ], workingDirectory: _ws.path),
-  );
+  static Future<_Worker> start({List<String> flags = const []}) async =>
+      _Worker._(
+        await Process.start(_dartaotruntime, [
+          _tool,
+          '--persistent_worker',
+          ...flags,
+        ], workingDirectory: _ws.path),
+      );
 
   final Process _process;
   final List<int> _bytes = [];
@@ -771,6 +775,165 @@ void main(List<String> args) {
       );
       expect(await worker.close(), 0);
       expect(worker.log, isNot(contains('an internal error of the front end')));
+    });
+
+    group('with --worker-timing', () {
+      /// The request for `platform` against the outline of `plugin` in `x`,
+      /// into [out], with the extra arguments [extra].
+      List<String> platform(String out, [List<String> extra = const []]) =>
+          _moduleArgs(
+            'platform',
+            deps: ['plugin'],
+            out: out,
+            inputs: {'plugin': 'x/plugin.koutline'},
+            extra: extra,
+          );
+
+      /// The start of the line for a request into [out] that compiled, up to
+      /// its facts.
+      String phases(String out) =>
+          'module_compiler: timing $out/platform.kmod '
+          r'total=\d+ms read=\d+ms init=\d+ms compile=\d+ms check=\d+ms '
+          r'write=\d+ms';
+      const rss = r'rss=\d+MB';
+
+      test('writes one line per request: the phases, and whether the state '
+          'was kept or why it started over', () async {
+        final _Worker worker = await _Worker.start(flags: ['--worker-timing']);
+        // Two environments stay loaded; a third evicts the oldest.
+        for (final (String out, List<String> extra) in [
+          ('w0', const <String>[]),
+          ('w1', const <String>[]),
+          ('w2', ['-Da=1']),
+          ('w3', ['-Db=1']),
+          ('w4', const <String>[]),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            platform(out, extra),
+          );
+          expect(result.exitCode, 0, reason: '$out: ${result.output}');
+        }
+        expect(await worker.close(), 0);
+        expect(const LineSplitter().convert(worker.log), [
+          matches(
+            RegExp(
+              '^${phases('w0')} state=fresh outlines=1 passes=1 loaded=1 '
+              'exit=0 $rss '
+              r'reason=cold-start: the first request of this worker$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^${phases('w1')} state=kept outlines=1 passes=1 loaded=0 '
+              'exit=0 $rss\$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^${phases('w2')} state=fresh outlines=1 passes=1 loaded=1 '
+              'exit=0 $rss reason=new: the first request for this target '
+              r'and environment \(the worker keeps 2\)$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^${phases('w3')} state=fresh outlines=1 evicted=1 passes=1 '
+              'loaded=1 exit=0 $rss reason=new: ',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^${phases('w4')} state=fresh outlines=1 evicted=1 passes=1 '
+              'loaded=1 exit=0 $rss reason=evicted: requests for 2 other '
+              'targets or environments came since '
+              r'\(the worker keeps 2\)$',
+            ),
+          ),
+        ]);
+      });
+
+      test('names a retry from a fresh state, and a state the memory '
+          'budget dropped', () async {
+        final _Worker worker = await _Worker.start(
+          flags: ['--worker-timing', '--max-rss-mb=1'],
+        );
+        for (final (String out, List<String> extra) in [
+          ('w0', ['--poison-state-for-test']),
+          ('w1', const <String>[]),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            platform(out, extra),
+          );
+          expect(result.exitCode, 0, reason: '$out: ${result.output}');
+        }
+        expect(await worker.close(), 0);
+        final List<String> lines = [
+          for (final String line in const LineSplitter().convert(worker.log))
+            if (line.startsWith('module_compiler: timing ')) line,
+        ];
+        expect(lines, [
+          matches(RegExp(' dropped=all exit=0 $rss reason=cold-start: ')),
+          matches(
+            RegExp(
+              r' state=fresh .* reason=max-rss: the worker held \d+ MB '
+              r'after a request, over --max-rss-mb=1$',
+            ),
+          ),
+        ]);
+
+        // Without the budget, the poisoned state is kept and the next
+        // request compiles again from a fresh one.
+        final _Worker again = await _Worker.start(flags: ['--worker-timing']);
+        for (final (String out, List<String> extra) in [
+          ('w2', ['--poison-state-for-test']),
+          ('w3', const <String>[]),
+        ]) {
+          final ({int exitCode, String output}) result = await again.request(
+            platform(out, extra),
+          );
+          expect(result.exitCode, 0, reason: '$out: ${result.output}');
+        }
+        expect(await again.close(), 0);
+        expect(
+          [
+            for (final String line in const LineSplitter().convert(again.log))
+              if (line.startsWith('module_compiler: timing ')) line,
+          ].last,
+          matches(
+            RegExp(
+              r'^module_compiler: timing w3/platform\.kmod total=\d+ms '
+              r'read=\d+ms failed=\d+ms init=\d+ms .* state=fresh .* '
+              'reason=retry: an internal front-end error, compiled again '
+              'from a fresh state '
+              r'\(Bad state: the front-end state was poisoned by a test\)$',
+            ),
+          ),
+        );
+      });
+
+      test('is on in a compile by itself with $_timingEnv=1, and writes '
+          'nothing without it', () {
+        final ProcessResult on = _run(
+          platform('w0'),
+          environment: {_timingEnv: '1'},
+        );
+        expect(on.exitCode, 0, reason: '${on.stderr}');
+        expect(
+          on.stderr,
+          matches(
+            RegExp(
+              '^${phases('w0')} state=fresh .* reason=cold-start: the first '
+              r'request of this worker\n$',
+            ),
+          ),
+        );
+        final ProcessResult off = _run(
+          platform('w1'),
+          environment: {_timingEnv: ''},
+        );
+        expect(off.exitCode, 0, reason: '${off.stderr}');
+        expect(off.stderr, isEmpty);
+      });
     });
   });
 
@@ -1313,3 +1476,5 @@ native-assets:
     expect(_text('out/mid.unused'), '');
   });
 }
+
+const _timingEnv = 'RULES_DART_WORKER_TIMING';

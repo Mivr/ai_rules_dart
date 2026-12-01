@@ -2,6 +2,24 @@ schema: mivr-e2e-spec/1
 commands:
   - name: build host app
     run: bazel build //:host_app_apk
+  # The package loads `@android_model//:defs.bzl`. Without the Android SDK (both variables empty) its
+  # Flutter targets still build, and only the Android app is refused, when it is built.
+  - name: without the Android SDK the Flutter module and its AAR build
+    run: bazel build --repo_env=ANDROID_HOME= --repo_env=ANDROID_SDK_ROOT= //:module //:module_aar
+    expect:
+      exit_code: 0
+  - name: without the Android SDK the host app says how to name one
+    run: bazel build --nobuild --repo_env=ANDROID_HOME= --repo_env=ANDROID_SDK_ROOT= //:host_app_apk
+    expect:
+      non_zero: true
+      output_contains:
+        - 'android_model: ANDROID_HOME is not set'
+        - '(pass --repo_env=ANDROID_HOME=<sdk>)'
+  - name: an Android SDK without the pinned packages gives the sdkmanager command
+    run: bazel build --nobuild --repo_env=ANDROID_HOME=/nonexistent/android-sdk --repo_env=ANDROID_SDK_ROOT= //:host_app_apk
+    expect:
+      non_zero: true
+      output_contains: '/nonexistent/android-sdk lacks build-tools;36.0.0, ndk;28.2.13676358, platforms;android-36. Install with: sdkmanager "build-tools;36.0.0" "ndk;28.2.13676358" "platforms;android-36"'
   - name: test aar host on emulator
     # The emulator needs /dev/kvm, which only a Linux host has.
     os: [linux]

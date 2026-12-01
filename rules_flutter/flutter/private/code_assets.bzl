@@ -18,7 +18,7 @@ of Bazel's runfiles.
 """
 
 load("@rules_dart//dart:utils.bzl", "APPLE_HOOK_OSES", "HOOK_TARGET_ATTRS", "NATIVE_ASSETS_APP_ATTRS", "collect_native_assets", "hook_target", "native_assets_manifest")
-load("//flutter:providers.bzl", "FlutterInfo")
+load("//flutter/private:flutter_info.bzl", "flutter_infos_of")
 
 visibility(["//flutter/..."])
 
@@ -83,7 +83,7 @@ def flutter_code_assets(ctx, runfiles = False, runfiles_cwd = ""):
       the manifest only then); and the closure's `flutter_data_asset`s.
     """
     assets = collect_native_assets(ctx.attr.deps)
-    data_assets = depset(transitive = [dep[FlutterInfo].data_assets for dep in ctx.attr.deps if FlutterInfo in dep])
+    data_assets = depset(transitive = [info.data_assets for info in flutter_infos_of(ctx.attr.deps)])
     if not assets:
         manifest = ctx.actions.declare_file(ctx.label.name + ".native_assets.json")
         ctx.actions.write(manifest, _EMPTY_MANIFEST)
