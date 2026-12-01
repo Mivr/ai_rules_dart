@@ -49,7 +49,7 @@ If `flutter build` works for you, here is what Bazel adds:
 | All | Bazel 9 or newer. The rules download Flutter 3.47.7 themselves, the default (the line the rules' users are on), or 3.50.1, the current stable line, with `flutter.toolchain(flutter_version = "3.50.1")` (see [Flutter SDK versions](docs/flutter-sdk-versions.md#release-lines)). |
 | macOS | Xcode, for `rules_apple` and `rules_swift`. |
 | iOS | Xcode. The simulator needs no signing identity. A physical device does; see [Running on an iOS device](#running-on-an-ios-device). |
-| Android | The Android SDK and NDK, with `ANDROID_HOME` and `ANDROID_NDK_HOME` set. See [Android](#android). |
+| Android | The Android SDK with the packages the pin names, the NDK among them, at `ANDROID_HOME`. `ANDROID_NDK_HOME` only for native code on the Dart side (FFI, `package:jni`), through `rules_android_ndk` 0.1.5 or newer. Without the SDK, the other platforms still build. See [Android](#android). |
 | Linux | A C++ toolchain. From macOS, an LLVM cross-toolchain. |
 | Windows | MSVC for native builds. From macOS or Linux, a C++ cross-toolchain, debug builds only. |
 | Web | Nothing extra. Compiling Dart to WASM or JavaScript is fully hermetic. |
@@ -1076,7 +1076,12 @@ flutter_android_app(name = "app_release", application = ":my_app", variant = "re
 The app has its stock Android project (`flutter create --platforms=android .`). `bazel run
 //:android_pin` runs the project's own Gradle wrapper once and writes `android_model.json`; check it
 in. A build takes `android.jar` and the NDK's `llvm-strip` from the Android SDK (`ANDROID_HOME`, with
-`--repo_env`) and everything else by the hashes in the pin.
+`--repo_env`) and everything else by the hashes in the pin. Without the SDK, or without a package the
+pin names, the package still loads and its other targets build; the Android targets fail when they
+are built, saying what to set or which `sdkmanager` command installs what is missing (see
+[Without the Android SDK](docs/android-model.md#without-the-android-sdk), and
+[the NDK's C toolchains](docs/android-model.md#the-ndks-c-toolchains-rules_android_ndk) for native
+code on the Dart side).
 
 | Target | What |
 |---|---|
