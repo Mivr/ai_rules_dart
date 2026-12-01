@@ -29,6 +29,7 @@ load(
     "make_desktop_bundle_libs",
     "resolve_exec_dart_vm",
 )
+load("//flutter/private:flutter_info.bzl", "flutter_info_forward_aspect")
 load(
     "//flutter/private:flutter_integration_test_bootstrap.bzl",
     "make_linux_integration_bootstrap_content",
@@ -323,7 +324,7 @@ _LINUX_INTEGRATION_TEST_ATTRS = dict(COMMON_INTEGRATION_TEST_ATTRS)
 _LINUX_INTEGRATION_TEST_ATTRS["deps"] = attr.label_list(
     doc = FLUTTER_DEPS_DOC,
     providers = [DartInfo],
-    aspects = [flutter_kernel_module_aspect, LAYERING_CHECK_ASPECT],
+    aspects = [flutter_kernel_module_aspect, LAYERING_CHECK_ASPECT, flutter_info_forward_aspect],
 )
 _LINUX_INTEGRATION_TEST_ATTRS["native_deps"] = attr.label_list(
     doc = "Native shared library targets (cc_library) for dart:ffi bundled into lib/.",
