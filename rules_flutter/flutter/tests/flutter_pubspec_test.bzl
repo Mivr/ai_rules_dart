@@ -236,6 +236,23 @@ def _non_mapping_plugin_test_impl(ctx):
     asserts.equals(env, "", result.implements)
     return unittest.end(env)
 
+def _unknown_platform_dropped_test_impl(ctx):
+    """A platform Flutter does not build for (a fork's `ohos`) never reaches the spoke.
+
+    `flutter_plugin` rejects platform names outside the six Flutter knows, so
+    the hub keeps only those: a pub package that also ships for a fork still
+    resolves, and its known platforms are untouched.
+    """
+    env = unittest.begin(ctx)
+    result = parse_flutter_plugin_block({"flutter": {"plugin": {"platforms": {
+        "android": {"package": "com.example.forked", "pluginClass": "ForkedPlugin"},
+        "ohos": {"pluginClass": "ForkedPlugin"},
+        "web": {"pluginClass": "ForkedWeb", "fileName": "forked_web.dart"},
+    }}}})
+    asserts.equals(env, ["android", "web"], sorted(result.platforms.keys()))
+    asserts.equals(env, "ForkedPlugin", result.platforms["android"]["pluginClass"])
+    return unittest.end(env)
+
 def _empty_pubspec_test_impl(ctx):
     env = unittest.begin(ctx)
     result = parse_flutter_plugin_block({})
@@ -327,6 +344,7 @@ _t8_test = unittest.make(_whole_package_roots_test_impl)
 _t9_test = unittest.make(_malformed_section_names_nothing_test_impl)
 _t12_test = unittest.make(_parse_flutter_block_test_impl)
 _t18_test = unittest.make(_non_mapping_plugin_test_impl)
+_t19_test = unittest.make(_unknown_platform_dropped_test_impl)
 
 def flutter_pubspec_test_suite(name):
     small_unittest_suite(
@@ -343,4 +361,5 @@ def flutter_pubspec_test_suite(name):
         _t9_test,
         _t12_test,
         _t18_test,
+        _t19_test,
     )

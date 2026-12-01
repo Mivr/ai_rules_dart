@@ -6,7 +6,8 @@ that is not one YAML mapping: booleans arrive as booleans, empty values as
 None and every other scalar as a string holding its source text. This module
 only reads keys and values out of that:
 
-- `parse_flutter_plugin_block`: `flutter.plugin`, for the plugin spoke.
+- `parse_flutter_plugin_block`: `flutter.plugin`, for the plugin spoke,
+  keeping only the platforms in `FLUTTER_PLUGIN_PLATFORMS`.
 - `pubspec_file_roots`: where the files the section names live (assets,
   fonts, shaders, licences, deferred components' assets), for the files a
   spoke offers the asset bundle.
@@ -19,6 +20,13 @@ tool's message, and a dependency's is reported and skipped, as under
 """
 
 visibility(["//flutter/..."])
+
+# The platforms a `flutter.plugin.platforms` entry can name that Flutter builds
+# for. `flutter_plugin` rejects any other name in `plugin_platforms_json`, so
+# the hub keeps only these: a package that also ships for a fork of Flutter
+# (OpenHarmony's `ohos`, say) still resolves, as `flutter build` ignores the
+# entry too.
+FLUTTER_PLUGIN_PLATFORMS = ("android", "ios", "linux", "macos", "web", "windows")
 
 def parse_flutter_block(pubspec):
     """Return the `flutter:` sub-dict, or empty dict when absent.
@@ -53,7 +61,8 @@ def parse_flutter_plugin_block(pubspec):
     Returns:
         A struct with:
             present: bool — True iff a `flutter.plugin` block exists.
-            platforms: dict of `<platform> -> dict[key, value]`. Empty dict
+            platforms: dict of `<platform> -> dict[key, value]`, for the
+                platforms in `FLUTTER_PLUGIN_PLATFORMS` only. Empty dict
                 when no `platforms:` key is present.
             implements: str — value of `flutter.plugin.implements` or `""`.
             ffi_plugin: bool — value of `flutter.plugin.ffiPlugin` or False.
@@ -72,7 +81,7 @@ def parse_flutter_plugin_block(pubspec):
     platforms = {}
     if type(platforms_raw) == "dict":
         for name, info in platforms_raw.items():
-            if type(info) == "dict":
+            if name in FLUTTER_PLUGIN_PLATFORMS and type(info) == "dict":
                 platforms[name] = {k: _coerce_plugin_value(v) for k, v in info.items()}
 
     implements_raw = plugin.get("implements", "")
