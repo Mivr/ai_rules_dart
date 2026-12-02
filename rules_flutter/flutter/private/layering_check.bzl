@@ -17,8 +17,10 @@ runs it over a stand-in context that names the resolved entry.
 
 A Flutter program also refuses `dart:mirrors`, and any library the user sets in
 `@rules_dart//dart:refused_dart_libraries`, in its own sources and in every library below it. The
-program keeps one configuration, so no library compiles twice: `LAYERING_CHECK_ASPECT` adds one
-small source check per library, and `layering_check()` adds the refused set to the program's own.
+program keeps one configuration, so no library compiles twice: `LAYERING_CHECK_ASPECT` runs
+rules_dart's check of each library (`library_import_check`) with the refused set, one small source
+check per library in place of rules_dart's own aspect, and `layering_check()` adds the refused set to
+the program's own. No check's stamp is a compiled module, so a library's VM module is never built.
 
 The check is on by default; the `dart_layering_check` feature turns it off per
 package or per build, exactly as in rules_dart.
@@ -28,23 +30,20 @@ load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load(
     "@rules_dart//dart:import_check.bzl",
     "EXECUTABLE_IMPORT_CHECK_TOOLCHAINS",
-    "dart_import_check_aspect",
     "executable_import_check",
+    "library_import_check",
 )
 load("@rules_dart//dart:providers.bzl", "DartInfo")
 load(
     "@rules_dart//dart:utils.bzl",
     "dart_package_identity",
     "derive_lib_root",
-    "kernel_tools_for",
-    "owned_package_records",
 )
 
 visibility(["//flutter/..."])
 
 # Flutter has no `dart:mirrors`: a Flutter program, and every library below it, may not import it.
 _FLUTTER_REFUSED = ["dart:mirrors"]
-_EXEC_TOOLS = Label("@rules_dart//dart:exec_tools_toolchain_type")
 
 FlutterRefusedInfo = provider(
     doc = "The stamps of the `dart:` library refusals of a target and every library below it.",
@@ -65,74 +64,22 @@ def _refused(setting):
     """
     return sorted({lib: True for lib in _FLUTTER_REFUSED + list(setting)}.keys())
 
-def _own_srcs(ctx):
-    """The library's own Dart files and directories, `members` included."""
-    files = list(ctx.rule.files.srcs) if hasattr(ctx.rule.files, "srcs") else []
-    for member in getattr(ctx.rule.attr, "members", []):
-        # lint-allow: depset-flatten a merged library's own members' files, not its closure
-        files.extend(member[DefaultInfo].files.to_list())
-    return [f for f in files if f.extension == "dart" or f.is_directory]
-
-def _direct_packages(deps):
-    """The package names a library may import through its direct `deps`."""
-    names = {}
-    for dep in deps:
-        if DartInfo not in dep:
-            continue
-        owned = owned_package_records(dep[DartInfo])
-
-        # A depset is true when it is not empty; asking does not flatten it. A dependency with no files of its own
-        # (a façade) names the packages it re-exports, which are its closure's, as rules_dart's layering check does.
-        # lint-allow: depset-flatten a façade dependency only: the packages it re-exports, bounded by its closure
-        records = owned if owned and dep[DefaultInfo].files else dep[DartInfo].transitive_packages.to_list()
-        for record in records:
-            names[record.package_name] = True
-    return sorted(names)
-
-def _refusal_stamp(ctx, srcs, deps, dart_info, refused):
-    """Declares the check of one library's `import`s and `export`s against the refused set.
-
-    The package arguments match rules_dart's own check, so only `dart:` refusals can fail.
-    """
-    tools = kernel_tools_for(ctx)
-    tool = ctx.executable._import_check
-    stamp = ctx.actions.declare_file(ctx.label.name + ".flutter_import_check")
-    own = {r.package_name: True for r in owned_package_records(dart_info)}
-    if dart_info.package_name:
-        own[dart_info.package_name] = True
-    args = ctx.actions.args()
-    args.use_param_file("@%s", use_always = True)
-    args.set_param_file_format("multiline")
-    args.add("--label", "//%s:%s" % (ctx.label.package, ctx.label.name))
-    args.add_all(sorted(own), before_each = "--own-package")
-    args.add_all(_direct_packages(deps), before_each = "--direct-package")
-    args.add_all(refused, before_each = "--refused-library")
-    args.add_all(srcs, before_each = "--src")
-    args.add("--output", stamp)
-    ctx.actions.run(
-        executable = tools.dartaotruntime,
-        arguments = [tool.path, args],
-        inputs = depset(direct = srcs + [tool]),
-        outputs = [stamp],
-        mnemonic = "DartImportCheck",
-        progress_message = "Checking Dart library imports of %s" % ctx.label,
-        use_default_shell_env = False,
-        toolchain = _EXEC_TOOLS,
-    )
-    return stamp
-
 def _refusal_aspect_impl(target, ctx):
-    """Refuses Flutter's `dart:` libraries in one library and gathers those below it."""
+    """Checks one library's imports, refusing Flutter's `dart:` libraries, and gathers those below it.
+
+    The check is rules_dart's own (the same packages and sources), so one action per library both
+    keeps the layering and refuses the set.
+    """
     if DartInfo not in target:
         return []
     deps = getattr(ctx.rule.attr, "deps", [])
+    if type(deps) != "list":
+        deps = [deps]
     library = getattr(ctx.rule.attr, "library", None)
     below = deps + ([library] if library != None and type(library) != "list" else [])
-    srcs = _own_srcs(ctx)
-    off = ctx.label.workspace_name or "dart_layering_check" in ctx.disabled_features
     refused = _refused(ctx.attr._refused_dart_libraries[BuildSettingInfo].value)
-    checked = srcs and not off and kernel_tools_for(ctx)
-    stamps = [_refusal_stamp(ctx, srcs, deps, target[DartInfo], refused)] if checked else []
+    stamp = library_import_check(target, ctx, refused = refused, suffix = ".flutter_import_check")
+    stamps = [stamp] if stamp != None else []
     return [FlutterRefusedInfo(refused = refused if stamps else [], stamps = depset(
         stamps,
         transitive = [d[FlutterRefusedInfo].stamps for d in below if FlutterRefusedInfo in d],
@@ -153,9 +100,8 @@ _refusal_aspect = aspect(
             doc = "The Dart libraries the user refuses beside Flutter's own.",
         ),
     },
-    requires = [dart_import_check_aspect],
     toolchains = EXECUTABLE_IMPORT_CHECK_TOOLCHAINS,
-    doc = "Refuses `dart:mirrors` in every library below a Flutter program, in the program's configuration.",
+    doc = "Checks every library below a Flutter program, refusing `dart:mirrors`, in the program's configuration.",
 )
 
 LAYERING_CHECK_ASPECT = _refusal_aspect

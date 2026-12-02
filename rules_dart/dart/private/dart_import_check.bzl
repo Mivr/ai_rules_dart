@@ -15,7 +15,9 @@ target (`package(features = ["-dart_layering_check"])`) or per build
 (`--features=-dart_layering_check`). The check is a validation: one small
 action per target that reads that target's own sources and writes an empty
 stamp. It changes no compile or analysis action's inputs or outputs, so an
-unchanged target is a cache hit, and it never depends on the modular kernel.
+unchanged target is a cache hit, and it never depends on the modular kernel:
+building an executable that compiles from sources, or a Flutter program, runs
+no VM module compile of a library just to check it.
 Targets in another repository are not checked: a pub package's dependencies
 are its own pubspec's.
 
@@ -25,7 +27,7 @@ gathers the stamps into the `_validation` output group that makes building the
 executable run every check.
 """
 
-load("//dart:providers.bzl", "DartImportCheckInfo", "DartInfo", "DartKernelInfo")
+load("//dart:providers.bzl", "DartImportCheckInfo", "DartInfo")
 load("//dart/private:build_settings.bzl", "REFUSED_DART_LIBRARIES_ATTR", "refused_library_args")
 load("//dart/private:dart_kernel.bzl", "MODULAR_KERNEL_TOOLCHAINS", "kernel_tools_for")
 load("//dart/private:entry_point.bzl", "entry_point_library")
@@ -113,14 +115,16 @@ def _declare_check(ctx, tool, runtime, request):
       tool: The check tool's executable `File`.
       runtime: The `dartaotruntime` `File` that runs the tool.
       request: A struct of `srcs` (Files), `own_packages` and `direct_packages`
-        (name lists). The `//dart:refused_dart_libraries` entries are passed
-        as `--refused-library` when there are any.
+        (name lists), and optionally `refused` (the `dart:` libraries to
+        refuse; the `//dart:refused_dart_libraries` entries by default) and
+        `suffix` (of the stamp's name; `.import_check` by default).
 
     Returns:
       The declared stamp `File`.
     """
     label = "//%s:%s" % (ctx.label.package, ctx.label.name)
-    stamp = ctx.actions.declare_file(ctx.label.name + ".import_check")
+    stamp = ctx.actions.declare_file(ctx.label.name + getattr(request, "suffix", ".import_check"))
+    refused = getattr(request, "refused", None)
     args = ctx.actions.args()
 
     # Always a params file: a package of thousands of sources overflows a
@@ -130,7 +134,7 @@ def _declare_check(ctx, tool, runtime, request):
     args.add("--label", label)
     args.add_all(request.own_packages, before_each = "--own-package")
     args.add_all(request.direct_packages, before_each = "--direct-package")
-    args.add_all(refused_library_args(ctx), before_each = "--refused-library")
+    args.add_all(refused_library_args(ctx) if refused == None else refused, before_each = "--refused-library")
     args.add_all(request.srcs, before_each = "--src")
     args.add("--output", stamp)
     ctx.actions.run(
@@ -145,19 +149,22 @@ def _declare_check(ctx, tool, runtime, request):
     )
     return stamp
 
-def _library_stamp(target, ctx, inputs, deps):
+def _library_stamp(ctx, inputs, deps, options):
     """The check stamp of one library, or `None` when it runs no check.
 
-    Library layering checks run inside the module compile (the module
-    compiler reads a library's imports from the kernel it just compiled), so
-    a modular library registers no `DartImportCheck`
-    process of its own and uses its `.kmod` output as the validation stamp.
+    The stamp is the check's own empty output, never the library's `.kmod`:
+    an executable that compiles from sources, and a Flutter program, use no VM
+    module of the library, and taking it as the stamp would compile one only
+    to check imports. A module compile still runs the same check
+    (`--check-imports`) when something builds the module.
 
     Args:
-      target: The target the aspect is applied to.
       ctx: The aspect context.
       inputs: The `library_module_inputs` struct of the library.
       deps: The library's direct dependency targets.
+      options: A struct of `refused` (a list of `dart:` libraries, or `None`
+        for the `//dart:refused_dart_libraries` entries) and `suffix` (of the
+        stamp's name).
 
     Returns:
       The stamp `File`, or `None`.
@@ -169,13 +176,47 @@ def _library_stamp(target, ctx, inputs, deps):
     runtime = _check_runtime(ctx, tool) if srcs else None
     if runtime == None:
         return None
-    if DartKernelInfo in target and target[DartKernelInfo].kmod != None:
-        return target[DartKernelInfo].kmod
     return _declare_check(ctx, tool, runtime, struct(
         srcs = srcs,
         own_packages = _own_packages(inputs.own_records, inputs.package_name),
         direct_packages = _direct_packages(deps),
+        refused = options.refused,
+        suffix = options.suffix,
     ))
+
+def _forwarded_library(ctx):
+    """The library a target forwards unchanged through `library`, or `None`."""
+    library = getattr(ctx.rule.attr, "library", None)
+    if library != None and type(library) != "list" and DartInfo in library:
+        return library
+    return None
+
+def library_import_check(target, ctx, refused = None, suffix = ".import_check"):
+    """Checks one library's own sources, from an aspect. Returns the stamp or `None`.
+
+    `dart_import_check_aspect` calls this on every library; another rule set's
+    aspect calls it to run the same check with its own refused libraries, as
+    one action per library. The aspect declares `_import_check`,
+    `_refused_dart_libraries` and the exec tools toolchain, as
+    `dart_import_check_aspect` does.
+
+    Args:
+      target: The target the aspect is applied to.
+      ctx: The aspect context.
+      refused: The `dart:` libraries to refuse, or `None` for the
+        `//dart:refused_dart_libraries` entries.
+      suffix: The suffix of the stamp's name, distinct per aspect so two
+        aspects on one target declare different files.
+
+    Returns:
+      The stamp `File`, or `None` when the target runs no check of its own:
+      no `DartInfo`, no sources, another repository, the feature off, no
+      exec tools toolchain, or a `library` forwarded unchanged.
+    """
+    if DartInfo not in target or _forwarded_library(ctx) != None:
+        return None
+    inputs = library_module_inputs(ctx.rule.attr, ctx.rule.files, target[DartInfo])
+    return _library_stamp(ctx, inputs, inputs.rule_deps, struct(refused = refused, suffix = suffix))
 
 def _import_check_aspect_impl(target, ctx):
     """Checks one library's imports and collects the stamps of the targets it reaches.
@@ -189,13 +230,13 @@ def _import_check_aspect_impl(target, ctx):
     """
     if DartInfo not in target:
         return []
-    library = getattr(ctx.rule.attr, "library", None)
-    if library != None and type(library) != "list" and DartInfo in library:
+    library = _forwarded_library(ctx)
+    if library != None:
         if DartImportCheckInfo in library:
             return [library[DartImportCheckInfo]]
         return [DartImportCheckInfo(stamps = depset())]
     inputs = library_module_inputs(ctx.rule.attr, ctx.rule.files, target[DartInfo])
-    stamp = _library_stamp(target, ctx, inputs, inputs.rule_deps)
+    stamp = _library_stamp(ctx, inputs, inputs.rule_deps, struct(refused = None, suffix = ".import_check"))
     return [DartImportCheckInfo(stamps = depset(
         direct = [stamp] if stamp else [],
         transitive = _reached_stamps(inputs.rule_deps),
