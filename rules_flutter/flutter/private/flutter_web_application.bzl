@@ -13,6 +13,8 @@ Produces a deployable web directory containing:
 When compiler="dart2wasm", both WASM and JS outputs are produced. The
 bootstrap JS lists both builds so the Flutter engine tries WASM first and
 falls back to JS on browsers without WASM support (matching `flutter build web`).
+A debug build skips the JS fallback unless `js_fallback` asks for it, as
+`flutter run -d chrome --wasm` does (`resolve_web_js_fallback`).
 
 Both dart2wasm and dart2js take .dart source directly (not kernel .dill),
 so we skip the frontend_server kernel compilation step used by desktop/mobile.
@@ -50,6 +52,7 @@ load(
     "make_dart2js_cfe_request",
     "make_dart2js_request",
     "make_dart2wasm_request",
+    "resolve_web_js_fallback",
     "web_build_mode",
     "web_canvaskit_url_defines",
     "web_compile_tool_inputs",
@@ -100,6 +103,7 @@ def _web_validate_attrs(ctx):
                 ("minify_wasm", ctx.attr.minify_wasm != "auto"),
                 ("optimization_level_wasm", ctx.attr.optimization_level_wasm != "auto"),
                 ("strip_wasm", not ctx.attr.strip_wasm),
+                ("js_fallback", ctx.attr.js_fallback != "auto"),
             ]
             if set_away
         ],
@@ -107,6 +111,11 @@ def _web_validate_attrs(ctx):
     )
     validate_base_href(ctx.attr.base_href, ctx.label)
     validate_static_assets_url(ctx.attr.static_assets_url, ctx.label)
+    if ctx.attr.dump_info and ctx.attr.js_fallback == "false" and ctx.attr.compiler == "dart2wasm":
+        fail(
+            "%s: `dump_info` describes the dart2js fallback, and `js_fallback = \"false\"` " % ctx.label +
+            "compiles none. Drop one of the two settings.",
+        )
     return renderer
 
 def _web_collect_sources(ctx):
@@ -251,7 +260,11 @@ def _js_options(ctx):
     )
 
 def _web_compile_wasm(ctx, compile):
-    """Compiles the primary dart2wasm output plus the dart2js fallback.
+    """Compiles the primary dart2wasm output, plus the dart2js fallback when asked.
+
+    The fallback is skipped when `compile.js_fallback` is False (by default in
+    debug; see `resolve_web_js_fallback`): the bundle then lists the WASM
+    build alone, as `flutter run -d chrome --wasm` serves it.
 
     Outputs are declared under a subdirectory with their canonical bundle
     names: dart2wasm embeds a sourceMappingURL referencing `<output>.map`
@@ -276,14 +289,19 @@ def _web_compile_wasm(ctx, compile):
         output_recorded_uses,
     ))
 
-    # Fallback: dart2js (always canvaskit renderer) — tree artifact for deferred loading
-    output_js_fallback_dir = ctx.actions.declare_directory(ctx.label.name + "_dart2js_fallback")
-    flutter_dart2js_action(ctx, make_dart2js_request(
-        compile,
-        _js_options(ctx),
-        "canvaskit",
-        output_js_fallback_dir,
-    ))
+    builds = [_wasm_build(compile.renderer)]
+    dart2js_dirs = []
+    if compile.js_fallback:
+        # Fallback: dart2js (always canvaskit renderer) — tree artifact for deferred loading
+        output_js_fallback_dir = ctx.actions.declare_directory(ctx.label.name + "_dart2js_fallback")
+        flutter_dart2js_action(ctx, make_dart2js_request(
+            compile,
+            _js_options(ctx),
+            "canvaskit",
+            output_js_fallback_dir,
+        ))
+        builds.append(_JS_BUILD)
+        dart2js_dirs.append(output_js_fallback_dir)
     compile_outputs = [output_wasm, output_mjs]
     if output_recorded_uses != None:
         compile_outputs.append(output_recorded_uses)
@@ -294,7 +312,7 @@ def _web_compile_wasm(ctx, compile):
     if output_wasm_map != None:
         compile_outputs.append(output_wasm_map)
         compile_copies.append({"src": output_wasm_map.path, "dst": "main.dart.wasm.map"})
-    return [_wasm_build(compile.renderer), _JS_BUILD], compile_outputs, compile_copies, [output_js_fallback_dir]
+    return builds, compile_outputs, compile_copies, dart2js_dirs
 
 def _web_compile_js_only(ctx, compile):
     """Compiles the JS-only output (tree artifact for deferred loading).
@@ -374,7 +392,7 @@ def _web_write_bundle(ctx, flutter_sdk_info, program, build):
         flutter_sdk_info: The resolved Flutter SDK.
         program: The `_web_compile_program` struct (`compile_outputs`,
             `dart2js_dirs`).
-        build: `struct(mode, renderer, dev_bootstrap, icon_kernel)`.
+        build: `struct(mode, renderer, dev_bootstrap, icon_kernel, js_fallback)`.
 
     Returns:
       An `(output_dir, output_groups)` tuple. The dump-info JSON is an
@@ -400,6 +418,7 @@ def _web_write_bundle(ctx, flutter_sdk_info, program, build):
         pwa_strategy = None if ctx.attr.pwa else "none",
         renderer = build.renderer,
         wasm = ctx.attr.compiler == "dart2wasm",
+        js_fallback = build.js_fallback,
         source_maps = ctx.attr.source_maps,
         web_defines = ctx.attr.web_defines,
         use_local_canvaskit = ctx.attr.use_local_canvaskit,
@@ -611,6 +630,7 @@ def _flutter_web_bundle_impl(ctx):
         web_guard_tool = ctx.executable._web_guard_tool,
         enable_experiments = ctx.attr.enable_experiments,
         record_uses = shake_icons and not shake_from_kernel,
+        js_fallback = ctx.attr.compiler == "dart2wasm" and resolve_web_js_fallback(ctx.attr.js_fallback, mode, ctx.attr.dump_info),
     )
     program = _web_compile_program(ctx, compile)
 
@@ -629,6 +649,7 @@ def _flutter_web_bundle_impl(ctx):
         renderer = renderer,
         dev_bootstrap = dev_bootstrap_js,
         icon_kernel = icon_kernel,
+        js_fallback = compile.js_fallback,
     ))
 
     analyzable_info = _web_analyzable_info(ctx, lib_root)
@@ -689,6 +710,24 @@ flutter_web_bundle = rule(
             doc = "Web compiler: 'dart2wasm' (default) or 'dart2js'.",
             default = "dart2wasm",
             values = ["dart2wasm", "dart2js"],
+        ),
+        "js_fallback": attr.string(
+            doc = "Whether a `compiler = \"dart2wasm\"` target also compiles the dart2js " +
+                  "fallback that `flutter build web --wasm` ships for browsers without " +
+                  "WasmGC. \"auto\" (default) compiles it in profile and release and skips " +
+                  "it in debug (`-c dbg`), as `flutter run -d chrome --wasm` does: the " +
+                  "fallback is a second whole-program compile, as slow and as large in " +
+                  "memory as the WASM one, and a debug bundle runs in a current browser, " +
+                  "where WasmGC is always there. \"true\" compiles it in every mode, for a " +
+                  "debug bundle served to an older browser; \"false\" never does, for a " +
+                  "WASM-only deployment. Without the fallback the bundle lists the WASM " +
+                  "build alone, and the dart2js settings (`minify_js`, " +
+                  "`optimization_level_js`, ...) reach nothing. `dump_info` describes the " +
+                  "fallback, so it keeps it under \"auto\" and is refused with \"false\". " +
+                  "Only a WASM target has a fallback, so setting this under " +
+                  "`compiler = \"dart2js\"` is refused rather than ignored.",
+            default = "auto",
+            values = ["auto", "true", "false"],
         ),
         "renderer": attr.string(
             doc = "Web renderer: 'skwasm' or 'canvaskit'. Unset, it follows " +

@@ -827,13 +827,13 @@ void main() {
       Link('${prodFw.path}/Versions/Current').createSync('A');
       Link('${prodFw.path}/App').createSync('Versions/Current/App');
       Link('${prodFw.path}/Resources').createSync('Versions/Current/Resources');
-      final Uint8List zipBytes = macho.createFrameworkZipBytes(
+      final zipPath = '${tempDir.path}/App.framework.zip';
+      macho.writeFrameworkZip(
         prodFw,
+        zipPath,
         archiveRootName: 'App.framework',
         executableRelPaths: {'App.framework/Versions/A/App'},
       );
-      final zipPath = '${tempDir.path}/App.framework.zip';
-      File(zipPath).writeAsBytesSync(zipBytes);
 
       final runnerBin = '${tempDir.path}/out/ZipMacRunner';
       compileRunner(

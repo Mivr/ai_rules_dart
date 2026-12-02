@@ -9,9 +9,11 @@ load(
     "default_dart2wasm_optimization_level",
     "flutter_dart2js_action",
     "make_dart2js_request",
+    "resolve_web_js_fallback",
     "resolve_web_minify",
     "resolve_web_optimization_level",
     "web_canvaskit_url_defines",
+    "web_compile_resource_set",
     "web_mode_defines",
 )
 load(
@@ -180,9 +182,9 @@ def _default_basenames(env):
 def _dbg_web_defines_test_impl(ctx):
     """A `-c dbg` web build is a debug build: no product define, asserts on.
 
-    Both compilers are checked — the dart2js fallback ships in the same
-    bundle, and a fallback silently compiled as release would be the same bug
-    reappearing on WASM-less browsers.
+    Both compilers are checked — the fixture asks for the dart2js fallback,
+    which then ships in the same bundle, and a fallback silently compiled as
+    release would be the same bug reappearing on WASM-less browsers.
     """
     env = analysistest.begin(ctx)
     _assert_argv(
@@ -219,12 +221,12 @@ def _dbg_web_defines_test_impl(ctx):
     # The dbg outputs still carry the DDC side-files.
     basenames = _default_basenames(env)
     for expected in [
-        "_web_fixture_ddc_outline.dill",
-        "_web_fixture_ddc_libraries.json",
-        "_web_fixture_ddc_dart_sdk.js",
-        "_web_fixture_ddc_module_loader.js",
-        "_web_fixture_ddc_stack_trace_mapper.js",
-        "_web_fixture_dev_flutter_bootstrap.js",
+        "_web_js_fallback_fixture_ddc_outline.dill",
+        "_web_js_fallback_fixture_ddc_libraries.json",
+        "_web_js_fallback_fixture_ddc_dart_sdk.js",
+        "_web_js_fallback_fixture_ddc_module_loader.js",
+        "_web_js_fallback_fixture_ddc_stack_trace_mapper.js",
+        "_web_js_fallback_fixture_dev_flutter_bootstrap.js",
     ]:
         asserts.true(env, expected in basenames, "%s missing from dbg outputs: %s" % (expected, basenames))
     return analysistest.end(env)
@@ -235,6 +237,116 @@ _dbg_web_defines_test = analysistest.make(
         "//command_line_option:compilation_mode": "dbg",
         str(Label("//flutter:profile")): False,
     },
+)
+
+def _compile_actions(env, mnemonic):
+    return [a for a in analysistest.target_actions(env) if a.mnemonic == mnemonic]
+
+def _bundle_inputs(env):
+    """The input paths of the target's web bundle action."""
+    bundles = _compile_actions(env, "FlutterWebBundle")
+    asserts.equals(env, 1, len(bundles), "expected one FlutterWebBundle action")
+    return [f.path for f in bundles[0].inputs.to_list()] if bundles else []
+
+def _dbg_no_js_fallback_test_impl(ctx):
+    """A `-c dbg` WASM build compiles no dart2js fallback by default.
+
+    The fallback is a second whole-program compile, as costly as the WASM
+    one; `flutter run -d chrome --wasm` builds none in debug, and neither does
+    this. The bundle then carries no dart2js output for the bootstrap to list.
+    """
+    env = analysistest.begin(ctx)
+    asserts.equals(env, 1, len(_compile_actions(env, "FlutterDart2Wasm")), "the WASM compile must still run")
+    asserts.equals(
+        env,
+        [],
+        [a.mnemonic for a in _compile_actions(env, "FlutterDart2JS")],
+        "a debug WASM build must not compile the dart2js fallback",
+    )
+    asserts.equals(
+        env,
+        [],
+        [p for p in _bundle_inputs(env) if "dart2js" in p],
+        "the bundle must not take a dart2js output",
+    )
+    return analysistest.end(env)
+
+_dbg_no_js_fallback_test = analysistest.make(
+    _dbg_no_js_fallback_test_impl,
+    config_settings = {
+        "//command_line_option:compilation_mode": "dbg",
+        str(Label("//flutter:profile")): False,
+    },
+)
+
+def _js_fallback_kept_test_impl(ctx):
+    """The dart2js fallback is compiled and bundled."""
+    env = analysistest.begin(ctx)
+    asserts.equals(env, 1, len(_compile_actions(env, "FlutterDart2Wasm")))
+    asserts.equals(env, 1, len(_compile_actions(env, "FlutterDart2JS")), "the dart2js fallback must be compiled")
+    asserts.true(
+        env,
+        [p for p in _bundle_inputs(env) if p.endswith("_dart2js_fallback")],
+        "the bundle must take the dart2js fallback",
+    )
+    return analysistest.end(env)
+
+# `_web_fixture` in release: "auto" keeps the fallback where a bundle is
+# deployed to browsers nobody chose.
+_opt_js_fallback_kept_test = analysistest.make(
+    _js_fallback_kept_test_impl,
+    config_settings = {
+        "//command_line_option:compilation_mode": "opt",
+        str(Label("//flutter:profile")): False,
+    },
+)
+
+# `js_fallback = "true"`, or `dump_info` under "auto", in debug.
+_dbg_js_fallback_kept_test = analysistest.make(
+    _js_fallback_kept_test_impl,
+    config_settings = {
+        "//command_line_option:compilation_mode": "dbg",
+        str(Label("//flutter:profile")): False,
+    },
+)
+
+def _opt_no_js_fallback_test_impl(ctx):
+    """`js_fallback = "false"` holds in release too: a WASM-only deployment."""
+    env = analysistest.begin(ctx)
+    asserts.equals(env, 1, len(_compile_actions(env, "FlutterDart2Wasm")))
+    asserts.equals(env, 0, len(_compile_actions(env, "FlutterDart2JS")))
+    return analysistest.end(env)
+
+_opt_no_js_fallback_test = analysistest.make(
+    _opt_no_js_fallback_test_impl,
+    config_settings = {
+        "//command_line_option:compilation_mode": "opt",
+        str(Label("//flutter:profile")): False,
+    },
+)
+
+def _js_fallback_on_js_refused_test_impl(ctx):
+    """`js_fallback` on a dart2js target is refused, by attr name."""
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "js_fallback")
+    asserts.expect_failure(env, "compiler = \"dart2wasm\"")
+    return analysistest.end(env)
+
+_js_fallback_on_js_refused_test = analysistest.make(
+    _js_fallback_on_js_refused_test_impl,
+    expect_failure = True,
+)
+
+def _dump_info_without_fallback_refused_test_impl(ctx):
+    """`dump_info` with `js_fallback = "false"` asks for a report of nothing."""
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "dump_info")
+    asserts.expect_failure(env, "js_fallback = \"false\"")
+    return analysistest.end(env)
+
+_dump_info_without_fallback_refused_test = analysistest.make(
+    _dump_info_without_fallback_refused_test_impl,
+    expect_failure = True,
 )
 
 def _profile_web_defines_test_impl(ctx):
@@ -814,6 +926,40 @@ def _setup_web_fixtures():
         tags = ["manual"],
     )
 
+    # The fallback asked for in every mode, and refused in every mode.
+    flutter_web_bundle(
+        name = "_web_js_fallback_fixture",
+        package_name = "web_fixture",
+        main = "lib/web_fixture_main.dart",
+        defines = ["from.attr=1"],
+        js_fallback = "true",
+        tags = ["manual"],
+    )
+    flutter_web_bundle(
+        name = "_web_no_js_fallback_fixture",
+        package_name = "web_fixture",
+        main = "lib/web_fixture_main.dart",
+        js_fallback = "false",
+        tags = ["manual"],
+    )
+    flutter_web_bundle(
+        name = "_web_js_fallback_on_js",
+        package_name = "web_fixture",
+        main = "lib/web_fixture_main.dart",
+        compiler = "dart2js",
+        js_fallback = "true",
+        renderer = "canvaskit",
+        tags = ["manual"],
+    )
+    flutter_web_bundle(
+        name = "_web_dump_info_no_fallback",
+        package_name = "web_fixture",
+        main = "lib/web_fixture_main.dart",
+        dump_info = True,
+        js_fallback = "false",
+        tags = ["manual"],
+    )
+
     # A `main` beside the package's `lib/` rather than inside it, which has no
     # `package:` URI at all.
     flutter_web_bundle(
@@ -858,6 +1004,8 @@ def _setup_web_fixtures():
     flutter_web_bundle(
         name = "_web_minify_fixture",
         package_name = "web_fixture",
+        # Read from `-c dbg`, which compiles no fallback by default.
+        js_fallback = "true",
         main = "lib/web_fixture_main.dart",
         minify_js = "true",
         minify_wasm = "false",
@@ -965,6 +1113,8 @@ def _setup_web_fixtures():
     flutter_web_bundle(
         name = "_web_optimization_fixture",
         package_name = "web_fixture",
+        # Read from `-c dbg`, which compiles no fallback by default.
+        js_fallback = "true",
         main = "lib/web_fixture_main.dart",
         optimization_level_js = "3",
         tags = ["manual"],
@@ -1188,6 +1338,23 @@ def _web_optimization_level_defaults_test_impl(ctx):
     asserts.equals(env, 2, resolve_web_optimization_level("auto", default_dart2wasm_optimization_level("release", "fastbuild")))
     asserts.equals(env, 0, resolve_web_optimization_level("auto", default_dart2wasm_optimization_level("debug", "dbg")))
     asserts.equals(env, 3, resolve_web_optimization_level("3", default_dart2wasm_optimization_level("release")))
+
+    asserts.equals(env, False, resolve_web_js_fallback("auto", "debug"))
+    asserts.equals(env, True, resolve_web_js_fallback("auto", "debug", dump_info = True))
+    asserts.equals(env, True, resolve_web_js_fallback("auto", "profile"))
+    asserts.equals(env, True, resolve_web_js_fallback("auto", "release"))
+    asserts.equals(env, True, resolve_web_js_fallback("true", "debug"))
+    asserts.equals(env, False, resolve_web_js_fallback("false", "release"))
+
+    # The compile's memory booking grows with its inputs, from a floor.
+    small = web_compile_resource_set("osx", 0)
+    asserts.equals(env, 1, small["cpu"])
+    asserts.true(env, small["memory"] >= 1024, "floor: %s" % small)
+    asserts.true(
+        env,
+        web_compile_resource_set("osx", 30000)["memory"] > web_compile_resource_set("osx", 15000)["memory"],
+        "a larger program must book more memory",
+    )
 
     asserts.equals(env, False, resolve_web_minify("auto", "debug"))
     asserts.equals(env, False, resolve_web_minify("auto", "profile"))
@@ -1531,7 +1698,35 @@ def web_test_suite(name):
 
     _dbg_web_defines_test(
         name = name + "_dbg_defines",
+        target_under_test = ":_web_js_fallback_fixture",
+    )
+    _dbg_no_js_fallback_test(
+        name = name + "_dbg_no_js_fallback",
         target_under_test = ":_web_fixture",
+    )
+    _opt_js_fallback_kept_test(
+        name = name + "_opt_js_fallback",
+        target_under_test = ":_web_fixture",
+    )
+    _dbg_js_fallback_kept_test(
+        name = name + "_dbg_js_fallback_asked",
+        target_under_test = ":_web_js_fallback_fixture",
+    )
+    _dbg_js_fallback_kept_test(
+        name = name + "_dbg_dump_info_keeps_js_fallback",
+        target_under_test = ":_web_dump_info_fixture",
+    )
+    _opt_no_js_fallback_test(
+        name = name + "_opt_no_js_fallback",
+        target_under_test = ":_web_no_js_fallback_fixture",
+    )
+    _js_fallback_on_js_refused_test(
+        name = name + "_js_fallback_on_js_refused",
+        target_under_test = ":_web_js_fallback_on_js",
+    )
+    _dump_info_without_fallback_refused_test(
+        name = name + "_dump_info_without_fallback_refused",
+        target_under_test = ":_web_dump_info_no_fallback",
     )
     _fastbuild_web_defines_test(
         name = name + "_fastbuild_defines",
