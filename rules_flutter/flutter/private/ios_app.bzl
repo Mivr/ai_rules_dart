@@ -404,13 +404,15 @@ def _ios_build_runner(name, runner):
             `srcs` (discovered runner Swift sources), `registrant_srcs` (the
             generated registrant, or none), `copts` (the caller's
             `swift_copts`, left unset when empty), `module_name`, `deps`
-            (extra runner deps),
+            (extra runner deps), `runner_provided_plugins` (pub packages
+            whose Apple plugin libraries the aggregator leaves out),
             `internal_tags`, and `discovered_main_storyboard`.
     """
     _flutter_apple_plugins_aggregator(
         name = "__%s_apple_plugins" % name,
         application = runner.application,
         platform = "ios",
+        runner_provided_plugins = runner.runner_provided_plugins,
         tags = runner.internal_tags,
     )
 
@@ -790,6 +792,7 @@ def flutter_ios_app(
         srcs = None,
         engine = None,
         exclude_plugins = [],
+        runner_provided_plugins = [],
         generated_registrant = True,
         swift_copts = [],
         additional_deps = [],
@@ -926,6 +929,13 @@ def flutter_ios_app(
             register every collected native plugin. It only edits a
             registrant the macro generates, so combining it with
             `generated_registrant = False` is an analysis error naming both.
+        runner_provided_plugins: Pub package names of plugins whose native
+            code the runner provides itself, from its own CocoaPods for
+            example, in `runner_deps` or `additional_deps`. Their Apple
+            plugin libraries from the pub hub are neither built nor linked;
+            the registrant still registers them. A name that is no iOS
+            plugin library of the application is an error, listing the
+            valid names.
         generated_registrant: Whether the macro generates the Swift plugin
             registrant and wires it into the app. Defaults to `True`, which
             is the behaviour every existing app already has. `False` defines
@@ -1061,6 +1071,7 @@ def flutter_ios_app(
         copts = swift_copts,
         module_name = module_name,
         deps = runner_deps,
+        runner_provided_plugins = runner_provided_plugins,
         internal_tags = meta.internal_tags,
         discovered_main_storyboard = native.glob(["ios/Runner/Base.lproj/Main.storyboard"], allow_empty = True),
     )

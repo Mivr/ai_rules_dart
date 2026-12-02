@@ -539,6 +539,7 @@ flutter_macos_app(
 | `additional_entitlements` | Entitlement plist files merged into the selected base in every compilation mode. See [Release builds and permissions](#release-builds-and-permissions). |
 | `app_icons` | Defaults to the `AppIcon.appiconset` in `macos/Runner/Assets.xcassets`. See [App icons](#app-icons). |
 | `runner_deps` | `swift_library` targets linked into the runner. See [App Intents](#app-intents). |
+| `runner_provided_plugins` | Pub package names of plugins whose native code the runner provides itself, in `runner_deps`. Their Apple plugin libraries from the pub hub are neither built nor linked; the registrant still registers them. See [Plugins the runner provides](#plugins-the-runner-provides). |
 
 The output is a `.app` bundle containing `FlutterMacOS.framework`, `App.framework`, and `flutter_assets/`.
 
@@ -644,6 +645,7 @@ flutter_ios_app(
 | `signing` | Whether to code sign the bundle. Defaults to `True`. On `rules_apple`, a device build always needs a `provisioning_profile`, so `False` is refused at analysis; an unsigned device bundle is the `xtool` backend's output. See [Unsigned device builds](#unsigned-device-builds). Separately, on `rules_apple` a `-c dbg` simulator bundle skips code signing by default (`apple.skip_codesign_simulator_bundles`); `features = ["-apple.skip_codesign_simulator_bundles"]` signs it as before, and device and `-c opt` builds are unaffected. |
 | `app_icons` | Defaults to the `AppIcon.appiconset` in `ios/Runner/Assets.xcassets`. See [App icons](#app-icons). |
 | `runner_deps` | `swift_library` targets linked into the runner. See [App Intents](#app-intents). |
+| `runner_provided_plugins` | Pub package names of plugins whose native code the runner provides itself, from its own CocoaPods for example. Their Apple plugin libraries from the pub hub are neither built nor linked; the registrant still registers them. See [Plugins the runner provides](#plugins-the-runner-provides). |
 | `exclude_plugins` | Plugin module names left out of the registrant. iOS only: the Android, Linux, macOS and Windows registrants take no such attribute and always register every collected native plugin. See [iOS plugin registrant](#ios-plugin-registrant). |
 | `generated_registrant` | Whether the macro generates the Swift plugin registrant and wires it into the app. Defaults to `True`. `False` defines no registrant target and leaves the app's own registrant, listed in `additional_deps`, to register the plugins. See [iOS plugin registrant](#ios-plugin-registrant). |
 | `swift_copts` | Extra flags for the runner's `swift_library`, appended after the flags the macro sets itself. `rules_apple` only; a non-empty list on the `xtool` backend fails at analysis. See [iOS plugin registrant](#ios-plugin-registrant). |
@@ -930,6 +932,20 @@ flutter_ios_app(
     application = ":my_app",
     bundle_id = "com.example.myapp",
     exclude_plugins = ["deferred_plugin"],
+)
+```
+
+##### Plugins the runner provides
+
+A runner that links some plugins' native code itself, from its own CocoaPods for example, names their pub packages in `runner_provided_plugins`. The app then neither builds nor links the Apple plugin library the pub hub makes for each of them, so the plugin's code is not linked twice, while the registrant still registers the plugin from the runner's copy. The opt-out is the app's, not a dependency's: a plugin reaches the application through every package that depends on it, a plain `dart_library` included, so a wrapper that empties `FlutterInfo.apple_plugin_libraries` on one path does not keep the library out. For a federated plugin, name the package that holds the iOS code (`moengage_flutter_ios`, not `moengage_flutter`). A name that is no iOS plugin library of the application is an error listing the valid names. `flutter_macos_app` and the Tier 2 runner macros take the same attribute.
+
+```starlark
+flutter_ios_app(
+    name = "my_app_ios",
+    application = ":my_app",
+    bundle_id = "com.example.myapp",
+    runner_deps = [":pods"],
+    runner_provided_plugins = ["moengage_flutter_ios", "onfido_sdk"],
 )
 ```
 

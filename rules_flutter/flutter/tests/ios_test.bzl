@@ -17,6 +17,8 @@ load(
     "flutter_ios_runner_lib_gen",
     "flutter_ios_xcframeworks",
 )
+load("//flutter:providers.bzl", "FlutterApplePluginInfo")
+load("//flutter/private:flutter_apple_plugins_aggregator.bzl", "flutter_apple_plugins_aggregator")
 load("//flutter/private:flutter_ios_application.bzl", "flutter_ios_framework", "flutter_ios_native_frameworks")
 load("//flutter/private:flutter_ios_xcframework.bzl", "validate_xcframework_application")
 load("//flutter/private:flutter_xtool_bundle.bzl", "flutter_darwin_xcframework_import", "flutter_xtool_ios_bundle")
@@ -419,6 +421,43 @@ def _default_macro_kinds(fg_name, eng_name, reg_name, rl_name, pl_name, app_name
         "__%s_info_plist_dev" % app_name: "flutter_plist_merge",
         app_name: "ios_application",
     }
+
+def _runner_provided_plugins_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    tut = analysistest.target_under_test(env)
+    info = tut[FlutterApplePluginInfo]
+    files = tut[DefaultInfo].files.to_list()
+    if ctx.attr.expect_library:
+        asserts.equals(env, ("AVFoundation",), info.sdk_frameworks, "the plugin library's SDK frameworks are linked")
+        asserts.true(env, len(files) > 0, "the plugin library's outputs are part of the aggregate")
+    else:
+        asserts.equals(env, (), info.sdk_frameworks, "a runner-provided plugin links none of its SDK frameworks")
+        asserts.equals(env, [], files, "a runner-provided plugin's library is neither built nor linked")
+    return analysistest.end(env)
+
+# The fixture's plugin library is iOS-only: the tests analyse for an iOS
+# device on the portable xtool backend, as the other xtool fixtures do.
+_IOS_XTOOL_SETTINGS = {
+    "//command_line_option:platforms": str(Label("//flutter/platforms:ios_arm64")),
+    str(Label("//flutter/settings:apple_backend")): "xtool",
+}
+
+_runner_provided_plugins_test = analysistest.make(
+    _runner_provided_plugins_test_impl,
+    attrs = {"expect_library": attr.bool()},
+    config_settings = _IOS_XTOOL_SETTINGS,
+)
+
+def _runner_provided_plugins_unknown_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "runner_provided_plugins names not_a_plugin, which is no ios plugin library of the application")
+    return analysistest.end(env)
+
+_runner_provided_plugins_unknown_test = analysistest.make(
+    _runner_provided_plugins_unknown_test_impl,
+    expect_failure = True,
+    config_settings = _IOS_XTOOL_SETTINGS,
+)
 
 def _bundling_tests(name):
     """Declare the bundling fixtures and the tests over them.
@@ -865,6 +904,45 @@ def _bundling_tests(name):
         target_under_test = name + "_e2e_ios_app",
     )
 
+    # A plugin whose native code the runner provides itself (its own
+    # CocoaPods, issue #32): the aggregator leaves its Apple plugin library
+    # out whichever path brought the plugin to the application, so nothing
+    # builds or links it; an unknown name fails, listing the valid ones.
+    flutter_apple_plugins_aggregator(
+        name = name + "_plugins_all",
+        application = ":" + name + "_fake_e2e_ios_app",
+        platform = "ios",
+        tags = ["manual"],
+    )
+    flutter_apple_plugins_aggregator(
+        name = name + "_plugins_runner_provided",
+        application = ":" + name + "_fake_e2e_ios_app",
+        platform = "ios",
+        runner_provided_plugins = [name + "_sample_ios_plugin_lib"],
+        tags = ["manual"],
+    )
+    flutter_apple_plugins_aggregator(
+        name = name + "_plugins_runner_provided_unknown",
+        application = ":" + name + "_fake_e2e_ios_app",
+        platform = "ios",
+        runner_provided_plugins = ["not_a_plugin"],
+        tags = ["manual"],
+    )
+    _runner_provided_plugins_test(
+        name = name + "_runner_provided_plugins_kept",
+        target_under_test = name + "_plugins_all",
+        expect_library = True,
+    )
+    _runner_provided_plugins_test(
+        name = name + "_runner_provided_plugins_left_out",
+        target_under_test = name + "_plugins_runner_provided",
+        expect_library = False,
+    )
+    _runner_provided_plugins_unknown_test(
+        name = name + "_runner_provided_plugins_unknown",
+        target_under_test = name + "_plugins_runner_provided_unknown",
+    )
+
     return [
         name + "_ios_xcframeworks_surface",
         name + "_xcframework_missing_application",
@@ -877,6 +955,9 @@ def _bundling_tests(name):
         name + "_simulator_fastbuild_refused",
         name + "_xtool_ios_app_actions",
         name + "_two_apps_one_package",
+        name + "_runner_provided_plugins_kept",
+        name + "_runner_provided_plugins_left_out",
+        name + "_runner_provided_plugins_unknown",
     ] + _xtool_ios_validation_tests(name)
 
 def _ios_expect_failure_test_impl(ctx):

@@ -431,6 +431,7 @@ def flutter_macos_app(
         app_icons = None,
         resources = [],
         runner_deps = [],
+        runner_provided_plugins = [],
         srcs = None,
         engine = None,
         menu_xib = None,
@@ -518,6 +519,12 @@ def flutter_macos_app(
             **kwargs. For App Intents, pass the library here *and* to
             rules_apple's `app_intents` (which passes through **kwargs):
             `app_intents` only extracts the metadata, it does not link.
+        runner_provided_plugins: Pub package names of plugins whose native
+            code the runner provides itself, in `runner_deps`. Their Apple
+            plugin libraries from the pub hub are neither built nor linked;
+            the registrant still registers them. A name that is no macOS
+            plugin library of the application is an error, listing the
+            valid names.
         srcs: Override conventional `macos/Runner/*.swift` runner sources.
         engine: Override default macOS engine target.
         menu_xib: Override conventional `macos/Runner/Base.lproj/MainMenu.xib`.
@@ -584,6 +591,7 @@ def flutter_macos_app(
         name = "__%s_apple_plugins" % name,
         application = application,
         platform = "macos",
+        runner_provided_plugins = runner_provided_plugins,
         tags = internal_tags,
     )
 
