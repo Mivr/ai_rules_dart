@@ -3,10 +3,12 @@
 ///     bazel run @rules_dart//dart/pub/plan -- write --lock <pubspec.lock> --out <plan.json>
 ///     bazel run @rules_dart//dart/pub/plan -- check --lock <pubspec.lock> --plan <plan.json>
 ///
-/// `write` asks each hosted package's server for its listing
-/// (`<url>/api/packages/<name>`, what `dart pub` reads), one request at a time
-/// and at most four a second, and writes the plan the `pub` extension would
-/// record, so it needs the network. `--server <url>` sends the requests to
+/// `write` asks each hosted package's server for the locked version's document
+/// (`<url>/api/packages/<name>/versions/<version>`, about a kilobyte), and for
+/// the package's listing (`<url>/api/packages/<name>`, every version) only
+/// when the server does not answer that, one request at a time and at most
+/// four a second, and writes the plan the `pub` extension would record, so it
+/// needs the network. `--server <url>` sends the requests to
 /// another server (a mirror) while the plan keeps naming the lock's own
 /// server. `check` exits non-zero when the plan does not plan exactly the
 /// lock's hosted entries; it reads no network.
@@ -64,35 +66,26 @@ Future<Map<String, Map<String, Object>>> _plan(
   String? server,
 ) async {
   final client = HttpClient()..userAgent = 'rules_dart pub plan';
-  final plans = <String, Map<String, Object>>{};
+  Stopwatch? last;
+  Future<({int status, String body})> fetch(Uri uri) async {
+    final Duration left = last == null
+        ? Duration.zero
+        : _spacing - last!.elapsed;
+    if (left > Duration.zero) await Future<void>.delayed(left);
+    last = Stopwatch()..start();
+    final HttpClientRequest request = await client.getUrl(uri);
+    request.headers.set(
+      HttpHeaders.acceptHeader,
+      'application/vnd.pub.v2+json',
+    );
+    final HttpClientResponse response = await request.close();
+    final String body = await response.transform(utf8.decoder).join();
+    return (status: response.statusCode, body: body);
+  }
+
   try {
-    final List<HostedEntry> entries = hostedEntries(lockText).values.toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-    for (final entry in entries) {
-      final started = Stopwatch()..start();
-      final HttpClientRequest request = await client.getUrl(
-        entry.listingUri(server),
-      );
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/vnd.pub.v2+json',
-      );
-      final HttpClientResponse response = await request.close();
-      final String body = await response.transform(utf8.decoder).join();
-      if (response.statusCode != 200) {
-        throw HttpException(
-          '${entry.listingUri(server)}: HTTP ${response.statusCode}',
-        );
-      }
-      plans[entry.key] = planFromListing(
-        jsonDecode(body) as Map<String, Object?>,
-        entry,
-      );
-      final Duration left = _spacing - started.elapsed;
-      if (left > Duration.zero) await Future<void>.delayed(left);
-    }
+    return await planLock(lockText, fetch, server: server);
   } finally {
     client.close();
   }
-  return plans;
 }

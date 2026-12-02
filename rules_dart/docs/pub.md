@@ -68,8 +68,9 @@ instead: what planning records for each hosted package, written ahead of time.
 bazel run @rules_dart//dart/pub/plan -- write --lock path/to/pubspec.lock --out path/to/pub_plan.json
 ```
 
-`write` reads each package's listing, one request at a time and at most four a
-second, so it needs the network: the lock's server, or a mirror given with
+`write` reads each locked version's document, as planning does (and the
+package's listing only when the server does not answer that), one request at a
+time and at most four a second, so it needs the network: the lock's server, or a mirror given with
 `--server <url>` (the plan keeps naming the lock's own server). Whoever changes
 one of the rules' own locks (`//dart/ext:pubspec.lock`, rules_flutter's
 `//tools/tool_deps:pubspec.lock` and `//flutter/private/gen_l10n:pubspec.lock`)
