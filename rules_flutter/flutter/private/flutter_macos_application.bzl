@@ -1,17 +1,21 @@
 """Flutter macOS App.framework assembly and native lib staging.
 
-Two rules:
+Three rules:
 
 1. `flutter_macos_framework` — assembles the AOT dylib (release) or kernel
    .dill (debug) into an App.framework with macOS directory structure.
    The framework is placed into the .app via additional_contents (NOT linked
    against the runner binary), matching how `flutter build macos` works.
 
-2. `flutter_macos_native_libs` — stages native .dylib files, flat under their
+2. `flutter_macos_kernel_blob` — the debug kernel as its own bundle file, for
+   a framework built with `split_debug_kernel`, so a Dart edit does not
+   rebuild `App.framework.zip`.
+
+3. `flutter_macos_native_libs` — stages native .dylib files, flat under their
    basenames, for bundling via additional_contents.
 
-These are exported as `flutter_macos_framework_gen` and `flutter_macos_native_libs_gen`
-from flutter/macos.bzl.
+These are exported as `flutter_macos_framework_gen`, `flutter_macos_kernel_blob_gen`
+and `flutter_macos_native_libs_gen` from flutter/macos.bzl.
 """
 
 load("@apple_support//lib:apple_support.bzl", "apple_support")
@@ -21,7 +25,7 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
 load("@rules_apple//apple/internal:framework_import_support.bzl", "framework_import_support")
 
 # buildifier: disable=bzl-visibility
-load("@rules_apple//apple/internal:providers.bzl", "new_applebundleinfo")
+load("@rules_apple//apple/internal:providers.bzl", "new_applebinaryinfo", "new_applebundleinfo")
 load("//flutter:providers.bzl", "FlutterApplicationInfo", "FlutterDarwinFrameworkInfo")
 load("//flutter/private:constants.bzl", "MACOS_MINIMUM_OS_VERSION")
 
@@ -129,13 +133,19 @@ def _macos_framework_assemble_inputs(
         prepared_binary,
         prepared_plist,
         stage_dir,
-        framework_zip):
+        framework_zip,
+        split_kernel):
     """Builds the assemble action's inputs and args, including debug kernel inputs.
 
     In debug mode, places the kernel dill and VM snapshots into
     flutter_assets/. The debug engine looks for kernel_blob.bin there. The
     vm_snapshot_data and isolate_snapshot_data are needed for the kernel
     service isolate (hot reload).
+
+    With `split_kernel` the kernel stays out of the zip: the bundle places it
+    beside the zip's contents (`flutter_macos_kernel_blob`), so a Dart edit
+    leaves this action's inputs unchanged. The VM snapshots come from the SDK
+    and stay in the zip.
     """
     inputs = [flutter_assets, prepared_binary, prepared_plist, ctx.executable._macho_edit]
     assemble_args = [
@@ -152,8 +162,9 @@ def _macos_framework_assemble_inputs(
         framework_zip.path,
     ]
     if app_info.is_debug and app_info.kernel_dill:
-        inputs.append(app_info.kernel_dill)
-        assemble_args.extend(["--kernel-blob", app_info.kernel_dill.path])
+        if not split_kernel:
+            inputs.append(app_info.kernel_dill)
+            assemble_args.extend(["--kernel-blob", app_info.kernel_dill.path])
         vm_snapshot = flutter_sdk_info.vm_isolate_snapshot
         iso_snapshot = flutter_sdk_info.isolate_snapshot
         if vm_snapshot:
@@ -209,6 +220,12 @@ def _flutter_macos_framework_impl(ctx):
     `bundle_merge_files` (`os.walk` + `open()`, which drops directory symlinks
     `Versions/Current` and `Resources` and dereferences `App.framework/App`
     into a duplicate regular file that `codesign` rejects as ambiguous).
+
+    With `split_debug_kernel = True` a debug build leaves `kernel_blob.bin`
+    out of the zip. A `flutter_macos_kernel_blob` target then places it at
+    `Frameworks/App.framework/Versions/A/Resources/flutter_assets/` in the
+    bundle. The zip's inputs no longer include the kernel, so a Dart edit
+    does not rebuild it. A release or profile build ignores the attribute.
     """
     app_info = ctx.attr.application[FlutterApplicationInfo]
     flutter_sdk_info = ctx.toolchains["@rules_flutter//flutter:toolchain_type"].flutter_sdk_info
@@ -250,6 +267,7 @@ def _flutter_macos_framework_impl(ctx):
         prepared_plist,
         stage_dir,
         framework_zip,
+        ctx.attr.split_debug_kernel,
     )
 
     ctx.actions.run(
@@ -311,6 +329,10 @@ flutter_macos_framework = rule(
                 doc = "Minimum macOS deployment target version.",
                 default = MACOS_MINIMUM_OS_VERSION,
             ),
+            "split_debug_kernel": attr.bool(
+                doc = "Leave the debug (JIT) `kernel_blob.bin` out of `App.framework.zip`, so a Dart edit does not rebuild the zip. The bundle must then carry a `flutter_macos_kernel_blob` target at `Frameworks/App.framework/Versions/A/Resources/flutter_assets`, or the app has no Dart code. Ignored by a release or profile build. `flutter_macos_app` sets it on the `rules_apple` backend.",
+                default = False,
+            ),
             "_macho_edit": attr.label(
                 default = Label("//flutter/private/tools:macho_edit"),
                 executable = True,
@@ -329,6 +351,67 @@ flutter_macos_framework = rule(
         "(`<App.framework.zip>.stage`) that every run clears before use, so the " +
         "shipped zip always holds exactly the current inputs; the staging tree " +
         "is not an output and never reaches a consumer."
+    ),
+)
+
+# -- flutter_macos_kernel_blob (debug kernel beside App.framework.zip) --------
+
+# Where the debug engine reads the kernel, relative to the bundle's
+# `Contents`. The real directory, not the `App.framework/Resources` link: the
+# bundle is a zip, and an entry under a symlinked directory would not extract
+# into the framework.
+MACOS_KERNEL_BLOB_BUNDLE_DIR = "Frameworks/App.framework/Versions/A/Resources/flutter_assets"
+
+def _flutter_macos_kernel_blob_impl(ctx):
+    """Exposes the debug kernel as `kernel_blob.bin`, for a split framework.
+
+    Pairs with `flutter_macos_framework(split_debug_kernel = True)`, which
+    leaves the kernel out of `App.framework.zip`. Give this target to
+    `macos_application.additional_contents` at
+    `Frameworks/App.framework/Versions/A/Resources/flutter_assets`: the debug
+    engine reads `kernel_blob.bin` from the framework's `flutter_assets`, and
+    the codesign step seals it with the rest of the framework.
+
+    The file is a symlink to the compiled kernel, so a Dart edit runs no copy
+    here; the bundling step reads it directly.
+
+    It travels as `AppleBinaryInfo.binary`, the one form rules_apple's
+    `additional_contents` places at `<destination>/<basename>`. A plain file
+    lands under its package-relative directory, which would add this target's
+    name to the bundle path; dropping that directory would put two apps of one
+    package at the same output.
+
+    A release or profile build has no kernel and provides no files, so the
+    bundle is unchanged.
+    """
+    app_info = ctx.attr.application[FlutterApplicationInfo]
+    if not (app_info.is_debug and app_info.kernel_dill):
+        return [DefaultInfo(files = depset())]
+    kernel_blob = ctx.actions.declare_file("%s/kernel_blob.bin" % ctx.label.name)
+    ctx.actions.symlink(output = kernel_blob, target_file = app_info.kernel_dill)
+    return [
+        DefaultInfo(files = depset([kernel_blob])),
+        new_applebinaryinfo(
+            binary = kernel_blob,
+            infoplist = None,
+            product_type = None,
+        ),
+    ]
+
+flutter_macos_kernel_blob = rule(
+    implementation = _flutter_macos_kernel_blob_impl,
+    attrs = {
+        "application": attr.label(
+            doc = "A flutter_application target providing FlutterApplicationInfo.",
+            mandatory = True,
+            providers = [FlutterApplicationInfo],
+        ),
+    },
+    doc = (
+        "The debug kernel as `kernel_blob.bin`, for a `flutter_macos_framework` " +
+        "built with `split_debug_kernel = True`. Add it to `additional_contents` at " +
+        "`Frameworks/App.framework/Versions/A/Resources/flutter_assets`. Empty in a " +
+        "release or profile build."
     ),
 )
 

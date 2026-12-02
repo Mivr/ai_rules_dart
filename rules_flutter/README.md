@@ -591,6 +591,24 @@ macos_application(
 )
 ```
 
+`flutter_macos_framework_gen` keeps the debug kernel inside `App.framework.zip`, so every Dart
+edit rebuilds the zip. `flutter_macos_app` leaves it out and bundles it on its own. To do the
+same, pass `split_debug_kernel = True` and add a `flutter_macos_kernel_blob_gen` target:
+
+```starlark
+flutter_macos_framework_gen(name = "my_framework", application = ":my_app", split_debug_kernel = True)
+flutter_macos_kernel_blob_gen(name = "my_kernel_blob", application = ":my_app")
+
+macos_application(
+    # ...
+    additional_contents = {
+        ":my_framework": "Frameworks",
+        ":my_kernel_blob": "Frameworks/App.framework/Versions/A/Resources/flutter_assets",
+        ":my_native_libs": "Frameworks",
+    },
+)
+```
+
 </details>
 
 ### iOS
