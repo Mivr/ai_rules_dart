@@ -51,3 +51,25 @@ dart_test(
     main = "test/app_test.dart",
     deps = ["@pub_deps//:test"],
 )
+
+# The build hooks' kernels name their libraries by repository path, never by
+# the sandbox, output base or machine they were compiled in, so a shared cache
+# serves them on any machine.
+filegroup(
+    name = "hook_kernels",
+    srcs = [
+        "//native_add",
+        "//native_link",
+        "@pub_deps//:sqlite3",
+    ],
+    output_group = "hook_kernel",
+)
+
+dart_test(
+    name = "hook_kernel_test",
+    size = "small",
+    args = ["$(rlocationpaths :hook_kernels)"],
+    data = [":hook_kernels"],
+    main = "test/hook_kernel_test.dart",
+    deps = ["@pub_deps//:test"],
+)

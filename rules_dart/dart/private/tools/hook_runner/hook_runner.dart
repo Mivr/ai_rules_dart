@@ -9,7 +9,9 @@
 // package layout, where results go, and (for `manifest`) where each library
 // lands in the app.
 //
-//   hook_runner compile  --dart <dart> --record ... --script <path> --out <dill>
+//   hook_runner compile  --dartaotruntime <exe> --gen-kernel <snapshot>
+//                        --platform <dill> --scheme <scheme> --bin-root <dir>
+//                        --record ... --script <scheme:///path> --out <dill>
 //   hook_runner build    --dart <dart> --package <name> --hook-kernel <dill>
 //                        --record <name|root|languageVersion>... --target-os <os>
 //                        --target-arch <arch> [--cc <clang> --ar <ar> --ld <ld>
@@ -95,34 +97,50 @@ ArgParser _hookParser() => ArgParser()
   ..addOption('out', mandatory: true);
 
 ArgParser _compileParser() => ArgParser()
-  ..addOption('dart', mandatory: true)
+  ..addOption('dartaotruntime', mandatory: true)
+  ..addOption('gen-kernel', mandatory: true)
+  ..addOption('platform', mandatory: true)
+  ..addOption('scheme', mandatory: true)
+  ..addOption('bin-root', mandatory: true)
   ..addMultiOption('record', splitCommas: false)
   ..addOption('script', mandatory: true)
   ..addOption('out', mandatory: true);
 
-/// Compiles a hook to kernel with the command the runner itself runs
-/// (`dart compile kernel`), as its own action: the kernel then depends only on
-/// the hook's Dart closure and the SDK, not on the target or the toolchain,
+/// Compiles a hook to kernel as its own action: the kernel then depends only
+/// on the hook's Dart closure and the SDK, not on the target or the toolchain,
 /// and a cold hook run does not compile it again.
+///
+/// The compile is the one `dart compile kernel` (what the runner itself runs)
+/// does, the product platform linked in, but through `gen_kernel` under the
+/// stable [stablePackageConfigJson] scheme, rooted at the exec root and the
+/// bin root. Every library is then named by its repository path, as in every
+/// other compile of the rules, so the kernel holds no path of the sandbox,
+/// output base or machine it was built on, and a shared cache can serve it.
 Future<int> _compileHook(ArgResults args) async {
-  final String cwd = Directory.current.absolute.path;
-  final Directory work = _scratch(args['out'] as String);
+  final out = args['out'] as String;
+  final Directory work = _scratch(out);
   try {
-    final config = File('${work.path}/package_config.json')
-      ..writeAsStringSync(
-        packageConfigJson(args['record'] as List<String>, cwd),
-      );
+    // Relative to the exec root (the working directory), as every path of
+    // the command line is.
+    final configPath = '$out.work/package_config.json';
+    File(configPath).writeAsStringSync(
+      stablePackageConfigJson(
+        args['record'] as List<String>,
+        args['scheme'] as String,
+      ),
+    );
     final ProcessResult result = await Process.run(
-      args['dart'] as String,
-      [
-        '--suppress-analytics',
-        'compile',
-        'kernel',
-        '--packages=${config.path}',
-        '--output=${args['out']}',
-        args['script'] as String,
-      ],
-      environment: {'HOME': work.path, 'PUB_CACHE': '${work.path}/pub'},
+      args['dartaotruntime'] as String,
+      genKernelArguments(
+        genKernel: args['gen-kernel'] as String,
+        platform: args['platform'] as String,
+        packages: configPath,
+        scheme: args['scheme'] as String,
+        binRoot: args['bin-root'] as String,
+        out: out,
+        script: args['script'] as String,
+      ),
+      environment: {'HOME': work.path},
       includeParentEnvironment: false,
     );
     if (result.exitCode != 0) {
@@ -135,6 +153,36 @@ Future<int> _compileHook(ArgResults args) async {
     work.deleteSync(recursive: true);
   }
 }
+
+/// The `gen_kernel` command line of a hook compile: what `dart compile
+/// kernel` runs (the product platform, `dart.vm.product`, the platform
+/// linked in, sources embedded), with the stable scheme's two roots, the
+/// exec root and then the bin root, as `gen_kernel_args` in `common.bzl`.
+List<String> genKernelArguments({
+  required String genKernel,
+  required String platform,
+  required String packages,
+  required String scheme,
+  required String binRoot,
+  required String out,
+  required String script,
+}) => [
+  genKernel,
+  '--platform',
+  platform,
+  '--packages',
+  packages,
+  '--filesystem-scheme',
+  scheme,
+  '--filesystem-root',
+  '.',
+  '--filesystem-root',
+  binRoot,
+  '-Ddart.vm.product=true',
+  '-o',
+  out,
+  script,
+];
 
 ArgParser _manifestParser() => ArgParser()
   ..addOption('target', mandatory: true)
@@ -370,7 +418,28 @@ CodeAssetExtension _codeAssetExtension(
 /// records (`name|root|languageVersion`, the root relative to [execRoot]).
 /// The first record of a name wins, as in every other package config the
 /// rules write.
-String packageConfigJson(List<String> records, String execRoot) {
+String packageConfigJson(List<String> records, String execRoot) =>
+    _packageConfig(
+      records,
+      (path) =>
+          Uri.directory(path.isEmpty ? execRoot : '$execRoot/$path').toString(),
+    );
+
+/// The `package_config.json` of a hook compile: [packageConfigJson] with each
+/// root named under [scheme] by its exec-root-relative path, which the
+/// compile's `--filesystem-root`s resolve (`org-dartlang-root:///pkg/a/`).
+/// Nothing in it, and so nothing in the kernel, names the exec root.
+String stablePackageConfigJson(List<String> records, String scheme) =>
+    _packageConfig(
+      records,
+      (path) => Uri(
+        scheme: scheme,
+        host: '',
+        path: path.isEmpty ? '/' : '/$path/',
+      ).toString(),
+    );
+
+String _packageConfig(List<String> records, String Function(String) rootUri) {
   final seen = <String>{};
   final packages = <Map<String, Object?>>[];
   for (final record in records) {
@@ -383,8 +452,7 @@ String packageConfigJson(List<String> records, String execRoot) {
         : parts[1];
     packages.add({
       'name': parts[0],
-      'rootUri': Uri.directory(path.isEmpty ? execRoot : '$execRoot/$path')
-          .toString(),
+      'rootUri': rootUri(path),
       'packageUri': 'lib/',
       if (parts.length > 2 && parts[2].isNotEmpty) 'languageVersion': parts[2],
     });
