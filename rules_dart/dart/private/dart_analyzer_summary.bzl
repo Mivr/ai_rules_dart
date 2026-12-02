@@ -20,6 +20,15 @@ that adds `dart:ui` and the embedder's other `dart:` libraries to the SDK
 summary, marks `sky_engine` covered, and propagates that embedder SDK summary to
 dependents in `embedder_sdk_summaries`.
 
+A target's summary provider describes its `DartInfo` closure, which is what its
+dependents merge. Two kinds of walked edge are not part of it (see
+`summary_closure_deps`): an analysis-only edge, which the target's
+`DartAnalyzableInfo` merges and its `DartInfo` does not (rules_flutter's
+`_sky_engine`), hands on only its embedder SDK summaries; and a target that
+returns a dependency's `DartInfo` as its own (`package:test`'s
+`dart_test_package`, a merged pub cycle's member target) hands on that
+dependency's summary state.
+
 With `--//dart:analyzer_summaries=false`, the aspect builds zero per-package
 summaries, but still builds and propagates `sky_engine`'s embedder SDK summary
 (`embedder_sdk.sum`) across dependencies so Flutter targets can be analyzed via
@@ -30,7 +39,7 @@ summaries, but still builds and propagates `sky_engine`'s embedder SDK summary
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
-load("//dart:providers.bzl", "DartInfo")
+load("//dart:providers.bzl", "DartAnalyzableInfo", "DartInfo")
 load("//dart/private:aot_tool.bzl", "aot_tool_launch")
 load("//dart/private:closure_facts.bzl", "facts_of", "lib_roots_of", "owner_fields", "owner_index", "owners_unique", "root_key")
 load("//dart/private:common.bzl", "owned_package_records", "writable_home_env")
@@ -207,7 +216,7 @@ DartAnalyzerSummaryInfo = provider(
         "embedder_sdk_summaries": "depset[File]: embedder SDK summaries built from `sky_engine`'s `lib/_embedder.yaml` in this target's closure. When a single one is present, `summarize` and `analyze` read it instead of the plain SDK summary so `dart:ui` resolves.",
         "packages": "depset[str]: the keys (see `package_key`) of this target's own package and of every package its dependencies carry. A package in a closure that is missing here has no summary, so its dependents are analyzed from source.",
         "own_files": "depset[str]: `package_key` and `|` and the `short_path` of each of this target's own `lib/` sources, and of those of every target it depends on. Says which libraries the summaries define, so a target sharing its package with a dependency can tell whether it adds to that package.",
-        "complete": "bool: `packages` holds the key of every package in this target's `DartInfo` closure and no conflict marker, and at every level the aspect reached exactly the dependencies `DartInfo` merged. A dependent whose dependencies are all complete needs no walk to know its closure is covered. False when not known.",
+        "complete": "bool: `packages` holds the key of every package in this target's `DartInfo` closure and no conflict marker, and at every level the aspect reached exactly the dependencies `DartInfo` merged (an analysis-only edge, and a target forwarding a dependency's `DartInfo`, are read as `summary_closure_deps` says). A dependent whose dependencies are all complete needs no walk to know its closure is covered. False when not known.",
         "empty_key": "bool: `packages` holds the empty package's key (`|`), which a covered target owning no package adds.",
         "deps_complete": "struct or None: Set when every dependency is `complete`, the aspect reached exactly the dependencies `DartInfo` merged, and every package name and root in the closure has one owner. Then no dependency's summary covers this target's own packages, every other package of the closure is covered, and `own_in_dep_lib` says whether one of this target's own `.dart` files (or directories) lies in a covered package's `lib/`. `dart_analyze` reads it instead of walking the closure.",
     },
@@ -246,7 +255,11 @@ def aligned_closure(info, deps):
     The summary aspect walks `deps`, `library` and `_sky_engine`, while a
     `DartInfo` may merge targets from other attributes. Only when the two
     name the same targets do the dependencies' summary providers describe the
-    `DartInfo` closure, so the facts below are read only then.
+    `DartInfo` closure, so the facts below are read only then. The summary
+    aspect passes the dependencies `summary_closure_deps` keeps; `dart_analyze`
+    passes every walked target with the `DartInfo` it analyzes, which for a
+    target with `DartAnalyzableInfo` is that provider's, analysis-only edges
+    included.
 
     Args:
       info: The target's `DartInfo`.
@@ -267,6 +280,54 @@ def aligned_closure(info, deps):
         summarized[str(d.label)] = True
     merged = {label: True for label in facts.merged}
     return sorted(summarized.keys()) == sorted(merged.keys())
+
+def summary_closure_deps(target, deps):
+    """The walked dependencies whose summary state describes `target`'s `DartInfo` closure.
+
+    The aspect walks `deps`, `library` and `_sky_engine`, and a target's
+    summary provider describes the closure its dependents merge, its
+    `DartInfo`'s. Two kinds of target walk an edge that closure does not have:
+
+      * A target that returns a walked dependency's `DartInfo` as its own
+        (`dart_test_package` over its `test_library`, a merged pub cycle's
+        member target over the merged library). Its closure is that
+        dependency's and it adds no package, so the dependency alone states
+        what is covered.
+      * A target whose `DartAnalyzableInfo` merges a dependency its `DartInfo`
+        does not (rules_flutter's `_sky_engine`). That edge serves the
+        target's own analysis, which reads `DartAnalyzableInfo` and walks it
+        directly; it is outside the closure a dependent merges.
+
+    The edges left out still hand on their embedder SDK summaries, which is
+    how a dependent resolves `dart:ui`. A dependency left out is identified
+    by label, as `closure_facts` records them, so the cost is the direct
+    edges. Providers compare by value, and their depsets by identity, so
+    only a `DartInfo` returned unchanged counts as forwarded.
+
+    Args:
+      target: The target under the aspect; it provides `DartInfo`.
+      deps: The targets `closure_attrs` returns.
+
+    Returns:
+      `struct(deps, forwarded)`: `deps` the dependencies whose summaries,
+      packages and files describe the closure, and `forwarded` the dependency
+      whose `DartInfo` the target returns, or None.
+    """
+    info = target[DartInfo]
+    for d in deps:
+        if DartInfo in d and DartAnalyzerSummaryInfo in d and d[DartInfo] == info:
+            return struct(deps = [d], forwarded = d)
+    if DartAnalyzableInfo not in target:
+        return struct(deps = deps, forwarded = None)
+    facts = facts_of(info)
+    analyzed = facts_of(target[DartAnalyzableInfo].dart_info)
+    if facts == None or analyzed == None:
+        return struct(deps = deps, forwarded = None)
+    merged = {label: True for label in facts.merged}
+    analysis_only = {label: True for label in analyzed.merged if label not in merged}
+    if not analysis_only:
+        return struct(deps = deps, forwarded = None)
+    return struct(deps = [d for d in deps if str(d.label) not in analysis_only], forwarded = None)
 
 def closure_owner_index(info, deps):
     """The owner index of a closure every dependency's summary fully covers, or None.
@@ -575,8 +636,17 @@ def _empty_summary_info():
         deps_complete = None,
     )
 
-def _summary_closure_sets(deps):
-    """Returns (dependencies, inherited_embedder_sdks, packaged) from the closure."""
+def _summary_closure_sets(deps, walked):
+    """Returns (dependencies, inherited_embedder_sdks, packaged) from the closure.
+
+    Args:
+      deps: The dependencies `summary_closure_deps` keeps.
+      walked: Every target `closure_attrs` returns. The embedder SDK summaries
+        come from all of them, an analysis-only `_sky_engine` among them.
+
+    Returns:
+      The tuple of depsets.
+    """
     dependencies = depset(transitive = [
         d[DartAnalyzerSummaryInfo].transitive_summaries
         for d in deps
@@ -584,7 +654,7 @@ def _summary_closure_sets(deps):
     ])
     inherited_embedder_sdks = depset(transitive = [
         d[DartAnalyzerSummaryInfo].embedder_sdk_summaries
-        for d in deps
+        for d in walked
         if DartAnalyzerSummaryInfo in d
     ])
     packaged = depset(
@@ -1088,11 +1158,45 @@ def _summary_stage_all(info, own_records, srcs, target):
         uncovered_dirs = uncovered_dirs,
     )
 
+def _summary_forwarded_info(forwarded, inherited_embedder_sdks):
+    """The summary provider of a target that returns `forwarded`'s `DartInfo` as its own.
+
+    It has the closure of `forwarded` and no package of its own, so it covers
+    what `forwarded` covers and builds no summary. `deps_complete` describes
+    a target's own files against its dependencies' summaries, and here a
+    dependency covers the target's own package, so it is never set.
+
+    Args:
+      forwarded: The dependency whose `DartInfo` the target returns.
+      inherited_embedder_sdks: The embedder SDK summaries of every walked edge.
+
+    Returns:
+      A `DartAnalyzerSummaryInfo`.
+    """
+    dep = forwarded[DartAnalyzerSummaryInfo]
+    return DartAnalyzerSummaryInfo(
+        summary = None,
+        transitive_summaries = dep.transitive_summaries,
+        packaged_summaries = dep.packaged_summaries,
+        embedder_sdk_summaries = inherited_embedder_sdks,
+        packages = dep.packages,
+        own_files = dep.own_files,
+        complete = summary_complete(forwarded),
+        empty_key = summary_empty_key(forwarded),
+        deps_complete = None,
+    )
+
 def _dart_analyzer_summary_impl(target, ctx):
     if DartInfo not in target:
         return []
-    deps = closure_attrs(ctx)
-    dependencies, inherited_embedder_sdks, packaged = _summary_closure_sets(deps)
+    walked = closure_attrs(ctx)
+
+    # The dependencies whose summaries describe this target's `DartInfo`
+    # closure. Every summary, package and file below comes from them; an
+    # analysis-only edge adds its embedder SDK summaries alone.
+    closure = summary_closure_deps(target, walked)
+    deps = closure.deps
+    dependencies, inherited_embedder_sdks, packaged = _summary_closure_sets(deps, walked)
     info = target[DartInfo]
     sdk_version = ctx.toolchains[_TOOLCHAIN].dart_sdk_info.version
     if not analyzer_summaries_supported(sdk_version):
@@ -1101,6 +1205,8 @@ def _dart_analyzer_summary_impl(target, ctx):
         files = target[DefaultInfo].files.to_list()
         embedder_yaml = _own_embedder_yaml(info, files)
         return [_summary_disabled_info(ctx, info, files, embedder_yaml, inherited_embedder_sdks)]
+    if closure.forwarded != None:
+        return [_summary_forwarded_info(closure.forwarded, inherited_embedder_sdks)]
 
     # A target's own package is covered only by a summary that covers it. A
     # target with sources of its own gets one below, or, for an opaque `srcs_dir`

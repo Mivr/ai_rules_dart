@@ -1,0 +1,183 @@
+load("//dart:defs.bzl", "dart_library")
+load("//dart:utils.bzl", "dart_test_package")
+load(
+    "//dart/tests:summary_closure_test.bzl",
+    "analysis_only_library",
+    "forwarding_member",
+    "summary_complete_test",
+)
+
+# The summary of a library is `complete` when its dependencies' summaries cover
+# its whole `DartInfo` closure. Three shapes from a Flutter workspace used to
+# lose that for themselves and for every target above them; see
+# `summary_closure_test.bzl`. Each test below names the shape it pins.
+package(default_visibility = ["//dart/tests/summary_closure_fixture:__subpackages__"])
+
+# A Flutter library's shape: `_sky_engine` reaches its analyzer closure alone.
+analysis_only_library(
+    name = "base",
+    package_name = "closure_base",
+    srcs = ["base/lib/base.dart"],
+    root = "base",
+)
+
+analysis_only_library(
+    name = "top",
+    package_name = "closure_top",
+    srcs = ["top/lib/top.dart"],
+    root = "top",
+    deps = [":base"],
+)
+
+# A merged pub dependency cycle and a member's public target, which returns the
+# merged library's `DartInfo` as its own.
+dart_library(
+    name = "merged",
+    members = [
+        "//dart/tests/summary_closure_fixture/cycle/a",
+        "//dart/tests/summary_closure_fixture/cycle/b",
+    ],
+    deps = [":base"],
+)
+
+forwarding_member(
+    name = "member_a",
+    library = ":merged",
+    deps = [":base"],
+)
+
+analysis_only_library(
+    name = "cycle_user",
+    package_name = "closure_cycle_user",
+    srcs = ["cycle_user/lib/cycle_user.dart"],
+    root = "cycle_user",
+    deps = [":member_a"],
+)
+
+# `package:test`'s shape: `dart_test_package` returns its `test_library`'s
+# `DartInfo` as its own. Analysis never builds the runner.
+genrule(
+    name = "fake_runner",
+    outs = ["fake_runner.dill"],
+    cmd = "touch $@",
+)
+
+dart_test_package(
+    name = "fake_test",
+    library = "//dart/tests/summary_closure_fixture/test_api:test_library",
+    runner = ":fake_runner",
+)
+
+# The same shapes over a library that has no summary: nothing above it is complete.
+dart_test_package(
+    name = "fake_test_over_opaque",
+    library = "//dart/tests/summary_closure_fixture/opaque",
+    runner = ":fake_runner",
+)
+
+analysis_only_library(
+    name = "over_opaque",
+    package_name = "closure_over_opaque",
+    srcs = ["over_opaque/lib/over_opaque.dart"],
+    root = "over_opaque",
+    deps = ["//dart/tests/summary_closure_fixture/opaque"],
+)
+
+# The analysis-only edge: the summaries describe the `DartInfo` closure, which
+# `sky_engine` is not in.
+summary_complete_test(
+    name = "analysis_only_edge_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = [
+        "closure_base",
+        "closure_top",
+    ],
+    expect_uncovered = ["sky_engine"],
+    target_under_test = ":top",
+)
+
+summary_complete_test(
+    name = "analysis_only_leaf_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = ["closure_base"],
+    target_under_test = ":base",
+)
+
+summary_complete_test(
+    name = "plain_over_analysis_only_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = [
+        "closure_base",
+        "closure_plain",
+        "closure_top",
+    ],
+    expect_uncovered = ["sky_engine"],
+    target_under_test = "//dart/tests/summary_closure_fixture/plain",
+)
+
+# The cycle: the member's summary is the merged library's, and its user's is complete.
+summary_complete_test(
+    name = "cycle_member_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = [
+        "closure_base",
+        "closure_cycle_a",
+        "closure_cycle_b",
+    ],
+    expect_deps_complete = False,
+    target_under_test = ":member_a",
+)
+
+summary_complete_test(
+    name = "cycle_user_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = [
+        "closure_cycle_a",
+        "closure_cycle_b",
+        "closure_cycle_user",
+    ],
+    target_under_test = ":cycle_user",
+)
+
+# `package:test`: the wrapper's summary is its library's, and its user's is complete.
+summary_complete_test(
+    name = "test_package_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = ["fake_test"],
+    expect_deps_complete = False,
+    target_under_test = ":fake_test",
+)
+
+summary_complete_test(
+    name = "test_package_user_test",
+    size = "small",
+    expect_complete = True,
+    expect_covered = [
+        "closure_test_user",
+        "fake_test",
+    ],
+    target_under_test = "//dart/tests/summary_closure_fixture/test_user",
+)
+
+# Never complete when a library in the closure has no summary.
+summary_complete_test(
+    name = "analysis_only_over_opaque_test",
+    size = "small",
+    expect_complete = False,
+    expect_uncovered = ["closure_opaque"],
+    target_under_test = ":over_opaque",
+)
+
+summary_complete_test(
+    name = "test_package_over_opaque_test",
+    size = "small",
+    expect_complete = False,
+    expect_uncovered = ["closure_opaque"],
+    target_under_test = ":fake_test_over_opaque",
+)
