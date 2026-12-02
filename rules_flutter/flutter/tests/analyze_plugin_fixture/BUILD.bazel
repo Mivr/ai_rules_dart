@@ -7,4 +7,6 @@ flutter_plugin(
     name = "analyze_plugin_fixture",
     package_name = "analyze_plugin_fixture",
     srcs = ["lib/selection.dart"],
+    # `analysis_closure_shape_test` reads its providers.
+    visibility = ["//flutter/tests:__pkg__"],
 )
