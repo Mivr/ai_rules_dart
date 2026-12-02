@@ -29,84 +29,100 @@ class FrameworkZipEntry {
   });
 }
 
-/// Builds a deterministic ZIP archive for [frameworkDir] (e.g. `App.framework`)
-/// suitable for `rules_apple`'s `AppleBundleInfo.archive` (`bundle_merge_zips`).
+/// Writes a deterministic ZIP archive of [frameworkDir] (e.g. `App.framework`)
+/// to [outputPath], for `rules_apple`'s `AppleBundleInfo.archive`
+/// (`bundle_merge_zips`).
 ///
 /// Only file and symlink entries are emitted (no directory entries), matching
 /// `rules_apple`'s `imported_dynamic_framework_processor.py` and `bundletool.py`.
-/// Symbolic links are stored with Unix mode `0120777` (`S_IFLNK`) and
-/// uncompressed target bytes; [executableRelPaths] receive `0100755`.
-Uint8List createFrameworkZipBytes(
-  Directory frameworkDir, {
+/// Symbolic links are stored with Unix mode `0120777` (`S_IFLNK`) and their
+/// target bytes; [executableRelPaths] receive `0100755`. Entries are sorted by
+/// path and carry a fixed DOS timestamp, so the same tree gives the same bytes.
+///
+/// Every entry is stored, never deflated. The archive is an intermediate:
+/// rules_apple's bundletool reads each entry back and writes it into the
+/// bundle with its own compression setting, so deflating here bought nothing
+/// and cost a deflate of the whole debug kernel on every Dart edit. Files
+/// stream to [outputPath] in chunks, so neither the archive nor a large entry
+/// is ever held in memory whole.
+///
+/// Throws a [StateError] if the archive would need ZIP64 (an entry, an offset
+/// or the central directory past 4 GiB, or 65,535 entries or more), which this
+/// writer does not emit, or if a file's size changes while it is read.
+void writeFrameworkZip(
+  Directory frameworkDir,
+  String outputPath, {
   required String archiveRootName,
   Set<String> executableRelPaths = const {},
 }) {
-  final List<FrameworkZipEntry> entries = _collectFrameworkEntries(
+  final List<_FrameworkZipSource> entries = _collectFrameworkEntries(
     frameworkDir,
     archiveRootName,
     executableRelPaths,
-  );
-  entries.sort((a, b) => a.path.compareTo(b.path));
-
-  final localParts = BytesBuilder(copy: false);
-  final centralParts = BytesBuilder(copy: false);
-  final rawDeflate = ZLibCodec(raw: true);
-
-  const dosTime = 0x0000;
-  const dosDate = 0x0021;
-  const int versionMadeBy = (3 << 8) | 20;
-  const versionNeeded = 20;
-
-  var offset = 0;
-  for (final entry in entries) {
-    final Uint8List nameBytes = utf8.encode(entry.path);
-    final int crc = crc32lib.crc32(entry.data);
-    final (:Uint8List payload, :int method) = _zipEntryPayload(
-      entry,
-      rawDeflate,
+  )..sort((a, b) => a.path.compareTo(b.path));
+  if (entries.length >= _zip32MaxEntries) {
+    throw StateError(
+      '${frameworkDir.path} has ${entries.length} entries; the framework '
+      'archive does not write ZIP64, which $_zip32MaxEntries or more need.',
     );
-    final int externalAttrs = _zipExternalAttrs(entry);
-    final ({
-      int crc,
-      int dosDate,
-      int dosTime,
-      int externalAttrs,
-      int method,
-      Uint8List nameBytes,
-      int offset,
-      Uint8List payload,
-      int uncompressedLength,
-      int versionMadeBy,
-      int versionNeeded,
-    })
-    header = (
-      nameBytes: nameBytes,
-      payload: payload,
-      method: method,
-      crc: crc,
-      uncompressedLength: entry.data.length,
-      dosTime: dosTime,
-      dosDate: dosDate,
-      versionNeeded: versionNeeded,
-      externalAttrs: externalAttrs,
-      offset: offset,
-      versionMadeBy: versionMadeBy,
-    );
-    _writeZipLocalEntry(localParts, header);
-    _writeZipCentralEntry(centralParts, header);
-    offset += 30 + nameBytes.length + payload.length;
   }
 
-  return _finishFrameworkZip(localParts, centralParts, entries.length, offset);
+  final out = File(outputPath);
+  out.parent.createSync(recursive: true);
+  final sink = _ZipFileSink(out.openSync(mode: FileMode.write));
+  try {
+    final central = BytesBuilder(copy: false);
+    for (final entry in entries) {
+      final Uint8List nameBytes = utf8.encode(entry.path);
+      final int headerOffset = sink.offset;
+      _checkZip32(headerOffset, 'the offset of ${entry.path}');
+      _checkZip32(entry.size, entry.path);
+      final int crc = _writeStoredEntry(sink, entry, nameBytes);
+      central.add(
+        _zipCentralHeader(
+          nameBytes,
+          crc: crc,
+          size: entry.size,
+          externalAttrs: _zipExternalAttrs(entry),
+          localOffset: headerOffset,
+        ),
+      );
+    }
+    final int centralOffset = sink.offset;
+    final Uint8List centralBytes = central.takeBytes();
+    _checkZip32(centralOffset, 'the central directory offset');
+    _checkZip32(centralBytes.length, 'the central directory');
+    sink.add(centralBytes);
+    sink.add(
+      _zipEndOfCentralDirectory(
+        entries.length,
+        centralBytes.length,
+        centralOffset,
+      ),
+    );
+    sink.flush();
+  } finally {
+    sink.close();
+  }
 }
 
-/// Collects the framework's file and symlink entries in sorted path order.
-List<FrameworkZipEntry> _collectFrameworkEntries(
+/// One file or symlink to archive: a symlink's target bytes, or a file read
+/// when it is written.
+typedef _FrameworkZipSource = ({
+  String path,
+  File? file,
+  Uint8List? linkTarget,
+  int size,
+  bool isExecutable,
+});
+
+/// Collects the framework's file and symlink entries.
+List<_FrameworkZipSource> _collectFrameworkEntries(
   Directory frameworkDir,
   String archiveRootName,
   Set<String> executableRelPaths,
 ) {
-  final entries = <FrameworkZipEntry>[];
+  final entries = <_FrameworkZipSource>[];
   _walkFrameworkEntries(
     frameworkDir,
     archiveRootName,
@@ -120,7 +136,7 @@ List<FrameworkZipEntry> _collectFrameworkEntries(
 void _walkFrameworkEntries(
   Directory dir,
   String relPrefix,
-  List<FrameworkZipEntry> into,
+  List<_FrameworkZipSource> into,
   Set<String> executableRelPaths,
 ) {
   final List<FileSystemEntity> children = dir.listSync(followLinks: false)
@@ -129,50 +145,149 @@ void _walkFrameworkEntries(
     final String name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
     final relPath = '$relPrefix/$name';
     if (entity is Link) {
-      final String target = entity.targetSync();
-      into.add(
-        FrameworkZipEntry(
-          path: relPath,
-          data: Uint8List.fromList(utf8.encode(target)),
-          isSymlink: true,
-        ),
-      );
+      final Uint8List target = utf8.encode(entity.targetSync());
+      into.add((
+        path: relPath,
+        file: null,
+        linkTarget: target,
+        size: target.length,
+        isExecutable: false,
+      ));
     } else if (entity is Directory) {
       _walkFrameworkEntries(entity, relPath, into, executableRelPaths);
     } else if (entity is File) {
       final FileStat stat = entity.statSync();
       final bool isExec =
           executableRelPaths.contains(relPath) || ((stat.mode & 0x49) != 0);
-      into.add(
-        FrameworkZipEntry(
-          path: relPath,
-          data: entity.readAsBytesSync(),
-          isExecutable: isExec,
-        ),
-      );
+      into.add((
+        path: relPath,
+        file: entity,
+        linkTarget: null,
+        size: stat.size,
+        isExecutable: isExec,
+      ));
     }
   }
 }
 
-/// The stored payload for [entry]: deflated when that is smaller.
-({Uint8List payload, int method}) _zipEntryPayload(
-  FrameworkZipEntry entry,
-  ZLibCodec rawDeflate,
+/// Entries this size or smaller are read whole; larger ones stream through a
+/// buffer of this size.
+const int _zipChunkSize = 1 << 20;
+
+/// The first entry count that needs ZIP64.
+const int _zip32MaxEntries = 0xFFFF;
+
+/// Throws unless [value] fits a 32-bit ZIP field.
+void _checkZip32(int value, String what) {
+  if (value >= 0xFFFFFFFF) {
+    throw StateError(
+      '$what reaches $value bytes; the framework archive does not write '
+      'ZIP64, which 4 GiB or more need.',
+    );
+  }
+}
+
+/// Writes [entry]'s local header and stored payload and returns its CRC-32.
+///
+/// A small entry is read whole, checksummed, and written after its header. A
+/// large one streams: its header goes out with a zero CRC, the payload is
+/// checksummed as it is copied, and the CRC is patched into the header after.
+int _writeStoredEntry(
+  _ZipFileSink sink,
+  _FrameworkZipSource entry,
+  Uint8List nameBytes,
 ) {
-  final Uint8List uncompressed = entry.data;
-  if (entry.isSymlink || uncompressed.isEmpty) {
-    return (payload: uncompressed, method: 0);
+  final File? file = entry.file;
+  final Uint8List? whole =
+      entry.linkTarget ??
+      (entry.size <= _zipChunkSize ? file!.readAsBytesSync() : null);
+  if (whole != null) {
+    if (whole.length != entry.size) {
+      throw StateError('${entry.path} changed size while it was archived.');
+    }
+    final int crc = crc32lib.crc32(whole);
+    sink.add(_zipLocalHeader(nameBytes, crc: crc, size: entry.size));
+    sink.add(whole);
+    return crc;
   }
-  final deflated = Uint8List.fromList(rawDeflate.encode(uncompressed));
-  if (deflated.length < uncompressed.length) {
-    return (payload: deflated, method: 8);
+  final int headerOffset = sink.offset;
+  sink.add(_zipLocalHeader(nameBytes, crc: 0, size: entry.size));
+  final int crc = sink.copyFile(file!, entry.size, entry.path);
+  sink.patchUint32(headerOffset + 14, crc);
+  return crc;
+}
+
+/// A buffered writer over the archive file that tracks its offset.
+class _ZipFileSink {
+  new(this._file);
+
+  final RandomAccessFile _file;
+  final BytesBuilder _pending = BytesBuilder(copy: false);
+  final Uint8List _chunk = Uint8List(_zipChunkSize);
+
+  /// Bytes written so far, buffered or not.
+  int offset = 0;
+
+  /// Buffers [bytes], writing the buffer out once it holds a chunk or more.
+  void add(Uint8List bytes) {
+    _pending.add(bytes);
+    offset += bytes.length;
+    if (_pending.length >= _zipChunkSize) {
+      flush();
+    }
   }
-  return (payload: uncompressed, method: 0);
+
+  /// Writes the buffered bytes to the file.
+  void flush() {
+    if (_pending.isNotEmpty) {
+      _file.writeFromSync(_pending.takeBytes());
+    }
+  }
+
+  /// Copies [source] into the archive in chunks and returns its CRC-32.
+  /// Throws if the file does not hold exactly [size] bytes.
+  int copyFile(File source, int size, String what) {
+    flush();
+    final RandomAccessFile input = source.openSync();
+    try {
+      var crc = 0xFFFFFFFF;
+      var copied = 0;
+      while (true) {
+        final int n = input.readIntoSync(_chunk);
+        if (n <= 0) {
+          break;
+        }
+        crc = crc32lib.crc32Update(crc, _chunk, n);
+        _file.writeFromSync(_chunk, 0, n);
+        copied += n;
+      }
+      if (copied != size) {
+        throw StateError('$what changed size while it was archived.');
+      }
+      offset += copied;
+      return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  /// Overwrites the little-endian 32-bit word at [at], which must already be
+  /// on disk, and returns to the end of the file.
+  void patchUint32(int at, int value) {
+    flush();
+    final word = ByteData(4)..setUint32(0, value, Endian.little);
+    _file.setPositionSync(at);
+    _file.writeFromSync(word.buffer.asUint8List());
+    _file.setPositionSync(offset);
+  }
+
+  /// Closes the file. Buffered bytes not yet flushed are dropped.
+  void close() => _file.closeSync();
 }
 
 /// The ZIP external-attributes word for [entry]'s file type and mode.
-int _zipExternalAttrs(FrameworkZipEntry entry) {
-  if (entry.isSymlink) {
+int _zipExternalAttrs(_FrameworkZipSource entry) {
+  if (entry.linkTarget != null) {
     return 0xA1FF << 16; // lrwxrwxrwx (0120777)
   }
   if (entry.isExecutable) {
@@ -181,96 +296,86 @@ int _zipExternalAttrs(FrameworkZipEntry entry) {
   return 0x81A4 << 16; // -rw-r--r-- (0100644)
 }
 
-/// The header fields shared by one ZIP local file header and its central
-/// directory entry. Grouped into a record so the ZIP writers stay small.
-typedef _ZipEntryHeader = ({
-  List<int> nameBytes,
-  Uint8List payload,
-  int method,
-  int crc,
-  int uncompressedLength,
-  int dosTime,
-  int dosDate,
-  int versionNeeded,
-  int externalAttrs,
-  int offset,
-  int versionMadeBy,
-});
+// Fixed header fields: a DOS timestamp of 1980-01-01 00:00, "made by" Unix
+// (3) at ZIP 2.0, UTF-8 names (flag bit 11) and the stored method (0).
+const int _zipDosTime = 0x0000;
+const int _zipDosDate = 0x0021;
+const int _zipVersionMadeBy = (3 << 8) | 20;
+const int _zipVersionNeeded = 20;
+const int _zipFlagUtf8 = 0x0800;
+const int _zipMethodStored = 0;
 
-/// Appends one local file header and payload to [into].
-void _writeZipLocalEntry(BytesBuilder into, _ZipEntryHeader header) {
-  final localHeader = ByteData(30 + header.nameBytes.length);
-  localHeader.setUint32(0, 0x04034b50, Endian.little);
-  localHeader.setUint16(4, header.versionNeeded, Endian.little);
-  localHeader.setUint16(6, 0x0800, Endian.little);
-  localHeader.setUint16(8, header.method, Endian.little);
-  localHeader.setUint16(10, header.dosTime, Endian.little);
-  localHeader.setUint16(12, header.dosDate, Endian.little);
-  localHeader.setUint32(14, header.crc, Endian.little);
-  localHeader.setUint32(18, header.payload.length, Endian.little);
-  localHeader.setUint32(22, header.uncompressedLength, Endian.little);
-  localHeader.setUint16(26, header.nameBytes.length, Endian.little);
-  localHeader.setUint16(28, 0, Endian.little);
-  localHeader.buffer.asUint8List().setRange(
-    30,
-    30 + header.nameBytes.length,
-    header.nameBytes,
-  );
-
-  into.add(localHeader.buffer.asUint8List());
-  into.add(header.payload);
+/// A local file header for a stored entry of [size] bytes.
+Uint8List _zipLocalHeader(
+  Uint8List nameBytes, {
+  required int crc,
+  required int size,
+}) {
+  final header = ByteData(30 + nameBytes.length);
+  header.setUint32(0, 0x04034b50, Endian.little);
+  header.setUint16(4, _zipVersionNeeded, Endian.little);
+  header.setUint16(6, _zipFlagUtf8, Endian.little);
+  header.setUint16(8, _zipMethodStored, Endian.little);
+  header.setUint16(10, _zipDosTime, Endian.little);
+  header.setUint16(12, _zipDosDate, Endian.little);
+  header.setUint32(14, crc, Endian.little);
+  header.setUint32(18, size, Endian.little);
+  header.setUint32(22, size, Endian.little);
+  header.setUint16(26, nameBytes.length, Endian.little);
+  header.setUint16(28, 0, Endian.little);
+  final Uint8List bytes = header.buffer.asUint8List();
+  bytes.setRange(30, bytes.length, nameBytes);
+  return bytes;
 }
 
-/// Appends one central directory header to [into].
-void _writeZipCentralEntry(BytesBuilder into, _ZipEntryHeader header) {
-  final centralHeader = ByteData(46 + header.nameBytes.length);
-  centralHeader.setUint32(0, 0x02014b50, Endian.little);
-  centralHeader.setUint16(4, header.versionMadeBy, Endian.little);
-  centralHeader.setUint16(6, header.versionNeeded, Endian.little);
-  centralHeader.setUint16(8, 0x0800, Endian.little);
-  centralHeader.setUint16(10, header.method, Endian.little);
-  centralHeader.setUint16(12, header.dosTime, Endian.little);
-  centralHeader.setUint16(14, header.dosDate, Endian.little);
-  centralHeader.setUint32(16, header.crc, Endian.little);
-  centralHeader.setUint32(20, header.payload.length, Endian.little);
-  centralHeader.setUint32(24, header.uncompressedLength, Endian.little);
-  centralHeader.setUint16(28, header.nameBytes.length, Endian.little);
-  centralHeader.setUint16(30, 0, Endian.little);
-  centralHeader.setUint16(32, 0, Endian.little);
-  centralHeader.setUint16(34, 0, Endian.little);
-  centralHeader.setUint16(36, 0, Endian.little);
-  centralHeader.setUint32(38, header.externalAttrs, Endian.little);
-  centralHeader.setUint32(42, header.offset, Endian.little);
-  centralHeader.buffer.asUint8List().setRange(
-    46,
-    46 + header.nameBytes.length,
-    header.nameBytes,
-  );
-
-  into.add(centralHeader.buffer.asUint8List());
+/// A central directory header for a stored entry of [size] bytes whose local
+/// header starts at [localOffset].
+Uint8List _zipCentralHeader(
+  Uint8List nameBytes, {
+  required int crc,
+  required int size,
+  required int externalAttrs,
+  required int localOffset,
+}) {
+  final header = ByteData(46 + nameBytes.length);
+  header.setUint32(0, 0x02014b50, Endian.little);
+  header.setUint16(4, _zipVersionMadeBy, Endian.little);
+  header.setUint16(6, _zipVersionNeeded, Endian.little);
+  header.setUint16(8, _zipFlagUtf8, Endian.little);
+  header.setUint16(10, _zipMethodStored, Endian.little);
+  header.setUint16(12, _zipDosTime, Endian.little);
+  header.setUint16(14, _zipDosDate, Endian.little);
+  header.setUint32(16, crc, Endian.little);
+  header.setUint32(20, size, Endian.little);
+  header.setUint32(24, size, Endian.little);
+  header.setUint16(28, nameBytes.length, Endian.little);
+  header.setUint16(30, 0, Endian.little);
+  header.setUint16(32, 0, Endian.little);
+  header.setUint16(34, 0, Endian.little);
+  header.setUint16(36, 0, Endian.little);
+  header.setUint32(38, externalAttrs, Endian.little);
+  header.setUint32(42, localOffset, Endian.little);
+  final Uint8List bytes = header.buffer.asUint8List();
+  bytes.setRange(46, bytes.length, nameBytes);
+  return bytes;
 }
 
-/// Appends the central directory and end-of-central-directory record.
-Uint8List _finishFrameworkZip(
-  BytesBuilder localParts,
-  BytesBuilder centralParts,
+/// The end-of-central-directory record.
+Uint8List _zipEndOfCentralDirectory(
   int entryCount,
-  int offset,
+  int centralSize,
+  int centralOffset,
 ) {
-  final Uint8List centralBytes = centralParts.takeBytes();
   final eocd = ByteData(22);
   eocd.setUint32(0, 0x06054b50, Endian.little);
   eocd.setUint16(4, 0, Endian.little);
   eocd.setUint16(6, 0, Endian.little);
   eocd.setUint16(8, entryCount, Endian.little);
   eocd.setUint16(10, entryCount, Endian.little);
-  eocd.setUint32(12, centralBytes.length, Endian.little);
-  eocd.setUint32(16, offset, Endian.little);
+  eocd.setUint32(12, centralSize, Endian.little);
+  eocd.setUint32(16, centralOffset, Endian.little);
   eocd.setUint16(20, 0, Endian.little);
-
-  localParts.add(centralBytes);
-  localParts.add(eocd.buffer.asUint8List());
-  return localParts.takeBytes();
+  return eocd.buffer.asUint8List();
 }
 
 /// One central-directory entry of a framework ZIP with its payload inflated.
@@ -362,7 +467,7 @@ List<FrameworkZipEntry> readFrameworkZipEntries(Uint8List zipBytes) {
   return entries;
 }
 
-/// Extracts a framework ZIP archive produced by [createFrameworkZipBytes] into
+/// Extracts a framework ZIP archive produced by [writeFrameworkZip] into
 /// [destDir], recreating symbolic links with their exact stored targets.
 ///
 /// Bazel does not preserve directory symlinks inside tree artifacts when it

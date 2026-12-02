@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'macho_cli.dart';
 import 'macho_constants.dart' show mhMagic64;
-import 'macho_framework.dart' show createFrameworkZipBytes;
+import 'macho_framework.dart' show writeFrameworkZip;
 import 'macho_fat.dart'
     show FatSlice, buildFatMachO, isFatMachO, isMachO32, isMachO64;
 import 'macho_patch.dart' show PatchOptions, patchMachO;
@@ -290,14 +290,12 @@ void runAssembleMacosFramework(List<String> args) {
 
   final String? outputZipPath = parsed.outputZipPath;
   if (outputZipPath != null && outputZipPath.isNotEmpty) {
-    final Uint8List zipBytes = createFrameworkZipBytes(
+    writeFrameworkZip(
       fwDir,
+      outputZipPath,
       archiveRootName: fwDirName,
       executableRelPaths: {'$fwDirName/Versions/A/$fwName'},
     );
-    final zipFile = File(outputZipPath);
-    zipFile.parent.createSync(recursive: true);
-    zipFile.writeAsBytesSync(zipBytes);
   }
 }
 
