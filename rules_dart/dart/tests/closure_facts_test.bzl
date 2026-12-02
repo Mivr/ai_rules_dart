@@ -22,6 +22,7 @@ load(
     "roots_containing",
 )
 load("//dart/private:dart_analyzer_summary.bzl", "own_lib_sources", "unbacked_embedder_in_closure")
+load("//dart/private:dart_kernel.bzl", "shared_source_scan_needed")
 
 visibility(["//dart/..."])
 
@@ -212,6 +213,34 @@ def _index_test_impl(ctx):
 
 _index_test = unittest.make(_index_test_impl)
 
+def _shared_source_scan_test_impl(ctx):
+    """A program skips the walk for a shared source only when its closure is clean and no own file is in a `lib/` of it.
+
+    In a clean closure each root has one owner, and a library lists only files
+    under its own root's `lib/`, so no two libraries list one file. What is left
+    is an own file of the program that a library lists too, which can only be
+    one under a closure package's `lib/`.
+    """
+    env = unittest.begin(ctx)
+    top = _diamond()
+    asserts.false(env, shared_source_scan_needed([top], ["app/main.dart", "app/test/x_test.dart"]), "own files in no package's lib/")
+    asserts.false(env, shared_source_scan_needed([top], ["toplib/x.dart", "top/libx/y.dart"]), "a path only like a closure root's lib/")
+    asserts.true(env, shared_source_scan_needed([top], ["app/main.dart", "left/lib/src/x.dart"]), "an own file in a closure package's lib/")
+    asserts.true(env, shared_source_scan_needed([top], ["base/lib/b.dart"]), "an own file in a deeper package's lib/")
+    asserts.false(env, shared_source_scan_needed([], ["lib/main.dart"]), "no closure")
+
+    base = _lib("//base", [_rec("base", "base")])
+    split = _lib("//base:top", [_rec("base", "base")], [_lib("//mid", [_rec("mid", "mid")], [base])])
+    asserts.true(env, shared_source_scan_needed([split], ["app/main.dart"]), "two targets own one package: two may list one file")
+    asserts.true(env, shared_source_scan_needed([top, base, _lib("//base:again", [_rec("base", "base")])], ["app/main.dart"]), "two branches own one package")
+    nested = _lib("//a/lib/b", [_rec("b", "a/lib/b")])
+    asserts.true(env, shared_source_scan_needed([nested], ["app/main.dart"]), "a root inside another package's lib/")
+    asserts.true(env, shared_source_scan_needed([top, None], ["app/main.dart"]), "a dependency without DartInfo")
+    asserts.true(env, shared_source_scan_needed([_walk_only(top)], ["app/main.dart"]), "a closure without facts")
+    return unittest.end(env)
+
+_shared_source_scan_test = unittest.make(_shared_source_scan_test_impl)
+
 def closure_facts_test_suite(name):
     """Declares the closure facts unit tests and their `test_suite`.
 
@@ -226,4 +255,5 @@ def closure_facts_test_suite(name):
         _embedder_parity_test,
         _own_lib_parity_test,
         _index_test,
+        _shared_source_scan_test,
     )
