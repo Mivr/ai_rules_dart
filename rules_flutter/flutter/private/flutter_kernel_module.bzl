@@ -74,6 +74,20 @@ FlutterKernelModuleInfo = provider(
     },
 )
 
+def module_deps_of(ctx):
+    """The dependency Targets a program's debug modules come from.
+
+    `flutter_application` compiles its modules on `module_deps`, `deps` on the
+    edge of `app_modules_transition`; every other program on `deps`.
+
+    Args:
+      ctx: The rule context.
+
+    Returns:
+      The list of Targets.
+    """
+    return getattr(ctx.attr, "module_deps", None) or ctx.attr.deps
+
 # The one define the twin adds: the debug build's constant registrant URI.
 _TWIN_DEFINE = "flutter.dart_plugin_registrant=%s:///%s/plugin_registrant.dart" % (APP_SCHEME, AGENT_DIR)
 
@@ -1092,19 +1106,20 @@ def flutter_module_tools(ctx, flutter_sdk_info, own_files, packages, what = None
         (`entry_point_library`): the entry module takes it from the library's module.
       packages: The synthesized `DartPackageInfo` list for the target.
       what: Optional name of the calling function, for a custom rule's message.
-      closure: The `flutter_closure_packages` of `ctx.attr.deps`, when the caller has it; read here otherwise.
+      closure: The `flutter_closure_packages` of `deps`, when the caller has it; read here otherwise.
 
     Returns:
       The kernel tools struct from `flutter_kernel_tools_for`.
     """
     who = "%s (%s)" % (ctx.label, what) if what else str(ctx.label)
+    deps = module_deps_of(ctx)
     if flutter_sdk_info == None or flutter_sdk_info.platform_kernel_dill == None:
         fail("%s compiles Flutter kernel modules, which needs a Flutter toolchain with a debug platform kernel (`platform_kernel_dill`)." % who)
     tools = required_flutter_kernel_tools(ctx, flutter_sdk_info)
 
     reasons = []
-    infos = [dep[FlutterKernelModuleInfo] if FlutterKernelModuleInfo in dep else None for dep in ctx.attr.deps]
-    missing = [str(dep.label) for dep, info in zip(ctx.attr.deps, infos) if info == None]
+    infos = [dep[FlutterKernelModuleInfo] if FlutterKernelModuleInfo in dep else None for dep in deps]
+    missing = [str(dep.label) for dep, info in zip(deps, infos) if info == None]
     if missing:
         reasons.append("%s carry no Flutter kernel module: put them under `deps` with `flutter_kernel_module_aspect` applied" % ", ".join(missing))
     dep_kernels = [info.kernel_info for info in infos if info != None]
@@ -1115,7 +1130,7 @@ def flutter_module_tools(ctx, flutter_sdk_info, own_files, packages, what = None
     # The merged records name one root per package; the closure's own records may not, when two branches below
     # disagree, which each library's module checks only across its direct edge.
     if closure == None:
-        closure = flutter_closure_packages([dep for dep in ctx.attr.deps if DartInfo in dep])
+        closure = flutter_closure_packages([dep for dep in deps if DartInfo in dep])
 
     # With every name once, the closure's records can only disagree on the root package, which the merged
     # records (and `synthesize_app_package`'s foreign-root check) already answer.
@@ -1145,13 +1160,13 @@ def flutter_module_tools(ctx, flutter_sdk_info, own_files, packages, what = None
 
     # A `main` that a library in `deps` lists is that library's: the entry takes it from the library's module.
     main = own_files[0] if own_files else None
-    entry_point = entry_point_library(main, ctx.attr.deps)
+    entry_point = entry_point_library(main, deps)
     own_paths = [f.short_path for f in own_files if entry_point == None or f != entry_point.file]
     duplicate = None
 
     # A clean closure answers from its owner keys that no source has two owners; only another closure, or an own
     # source in a closure package's `lib/`, expands every source of the closure.
-    if shared_source_scan_needed([dep[DartInfo] if DartInfo in dep else None for dep in ctx.attr.deps], own_paths):
+    if shared_source_scan_needed([dep[DartInfo] if DartInfo in dep else None for dep in deps], own_paths):
         # lint-allow: depset-flatten terminal: a program whose closure is not clean checks once that no source has two owners
         owned_list = owned.to_list()
         if not _no_shared_source(own_paths, owned_list):
@@ -1232,8 +1247,8 @@ def compile_flutter_modular_test_kernel(
     return _link_flutter_test_entry_module(ctx, dep_kernels, entry, output)
 
 def flutter_closure_twins(ctx):
-    """The registrant twins of `ctx.attr.deps`' closure, as a list (empty when it holds no twin)."""
-    infos = [d[FlutterKernelModuleInfo] for d in ctx.attr.deps if FlutterKernelModuleInfo in d]
+    """The registrant twins of the closure of `module_deps_of(ctx)`, as a list (empty when it holds no twin)."""
+    infos = [d[FlutterKernelModuleInfo] for d in module_deps_of(ctx) if FlutterKernelModuleInfo in d]
 
     # lint-allow: depset-flatten terminal, and bounded: one twin per SDK `flutter` module of the closure
     return depset(transitive = [getattr(i, "registrant_twins", None) or depset() for i in infos]).to_list()
@@ -1267,13 +1282,13 @@ def compile_flutter_modular_app_kernel(
 
     # A `main` a library in `deps` lists is that library's: the entry names it by the library's
     # `package:` URI and the module compiler links it from that library's module.
-    sources = entry_sources_from_library(sources, entry_point_library(ctx.file.main, ctx.attr.deps))
+    sources = entry_sources_from_library(sources, entry_point_library(ctx.file.main, module_deps_of(ctx)))
     sources += [struct(uri = app_scheme_location(f).uri, file = f) for f in (debug.files if debug else [])]
     twins = depset(debug.twins) if debug else None
 
     dep_kernels = [
         dep[FlutterKernelModuleInfo].kernel_info
-        for dep in ctx.attr.deps
+        for dep in module_deps_of(ctx)
         if FlutterKernelModuleInfo in dep
     ]
     entry = _compile_flutter_entry_module(

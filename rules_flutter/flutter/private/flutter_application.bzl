@@ -22,7 +22,7 @@ load("//flutter/private:code_assets.bzl", "FLUTTER_CODE_ASSETS_ATTRS", "flutter_
 load("//flutter/private:common.bzl", "COPY_TO_DIRECTORY_TOOLCHAINS", "FLUTTER_APPLICATION_ATTRS", "FLUTTER_DEPS_DOC", "PLATFORM_CONSTRAINT_ATTRS", "check_hook_errors", "collect_native_libs", "declare_flutter_assets_dir", "detect_target_platform", "flutter_build_mode", "flutter_compile_kernel", "make_kernel_inputs", "make_kernel_target", "resolve_flutter_sdk_info")
 load("//flutter/private:flutter_aot_compile.bzl", "flutter_aot_elf_action", "flutter_aot_gen_snapshot_flags", "flutter_aot_macho_action", "is_android_arm", "macho_snapshot_options")
 load("//flutter/private:flutter_bundle.bzl", "BUNDLE_ATTRS", "flutter_bundle", "implements_android", "lock_android_plugins")
-load("//flutter/private:flutter_defines_files.bzl", "DART_DEFINES_DOC", "app_defines_transition", "effective_flavor")
+load("//flutter/private:flutter_defines_files.bzl", "DART_DEFINES_DOC", "app_deps_transition", "app_modules_transition", "effective_flavor")
 load("//flutter/private:flutter_info.bzl", "collect_flutter_plugin_deps", "flutter_info_forward_aspect", "flutter_infos_of")
 load("//flutter/private:flutter_kernel_module.bzl", "flutter_app_kernel_module_aspect")
 load("//flutter/private:layering_check.bzl", "LAYERING_CHECK_ASPECT", "LAYERING_CHECK_ATTRS", "layering_check_for", "layering_toolchains")
@@ -447,8 +447,13 @@ def _flutter_application_impl(ctx):
         ctx.actions.write(plugins_file, "".join([line + "\n" for line in lines]))
     return _application_providers(flutter_sdk_info, is_debug, outputs, plugins, plugins_file)
 
+def _flutter_application_initializer(deps = None, **_kwargs):
+    # `module_deps` is `deps` on another edge (see `app_modules_transition`), whoever declares the target.
+    return {"module_deps": deps}
+
 flutter_application = rule(
     implementation = _flutter_application_impl,
+    initializer = _flutter_application_initializer,
     attrs = dicts.add(
         FLUTTER_APPLICATION_ATTRS | MODULAR_KERNEL_ATTRS | BUNDLE_ATTRS | FLUTTER_CODE_ASSETS_ATTRS,
         {
@@ -463,19 +468,28 @@ flutter_application = rule(
                 doc = "Whether an Android AOT library keeps its symbol table (set by `flutter_android_bundle`).",
                 default = Label("//flutter/private:android_aot_symbols"),
             ),
-            # The module aspect registers nothing outside a debug build. There the app's defines, flavor and `dart_defines` are the configuration of its `deps`, so every
-            # module compiles with them and the app stays modular (see `app_defines_transition`).
+            # Native code, plugins, assets and the layering check: no Dart environment, so every flavour shares them.
             "deps": attr.label_list(
                 doc = FLUTTER_DEPS_DOC,
                 providers = [DartInfo],
-                aspects = [flutter_app_kernel_module_aspect, LAYERING_CHECK_ASPECT, flutter_info_forward_aspect],
-                cfg = app_defines_transition,
+                aspects = [LAYERING_CHECK_ASPECT, flutter_info_forward_aspect],
+                cfg = app_deps_transition,
             ),
-            # Configured like `deps`, so the app and its modules read one defines file.
+            # The debug modules: `deps` again, in the configuration of `app_modules_transition`. The module aspect
+            # registers nothing outside a debug build, where this edge keeps the configuration of `deps`.
+            "module_deps": attr.label_list(
+                doc = "Set to `deps` by the rule; leave it unset. The edge the debug build compiles `deps` into " +
+                      "kernel modules on: configured with the app's defines, flavor and `dart_defines`, and, for " +
+                      "an Apple platform, with the host platform, so an app's iOS and macOS builds share modules.",
+                providers = [DartInfo],
+                aspects = [flutter_app_kernel_module_aspect],
+                cfg = app_modules_transition,
+            ),
+            # Configured like `module_deps`, so the app and its modules read one defines file.
             "dart_defines": attr.label(
                 doc = DART_DEFINES_DOC,
                 providers = [DartDefinesInfo],
-                cfg = app_defines_transition,
+                cfg = app_modules_transition,
             ),
         },
         PLATFORM_CONSTRAINT_ATTRS,

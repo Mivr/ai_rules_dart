@@ -2,13 +2,20 @@
 
 A debug build compiles Dart as kernel modules. So that a target with its own
 environment (its `defines`, its flavor, its `dart_defines` file) stays modular,
-that environment is configuration: the target's `deps` edge writes it into the
-private rules_dart settings `executable_dart_defines` and
-`executable_dart_defines_file`, every module of the closure compiles with it,
-and the target's entry module compiles with the same one. Two targets with equal
-settings share every module. The global `//flutter:extra_dart_defines` flag is
-never written; modules take it after the target's own environment, as the
-whole-program compile does.
+that environment is configuration: the edge its modules compile on (`deps`; an
+application's `module_deps`) writes it into the private rules_dart settings
+`executable_dart_defines` and `executable_dart_defines_file`, every module of
+the closure compiles with it, and the target's entry module compiles with the
+same one. Two targets with equal settings share every module. The global
+`//flutter:extra_dart_defines` flag is never written; modules take it after the
+target's own environment, as the whole-program compile does.
+
+The environment cannot leave the modules' configuration: a library's constants
+read it (`package:flutter`'s `appFlavor` reads the flavor), and the front end
+evaluates them where the library compiles, so two flavours' `flutter` modules
+differ. An application keeps it off everything else: its `deps` edge, which
+carries native code, plugins, assets and the layering check, has no
+environment, so every flavour shares that graph.
 """
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
@@ -253,10 +260,64 @@ debug_defines_transition = transition(
     outputs = _SETTINGS,
 )
 
-# `flutter_application`: a debug build compiles modules, so the app's defines, flavor and `dart_defines` are the
-# configuration of its `deps`; in profile and release its `deps` keep the default configuration and the
-# whole-program compile reads the attributes itself.
-app_defines_transition = debug_defines_transition
+# The Apple platforms whose debug modules are one: the Dart graph of an iOS, an iOS simulator and a macOS app
+# compiles to the same kernel bytes (the kernel names no OS or CPU, the `flutter` target has the same `dart:`
+# libraries on each, and every platform's plugin implementations are in the graph on each).
+_PLATFORMS = "//command_line_option:platforms"
+_APPLE_PLATFORM_OPTIONS = {
+    "//command_line_option:cpu": None,
+    "//command_line_option:apple_platform_type": "macos",
+    "//command_line_option:apple_split_cpu": "",
+    "//command_line_option:ios_minimum_os": None,
+    "//command_line_option:macos_minimum_os": None,
+    "//command_line_option:minimum_os_version": None,
+}
+_HOST_PLATFORM = "//command_line_option:host_platform"
+_HOST_CPU = "//command_line_option:host_cpu"
+
+def _is_apple_platform(settings):
+    platforms = settings[_PLATFORMS]
+    if len(platforms) != 1:
+        return False
+    p = platforms[0]
+    return p.repo_name.startswith("apple_support") and p.package == "platforms" and p.name.startswith(("ios", "macos"))
+
+def _platform_unchanged(settings):
+    return {_PLATFORMS: settings[_PLATFORMS]} | {k: settings[k] for k in _APPLE_PLATFORM_OPTIONS}
+
+def _module_platform(settings):
+    """The platform options of the module graph: the host platform for every Apple platform, else unchanged."""
+    if not _is_apple_platform(settings):
+        return _platform_unchanged(settings)
+    neutral = {_PLATFORMS: [settings[_HOST_PLATFORM]]} | _APPLE_PLATFORM_OPTIONS
+    neutral["//command_line_option:cpu"] = settings[_HOST_CPU]
+    return neutral
+
+def _app_modules_impl(settings, attr):
+    if str(settings[_MODE]) != "dbg":
+        return executable_defines_settings() | _platform_unchanged(settings)
+    return _target_settings(attr) | _module_platform(settings)
+
+# `flutter_application.module_deps`: the edge its debug modules compile on. In a debug build the app's defines,
+# flavor and `dart_defines` are the configuration of the closure, so every module compiles with them, and an
+# Apple app's platform is replaced by the host platform, so the iOS, iOS simulator and macOS apps of one flavour
+# share every module. In profile and release no module compiles, and the edge keeps the configuration of `deps`.
+app_modules_transition = transition(
+    implementation = _app_modules_impl,
+    inputs = [_MODE, _PLATFORMS, _HOST_PLATFORM, _HOST_CPU] + _APPLE_PLATFORM_OPTIONS.keys(),
+    outputs = _SETTINGS + [_PLATFORMS] + _APPLE_PLATFORM_OPTIONS.keys(),
+)
+
+def _no_defines_impl(_settings, _attr):
+    return executable_defines_settings()
+
+# `flutter_application.deps`: everything but the debug modules (native code, plugins, assets, the layering
+# check), which reads no Dart environment, so every flavour of an app shares it.
+app_deps_transition = transition(
+    implementation = _no_defines_impl,
+    inputs = [],
+    outputs = _SETTINGS,
+)
 
 def _defines_impl(_settings, attr):
     return _target_settings(attr)
