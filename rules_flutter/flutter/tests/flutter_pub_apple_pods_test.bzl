@@ -15,7 +15,7 @@ load(
     "resolve_swiftpm_pod_stub",
     "spoke_ios_pods",
 )
-load("//flutter/private:flutter_pub_apple_pods_hub.bzl", "read_ios_pod_native_deps")
+load("//flutter/private:flutter_pub_lock_hub.bzl", "ios_native_deps_json")
 load("//flutter/private:podfile_lock.bzl", "read_podfile_lock")
 load("//flutter/private:swiftpm_resolved.bzl", "read_ios_native_deps")
 load("//flutter/tests:fake_yaml2json.bzl", "FAKE_YAML2JSON_OS", "fake_yaml2json_execute", "fake_yaml2json_watch")
@@ -107,20 +107,9 @@ def _make_plugin_build(pkg, src):
     )
     return tpl.format(pkg = pkg, sfx = "", src = src) + tpl.format(pkg = pkg, sfx = "_xtool", src = src)
 
-def _make_hub_json(lock_data, lock_label, packages, pod_deps = None, pod_ignore = None, product_deps = None):
-    """Build deterministic `ios_native_deps.json` text from a lock fixture."""
-    deps_map = pod_deps if pod_deps != None else {}
-    ignore_list = pod_ignore if pod_ignore != None else []
-    products_map = product_deps if product_deps != None else {}
-    parsed = read_podfile_lock(lock_data, lock_label)
-    precomputed = precompute_hub_apple_pods("deps", packages, parsed, lock_label, deps_map, ignore_list)
-    return json.encode({
-        "ios_pod_deps": deps_map,
-        "ios_pod_ignore": ignore_list,
-        "ios_pods": precomputed,
-        "swift_package_product_deps": products_map,
-        "version": 1,
-    })
+def _make_hub_json(product_deps = None):
+    """Build the hub's `ios_native_deps.json` text: its SwiftPM product mapping."""
+    return ios_native_deps_json(product_deps if product_deps != None else {})
 
 def _spoke_slice(lock_data, lock_label, packages, package, pod_deps = None, pod_ignore = None):
     """The `ios_pods` attribute the extension gives `package`'s spoke for a lock fixture."""
@@ -283,7 +272,7 @@ def _step3_subspec_self_edges_test_impl(ctx):
             "EXTERNAL SOURCES": {"my_plugin": {":path": ".symlinks/plugins/my_plugin/ios"}},
         }
     )
-    hub_json = _make_hub_json(lock_self, "//:self.lock", ["my_plugin"], {"ExternalPod": "//ext:target"})
+    hub_json = _make_hub_json()
     mock_ctx = _make_mock_spoke_ctx(
         {"//:ios_native_deps.json": hub_json},
         podfile_lock = "//:self.lock",
@@ -356,7 +345,7 @@ def _deduplication_and_rendering_test_impl(ctx):
         }
     )
     pod_deps = {"DepFirst": "//z_first:lib", "DepA": "//shared:umbrella", "DepB": "//shared:umbrella"}
-    hub_json = _make_hub_json(lock_dedup, "//:dedup.lock", ["sample_plugin"], pod_deps)
+    hub_json = _make_hub_json()
     mock_ctx = _make_mock_spoke_ctx(
         {"//:ios_native_deps.json": hub_json},
         podfile_lock = "//:dedup.lock",
@@ -428,7 +417,7 @@ def _spoke_message_11_refusal_test_impl(ctx):
             "EXTERNAL SOURCES": {"flutter_sound": {":path": ".symlinks/plugins/flutter_sound/ios"}},
         }
     )
-    hub_json = _make_hub_json(lock_bad, "//app/ios:Podfile.lock", ["flutter_sound"])
+    hub_json = _make_hub_json()
     mock_bad = _make_mock_spoke_ctx(
         {"//:ios_native_deps.json": hub_json},
         podfile_lock = "//app/ios:Podfile.lock",
@@ -455,7 +444,7 @@ def _flutterfire_manifest_cocoapods_mode_test_impl(ctx):
         }
     )
     pod_deps = {"Firebase/Auth": "//third_party:firebase_auth_umbrella"}
-    hub_json = _make_hub_json(lock_fb, "//app/ios:Podfile.lock", ["firebase_auth"], pod_deps)
+    hub_json = _make_hub_json()
     local_src = "ios/firebase_auth/Sources/firebase_auth_local/local.m"
     files_fb = {
         "//:ios_native_deps.json": hub_json,
@@ -483,12 +472,7 @@ _flutterfire_manifest_cocoapods_mode_test = unittest.make(_flutterfire_manifest_
 def _mixed_mode_fallback_test_impl(ctx):
     """Unlocked plugin shipping `ios/<pkg>/Package.swift` or `darwin/<pkg>/Package.swift` uses SwiftPM."""
     env = unittest.begin(ctx)
-    hub_json = _make_hub_json(
-        _FIXTURE_LOCK,
-        "//:Podfile.lock",
-        ["spm_plugin"],
-        product_deps = {"sample-sdk:SampleKit": "//third_party:sample_kit"},
-    )
+    hub_json = _make_hub_json(product_deps = {"sample-sdk:SampleKit": "//third_party:sample_kit"})
     mock_ios = _make_mock_spoke_ctx({
         "//:ios_native_deps.json": hub_json,
         "ios/spm_plugin/Package.swift": _MIXED_MANIFEST,
@@ -546,27 +530,17 @@ def _pod7_precedence_and_laziness_test_impl(ctx):
 _pod7_precedence_and_laziness_test = unittest.make(_pod7_precedence_and_laziness_test_impl)
 
 def _unreferenced_unresolved_pod_laziness_test_impl(ctx):
-    """An unreferenced unresolved pod in `ios_native_deps.json` does not fail other spokes."""
+    """An unresolved pod no plugin's slice holds does not fail other spokes."""
     env = unittest.begin(ctx)
-    hub_json = _make_hub_json(
-        _FIXTURE_LOCK,
-        "//:Podfile.lock",
-        ["path_provider_foundation", "url_launcher_ios"],
-        pod_deps = {"url_launcher_platform_interface": "//third_party:url_interface"},
-    )
-    cocoa_read = read_ios_pod_native_deps(hub_json, "//:ios_native_deps.json", "deps")
-    asserts.equals(env, "unresolved", cocoa_read.ios_pods["unmapped_pod"].kind)
+    packages = ["path_provider_foundation", "url_launcher_ios"]
+    pod_deps = {"url_launcher_platform_interface": "//third_party:url_interface"}
+    parsed = read_podfile_lock(_FIXTURE_LOCK, "//:Podfile.lock")
+    precomputed = precompute_hub_apple_pods("deps", packages, parsed, "//:Podfile.lock", pod_deps, [])
+    asserts.equals(env, "unresolved", precomputed["unmapped_pod"]["kind"])
+    url_slice = _spoke_slice(_FIXTURE_LOCK, "//:Podfile.lock", packages, "url_launcher_ios", pod_deps = pod_deps)
+    asserts.false(env, "unmapped_pod" in json.decode(url_slice)["pods"])
 
-    mock_url = _make_mock_spoke_ctx(
-        {"//:ios_native_deps.json": hub_json},
-        ios_pods = _spoke_slice(
-            _FIXTURE_LOCK,
-            "//:Podfile.lock",
-            ["path_provider_foundation", "url_launcher_ios"],
-            "url_launcher_ios",
-            pod_deps = {"url_launcher_platform_interface": "//third_party:url_interface"},
-        ),
-    )
+    mock_url = _make_mock_spoke_ctx({"//:ios_native_deps.json": _make_hub_json()}, ios_pods = url_slice)
     res_url = detect_apple_swiftpm_deps(mock_url, "url_launcher_ios", _IOS_ONLY_SRCS)
     asserts.equals(env, ["//third_party:url_interface"], res_url.ios)
     return unittest.end(env)
@@ -574,40 +548,38 @@ def _unreferenced_unresolved_pod_laziness_test_impl(ctx):
 _unreferenced_unresolved_pod_laziness_test = unittest.make(_unreferenced_unresolved_pod_laziness_test_impl)
 
 def _hub_precomputation_and_reader_test_impl(ctx):
-    """Hub attrs work with or without a lock, and the hub JSON reader fails closed."""
+    """Pod mappings reach the spokes' slices, not the hub's `ios_native_deps.json`.
+
+    The hub file holds the SwiftPM product mapping only, so a SwiftPM
+    plugin spoke that reads it keeps its marker when a pod mapping changes.
+    """
     env = unittest.begin(ctx)
     no_lock_tag = struct(ios_pod_deps = {"PodB": "//b:t", "PodA": "//a:t"}, ios_pod_ignore = ["IgnB", "IgnA"])
-    no_lock_attrs = hub_cocoapods_attrs("deps", ["pkg"], None, "", no_lock_tag)
-    asserts.equals(env, {"PodA": "//a:t", "PodB": "//b:t"}, no_lock_attrs.ios_pod_deps)
-    asserts.equals(env, ["IgnA", "IgnB"], no_lock_attrs.ios_pod_ignore)
-    asserts.equals(env, "{}", no_lock_attrs.ios_pods_json)
+    asserts.equals(env, {}, hub_cocoapods_attrs("deps", ["pkg"], None, "", no_lock_tag).spoke_ios_pods)
 
-    hub_json = _make_hub_json(
-        _FIXTURE_LOCK,
-        "//ios:Podfile.lock",
-        ["path_provider_foundation", "url_launcher_ios"],
-        pod_deps = {"Firebase/Auth": "//third_party:auth"},
-        pod_ignore = ["custom_checkout_pod"],
-        product_deps = {"ident:prod": "//:prod_label"},
+    packages = ["path_provider_foundation", "url_launcher_ios"]
+    parsed = read_podfile_lock(_FIXTURE_LOCK, "//ios:Podfile.lock")
+    mapped_tag = struct(
+        ios_pod_deps = {"url_launcher_platform_interface": "//third_party:url_interface"},
+        ios_pod_ignore = ["custom_checkout_pod"],
     )
+    sliced = hub_cocoapods_attrs("deps", packages, parsed, "//ios:Podfile.lock", mapped_tag).spoke_ios_pods
+    url_pods = json.decode(sliced["url_launcher_ios"])["pods"]
+    asserts.equals(env, "//third_party:url_interface", url_pods["url_launcher_platform_interface"]["label"])
+
+    hub_json = _make_hub_json(product_deps = {"ident:prod": "//:prod_label"})
+    asserts.equals(env, ["swift_package_product_deps", "version"], sorted(json.decode(hub_json).keys()))
     swiftpm_read = read_ios_native_deps(hub_json, "//:ios_native_deps.json", "deps")
-    asserts.equals(env, "//:prod_label", swiftpm_read.product_deps["ident:prod"])
+    asserts.true(env, swiftpm_read.ok)
+    asserts.equals(env, {"ident:prod": "//:prod_label"}, swiftpm_read.product_deps)
 
-    cocoa_read = read_ios_pod_native_deps(hub_json, "//:ios_native_deps.json", "deps")
-    asserts.equals(env, "skip", cocoa_read.ios_pods["Flutter"].kind)
-    asserts.equals(env, "//third_party:auth", cocoa_read.ios_pods["Firebase/Auth"].label)
-    asserts.equals(env, "drop", cocoa_read.ios_pods["custom_checkout_pod"].kind)
-
-    base = {"version": 1, "ios_pod_deps": {}, "ios_pod_ignore": []}
     bad_cases = [
         ({"version": 2}, "unsupported version"),
-        ({"version": 1, "ios_pod_deps": 123}, "has no `ios_pod_deps` object"),
-        ({"version": 1, "ios_pod_deps": {}, "ios_pod_ignore": "str"}, "has no `ios_pod_ignore` list"),
-        (base | {"ios_pods": [1]}, "has no `ios_pods` object"),
-        (base | {"ios_pods": {"P": {"kind": "bad"}}}, "invalid entry"),
+        ({"version": 1}, "has no `swift_package_product_deps` object"),
+        ({"version": 1, "swift_package_product_deps": {"a": 1}}, "non-string label"),
     ]
     for payload, snippet in bad_cases:
-        bad = read_ios_pod_native_deps(json.encode(payload), "//:file", "deps")
+        bad = read_ios_native_deps(json.encode(payload), "//:file", "deps")
         asserts.false(env, bad.ok)
         asserts.true(env, 'flutter.pub hub "deps"' in bad.error and "//:file" in bad.error)
         asserts.true(env, snippet in bad.error)

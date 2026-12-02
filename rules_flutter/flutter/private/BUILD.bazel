@@ -1123,10 +1123,7 @@ bzl_library(
     name = "flutter_pub_apple_pods_hub",
     srcs = ["flutter_pub_apple_pods_hub.bzl"],
     visibility = ["//visibility:public"],
-    deps = [
-        ":podfile_lock",
-        ":swiftpm_resolved",
-    ],
+    deps = [":podfile_lock"],
 )
 
 bzl_library(

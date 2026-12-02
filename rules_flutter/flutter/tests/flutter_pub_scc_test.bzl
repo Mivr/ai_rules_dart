@@ -129,13 +129,7 @@ def _check_cocoapods_scc_routing(env, scc_targets):
         {},
         [],
     )
-    hub_json = json.encode({
-        "ios_pod_deps": {},
-        "ios_pod_ignore": [],
-        "ios_pods": precomputed,
-        "swift_package_product_deps": {},
-        "version": 1,
-    })
+    hub_json = json.encode({"swift_package_product_deps": {}, "version": 1})
 
     # No `Podfile.lock` among the files: the member reads only its own
     # slice, passed as an attribute.

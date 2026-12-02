@@ -769,9 +769,6 @@ def read_ios_native_deps(content, label, hub_name):
         ok = True,
         error = "",
         product_deps = product_deps,
-        ios_pod_deps = data.get("ios_pod_deps", {}),
-        ios_pod_ignore = data.get("ios_pod_ignore", []),
-        ios_pods = data.get("ios_pods", {}),
     )
 
 # Shared by `flutter_pub_package` and `flutter_pub_path_package`. Kept
