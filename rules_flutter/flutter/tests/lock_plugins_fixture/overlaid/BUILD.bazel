@@ -1,0 +1,12 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A plugin package with an Android side whose overlay makes it a plain Dart library: its target
+# declares no plugin, though Gradle reads the package's pubspec and the pin has it.
+dart_library(
+    name = "overlaid",
+    package_name = "overlaid",
+    srcs = ["lib/overlaid.dart"],
+    tags = ["manual"],
+    version = "4.0.0",
+    visibility = ["//flutter/tests/lock_plugins_fixture:__pkg__"],
+)
