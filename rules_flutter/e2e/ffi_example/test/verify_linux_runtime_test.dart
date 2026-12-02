@@ -47,7 +47,7 @@ Future<void> main() async {
     exit(1);
   }
 
-  final binary = '$testSrcDir/$testWorkspace/ffi_linux/ffi_linux';
+  final binary = '$testSrcDir/$testWorkspace/ffi_linux/ffi_linux/ffi_linux';
   if (!File(binary).existsSync()) {
     stderr.writeln('Runner binary not found at $binary');
     exit(1);

@@ -1207,11 +1207,11 @@ flutter_linux_app(
 | `gtk_app_id` | GTK application id. Defaults to `"com.example.flutter"`. A `linux/runner/` from `flutter create` gets it as `APPLICATION_ID`. |
 | `window_title` | Window title. Defaults to `app_name`, then the target name. A `linux/runner/` from `flutter create` sets its own title and ignores this. |
 
-The output directory:
+The output directory is `bazel-bin/<package>/<name>/<app_name>/`, here `my_app_linux/my_app_linux/`. The directory named after the target lets several flavours in one package share an `app_name`.
 
 ```
-my_app/
-  my_app                     GTK runner executable
+my_app_linux/
+  my_app_linux               GTK runner executable
   lib/
     libapp.so                AOT-compiled Dart
     libflutter_linux_gtk.so  Flutter engine
@@ -1276,11 +1276,11 @@ flutter_windows_app(
 | `application` | A `flutter_application` target. Required. |
 | `app_name` | Binary name. Defaults to the target name. |
 
-The output directory:
+The output directory is `bazel-bin/<package>/<name>/<app_name>/`, here `my_app_windows/my_app_windows/`. The directory named after the target lets several flavours in one package share an `app_name`.
 
 ```
-my_app/
-  my_app.exe             Win32 runner executable
+my_app_windows/
+  my_app_windows.exe     Win32 runner executable
   flutter_windows.dll    Flutter engine
   app.so                 AOT-compiled Dart, as ELF
   data/

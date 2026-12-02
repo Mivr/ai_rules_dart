@@ -169,7 +169,8 @@ def flutter_linux_app(
     Args:
         name: Target name (Bazel identifier).
         application: A flutter_application target (required).
-        app_name: Bundle/binary name (defaults to target name).
+        app_name: Bundle/binary name (defaults to target name). The bundle is
+            `<name>/<app_name>/` in the package's output directory.
         gtk_app_id: GTK application identifier (default "com.example.flutter").
         window_title: Title of the window (defaults to `app_name`, then the
             target name). Used by the built-in runner; a `linux/runner/`

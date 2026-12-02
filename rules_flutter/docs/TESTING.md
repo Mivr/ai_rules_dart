@@ -504,7 +504,7 @@ cd e2e/cross_compile_example && bazel build :cross_linux
 dart run tools/vm/create_linux_vm.dart flutter-linux-test
 
 # 3. Deploy and verify
-dart run tools/vm/deploy_bundle.dart flutter-linux-test e2e/cross_compile_example/bazel-bin/cross_linux
+dart run tools/vm/deploy_bundle.dart flutter-linux-test e2e/cross_compile_example/bazel-bin/cross_linux/cross_linux
 
 # 4. Clean up
 gcloud compute instances delete flutter-linux-test --quiet

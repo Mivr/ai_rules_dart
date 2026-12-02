@@ -39,7 +39,7 @@ const _timeout = Duration(seconds: 60);
 Future<void> main() async {
   // Resolve through package:runfiles — Windows uses manifest-based runfiles
   // (no symlink tree), so raw $TEST_SRCDIR paths find nothing.
-  final bundle = Runfiles.create().rlocation('_main/ffi_windows');
+  final bundle = Runfiles.create().rlocation('_main/ffi_windows/ffi_windows');
   final binary = '$bundle\\ffi_windows.exe';
   if (!File(binary).existsSync()) {
     stderr.writeln('Runner binary not found at $binary');
