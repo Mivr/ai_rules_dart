@@ -1020,6 +1020,39 @@ def _library_unused_inputs_test_impl(ctx):
 
 _library_unused_inputs_test = analysistest.make(_library_unused_inputs_test_impl)
 
+def _library_digests_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = analysistest.target_actions(env)
+
+    kernel_actions = [a for a in actions if a.mnemonic == "DartKernel"]
+    asserts.equals(env, 1, len(kernel_actions), "dart_library registers one DartKernel module action")
+    action = kernel_actions[0]
+    argv = action.argv
+    outputs = [f.short_path for f in action.outputs.to_list()]
+    pkg = "dart/tests/part_sources_fixture/same_pkg"
+
+    # The module writes one digest per source, keyed by the source's path,
+    # and the list of them.
+    for out in [".libraries", pkg + "/lib/named_part.dart", pkg + "/lib/uri_part.dart"]:
+        asserts.true(env, pkg + "/part_lib.klib/" + out in outputs, "the module action declares part_lib.klib/" + out)
+    asserts.true(env, "--output-library-digests" in argv, "the module action writes its library digests")
+    keys = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "--library-digest"]
+    asserts.equals(env, [pkg + "/lib/named_part.dart", pkg + "/lib/uri_part.dart"], keys, "one key per source")
+
+    # It reads those of its direct dependency, named by that dependency's
+    # outline, so the unused-inputs list can name each one it did not use.
+    at = argv.index("--input-library-digests") if "--input-library-digests" in argv else -1
+    asserts.true(env, at >= 0, "the module action reads its dependency's library digests")
+    if at >= 0:
+        asserts.true(env, argv[at + 1].endswith(pkg + "/parent_lib.koutline"), "the digests follow the outline they digest")
+        asserts.true(env, argv[at + 2].endswith(pkg + "/parent_lib.klib"), "then the directory they sit in")
+    inputs = [f.short_path for f in action.inputs.to_list()]
+    for dep in [".libraries", pkg + "/lib/parent.dart"]:
+        asserts.true(env, pkg + "/parent_lib.klib/" + dep in inputs, "the module action reads parent_lib.klib/" + dep)
+    return analysistest.end(env)
+
+_library_digests_test = analysistest.make(_library_digests_test_impl)
+
 def _assert_vm_product(env, action, expected, what):
     """Asserts `action` passes `-Ddart.vm.product=<expected>` and not its opposite."""
     want = "-Ddart.vm.product=" + ("true" if expected else "false")
@@ -1402,6 +1435,11 @@ def kernel_test_suite(name):
         target_under_test = "//dart/tests/shape_fixture:shape_fixture_lib",
         size = "small",
     )
+    _library_digests_test(
+        name = name + "_library_digests_test",
+        target_under_test = "//dart/tests/part_sources_fixture/same_pkg:part_lib",
+        size = "small",
+    )
     _part_sources_inputs_test(
         name = name + "_part_sources_inputs_test",
         target_under_test = "//dart/tests/part_sources_fixture/same_pkg:part_lib",
@@ -1448,6 +1486,7 @@ def kernel_test_suite(name):
             ":" + name + "_toolchain_kernel_files_test",
             ":" + name + "_entry_unused_inputs_test",
             ":" + name + "_library_unused_inputs_test",
+            ":" + name + "_library_digests_test",
             ":" + name + "_part_sources_inputs_test",
             "//dart/tests/cross_pkg_cycle_fixture:cross_pkg_cycle_test",
             "//dart/tests/legacy_mixin_fixture:legacy_mixin_test",

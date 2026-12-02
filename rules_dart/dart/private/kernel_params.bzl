@@ -85,7 +85,8 @@ def kernel_module_inputs(
         sources,
         packages,
         dep_kmods,
-        extra_inputs = None):
+        extra_inputs = None,
+        dep_library_digests = ()):
     """What a module compile reads: its own sources and its closure.
 
     Args:
@@ -100,6 +101,12 @@ def kernel_module_inputs(
       extra_inputs: A depset of files the compile may read beyond `sources`,
         such as the closure's cross-package sources, which an entry module
         compiles from source when it reaches one. None for a library.
+      dep_library_digests: The `DartKernelInfo.library_digests` of each
+        direct dependency that has them. They become inputs, and the
+        unused-inputs list names the outline of such a dependency, with the
+        digest of each library of it the compile did not use: an edit to the
+        outline of one of its libraries reruns only the dependants that use
+        that library. Only for a compile that writes an unused-inputs list.
 
     Returns:
       A struct with those fields.
@@ -109,6 +116,7 @@ def kernel_module_inputs(
         packages = packages,
         dep_kmods = dep_kmods,
         extra_inputs = extra_inputs,
+        dep_library_digests = dep_library_digests,
     )
 
 def kernel_module_options(
@@ -163,7 +171,7 @@ def kernel_module_options(
         refused_libraries = refused_libraries,
     )
 
-def kernel_module_outputs(output, koutline = None, unused_inputs = False):
+def kernel_module_outputs(output, koutline = None, unused_inputs = False, library_digests = None):
     """What a module compile produces.
 
     Args:
@@ -182,6 +190,9 @@ def kernel_module_outputs(output, koutline = None, unused_inputs = False):
         register that action, and a file each declared itself would keep their
         keys from matching. False registers the historical action with no
         list.
+      library_digests: Optional struct from `declare_library_digests`: the
+        digest of each source's library, which the compile writes from the
+        outline (`koutline` is then required).
 
     Returns:
       A struct with those fields.
@@ -190,6 +201,7 @@ def kernel_module_outputs(output, koutline = None, unused_inputs = False):
         output = output,
         koutline = koutline,
         unused_inputs = unused_inputs,
+        library_digests = library_digests,
     )
 
 def library_kernel_sources(

@@ -865,6 +865,42 @@ def _kmod_declare_outputs(ctx, output, packages, scheme, unused_inputs):
         unused_inputs_list = None
     return package_config, excluded, unused_inputs_list
 
+def declare_library_digests(ctx, name, koutline, srcs):
+    """Declares the library digests a module compile writes beside its outline.
+
+    One file per source, `<name>.klib/<key>`, where the key is the source's
+    path below its root, as the module compiler names it, and
+    `<name>.klib/.libraries`, which lists them. A library's digest changes when
+    its outline does, and only then: a dependant that writes an unused-inputs
+    list reruns only when a library it uses changes.
+
+    Args:
+      ctx: The rule context.
+      name: The module's name: the outputs sit beside `<name>.koutline`.
+      koutline: The module's outline directory File.
+      srcs: The module's own source Files. A directory among them (whose files
+        analysis cannot name) declares none.
+
+    Returns:
+      A `struct(koutline, root, keys, files)` for `kernel_module_outputs` and
+      `DartKernelInfo.library_digests`, or None.
+    """
+    keys = {}
+    for f in srcs:
+        if f.is_directory:
+            return None
+        keys[f.path[len(f.root.path) + 1:] if f.root.path else f.path] = True
+    if not keys:
+        return None
+    keys = sorted(keys)
+    libraries = ctx.actions.declare_file(name + ".klib/.libraries")
+    return struct(
+        koutline = koutline,
+        root = libraries.dirname,
+        keys = keys,
+        files = [libraries] + [ctx.actions.declare_file("%s.klib/%s" % (name, key)) for key in keys],
+    )
+
 def _kmod_args(ctx, args, request):
     """Adds one module compile's request to `args`.
 
@@ -904,6 +940,13 @@ def _kmod_args(ctx, args, request):
     args.add("--excluded-output", request.excluded)
     if request.unused_inputs_list != None:
         args.add("--unused-inputs-list", request.unused_inputs_list)
+        for digests in request.dep_library_digests:
+            args.add("--input-library-digests")
+            args.add(digests.koutline.path)
+            args.add(digests.root)
+    if request.library_digests != None:
+        args.add("--output-library-digests", request.library_digests.root)
+        args.add_all(request.library_digests.keys, before_each = "--library-digest")
     if not request.droppable:
         args.add("--no-drop")
     if request.native_assets != None:
@@ -975,8 +1018,10 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         scheme = settings.scheme,
         sources = inputs.sources,
         dep_kmods = inputs.dep_kmods,
+        dep_library_digests = getattr(inputs, "dep_library_digests", ()),
         output = outputs.output,
         koutline = outputs.koutline,
+        library_digests = getattr(outputs, "library_digests", None),
         excluded = excluded,
         unused_inputs_list = unused_inputs_list,
         droppable = options.droppable,
@@ -990,6 +1035,10 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
     ))
 
     direct_inputs = [platform] + [s.file for s in inputs.sources if s.file != None]
+    if unused_inputs_list != None:
+        for digests in getattr(inputs, "dep_library_digests", ()):
+            direct_inputs.extend(digests.files)
+    library_digests = getattr(outputs, "library_digests", None)
     if options.define_file != None:
         direct_inputs.append(options.define_file)
     if options.native_assets != None:
@@ -1018,7 +1067,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
             unused_inputs_list,
             outputs.koutline,
             package_config if package_records != None else None,
-        ] if f],
+        ] if f] + (library_digests.files if library_digests != None else []),
         unused_inputs_list = unused_inputs_list,
         mnemonic = "DartKernel",
         progress_message = "Compiling Dart kernel module %s" % outputs.output.short_path,
@@ -1825,6 +1874,11 @@ def library_kernel_info(ctx, library, compile, options):
     kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
     koutline = ctx.actions.declare_directory(ctx.label.name + ".koutline")
     sources = _lib_kernel_sources(library.package_name, library.lib_root, library.own_srcs, own_records, graph.pkgs)
+
+    # Only the rule's own module, which writes an unused-inputs list, writes
+    # and reads library digests: the aspect's fallback compile is registered
+    # by several evaluations, which must declare the same outputs.
+    library_digests = declare_library_digests(ctx, ctx.label.name, koutline, library.own_srcs) if options.unused_inputs else None
     excluded = kernel_module_action(
         ctx,
         tools,
@@ -1833,11 +1887,17 @@ def library_kernel_info(ctx, library, compile, options):
             packages = state.module_packages,
             dep_kmods = graph.dep_outline_closure,
             extra_inputs = dep_cross_pkg_srcs,
+            dep_library_digests = [
+                k.library_digests
+                for k in dep_kernels
+                if getattr(k, "library_digests", None) != None
+            ] if options.unused_inputs else (),
         ),
         kernel_module_outputs(
             output = kmod,
             koutline = koutline,
             unused_inputs = options.unused_inputs,
+            library_digests = library_digests,
         ),
         kernel_module_options(
             defines = env.defines,
@@ -1857,6 +1917,7 @@ def library_kernel_info(ctx, library, compile, options):
     return DartKernelInfo(
         kmod = kmod,
         koutline = koutline,
+        library_digests = library_digests,
         transitive_kmods = depset(order = "postorder", direct = [kmod], transitive = [graph.dep_closure]),
         transitive_koutlines = depset(order = "postorder", direct = [koutline], transitive = [graph.dep_outline_closure]),
         modular = True,
