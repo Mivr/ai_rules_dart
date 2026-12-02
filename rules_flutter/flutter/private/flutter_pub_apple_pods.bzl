@@ -6,14 +6,12 @@ resolution in CocoaPods mode with mixed-mode `Package.swift` fallback and
 fail-closed refusals.
 """
 
-load("@rules_dart//dart/pub:yaml.bzl", "yaml_to_json_or_error")
 load(
     "//flutter/private:flutter_pub_apple_pods_hub.bzl",
     "make_pod_resolution",
+    "pod_resolution_from_dict",
     "pod_resolution_to_dict",
-    "read_ios_pod_native_deps",
 )
-load("//flutter/private:podfile_lock.bzl", "read_podfile_lock")
 load(":flutter_pub_lock_hub.bzl", "hub_package_finder")
 
 visibility(["//flutter/..."])
@@ -270,7 +268,10 @@ def hub_cocoapods_attrs(hub_name, all_package_names, podfile, lock_label, pub_ta
         pub_tag: The `flutter.pub` tag struct.
 
     Returns:
-        `struct(ios_pod_deps, ios_pod_ignore, ios_pods_json)` for the hub rule.
+        `struct(ios_pod_deps, ios_pod_ignore, ios_pods_json, spoke_ios_pods)`:
+        the first three for the hub rule, and `spoke_ios_pods` mapping each
+        plugin package the lock lists pods for to its spoke's `ios_pods`
+        (see `spoke_ios_pods`).
     """
     raw_deps = pub_tag.ios_pod_deps if hasattr(pub_tag, "ios_pod_deps") else {}
     ios_pod_deps = {key: str(raw_deps[key]) for key in sorted(raw_deps)}
@@ -288,16 +289,44 @@ def hub_cocoapods_attrs(hub_name, all_package_names, podfile, lock_label, pub_ta
         ios_pod_deps = ios_pod_deps,
         ios_pod_ignore = ios_pod_ignore,
         ios_pods_json = json.encode(ios_pods),
+        spoke_ios_pods = spoke_ios_pods(podfile, ios_pods),
     )
 
-def _collect_matching_lock_entries(podfile, package_name):
-    """Find all PODS entries belonging to `package_name`, sorted by `entry.index`."""
-    matched = []
+def spoke_ios_pods(podfile, ios_pods):
+    """Slices `Podfile.lock` per plugin: what each Apple plugin spoke needs of it.
+
+    A plugin's pods are the `PODS` entries whose root pod `EXTERNAL SOURCES`
+    maps to the plugin's `.symlinks/plugins/<pkg>/` directory, in lock
+    order. The spoke links the dependencies of those entries, less engine
+    pods and the plugin's own subspecs, each resolved as the hub resolved
+    it. Each spoke receives only its own slice as an attribute, so a
+    `Podfile.lock` change refetches the spokes whose pods it touches, not
+    every Apple plugin spoke, and no spoke reads the lock.
+
+    Args:
+        podfile: Parsed `Podfile.lock` struct (`read_podfile_lock`), or None
+            in SwiftPM mode.
+        ios_pods: The hub's resolution of every pod the lock names
+            (`precompute_hub_apple_pods`), pod name to resolution dict.
+
+    Returns:
+        Dict of plugin package name to a JSON string
+        `{"kept": [pod, ...], "pods": {pod: resolution}}`, one entry per
+        package the lock lists pods for. A package with no entry has none.
+    """
+    if not podfile:
+        return {}
+    by_package = {}
     for pod_name, entry in podfile.pods.items():
-        root = pod_name.partition("/")[0]
-        if podfile.plugin_pods.get(root) == package_name:
-            matched.append((entry.index, pod_name))
-    return [podfile.pods[pod_name] for _, pod_name in sorted(matched)]
+        package = podfile.plugin_pods.get(pod_name.partition("/")[0], "")
+        if package:
+            by_package.setdefault(package, []).append((entry.index, pod_name))
+    out = {}
+    for package in sorted(by_package.keys()):
+        entries = [podfile.pods[pod_name] for _, pod_name in sorted(by_package[package])]
+        kept = _filter_kept_deps(entries, podfile, package)
+        out[package] = json.encode({"kept": kept, "pods": {dep: ios_pods[dep] for dep in kept}})
+    return out
 
 def _filter_kept_deps(matching_entries, podfile, package_name):
     """Collect kept dependencies in lock order, skipping engine and self edges."""
@@ -362,7 +391,8 @@ def _resolve_spoke_deps_for_platform(kept_deps, platform, hub_data, spoke, fail_
     Args:
         kept_deps: List of pod names in lock order.
         platform: Platform string ("ios" or "macos").
-        hub_data: Hub data struct from `read_ios_pod_native_deps`.
+        hub_data: `struct(ios_pods, ios_pod_deps, ios_pod_ignore)`: the
+            resolution of each kept pod, from the plugin's slice.
         spoke: `struct(package_name, lock_label, hub_name, podfile)`.
         fail_fn: Failure function to call on an unresolved pod.
 
@@ -406,46 +436,23 @@ def _resolve_spoke_deps_for_platform(kept_deps, platform, hub_data, spoke, fail_
             labels.append(target)
     return labels, ""
 
-def _read_spoke_hub_data(ctx, fail_fn):
-    """Read and validate `ctx.attr.ios_native_deps` for a spoke with pod deps."""
-    native_deps_label = ctx.attr.ios_native_deps if hasattr(ctx.attr, "ios_native_deps") else None
-    hub_name = _infer_spoke_hub_name(ctx, native_deps_label)
-    if native_deps_label == None:
-        err = (
-            "flutter.pub hub {hub}: missing `ios_native_deps` attribute in " +
-            "CocoaPods mode: regenerate the hub."
-        ).format(hub = repr(hub_name))
-        fail_fn(err)
-        return None, hub_name
-    label_str = str(native_deps_label)
-    if hasattr(ctx, "path") and not ctx.path(native_deps_label).exists:
-        err = (
-            "flutter.pub hub {hub}: its iOS native-deps file {label} is " +
-            "missing: regenerate the hub."
-        ).format(hub = repr(hub_name), label = label_str)
-        fail_fn(err)
-        return None, hub_name
-    hub_data = read_ios_pod_native_deps(ctx.read(native_deps_label), label_str, hub_name)
-    if not hub_data.ok:
-        fail_fn(hub_data.error)
-        return None, hub_name
-    return hub_data, hub_name
-
-def _resolve_spoke_from_lock(ctx, matching_entries, spoke, apple, fail_fn):
-    """Resolve Apple dependencies from matching Podfile.lock entries."""
-    kept_deps = _filter_kept_deps(matching_entries, spoke.podfile, spoke.package_name)
+def _resolve_spoke_from_slice(ctx, pods_slice, package_name, lock_label, apple, fail_fn):
+    """Resolve Apple dependencies from the plugin's own `Podfile.lock` slice (`spoke_ios_pods`)."""
+    kept_deps = pods_slice["kept"]
     if not kept_deps:
         return struct(macos = [], ios = [])
 
-    hub_data, hub_name = _read_spoke_hub_data(ctx, fail_fn)
-    if hub_data == None:
-        return struct(macos = [], ios = [])
-
+    native_deps_label = ctx.attr.ios_native_deps if hasattr(ctx.attr, "ios_native_deps") else None
+    hub_data = struct(
+        ios_pods = {pod: pod_resolution_from_dict(res) for pod, res in pods_slice["pods"].items()},
+        ios_pod_deps = {},
+        ios_pod_ignore = [],
+    )
     spoke_with_hub = struct(
-        package_name = spoke.package_name,
-        lock_label = spoke.lock_label,
-        hub_name = hub_name,
-        podfile = spoke.podfile,
+        package_name = package_name,
+        lock_label = lock_label,
+        hub_name = _infer_spoke_hub_name(ctx, native_deps_label),
+        podfile = None,
         find_package = hub_package_finder(ctx),
     )
     macos_labels = []
@@ -535,26 +542,13 @@ def detect_apple_cocoapods_deps(ctx, package_name, apple, detect_swiftpm_platfor
     if podfile_lock_attr == None:
         return struct(macos = [], ios = [])
 
+    # The lock itself is never read here: the extension parsed it and
+    # passed this plugin its own slice, so only a change to this plugin's
+    # pods refetches the spoke. The label names the lock in messages.
     lock_label = str(podfile_lock_attr)
-    ctx.watch(podfile_lock_attr)
-    converted = yaml_to_json_or_error(ctx, [podfile_lock_attr], [lock_label])
-    if converted.error != None:
-        fail_fn(converted.error)
-        return struct(macos = [], ios = [])
-    podfile = read_podfile_lock(converted.data[0], lock_label)
-    if not podfile.ok:
-        fail_fn(podfile.error)
-        return struct(macos = [], ios = [])
-
-    matching_entries = _collect_matching_lock_entries(podfile, package_name)
-    if matching_entries:
-        spoke = struct(
-            package_name = package_name,
-            lock_label = lock_label,
-            hub_name = "",
-            podfile = podfile,
-        )
-        return _resolve_spoke_from_lock(ctx, matching_entries, spoke, apple, fail_fn)
+    pods_slice = ctx.attr.ios_pods if hasattr(ctx.attr, "ios_pods") else ""
+    if pods_slice:
+        return _resolve_spoke_from_slice(ctx, json.decode(pods_slice), package_name, lock_label, apple, fail_fn)
 
     manifest_presence = struct(
         ios = ctx.path("ios/" + package_name + "/Package.swift").exists,

@@ -660,9 +660,11 @@ def _overlay_template(ctx, root_label, package_name, version, lang_version, labe
     Called for `BUILD.bazel.tpl`, the spoke's top-level BUILD that fully
     replaces the auto-generated content.
     """
-    anchor = ctx.path(root_label)
-    ctx.watch(anchor)
-    root = anchor.dirname
+
+    # The anchor file only locates the overlay root: its content is never
+    # read, so it is not watched. Watching it would refetch every spoke of
+    # every hub whenever the user edits the overlay root's BUILD file.
+    root = ctx.path(root_label).dirname
     ctx.watch(root)
     pkg_dir = root.get_child(package_name)
     ctx.watch(pkg_dir)

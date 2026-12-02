@@ -273,22 +273,27 @@ _SCOPED_LINKED = [
     "pubspec.yaml",
 ]
 
+# Linked files are not watched themselves (their directory listings are),
+# except the pubspec the generator parses.
 _SCOPED_WATCHED = [
     "/workspace/mypkg",
     "/workspace/mypkg/LICENSE",
     "/workspace/mypkg/NOTICES",
     "/workspace/mypkg/assets",
-    "/workspace/mypkg/assets/any.txt",
     "/workspace/mypkg/assets/dir",
     "/workspace/mypkg/assets/dir/BUILD.bazel",
-    "/workspace/mypkg/assets/dir/one.txt",
     "/workspace/mypkg/assets/icons",
-    "/workspace/mypkg/assets/other.txt",
     "/workspace/mypkg/hook/build.dart",
     "/workspace/mypkg/hook/link.dart",
     "/workspace/mypkg/lib",
-    "/workspace/mypkg/lib/mypkg.dart",
     "/workspace/mypkg/pubspec.yaml",
+]
+
+_SCOPED_LISTED = [
+    "/workspace/mypkg/assets",
+    "/workspace/mypkg/assets/dir",
+    "/workspace/mypkg/assets/icons",
+    "/workspace/mypkg/lib",
 ]
 
 def _link_scopes_to_the_pubspec_plan_test_impl(ctx):
@@ -305,6 +310,7 @@ def _link_scopes_to_the_pubspec_plan_test_impl(ctx):
     link_path_package(mock.ctx, mock.read_pubspec)
     asserts.equals(env, _SCOPED_LINKED, sorted([link.name for link in mock.linked]))
     asserts.equals(env, sorted(_SCOPED_WATCHED), sorted({w: True for w in mock.watched}))
+    asserts.equals(env, _SCOPED_LISTED, sorted({w: True for w in mock.listed}))
     for link in mock.linked:
         asserts.true(
             env,
@@ -325,6 +331,68 @@ _PLUGIN_PUBSPEC = {
         },
     },
 }
+
+def _body_edits_do_not_refetch_test_impl(ctx):
+    """Only the files the generator parses are content-watched.
+
+    Editing a Dart file, a native source or a declared file (`LICENSE`)
+    changes nothing the spoke generates: actions read it through its
+    symlink, so the spoke records only that it exists, through the listing
+    of its directory, and a body edit does not refetch the spoke. The
+    pubspec, the podspec and the `Package.swift` decide the generated
+    targets, so they stay watched; adding or removing any file still
+    changes a watched listing.
+    """
+    env = unittest.begin(ctx)
+    mock = _make_mock_link_ctx({
+        "bodypkg": {
+            "pubspec.yaml": json.encode({
+                "name": "bodypkg",
+                "flutter": {"plugin": {"platforms": {"ios": {"pluginClass": "BodyPlugin"}}}},
+            }),
+            "LICENSE": "license text",
+            "lib": {"bodypkg.dart": None, "src": {"impl.dart": None}},
+            "ios": {
+                "bodypkg.podspec": "Pod::Spec.new",
+                "bodypkg": {"Package.swift": "// swift-tools-version: 5.9"},
+                "Classes": {"BodyPlugin.m": None},
+            },
+        },
+    }, path_value = "bodypkg", package_name = "bodypkg")
+    link_path_package(mock.ctx, mock.read_pubspec)
+    asserts.equals(env, [
+        "LICENSE",
+        "ios/Classes/BodyPlugin.m",
+        "ios/bodypkg.podspec",
+        "ios/bodypkg/Package.swift",
+        "lib/bodypkg.dart",
+        "lib/src/impl.dart",
+        "pubspec.yaml",
+    ], sorted([link.name for link in mock.linked]))
+    for seen in [
+        "/workspace/bodypkg/pubspec.yaml",
+        "/workspace/bodypkg/ios/bodypkg.podspec",
+        "/workspace/bodypkg/ios/bodypkg/Package.swift",
+    ]:
+        asserts.true(env, seen in mock.watched, "{} must be watched, got {}".format(seen, sorted(mock.watched)))
+    for unseen in [
+        "/workspace/bodypkg/LICENSE",
+        "/workspace/bodypkg/lib/bodypkg.dart",
+        "/workspace/bodypkg/lib/src/impl.dart",
+        "/workspace/bodypkg/ios/Classes/BodyPlugin.m",
+    ]:
+        asserts.false(env, unseen in mock.watched, "{} must not be watched, got {}".format(unseen, sorted(mock.watched)))
+    for listing in [
+        "/workspace/bodypkg",
+        "/workspace/bodypkg/ios",
+        "/workspace/bodypkg/ios/Classes",
+        "/workspace/bodypkg/lib",
+        "/workspace/bodypkg/lib/src",
+    ]:
+        asserts.true(env, listing in mock.listed, "{} must be listed, got {}".format(listing, sorted(mock.listed)))
+    return unittest.end(env)
+
+body_edits_do_not_refetch_test = unittest.make(_body_edits_do_not_refetch_test_impl)
 
 def _plugin_platform_dir_is_mirrored_not_symlinked_test_impl(ctx):
     """A declared platform dir mirrors file by file; the write stays in-spoke.
@@ -1374,6 +1442,7 @@ def path_package_test_suite(name):
         name,
         absolute_lock_path_decides_test,
         ancestor_link_is_refused_test,
+        body_edits_do_not_refetch_test,
         case_folded_skip_applies_end_to_end_test,
         case_probe_needs_readdir_evidence_test,
         case_probe_watches_no_listing_test,

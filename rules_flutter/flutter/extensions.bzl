@@ -652,17 +652,17 @@ def _collect_pub_hub(pub_tag, selected_info, user_overlay_roots, pub_yaml):
             sha256 = hosted_package_sha256(name, info, pub_tag.lock),
             url = desc.get("url", "https://pub.dev") if type(desc) == "dict" else "https://pub.dev",
         )
+    all_package_names = sorted(all_package_names)
     return struct(
         hub_name = hub_name,
         pub_tag = pub_tag,
         overlay_roots = spoke_overlay_roots(user_overlay_roots),
-        podfile = podfile,
-        podfile_label = lock_label,
+        pods = hub_cocoapods_attrs(hub_name, all_package_names, podfile, lock_label, pub_tag),
         hosted = hosted,
         git = git,
         path_pkgs = path_pkgs,
         sdk_flutter = sdk_flutter,
-        all_package_names = sorted(all_package_names),
+        all_package_names = all_package_names,
         toolchain_info = toolchain_info,
         scope = struct(hosted = hosted, git = git),
     )
@@ -706,6 +706,7 @@ def _flutter_spoke_attrs(hub, name, graph, hook_settings):
         ios_native_deps = swiftpm_attrs.ios_native_deps,
         plugin_native_deps = swiftpm_attrs.plugin_deps,
         podfile_lock = swiftpm_attrs.podfile_lock,
+        ios_pods = hub.pods.spoke_ios_pods.get(name, ""),
         pubspec_lock = pub_tag.lock,
         **hook_repo_attrs(hook_settings.get(name))
     )
@@ -773,6 +774,7 @@ def _emit_scc_spokes(hub, plans, graph, labels):
             package_sha256 = swiftpm_attrs.package_sha256,
             ios_native_deps = swiftpm_attrs.ios_native_deps,
             podfile_lock = swiftpm_attrs.podfile_lock,
+            ios_pods = {m: hub.pods.spoke_ios_pods[m] for m in members if m in hub.pods.spoke_ios_pods},
             pubspec_lock = pub_tag.lock,
         )
 
@@ -838,7 +840,7 @@ def _emit_pub_hub(module_ctx, hub, plans, hook_settings):
     declare_sdk_spokes(struct(hub_name = hub_name), sorted(hub.sdk_flutter.keys()), hub.toolchain_info)
     _create_swiftpm_spokes(hub_name, pub_tag, module_ctx)
 
-    pod_hub = hub_cocoapods_attrs(hub_name, hub.all_package_names, hub.podfile, hub.podfile_label, pub_tag)
+    pod_hub = hub.pods
     pub_lock_hub(
         name = hub_name,
         hub_name = hub_name,

@@ -493,7 +493,6 @@ def _overlay_watches_missing_package_and_candidates_test_impl(ctx):
     asserts.equals(
         env,
         [
-            "/workspace/plugin_overlays/BUILD.bazel",
             "/workspace/plugin_overlays",
             "/workspace/plugin_overlays/audio_session",
             "/workspace/plugin_overlays/audio_session/0.1.21",
