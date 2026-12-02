@@ -19,7 +19,7 @@ void main() {
   // exists there and only the manifest knows where the bundle is.
   final String bundlePath;
   try {
-    bundlePath = Runfiles.create().rlocation('_main/app');
+    bundlePath = Runfiles.create().rlocation('_main/app/app');
   } on Object catch (e) {
     stderr.writeln('The runfiles of this test cannot be read: $e');
     exit(1);

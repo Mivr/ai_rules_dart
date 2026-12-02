@@ -19,7 +19,7 @@ void main() {
     exit(1);
   }
 
-  final bundlePath = '$testSrcDir/$testWorkspace/app';
+  final bundlePath = '$testSrcDir/$testWorkspace/app/app';
   final bundle = Directory(bundlePath);
 
   if (!bundle.existsSync()) {

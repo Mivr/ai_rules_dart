@@ -5,7 +5,8 @@ Two separate rules:
   - _flutter_windows_bundle: Pure assembler — takes a pre-compiled runner +
     FlutterApplicationInfo and produces the bundle directory.
 
-Output bundle structure:
+Output bundle structure, at `<target name>/<app_name>/` in the package's
+output directory:
     my_app/
       my_app.exe             (Win32 runner executable)
       flutter_windows.dll    (Flutter engine)
@@ -408,8 +409,11 @@ def _flutter_windows_bundle_impl(ctx):
 
     app_name = ctx.attr.app_name or ctx.label.name
 
-    # Declare the bundle as a tree artifact.
-    bundle_dir = ctx.actions.declare_directory(app_name)
+    # Declare the bundle as a tree artifact, named `app_name` under a
+    # directory named after this target. Without the target directory, two
+    # bundles in one package with the same `app_name` (flavours that ship the
+    # same binary name) would declare the same output and fail analysis.
+    bundle_dir = ctx.actions.declare_directory("%s/%s" % (ctx.label.name, app_name))
 
     if flutter_sdk_info.engine_library == None:
         fail(
@@ -508,7 +512,7 @@ flutter_windows_bundle_rule = rule(
             mandatory = True,
         ),
         "app_name": attr.string(
-            doc = "Name of the application binary and bundle directory (defaults to target name).",
+            doc = "Name of the application binary and bundle directory (defaults to target name). The bundle directory sits under a directory named after the target, `<target name>/<app_name>`, so bundles in one package may share an `app_name`.",
         ),
         "_bundle_tool": attr.label(
             default = Label("//flutter/private/tools:bundle_app"),

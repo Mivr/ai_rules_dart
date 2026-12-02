@@ -591,6 +591,24 @@ macos_application(
 )
 ```
 
+`flutter_macos_framework_gen` keeps the debug kernel inside `App.framework.zip`, so every Dart
+edit rebuilds the zip. `flutter_macos_app` leaves it out and bundles it on its own. To do the
+same, pass `split_debug_kernel = True` and add a `flutter_macos_kernel_blob_gen` target:
+
+```starlark
+flutter_macos_framework_gen(name = "my_framework", application = ":my_app", split_debug_kernel = True)
+flutter_macos_kernel_blob_gen(name = "my_kernel_blob", application = ":my_app")
+
+macos_application(
+    # ...
+    additional_contents = {
+        ":my_framework": "Frameworks",
+        ":my_kernel_blob": "Frameworks/App.framework/Versions/A/Resources/flutter_assets",
+        ":my_native_libs": "Frameworks",
+    },
+)
+```
+
 </details>
 
 ### iOS
@@ -1189,11 +1207,11 @@ flutter_linux_app(
 | `gtk_app_id` | GTK application id. Defaults to `"com.example.flutter"`. A `linux/runner/` from `flutter create` gets it as `APPLICATION_ID`. |
 | `window_title` | Window title. Defaults to `app_name`, then the target name. A `linux/runner/` from `flutter create` sets its own title and ignores this. |
 
-The output directory:
+The output directory is `bazel-bin/<package>/<name>/<app_name>/`, here `my_app_linux/my_app_linux/`. The directory named after the target lets several flavours in one package share an `app_name`.
 
 ```
-my_app/
-  my_app                     GTK runner executable
+my_app_linux/
+  my_app_linux               GTK runner executable
   lib/
     libapp.so                AOT-compiled Dart
     libflutter_linux_gtk.so  Flutter engine
@@ -1258,11 +1276,11 @@ flutter_windows_app(
 | `application` | A `flutter_application` target. Required. |
 | `app_name` | Binary name. Defaults to the target name. |
 
-The output directory:
+The output directory is `bazel-bin/<package>/<name>/<app_name>/`, here `my_app_windows/my_app_windows/`. The directory named after the target lets several flavours in one package share an `app_name`.
 
 ```
-my_app/
-  my_app.exe             Win32 runner executable
+my_app_windows/
+  my_app_windows.exe     Win32 runner executable
   flutter_windows.dll    Flutter engine
   app.so                 AOT-compiled Dart, as ELF
   data/

@@ -17,7 +17,9 @@ import 'dart:io';
 import 'package:runfiles/runfiles.dart';
 
 void main() {
-  final bundlePath = Runfiles.create().rlocation('_main/ffi_windows');
+  final bundlePath = Runfiles.create().rlocation(
+    '_main/ffi_windows/ffi_windows',
+  );
   if (!Directory(bundlePath).existsSync()) {
     stderr.writeln('Bundle directory not found at $bundlePath');
     exit(1);

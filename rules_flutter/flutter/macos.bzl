@@ -72,6 +72,7 @@ load("//flutter/private:flutter_apple_xcframework_import.bzl", _flutter_apple_xc
 load(
     "//flutter/private:flutter_macos_application.bzl",
     _flutter_macos_framework_rule = "flutter_macos_framework",
+    _flutter_macos_kernel_blob_rule = "flutter_macos_kernel_blob",
     _flutter_macos_native_libs_rule = "flutter_macos_native_libs",
     _flutter_macos_privacy_manifests_rule = "flutter_macos_privacy_manifests",
 )
@@ -137,6 +138,23 @@ def flutter_macos_framework_gen(name, minimum_os_version = MACOS_MINIMUM_OS_VERS
         tags = tags,
         **kwargs
     )
+
+def flutter_macos_kernel_blob_gen(name, **kwargs):
+    """Exposes the debug kernel for bundling. See `flutter_macos_kernel_blob`.
+
+    Pair it with `flutter_macos_framework_gen(split_debug_kernel = True)` and
+    give it to `macos_application.additional_contents` at
+    `"Frameworks/App.framework/Versions/A/Resources/flutter_assets"`. A Dart
+    edit then leaves `App.framework.zip` alone. Empty in a release or profile
+    build.
+
+    Args:
+        name: Name of the target that exposes `kernel_blob.bin` for bundling.
+        **kwargs: Forwarded to the underlying rule. `tags` defaults to
+            `["manual"]` — build via the consuming `macos_application`.
+    """
+    tags = kwargs.pop("tags", ["manual"])
+    _flutter_macos_kernel_blob_rule(name = name, tags = tags, **kwargs)
 
 def flutter_macos_registrant_gen(name, **kwargs):
     """Generates the macOS GeneratedPluginRegistrant. See `flutter_macos_registrant`.
