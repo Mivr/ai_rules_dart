@@ -37,6 +37,16 @@ as written, and the `package:` URI to use.
 - `//pkg:good_app` — must succeed and print `dep`. The same edges spelled
   `package:` link `//dep`'s outline.
 
+- `//pkg:api_app` — must print `api 42 8`, then follow each edit in
+  `e2e.yaml`. `//pkg:uses_api` uses some of the libraries of `//api` and
+  not others, so its unused-inputs list names `//api`'s outline and the
+  digest of each library it did not use (`//api`'s `api.klib/`, one digest
+  per source). An edit to the super class's const constructor
+  (`base.dart`, through the constant `sub`) or to a folded constant
+  (`values.dart`) must rerun it, or the program prints the old value; an
+  edit to `other.dart`, which it does not use, must not change the
+  program.
+
 ## Assertions (mirrored in `expected-failure` in `.github/workflows/ci.yaml`)
 
 ```sh
