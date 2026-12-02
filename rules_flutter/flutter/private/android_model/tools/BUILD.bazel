@@ -10,6 +10,7 @@ exports_files([
     "Dexing.java",
     "GradleAar.java",
     "HostPaths.java",
+    "NoCompress.java",
     "PinCheck.java",
     "Release.java",
     "Resources.java",
