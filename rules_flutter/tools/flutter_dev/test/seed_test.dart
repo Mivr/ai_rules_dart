@@ -190,6 +190,19 @@ void main() {
     expect(stockFileUri(config, 'package:other/a.dart'), isNull);
   });
 
+  test('markBuildStart: the marker file sets the build start', () {
+    final Directory tmp = Directory.systemTemp.createTempSync('mark_test');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final old = File('${tmp.path}/old.dart')..writeAsStringSync('');
+    old.setLastModifiedSync(DateTime.utc(2020));
+    final DateTime start = markBuildStart('${tmp.path}/tool');
+    expect(File('${tmp.path}/tool/build_start').lastModifiedSync(), start);
+    expect(old.lastModifiedSync().isBefore(start), isTrue);
+    final edited = File('${tmp.path}/edited.dart')..writeAsStringSync('');
+    edited.setLastModifiedSync(start.add(const Duration(seconds: 1)));
+    expect(edited.lastModifiedSync().isBefore(start), isFalse);
+  });
+
   group('writeSeed', () {
     late Directory tmp;
     late String ws;

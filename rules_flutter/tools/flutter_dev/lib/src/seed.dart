@@ -201,6 +201,16 @@ String? stockFileUri(Map<String, Object?> stockConfig, String packageUri) {
   return null;
 }
 
+/// Marks the start of a build: writes `build_start` in [dir] and returns its modification time.
+///
+/// The time comes from the file system that holds the sources, so [writeSeed] compares their
+/// modification times with a time of the same clock and resolution.
+DateTime markBuildStart(String dir) {
+  Directory(dir).createSync(recursive: true);
+  final marker = File('$dir/build_start')..writeAsStringSync('$pid');
+  return marker.lastModifiedSync();
+}
+
 /// Writes the seed of [kernel] to `<dir>/seed.dill`, or keeps the one there when it was written
 /// from the same kernel file with the same [stockConfig]; returns its path and what was written.
 ///

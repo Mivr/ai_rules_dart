@@ -112,7 +112,7 @@ Future<int> _session(
   final List<String> known = state.generators[target] ?? const <String>[];
   const groups = <String>[stockDevGroup, generatedGroup];
   // A file older than this is what the build compiled (see `writeSeed`).
-  final buildStart = DateTime.now();
+  final DateTime buildStart = markBuildStart('$projectDir/$toolDir');
   final BuildOutputs out = options.web
       ? await bazel.build(<String>[target], groups: groups, withDefault: false)
       : await bazel.build(
