@@ -901,6 +901,37 @@ def declare_library_digests(ctx, name, koutline, srcs):
         files = [libraries] + [ctx.actions.declare_file("%s.klib/%s" % (name, key)) for key in keys],
     )
 
+def dep_library_digests(dep_kernels):
+    """The `DartKernelInfo.library_digests` of each of `dep_kernels` that has them.
+
+    Args:
+      dep_kernels: The `DartKernelInfo` of each direct dependency.
+
+    Returns:
+      A list of `declare_library_digests` structs, for `kernel_module_inputs`.
+    """
+    return [k.library_digests for k in dep_kernels if getattr(k, "library_digests", None) != None]
+
+def add_library_digest_args(args, dep_digests, library_digests):
+    """Adds a module compile's library-digest flags to its request. Returns None.
+
+    Args:
+      args: The request `Args`.
+      dep_digests: The `dep_library_digests` of the compile's direct
+        dependencies, whose files are its inputs. Only for a compile that
+        writes an unused-inputs list: the list names the digest of each
+        library of theirs it did not use.
+      library_digests: The `declare_library_digests` struct of the module's own
+        digests, which are its outputs, or None.
+    """
+    for digests in dep_digests:
+        args.add("--input-library-digests")
+        args.add(digests.koutline.path)
+        args.add(digests.root)
+    if library_digests != None:
+        args.add("--output-library-digests", library_digests.root)
+        args.add_all(library_digests.keys, before_each = "--library-digest")
+
 def _kmod_args(ctx, args, request):
     """Adds one module compile's request to `args`.
 
@@ -940,13 +971,11 @@ def _kmod_args(ctx, args, request):
     args.add("--excluded-output", request.excluded)
     if request.unused_inputs_list != None:
         args.add("--unused-inputs-list", request.unused_inputs_list)
-        for digests in request.dep_library_digests:
-            args.add("--input-library-digests")
-            args.add(digests.koutline.path)
-            args.add(digests.root)
-    if request.library_digests != None:
-        args.add("--output-library-digests", request.library_digests.root)
-        args.add_all(request.library_digests.keys, before_each = "--library-digest")
+    add_library_digest_args(
+        args,
+        request.dep_library_digests if request.unused_inputs_list != None else (),
+        request.library_digests,
+    )
     if not request.droppable:
         args.add("--no-drop")
     if request.native_assets != None:
@@ -1887,11 +1916,7 @@ def library_kernel_info(ctx, library, compile, options):
             packages = state.module_packages,
             dep_kmods = graph.dep_outline_closure,
             extra_inputs = dep_cross_pkg_srcs,
-            dep_library_digests = [
-                k.library_digests
-                for k in dep_kernels
-                if getattr(k, "library_digests", None) != None
-            ] if options.unused_inputs else (),
+            dep_library_digests = dep_library_digests(dep_kernels) if options.unused_inputs else (),
         ),
         kernel_module_outputs(
             output = kmod,

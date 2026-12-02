@@ -68,9 +68,12 @@ load(
     _KERNEL_MODULE_ATTRS = "KERNEL_MODULE_ATTRS",
     _MODULAR_KERNEL_ATTRS = "MODULAR_KERNEL_ATTRS",
     _MODULAR_KERNEL_TOOLCHAINS = "MODULAR_KERNEL_TOOLCHAINS",
+    _add_library_digest_args = "add_library_digest_args",
     _add_module_source_args = "add_module_source_args",
     _dart_kernel_module_aspect = "dart_kernel_module_aspect",
+    _declare_library_digests = "declare_library_digests",
     _dep_kernels_or_none = "dep_kernels_or_none",
+    _dep_library_digests = "dep_library_digests",
     _duplicated_source = "duplicated_source",
     _duplicated_source_message = "duplicated_source_message",
     _duplicated_source_owners = "duplicated_source_owners",
@@ -273,6 +276,15 @@ duplicated_source_owners = _duplicated_source_owners
 # source can have two owners, which spares a program with a clean closure the
 # walk.
 shared_source_scan_needed = _shared_source_scan_needed
+
+# Per-library outline digests (`DartKernelInfo.library_digests`): a module
+# declares and writes one per source, and a dependant that writes an
+# unused-inputs list takes its direct dependencies' digests as inputs and
+# names the digest of each library it did not use, so an edit to the outline
+# of one library reruns only the dependants that use it.
+declare_library_digests = _declare_library_digests
+dep_library_digests = _dep_library_digests
+add_library_digest_args = _add_library_digest_args
 
 # The `main` an executable takes from a library in its `deps` (see `entry_point.bzl`).
 entry_point_library = _entry_point_library
