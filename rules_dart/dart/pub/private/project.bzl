@@ -3,28 +3,23 @@
 A project is a directory with a `pubspec.yaml` that a lock of the root module
 names: the lock's own directory, the members of the pub workspace its
 pubspec declares, and the lock's relative `path:` packages. One repository
-per project reads the pubspec through the pinned `yaml2json` and lists the
-project's files, and writes `project.bzl`:
+per project reads the pubspec through the pinned `yaml2json` and writes
+`project.bzl`:
 
 - `name` and `language_version`: the pubspec's `name`, and the
   `languageVersion` pub writes for it (its `environment: sdk:` lower bound);
-- `license`: `NOTICES`, else `LICENSE`, at the project's root;
-- `test_yaml`: `dart_test.yaml` at the project's root, which `package:test`
-  reads from the directory a test runs in;
-- `test_data`: every file under `test/` that is not Dart source, not hidden,
-  not under a `failures/` directory, and in the project's own Bazel package
-  (a directory holding a BUILD file is skipped), which a test reads by a
-  path relative to the project;
-- `test_configs`: the Dart files of one name a rule set wraps a test in (the
-  project root's and those under `test/`), when it asks for them;
-- `unlabelable`: the files under `test/` no label can name, made printable.
+- `license`: `NOTICES`, else `LICENSE`, at the project's root.
 
-Directory listings are read with `readdir`, so adding or removing a file
-fetches the repository again; `project.bzl` changes only when what it says
-does. `project_index` gathers every project's `project.bzl` by Bazel package.
-The `pub` extension declares `@dart_projects` for rules_dart's macros, and
-the `flutter` extension its own index, whose repositories add what only
-Flutter reads (`flutter_l10n_repo.bzl`).
+What a project's directory holds beyond these is not here: the macros glob
+the files of the test tree in the package itself (`project_test_tree` in
+`//dart/private:project_defaults.bzl`), so a fixture added or removed loads
+that package again and not every package that loads the index.
+
+`project.bzl` changes only when what it says does. `project_index` gathers
+every project's `project.bzl` by Bazel package. The `pub` extension declares
+`@dart_projects` for rules_dart's macros, and the `flutter` extension its own
+index, whose repositories add what only Flutter reads
+(`flutter_l10n_repo.bzl`).
 """
 
 load("//dart/pub/private:language_version.bzl", "derive_language_version")
@@ -32,61 +27,6 @@ load("//dart/pub/private:pub_sources.bzl", "lock_dir_segments", "path_package_di
 load("//dart/pub/private:yaml2json.bzl", "yaml_to_json", "yaml_to_json_or_error")
 
 visibility(["//dart/..."])
-
-_BUILD_FILES = ("BUILD", "BUILD.bazel")
-
-# Directories under `test/` whose files are not fixtures: the stock golden
-# comparator writes its failure images to `failures/` next to the test.
-_NOT_FIXTURE_DIRS = ("failures",)
-
-# What a Bazel target name cannot hold, besides a character below a space and
-# DEL: `glob` returns such a file all the same, and the package then fails to
-# load ("invalid label"), every target of it.
-_NOT_IN_LABEL = (":", "\\", "\177")
-
-def _labelable(name):
-    return not [c for c in name.elems() if c < " " or c in _NOT_IN_LABEL]
-
-def _printable(name):
-    # As Bazel's own message spells a character a label cannot hold. A
-    # control character's `repr` (`\x01`) is not a Starlark escape.
-    return "".join(["<?>" if c < " " or c == "\177" else c for c in name.elems()])
-
-def _test_files(rctx, project_dir, config):
-    """The files under `test/` a test reads by default, the `config` files among the Dart ones, and the unlabelable ones."""
-    configs = []
-    if config:
-        top = project_dir.get_child(config)
-        rctx.watch(top)
-        if top.exists and not top.is_dir:
-            configs.append(config)
-    root = rctx.path(str(project_dir) + "/test")
-    rctx.watch(root)
-    if not root.exists or not root.is_dir:
-        return struct(test_data = [], test_configs = configs, unlabelable = [])
-    found = []
-    unlabelable = []
-    queue = [("test", root)]
-    for _ in range(1000000):
-        if not queue:
-            break
-        rel, directory = queue.pop()
-        if [b for b in _BUILD_FILES if directory.get_child(b).exists]:
-            continue
-        for entry in directory.readdir():
-            name = entry.basename
-            if name.startswith("."):
-                continue
-            if entry.is_dir:
-                if name not in _NOT_FIXTURE_DIRS:
-                    queue.append((rel + "/" + name, entry))
-            elif not _labelable(rel + "/" + name):
-                unlabelable.append(_printable(rel + "/" + name))
-            elif config and name == config:
-                configs.append(rel + "/" + name)
-            elif not name.endswith(".dart"):
-                found.append(rel + "/" + name)
-    return struct(test_data = sorted(found), test_configs = sorted(configs), unlabelable = sorted(unlabelable))
 
 def pubspec_language_version(spec):
     """The `languageVersion` pub writes for a project: its `environment: sdk:` lower bound.
@@ -104,21 +44,19 @@ def pubspec_language_version(spec):
     sdk = environment.get("sdk") if type(environment) == "dict" else None
     return derive_language_version(sdk if type(sdk) == "string" else "")
 
-def project_facts(rctx, project_dir, spec, test_config = None):
+def project_facts(rctx, project_dir, spec):
     """What a project says about itself, for `project_bzl`.
 
     Args:
       rctx: The repository context; the files read are watched.
       project_dir: The project's directory, a path.
       spec: The project's decoded `pubspec.yaml`, or None without one.
-      test_config: The name of the Dart file a rule set wraps a test in
-        (`flutter_test_config.dart`), listed as `test_configs`; None for none.
 
     Returns:
-      `struct(name, language_version, license, test_yaml, test_data, test_configs, unlabelable)`.
+      `struct(name, language_version, license)`.
     """
     if spec == None:
-        return struct(name = "", language_version = "", license = "", test_yaml = "", test_data = [], test_configs = [], unlabelable = [])
+        return struct(name = "", language_version = "", license = "")
     license = ""
     for name in ("NOTICES", "LICENSE"):
         path = project_dir.get_child(name)
@@ -126,18 +64,11 @@ def project_facts(rctx, project_dir, spec, test_config = None):
         if path.exists and not path.is_dir:
             license = name
             break
-    tests = _test_files(rctx, project_dir, test_config)
-    test_yaml = project_dir.get_child("dart_test.yaml")
-    rctx.watch(test_yaml)
     name = spec.get("name") if type(spec) == "dict" else None
     return struct(
         name = name if type(name) == "string" else "",
         language_version = pubspec_language_version(spec),
         license = license,
-        test_yaml = "dart_test.yaml" if test_yaml.exists and not test_yaml.is_dir else "",
-        test_data = tests.test_data,
-        test_configs = tests.test_configs,
-        unlabelable = tests.unlabelable,
     )
 
 def project_bzl(facts, extra = ""):
@@ -150,7 +81,7 @@ def project_bzl(facts, extra = ""):
     Returns:
       The file's text.
     """
-    fields = ["name", "language_version", "license", "test_yaml", "test_data", "test_configs", "unlabelable"]
+    fields = ["name", "language_version", "license"]
     return "PROJECT = struct(\n%s%s)\n" % ("".join(["    %s = %r,\n" % (f, getattr(facts, f)) for f in fields]), extra)
 
 # The BUILD file of a repository holding a `project.bzl`.

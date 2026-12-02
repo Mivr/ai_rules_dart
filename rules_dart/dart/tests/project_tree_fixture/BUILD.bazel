@@ -1,0 +1,6 @@
+load("//dart/tests:project_tree_test.bzl", "project_tree_test")
+
+# The test tree a project's test macro globs in its own package: fixtures
+# (not Dart, not hidden, not under `failures/`, not in `test/sub`, a package of
+# its own) and the `flutter_test_config.dart` files.
+project_tree_test(name = "project_tree_test")

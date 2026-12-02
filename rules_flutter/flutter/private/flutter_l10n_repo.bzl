@@ -5,9 +5,8 @@ the root module's `flutter.pub` locks name (rules_dart's `project_dirs`: each
 lock's directory, the members of the pub workspace its `pubspec.yaml`
 declares, and the lock's `path:` packages) it declares a `flutter_l10n_repo`,
 which writes `project.bzl`. That holds rules_dart's facts (`project_facts`:
-the pubspec's name and language version, the licence file, the fixtures of
-the test tree, unlabelable files) with the `flutter_test_config.dart` files as
-`test_configs`, and, for a project with an `l10n.yaml`, the files gen-l10n
+the pubspec's name and language version, the licence file) and, for a
+project with an `l10n.yaml`, the files gen-l10n
 will write, by path under the project, and the files it reads, through the
 pinned `yaml2json`. `@flutter_projects//:index.bzl` gathers them by Bazel
 package for the macros (`flutter_gen_l10n.bzl`).
@@ -22,10 +21,11 @@ follow as script, region and variants (`app_en`, `app_pt_BR`, `app_zh_Hant`).
 The tool's own parser decides at build time; the action fails, naming the file,
 when the two disagree, and `@@locale` settles it.
 
-The repository is fetched again when `l10n.yaml`, `pubspec.yaml`, anything in
-`arb-dir` or a listing under `test/` changes. Its `project.bzl` changes only
-when the names do, so an edit to the text of an `.arb` file or a fixture
-reruns the actions that read it and nothing else.
+The repository is fetched again when `l10n.yaml`, `pubspec.yaml` or anything
+in `arb-dir` changes. Its `project.bzl` changes only when the names do, so an
+edit to the text of an `.arb` file reruns the actions that read it and
+nothing else. The test tree is not read here: the test macro globs it in its
+own package (rules_dart's `project_test_tree`).
 """
 
 load("@rules_dart//dart/pub:project.bzl", "DART_PROJECTS_JSON", "PROJECT_BUILD", "project_bzl", "project_dirs", "project_facts", "project_index", "project_repo_name")
@@ -107,9 +107,6 @@ _IMPORTED = ("flutter", "flutter_localizations", "intl")
 def _hub_deps(rctx, hub):
     return "[%s]" % ", ".join(["Label(%r)" % ("@%s//:%s" % (hub, p)) for p in _IMPORTED if p in rctx.attr.hub_packages])
 
-# The file `flutter test` wraps the tests of its directory and below in.
-_TEST_CONFIG = "flutter_test_config.dart"
-
 def _project_bzl(rctx, facts, outputs = [], srcs = [], error = "", package = "", analysis_options = False):
     # rules_dart's project facts, and what gen-l10n writes and reads.
     # `hubs`: each hub of the project's lock, in declaration order, as its
@@ -140,10 +137,10 @@ def _flutter_l10n_repo_impl(rctx):
     shown = (rctx.attr.project + "/" if rctx.attr.project else "") + "l10n.yaml"
     if not l10n.exists:
         spec = yaml_to_json(rctx, [pubspec], [shown[:-len("l10n.yaml")] + "pubspec.yaml"])[0]
-        rctx.file("project.bzl", _project_bzl(rctx, project_facts(rctx, project_dir, spec, _TEST_CONFIG)))
+        rctx.file("project.bzl", _project_bzl(rctx, project_facts(rctx, project_dir, spec)))
         return
     config, spec = yaml_to_json(rctx, [l10n, pubspec], [shown, shown[:-len("l10n.yaml")] + "pubspec.yaml"])
-    facts = project_facts(rctx, project_dir, spec, _TEST_CONFIG)
+    facts = project_facts(rctx, project_dir, spec)
     flutter = spec.get("flutter")
     generate = type(flutter) == "dict" and flutter.get("generate") == True
     if not generate and not rctx.attr.is_root:
