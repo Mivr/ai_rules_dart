@@ -1,15 +1,17 @@
 """The Flutter project index: rules_dart's project facts, and what gen-l10n writes, known before analysis.
 
-The `flutter` module extension calls `register_l10n_repos`: for every project
+The `flutter` module extension calls `register_l10n_repos`: for the projects
 the root module's `flutter.pub` locks name (rules_dart's `project_dirs`: each
 lock's directory, the members of the pub workspace its `pubspec.yaml`
-declares, and the lock's `path:` packages) it declares a `flutter_l10n_repo`,
-which writes `project.bzl`. That holds rules_dart's facts (`project_facts`:
-the pubspec's name and language version, the licence file) and, for a
-project with an `l10n.yaml`, the files gen-l10n
-will write, by path under the project, and the files it reads, through the
-pinned `yaml2json`. `@flutter_projects//:index.bzl` gathers them by Bazel
-package for the macros (`flutter_gen_l10n.bzl`).
+declares, and the lock's `path:` packages) it declares
+`@flutter_projects`, whose `index.bzl` holds each project's entry by Bazel
+package for the macros (`flutter_gen_l10n.bzl`), written by
+`@flutter_projects_scan`: rules_dart's facts
+(`projects_facts`: the pubspec's name and language version, the licence file)
+and, for a project with an `l10n.yaml`, the files gen-l10n will write, by path
+under the project, and the files it reads. Every pubspec, every `l10n.yaml`
+and every `.arb` file is read through the pinned `yaml2json`, a process for
+each kind.
 
 The names follow the Flutter tool: `output-dir` (by default `arb-dir`, by
 default `lib/l10n`) holds `output-localization-file` (by default
@@ -21,15 +23,18 @@ follow as script, region and variants (`app_en`, `app_pt_BR`, `app_zh_Hant`).
 The tool's own parser decides at build time; the action fails, naming the file,
 when the two disagree, and `@@locale` settles it.
 
-The repository is fetched again when `l10n.yaml`, `pubspec.yaml` or anything
-in `arb-dir` changes. Its `project.bzl` changes only when the names do, so an
-edit to the text of an `.arb` file reruns the actions that read it and
-nothing else. The test tree is not read here: the test macro globs it in its
-own package (rules_dart's `project_test_tree`).
+`@flutter_projects_scan` does the reading, and is fetched again when a
+project's `l10n.yaml`, `pubspec.yaml`, licence file or anything in its
+`arb-dir` changes. `@flutter_projects` copies its text (rules_dart's
+`project_index`) and is fetched again only when the text changes: it holds
+names, versions and the files gen-l10n reads and writes, never a directory
+listing, so an edit to the text of an `.arb` file reruns the actions that
+read it and loads no BUILD file again. The test tree is not read here: the test
+macro globs it in its own package (rules_dart's `project_test_tree`).
 """
 
-load("@rules_dart//dart/pub:project.bzl", "DART_PROJECTS_JSON", "PROJECT_BUILD", "project_bzl", "project_dirs", "project_facts", "project_index", "project_repo_name")
-load("@rules_dart//dart/pub:yaml.bzl", "lock_packages_or_error", "yaml_to_json", "yaml_to_json_or_error")
+load("@rules_dart//dart/pub:project.bzl", "DART_PROJECTS_JSON", "SCAN_BUILD", "SCAN_FILE", "index_bzl", "project_dirs", "project_index", "project_struct", "projects_facts", "yaml_to_json_batches")
+load("@rules_dart//dart/pub:yaml.bzl", "lock_packages_or_error", "yaml_to_json_or_error")
 load("//flutter/private:flutter_pub_path.bzl", "is_absolute_lock_path")
 
 visibility(["//flutter/..."])
@@ -104,16 +109,16 @@ def _package_boundary(project_dir, rel_dir):
 # What the generated files import.
 _IMPORTED = ("flutter", "flutter_localizations", "intl")
 
-def _hub_deps(rctx, hub):
-    return "[%s]" % ", ".join(["Label(%r)" % ("@%s//:%s" % (hub, p)) for p in _IMPORTED if p in rctx.attr.hub_packages])
+def _hub_deps(hub, hub_packages):
+    return "[%s]" % ", ".join(["Label(%r)" % ("@%s//:%s" % (hub, p)) for p in _IMPORTED if p in hub_packages])
 
-def _project_bzl(rctx, facts, outputs = [], srcs = [], error = "", package = "", analysis_options = False):
+def _entry(info, facts, outputs = [], srcs = [], error = "", package = "", analysis_options = False):
     # rules_dart's project facts, and what gen-l10n writes and reads.
     # `hubs`: each hub of the project's lock, in declaration order, as its
     # canonical repository name and the packages the generated files import
     # from it; a target takes the one its own `deps` come from (`l10n_attach`).
-    hubs = ["(Label(%r).repo_name, %s)" % ("@%s//:flutter" % hub, _hub_deps(rctx, hub)) for hub in rctx.attr.hubs]
-    return project_bzl(facts, "    outputs = %r,\n    srcs = %r,\n    error = %r,\n    package = %r,\n    analysis_options = %r,\n    hubs = [%s],\n" % (
+    hubs = ["(Label(%r).repo_name, %s)" % ("@%s//:flutter" % hub, _hub_deps(hub, info["hub_packages"])) for hub in info["hubs"]]
+    return project_struct(facts, "    outputs = %r,\n    srcs = %r,\n    error = %r,\n    package = %r,\n    analysis_options = %r,\n    hubs = [%s],\n" % (
         outputs,
         srcs,
         error,
@@ -122,68 +127,52 @@ def _project_bzl(rctx, facts, outputs = [], srcs = [], error = "", package = "",
         ", ".join(hubs),
     ))
 
-def _flutter_l10n_repo_impl(rctx):
-    project_dir = rctx.workspace_root
-    if rctx.attr.project:
-        project_dir = rctx.path(str(project_dir) + "/" + rctx.attr.project)
-    l10n = project_dir.get_child("l10n.yaml")
-    pubspec = project_dir.get_child("pubspec.yaml")
-    rctx.watch(l10n)
-    rctx.watch(pubspec)
-    rctx.file("BUILD.bazel", PROJECT_BUILD)
-    if not pubspec.exists:
-        rctx.file("project.bzl", _project_bzl(rctx, project_facts(rctx, project_dir, None)))
-        return
-    shown = (rctx.attr.project + "/" if rctx.attr.project else "") + "l10n.yaml"
-    if not l10n.exists:
-        spec = yaml_to_json(rctx, [pubspec], [shown[:-len("l10n.yaml")] + "pubspec.yaml"])[0]
-        rctx.file("project.bzl", _project_bzl(rctx, project_facts(rctx, project_dir, spec)))
-        return
-    config, spec = yaml_to_json(rctx, [l10n, pubspec], [shown, shown[:-len("l10n.yaml")] + "pubspec.yaml"])
-    facts = project_facts(rctx, project_dir, spec)
+def _l10n_plan(project_dir, info, found, config):
+    """What a project's `l10n.yaml` says, before its `.arb` files are read.
+
+    Returns:
+      `struct(entry)`, the project's finished entry; or
+      `struct(entry = None, arb_dir, output_dir, output_file, untranslated, header_file)`.
+    """
+    facts = found.facts
+    spec = found.spec
     flutter = spec.get("flutter")
     generate = type(flutter) == "dict" and flutter.get("generate") == True
-    if not generate and not rctx.attr.is_root:
+    if not generate and not info["is_root"]:
         # A dependency's localizations are its own: the tool generates only
         # the project it builds and the members of its workspace.
-        rctx.file("project.bzl", _project_bzl(rctx, facts))
-        return
+        return struct(entry = _entry(info, facts))
 
     arb_dir = _option(config, "arb-dir", "lib/l10n")
     output_dir = _option(config, "output-dir", arb_dir)
     output_file = _option(config, "output-localization-file", "app_localizations.dart")
-    untranslated = _option(config, "untranslated-messages-file")
-    header_file = _option(config, "header-file")
     if arb_dir == None or output_dir == None or output_file == None:
         # A value of the wrong type. The action still runs, so the tool
         # reports it in its own words.
-        rctx.file("project.bzl", _project_bzl(rctx, facts, outputs = ["lib/l10n/app_localizations.dart"], package = str(spec.get("name", ""))))
-        return
+        return struct(entry = _entry(info, facts, outputs = ["lib/l10n/app_localizations.dart"], package = str(spec.get("name", ""))))
     for what, rel in (("arb-dir", arb_dir), ("output-dir", output_dir)):
         if rel.startswith("..") or is_absolute_lock_path(rel):
-            rctx.file("project.bzl", _project_bzl(rctx, facts, error = "l10n.yaml: `%s: %s` is outside the project; Bazel builds a project's localizations inside it." % (what, rel)))
-            return
+            return struct(entry = _entry(info, facts, error = "l10n.yaml: `%s: %s` is outside the project; Bazel builds a project's localizations inside it." % (what, rel)))
         boundary = _package_boundary(project_dir, rel)
         if boundary:
-            rctx.file("project.bzl", _project_bzl(rctx, facts, error = (
+            return struct(entry = _entry(info, facts, error = (
                 "l10n.yaml: `%s: %s` is inside %s, which holds a BUILD file and so is a Bazel package of its own; " +
                 "gen-l10n reads and writes the project's own package. Remove that BUILD file."
             ) % (what, rel, boundary)))
-            return
+    return struct(
+        entry = None,
+        arb_dir = arb_dir,
+        output_dir = output_dir,
+        output_file = output_file,
+        untranslated = _option(config, "untranslated-messages-file"),
+        header_file = _option(config, "header-file"),
+    )
 
-    arb_path = project_dir.get_child(arb_dir) if arb_dir else project_dir
-    rctx.watch_tree(arb_path)
-    arbs = sorted([
-        entry.basename
-        for entry in (arb_path.readdir() if arb_path.exists and arb_path.is_dir else [])
-        if _is_arb(entry.basename) and not entry.is_dir
-    ])
-    prefix = arb_dir + "/" if arb_dir else ""
-    decoded = yaml_to_json_or_error(rctx, [arb_path.get_child(a) for a in arbs], [prefix + a for a in arbs])
-
+def _l10n_entry(rctx, project_dir, info, found, plan, arbs, decoded):
+    """A project's entry from its plan and its `.arb` files (`arbs`, their names; `decoded`, their data or None)."""
     languages = {}
     for i in range(len(arbs)):
-        data = decoded.data[i] if decoded.data != None else {}
+        data = decoded[i] if decoded != None else {}
         locale = data.get("@@locale") if type(data) == "dict" else None
         if type(locale) == "string" and locale:
             language = locale.split("_")[0]
@@ -192,46 +181,105 @@ def _flutter_l10n_repo_impl(rctx):
         if language:
             languages[language] = True
 
+    output_file = plan.output_file
     dot = output_file.rfind("/")
     base = output_file[dot + 1:]
     stem, _, extension = base.partition(".")
-    out_prefix = output_dir + "/" if output_dir else ""
+    out_prefix = plan.output_dir + "/" if plan.output_dir else ""
     outputs = [out_prefix + output_file]
     if stem and extension:
         outputs.extend([out_prefix + stem + "_" + language + "." + extension for language in sorted(languages)])
-    if untranslated:
-        outputs.append(untranslated)
+    if plan.untranslated:
+        outputs.append(plan.untranslated)
+    prefix = plan.arb_dir + "/" if plan.arb_dir else ""
     srcs = [prefix + a for a in arbs]
-    if header_file:
-        srcs.append(_norm(prefix + header_file))
+    if plan.header_file:
+        srcs.append(_norm(prefix + plan.header_file))
 
     # `dart format` reads the project's `formatter:` options from it.
     options = project_dir.get_child("analysis_options.yaml")
     rctx.watch(options)
-    rctx.file("project.bzl", _project_bzl(
-        rctx,
-        facts,
+    return _entry(
+        info,
+        found.facts,
         outputs = sorted(outputs),
         srcs = srcs,
-        package = str(spec.get("name", "")),
+        package = str(found.spec.get("name", "")),
         analysis_options = options.exists,
-    ))
+    )
 
-flutter_l10n_repo = repository_rule(
-    implementation = _flutter_l10n_repo_impl,
-    doc = "The files gen-l10n writes and reads for one project of the main repository, from its `l10n.yaml`.",
+def _decode_arbs(rctx, arbs):
+    """Each project's `.arb` files decoded, or None for a project one of whose files is not valid JSON or YAML.
+
+    One `yaml2json` process for every project (one per project on Windows,
+    whose command line is short, or when a file fails): a project whose file
+    fails leaves its languages to the files' names, and the tool reports the
+    file at build time.
+    """
+    if not rctx.os.name.lower().startswith("windows"):
+        every = [a for p in sorted(arbs) for a in arbs[p]]
+        result = yaml_to_json_or_error(rctx, [a.path for a in every], [a.shown for a in every])
+        if result.data != None:
+            decoded = {}
+            i = 0
+            for p in sorted(arbs):
+                decoded[p] = result.data[i:i + len(arbs[p])]
+                i += len(arbs[p])
+            return decoded
+    return {p: yaml_to_json_or_error(rctx, [a.path for a in arbs[p]], [a.shown for a in arbs[p]]).data for p in arbs}
+
+def _flutter_project_index_scan_impl(rctx):
+    infos = {p: json.decode(v) for p, v in rctx.attr.projects.items()}
+    projects = sorted(infos)
+    found = projects_facts(rctx, projects)
+    entries = {}
+
+    # Every `l10n.yaml`, in one `yaml2json` process.
+    with_l10n = []
+    for p in projects:
+        l10n = found[p].dir.get_child("l10n.yaml")
+        rctx.watch(l10n)
+        if found[p].spec == None or not l10n.exists:
+            entries[p] = _entry(infos[p], found[p].facts)
+        else:
+            with_l10n.append(p)
+    configs = yaml_to_json_batches(rctx, [found[p].dir.get_child("l10n.yaml") for p in with_l10n], [(p + "/" if p else "") + "l10n.yaml" for p in with_l10n])
+
+    # Every `.arb` file of those projects, in one more.
+    plans = {}
+    arbs = {}
+    for i in range(len(with_l10n)):
+        p = with_l10n[i]
+        plan = _l10n_plan(found[p].dir, infos[p], found[p], configs[i])
+        if plan.entry != None:
+            entries[p] = plan.entry
+            continue
+        plans[p] = plan
+        arb_path = found[p].dir.get_child(plan.arb_dir) if plan.arb_dir else found[p].dir
+        rctx.watch_tree(arb_path)
+        prefix = (p + "/" if p else "") + (plan.arb_dir + "/" if plan.arb_dir else "")
+        arbs[p] = [
+            struct(name = entry.basename, path = entry, shown = prefix + entry.basename)
+            for entry in sorted(arb_path.readdir() if arb_path.exists and arb_path.is_dir else [], key = lambda e: e.basename)
+            if _is_arb(entry.basename) and not entry.is_dir
+        ]
+    decoded = _decode_arbs(rctx, arbs)
+    for p, plan in plans.items():
+        entries[p] = _l10n_entry(rctx, found[p].dir, infos[p], found[p], plan, [a.name for a in arbs[p]], decoded[p])
+
+    rctx.file(SCAN_FILE, index_bzl(entries, "rules_flutter's flutter_l10n_repo.bzl"))
+    rctx.file("BUILD.bazel", SCAN_BUILD)
+
+flutter_project_index_scan = repository_rule(
+    implementation = _flutter_project_index_scan_impl,
+    doc = "The text of `@flutter_projects//:index.bzl`: every project's facts and the files gen-l10n writes and reads for it, from its `l10n.yaml`.",
     attrs = {
-        "project": attr.string(
-            doc = "The project's directory, relative to the main repository's root.",
-        ),
-        "hubs": attr.string_list(
-            doc = "The `flutter.pub` hubs of the project's lock, in declaration order, whose packages the generated files import.",
-        ),
-        "hub_packages": attr.string_list(
-            doc = "Which of `flutter`, `flutter_localizations` and `intl` the lock holds.",
-        ),
-        "is_root": attr.bool(
-            doc = "Whether the project is one the Flutter tool generates for (a lock's own project, or a member of its workspace), rather than a `path:` dependency.",
+        "projects": attr.string_dict(
+            doc = "Each project's directory, relative to the main repository's root, to a JSON object: " +
+                  "`hubs`, the `flutter.pub` hubs of its lock in declaration order, whose packages the generated files import; " +
+                  "`hub_packages`, which of `flutter`, `flutter_localizations` and `intl` the lock holds; " +
+                  "`is_root`, whether the Flutter tool generates for it (a lock's own project, or a member of its workspace) " +
+                  "rather than for a `path:` dependency.",
         ),
     },
 )
@@ -288,7 +336,7 @@ def _check_dart_projects(module_ctx, found, tags):
         ]))
 
 def register_l10n_repos(module_ctx, pub_yaml):
-    """Declares a `flutter_l10n_repo` per project of the root module's locks, and `flutter_projects`.
+    """Declares `flutter_projects`, the index of the projects of the root module's locks.
 
     Args:
       module_ctx: The `flutter` extension's context.
@@ -304,12 +352,10 @@ def register_l10n_repos(module_ctx, pub_yaml):
         for i in found.locks:
             packages = locks[i][1] or {}
             add_project_hub(hubs, project, struct(name = tags[i].name, packages = [p for p in _IMPORTED if p in packages]))
-        projects[project] = project_repo_name("flutter_project_", project)
-        flutter_l10n_repo(
-            name = projects[project],
-            project = project,
-            is_root = found.is_root,
-            hubs = [h.name for h in hubs[project]],
-            hub_packages = hubs[project][0].packages,
-        )
-    project_index(name = "flutter_projects", projects = projects)
+        projects[project] = json.encode({
+            "hub_packages": hubs[project][0].packages,
+            "hubs": [h.name for h in hubs[project]],
+            "is_root": found.is_root,
+        })
+    flutter_project_index_scan(name = "flutter_projects_scan", projects = projects)
+    project_index(name = "flutter_projects", projects = sorted(projects), scan = "@flutter_projects_scan//:" + SCAN_FILE)
