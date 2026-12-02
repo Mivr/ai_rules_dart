@@ -111,6 +111,27 @@ flutter_linux_registrant_gen(
     application = ":app_wrapper_only",
 )
 
+# Application 5: deps fed_sp, and fed_alt_linux through its own plain Dart
+# library //hop, with the pubspec of application 3, which names fed_alt_linux.
+# As there, the alternative wins over the endorsed default.
+flutter_application(
+    name = "app_alt_via_dart_hop",
+    package_name = "federated_plugins",
+    srcs = ["lib/main.dart"],
+    main = "lib/main.dart",
+    pubspec = "apps/sp_alt_linux/pubspec.yaml",
+    deps = [
+        "//hop",
+        "@deps//:fed_sp",
+        "@deps//:flutter",
+    ],
+)
+
+flutter_linux_registrant_gen(
+    name = "app_alt_via_dart_hop_registrant",
+    application = ":app_alt_via_dart_hop",
+)
+
 # Reads the generated registrant files and verifies each registers
 # exactly the required federated implementation, and reads the plugins
 # app_sp_wrapper registers from.
@@ -118,6 +139,7 @@ dart_test(
     name = "registrants_test",
     size = "small",
     data = [
+        ":app_alt_via_dart_hop_registrant",
         ":app_sp_alt_linux_registrant",
         ":app_sp_chain_registrant",
         ":app_sp_wrapper_plugins",

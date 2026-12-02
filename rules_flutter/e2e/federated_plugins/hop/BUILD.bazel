@@ -1,0 +1,11 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# An app-owned feature library over the alternative implementation: a plain
+# `dart_library`, not a `flutter_library`.
+dart_library(
+    name = "hop",
+    package_name = "hop",
+    srcs = ["lib/hop.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["@deps//:fed_alt_linux"],
+)

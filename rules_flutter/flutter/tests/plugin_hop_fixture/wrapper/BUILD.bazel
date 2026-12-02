@@ -1,7 +1,8 @@
 load("@rules_dart//dart:defs.bzl", "dart_library")
 
-# A plain Dart library over the plugin: no `FlutterInfo` of its own, like a pub
-# package with no plugin block that depends on a plugin.
+# A plain Dart library over the plugin: no `FlutterInfo` of its own. It states no
+# version, so it is the application's own, and the plugin it depends on is one
+# the application names.
 dart_library(
     name = "wrapper",
     package_name = "plugin_hop_wrapper",

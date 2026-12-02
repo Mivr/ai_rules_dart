@@ -9,6 +9,9 @@
 ///    `fed_alt_linux` and not `fed_sp_linux`.
 /// 4. `app_wrapper_only` (deps `fed_wrapper`, a plain Dart package over
 ///    `fed_alt_linux`): registers `fed_alt_linux`, the one implementation.
+/// 5. `app_alt_via_dart_hop` (deps `fed_sp`, and `fed_alt_linux` through the
+///    app's own plain Dart library `//hop`): registers `fed_alt_linux` and not
+///    `fed_sp_linux`, as 3 does.
 ///
 /// `fed_alt_linux` and the plain Dart package `fed_alt_helper` depend on each
 /// other, so the hub merges them into one spoke. The alternative still
@@ -145,6 +148,15 @@ void main() {
     _verifyRegistrant(
       application: 'app_sp_alt_linux',
       relativeFile: 'app_sp_alt_linux_registrant_native_plugin_registrant.cc',
+      expectedPlugin: _altPlugin,
+      expectedClass: _altPluginClass,
+      forbiddenPlugin: _defaultPlugin,
+      forbiddenClass: _defaultPluginClass,
+    ),
+    _verifyRegistrant(
+      application: 'app_alt_via_dart_hop',
+      relativeFile:
+          'app_alt_via_dart_hop_registrant_native_plugin_registrant.cc',
       expectedPlugin: _altPlugin,
       expectedClass: _altPluginClass,
       forbiddenPlugin: _defaultPlugin,

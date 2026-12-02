@@ -4,8 +4,11 @@
 block is one. The fixtures put a Dart plugin with a macOS library one and two
 plain Dart libraries below an application, and below a `flutter_library`:
 
-- the application lists the plugin in `FlutterApplicationInfo.plugins`, not
-  direct, and carries its macOS library on `apple_plugin_libraries`;
+- the application lists the plugin in `FlutterApplicationInfo.plugins`, and
+  carries its macOS library on `apple_plugin_libraries`;
+- the plugin is direct when the application's own Dart library depends on it,
+  as through a `flutter_library`, and not two libraries down or through a pub
+  package;
 - the generated Dart registrant calls the plugin's `registerWith()`, on the
   host and on Android;
 - the `flutter_library` over the Dart libraries carries the plugin on its own
@@ -106,7 +109,8 @@ def plugin_hop_test_suite(name):
     # The application's dependency, and whether the plugin below it is one the
     # application names.
     cases = {
-        "one": ("//flutter/tests/plugin_hop_fixture/wrapper", False),
+        "one": ("//flutter/tests/plugin_hop_fixture/wrapper", True),
+        "pub": ("//flutter/tests/plugin_hop_fixture/pub_wrapper", False),
         "two": ("//flutter/tests/plugin_hop_fixture/outer", False),
         "library": ("//flutter/tests/plugin_hop_fixture/library", False),
         "cycle": ("//flutter/tests/plugin_hop_fixture/cycle", True),

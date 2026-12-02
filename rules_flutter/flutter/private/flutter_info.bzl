@@ -33,7 +33,7 @@ Private, and a separate provider rather than a `FlutterInfo` the aspect hands a
 plain `dart_library`, so it never clashes with one the target provides itself
 and nothing outside these rules mistakes the target for a Flutter one.""",
     fields = {
-        "info": "`FlutterInfo`: the dependencies' channels merged, with no plugin of its own and none near.",
+        "info": "`FlutterInfo`: the dependencies' channels merged, with no plugin of its own, and near the plugins its dependencies declare when the target is a library the application owns.",
     },
 )
 
@@ -331,8 +331,9 @@ def collect_flutter_plugin_deps(deps):
 
     A plugin reached through a dependency without `FlutterInfo` (a plain
     `dart_library`) is collected from what `flutter_info_forward_aspect`
-    forwarded through it, and is never direct: the dependency declares no
-    plugin, so nothing it forwards is a plugin the application names.
+    forwarded through it. It is direct when that dependency is a library the
+    application owns and declares the plugin as a dependency of its own, as
+    through a `flutter_library`; never through a pub package.
 
     Args:
         deps: Targets that may carry `FlutterInfo` (`flutter_info_of`).
@@ -490,21 +491,32 @@ def _flutter_info_forward_aspect_impl(target, ctx):
     if not infos:
         return []
 
+    # A library the application owns makes the plugins its dependencies
+    # declare near, as `flutter_info()` does for a `flutter_library`: an
+    # application that depends on it names them, whichever rule the library
+    # is. A pub package's are never near: a plugin it reaches is one its own
+    # pubspec names, not the application's.
+    near = {}
+    for info in infos:
+        for name in info.own_plugins:
+            near[name] = True
+    if near and _is_pub_package(target):
+        near = {}
+
     # A chain of plain libraries over one contributor hands its info on as it
     # is, when it names no plugin of its own or near one, as a forwarded one
-    # never does.
-    if len(infos) == 1 and not infos[0].own_plugins and not infos[0].near_plugins:
+    # over no plugin never does.
+    if len(infos) == 1 and not near and not infos[0].own_plugins and not infos[0].near_plugins:
         return [_ForwardedFlutterInfo(info = infos[0])]
 
-    # The target declares no plugin, so none of its dependencies' plugins is
-    # near it: a plugin reached through it is never one an application names.
+    # The target declares no plugin of its own.
     return [_ForwardedFlutterInfo(info = _build_flutter_info(
         infos,
         plugins = [],
         asset_channels = flutter_asset_channels(),
         plugin_libraries = flutter_plugin_libraries(),
         native_channels = flutter_native_channels(),
-        near_plugins = (),
+        near_plugins = near.keys(),
         own_plugins = (),
     ))]
 
