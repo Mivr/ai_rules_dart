@@ -1018,7 +1018,9 @@ def _toolchain_extension(module_ctx):
     # keeps the facts in their own section. A non-reproducible result would
     # store every generated repo spec (the hub's package graph included)
     # and host-specific recorded inputs in `MODULE.bazel.lock`.
-    return module_ctx.extension_metadata(facts = recorded, reproducible = True)
+    if recorded:
+        return module_ctx.extension_metadata(facts = recorded, reproducible = True)
+    return module_ctx.extension_metadata(reproducible = True)
 
 flutter = module_extension(
     implementation = _toolchain_extension,
