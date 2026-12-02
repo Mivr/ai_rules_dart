@@ -655,14 +655,23 @@ None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 
 An executable's debug kernel is compiled one library at a time (`DartKernel`
 actions, the module compiler) and then linked (`DartKernelLink`, `kernel_link`).
-Both run as persistent workers that keep state between requests: the module
-compiler keeps the front end's state for the last two targets and environments
-(target platform, widget-creation tracking, experiments, defines) with the
-outlines it loaded, and `kernel_link` keeps the `index.json`, base keys and
-`.dill` files it read, within 1024 MB: enough for an app of about 60k files,
-whose kernels come to about 850 MB. Set another budget with
-`--worker_extra_flag=DartKernelLink=--max-cache-mb=N`. A build is slow when
-that state is dropped, so the workers can say when and why:
+Both run as persistent workers that keep state between requests:
+
+- The module compiler keeps the front end's state for the last two targets and
+  environments (target platform, widget-creation tracking, experiments,
+  defines) with the outlines it loaded. Over 2048 MB after a request it drops
+  the states of the other targets and environments, never the one it is
+  using. Set another threshold with
+  `--worker_extra_flag=DartKernel=--evict-others-above-mb=N`, or none with
+  `0`. `--worker_extra_flag=DartKernel=--max-rss-mb=N` is a hard budget: over
+  it the worker drops the state in use too, so the next request starts over.
+- `kernel_link` keeps the `index.json`, base keys and `.dill` files it read,
+  within 1024 MB: enough for an app of about 60k files, whose kernels come to
+  about 850 MB. Set another budget with
+  `--worker_extra_flag=DartKernelLink=--max-cache-mb=N`.
+
+A build is slow when that state is dropped, so the workers can say when and
+why:
 
 ```
 # .bazelrc
@@ -686,11 +695,13 @@ kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms ind
 - `state=kept` means the module compiler reused its state; `state=fresh` comes
   with a `reason`: `cold-start` (a new worker process), `new` (a target or
   environment it has no state for), `evicted` (two others came since),
-  `max-rss` (the worker's `--max-rss-mb=N` budget, if you set one with
-  `--worker_extra_flag=DartKernel=--max-rss-mb=N`, dropped it), `retry` (an
-  internal front-end error), or `reset` (the front end started over: the
-  platform or an option changed). `loaded` counts the dependency outlines it
-  read again, of `outlines`.
+  `max-rss` (after a request the worker held more than a budget and dropped
+  this state: over `--evict-others-above-mb` the states of other targets and
+  environments go, `dropped=others` on that request's line; over
+  `--max-rss-mb` the state in use goes too when it is alone, `dropped=all`),
+  `retry` (an internal front-end error), or `reset` (the front end started
+  over: the platform or an option changed). `loaded` counts the dependency
+  outlines it read again, of `outlines`.
 - `kernel_link` counts the inputs its caches served (`hits`), the ones it read
   from disk (`reads`), and of those the ones whose cached copy changed
   (`stale`); `evicted` entries went to stay within the budget, and

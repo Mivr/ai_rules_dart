@@ -911,6 +911,108 @@ void main(List<String> args) {
         );
       });
 
+      test('over --evict-others-above-mb, as the rules pass it, drops the '
+          'states of other environments and never the one in use, with the '
+          'last one given', () async {
+        final _Worker worker = await _Worker.start(
+          flags: [
+            '--worker-timing',
+            '--evict-others-above-mb=1',
+            '--evict-others-above-mb=100',
+          ],
+        );
+        // Each request says what the worker holds after it, in MB.
+        for (final (String out, List<String> extra) in [
+          ('w0', ['--rss-mb-for-test', '50']),
+          ('w1', ['-Da=1', '--rss-mb-for-test', '150']),
+          ('w2', ['-Da=1', '--rss-mb-for-test', '150']),
+          ('w3', ['-Da=1', '--rss-mb-for-test', '150']),
+          ('w4', ['--rss-mb-for-test', '50']),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            platform(out, extra),
+          );
+          expect(result.exitCode, 0, reason: '$out: ${result.output}');
+        }
+        expect(await worker.close(), 0);
+        expect(const LineSplitter().convert(worker.log), [
+          matches(RegExp('^${phases('w0')} state=fresh .* exit=0 rss=50MB ')),
+          // Over it with two states: the other environment's goes.
+          matches(
+            RegExp(
+              '^${phases('w1')} state=fresh .* dropped=others exit=0 '
+              'rss=150MB reason=new: ',
+            ),
+          ),
+          // Over it with only the state in use: that one stays.
+          matches(
+            RegExp(
+              '^${phases('w2')} state=kept .* loaded=0 exit=0 rss=150MB\$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^${phases('w3')} state=kept .* loaded=0 exit=0 rss=150MB\$',
+            ),
+          ),
+          matches(
+            RegExp(
+              '^${phases('w4')} state=fresh .* reason=max-rss: the worker '
+              'held 150 MB after a request, over '
+              r'--evict-others-above-mb=100$',
+            ),
+          ),
+        ]);
+      });
+
+      test('over an explicit --max-rss-mb, drops the states of other '
+          'environments first, and the one in use only when it is alone, '
+          'with the last one given, whatever --evict-others-above-mb '
+          'says', () async {
+        final _Worker worker = await _Worker.start(
+          flags: [
+            '--worker-timing',
+            '--evict-others-above-mb=2048',
+            '--max-rss-mb=1',
+            '--max-rss-mb=100',
+          ],
+        );
+        // Each request says what the worker holds after it, in MB.
+        for (final (String out, List<String> extra) in [
+          ('w0', ['--rss-mb-for-test', '50']),
+          ('w1', ['-Da=1', '--rss-mb-for-test', '150']),
+          ('w2', ['-Da=1', '--rss-mb-for-test', '50']),
+          ('w3', ['--rss-mb-for-test', '150']),
+          ('w4', ['--rss-mb-for-test', '150']),
+          ('w5', ['--rss-mb-for-test', '50']),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            platform(out, extra),
+          );
+          expect(result.exitCode, 0, reason: '$out: ${result.output}');
+        }
+        expect(await worker.close(), 0);
+        const dropped =
+            'reason=max-rss: the worker held 150 MB after a request, over '
+            r'--max-rss-mb=100$';
+        expect(const LineSplitter().convert(worker.log), [
+          // Within budget: the state stays.
+          matches(RegExp('^${phases('w0')} state=fresh .* exit=0 rss=50MB ')),
+          // Over it with two states: the other environment's goes.
+          matches(
+            RegExp(
+              '^${phases('w1')} state=fresh .* dropped=others exit=0 '
+              'rss=150MB reason=new: ',
+            ),
+          ),
+          matches(RegExp('^${phases('w2')} state=kept ')),
+          matches(RegExp('^${phases('w3')} state=fresh .* $dropped')),
+          // Over it with only the state in use: that one goes too.
+          matches(RegExp('^${phases('w4')} state=kept .* dropped=all ')),
+          matches(RegExp('^${phases('w5')} state=fresh .* $dropped')),
+        ]);
+      });
+
       test('is on in a compile by itself with $_timingEnv=1, and writes '
           'nothing without it', () {
         final ProcessResult on = _run(

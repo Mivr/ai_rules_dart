@@ -43,8 +43,16 @@
 // front end's state between requests: the platform, and each dependency
 // outline by the digest Bazel sent. The front end compiles one module at a
 // time, so the worker is not multiplexed. The state of the last two targets
-// and environments stays loaded. `--max-rss-mb=N` drops all of it when the
-// process holds more than N megabytes after a request.
+// and environments stays loaded, within two memory budgets, each checked
+// after a request:
+//
+//  * over `--evict-others-above-mb=N` megabytes, the worker drops the states
+//    of the other targets and environments, never the one in use. The rules
+//    pass 2048, so a large app keeps the state it compiles with.
+//  * over `--max-rss-mb=N`, which only a user sets, it drops them too, and
+//    the state in use when it is the only one left.
+//
+// For each flag the last one given wins, and 0 sets no budget.
 //
 // A request whose compile throws (an internal error of the front end, not a
 // diagnostic) is compiled once more from a fresh state, so a build never
@@ -156,6 +164,8 @@ class Request {
           experiments.add(value(++i));
         case '--poison-state-for-test':
           poisonStateForTest = true;
+        case '--rss-mb-for-test':
+          rssMbForTest = int.parse(value(++i));
         default:
           final int eq = arg.indexOf('=');
           if (arg.startsWith('-D') && eq > 2) {
@@ -264,6 +274,10 @@ class Request {
   /// its next use, as a state that went wrong would.
   bool poisonStateForTest = false;
 
+  /// Tests only: the memory the worker holds after this request, in
+  /// megabytes, as `--max-rss-mb` sees it, in place of what it measures.
+  int? rssMbForTest;
+
   /// What the front end's state is kept by: it starts over when the target
   /// or the environment changes.
   String get stateKey => [
@@ -296,11 +310,20 @@ class _DeclaredFileSystem implements FileSystem {
 typedef _LeftOut = ({String reason, List<Uri> files, List<Uri> sources});
 
 class Compiler {
-  Compiler({this.persistent = false, this.maxRssMb, this.timing = false});
+  Compiler({
+    this.persistent = false,
+    this.maxRssMb,
+    this.evictOthersAboveMb,
+    this.timing = false,
+  });
 
   /// Whether requests come from Bazel with a digest for each input.
   final bool persistent;
   final int? maxRssMb;
+
+  /// Over this many megabytes after a request, the states of other targets
+  /// and environments are dropped, never the one in use.
+  final int? evictOthersAboveMb;
 
   /// Whether each request writes its timing line to stderr.
   final bool timing;
@@ -314,9 +337,16 @@ class Compiler {
   /// The front end's state, by target and environment, least recently used
   /// first. The front end starts over when either changes, and a build
   /// alternates between a few (a test's modules and a binary's, an app's
-  /// flavors), so the last two stay loaded.
+  /// flavors, which share one worker pool), so the last two stay loaded.
+  /// Each holds an outline of every library it has compiled against, so the
+  /// worker keeps the second only while it is within [evictOthersAboveMb]
+  /// and [maxRssMb] (see [compile]).
   final Map<String, fe.InitializedCompilerState> _states = {};
   static const _maxStates = 2;
+
+  /// The state key of the request being compiled, and its memory for tests.
+  String? _stateKey;
+  int? _rssMbForTest;
 
   /// The `--output` of each request a kept state served, oldest first, so a
   /// retry can say what the state had compiled before it went wrong.
@@ -353,9 +383,12 @@ class Compiler {
   /// fresh state. Only when that throws too does the request fail, with both
   /// traces.
   ///
-  /// After each request the state is dropped when the process holds more
-  /// than [maxRssMb], and with [timing] the request's timing line goes to
-  /// stderr.
+  /// After each request in which the process holds more than
+  /// [evictOthersAboveMb], the states of other targets and environments are
+  /// dropped, and the one in use stays. Over [maxRssMb] they are dropped
+  /// too, and the request's own when it is the only one kept: a worker over
+  /// that budget with one state starts over. With [timing] the request's
+  /// timing line goes to stderr.
   Future<int> compile(
     List<String> rawArgs,
     Map<String, Uint8List> digests,
@@ -364,23 +397,44 @@ class Compiler {
     final WorkerTiming? timing = _timing = this.timing
         ? WorkerTiming(_tool)
         : null;
+    _stateKey = _rssMbForTest = null;
     var code = 1;
     try {
       return code = await _compileOnce(rawArgs, digests, log);
     } finally {
       _requests++;
-      final int? budget = maxRssMb;
-      final int rss = budget != null || timing != null
+      final int? hard = maxRssMb;
+      final int? soft = evictOthersAboveMb;
+      final int? forTest = _rssMbForTest;
+      final int rss = forTest != null
+          ? forTest << 20
+          : hard != null || soft != null || timing != null
           ? ProcessInfo.currentRss
           : 0;
-      if (budget != null && rss > budget << 20) {
+      final ({String flag, int megabytes, bool inUse})? over =
+          hard != null && rss > hard << 20
+          ? (flag: '--max-rss-mb', megabytes: hard, inUse: true)
+          : soft != null && rss > soft << 20
+          ? (flag: '--evict-others-above-mb', megabytes: soft, inUse: false)
+          : null;
+      if (over != null) {
         final reason =
             'max-rss: the worker held ${rss >> 20} MB after a request, over '
-            '--max-rss-mb=$budget';
-        for (final String key in _states.keys.toList()) {
+            '${over.flag}=${over.megabytes}';
+        final List<String> others = [
+          for (final String key in _states.keys)
+            if (key != _stateKey) key,
+        ];
+        final List<String> dropping = others.isEmpty && over.inUse
+            ? _states.keys.toList()
+            : others;
+        final bool all = dropping.length == _states.length;
+        for (final String key in dropping) {
           _drop(key, reason);
         }
-        timing?.fact('dropped', 'all');
+        if (dropping.isNotEmpty || over.inUse) {
+          timing?.fact('dropped', all ? 'all' : 'others');
+        }
       }
       if (timing != null) {
         timing
@@ -406,7 +460,8 @@ class Compiler {
       _timing?.subject = request.label.isNotEmpty
           ? request.label
           : '${request.output}';
-      final String key = request.stateKey;
+      final String key = _stateKey = request.stateKey;
+      _rssMbForTest = request.rssMbForTest;
       final List<String> served = [...?_served[key]];
       final first = StringBuffer();
       final Object error;
@@ -1700,8 +1755,15 @@ class _Bytes implements Sink<List<int>> {
   void close() {}
 }
 
+/// The megabytes of a `--<flag>=N` budget, or null for 0: no budget.
+int? _megabytes(String arg) {
+  final int megabytes = int.parse(arg.substring(arg.indexOf('=') + 1));
+  return megabytes > 0 ? megabytes : null;
+}
+
 Future<void> main(List<String> argv) async {
   int? maxRssMb;
+  int? evictOthersAboveMb;
   var persistent = false;
   final rest = <String>[];
   final args = argv.toList();
@@ -1710,7 +1772,10 @@ Future<void> main(List<String> argv) async {
     if (arg == '--persistent_worker') {
       persistent = true;
     } else if (arg.startsWith('--max-rss-mb=')) {
-      maxRssMb = int.parse(arg.substring('--max-rss-mb='.length));
+      maxRssMb = _megabytes(arg);
+    } else if (arg.startsWith('--evict-others-above-mb=')) {
+      // The last one wins: a `--worker_extra_flag` comes after the rules'.
+      evictOthersAboveMb = _megabytes(arg);
     } else {
       rest.add(arg);
     }
@@ -1718,6 +1783,7 @@ Future<void> main(List<String> argv) async {
   final compiler = Compiler(
     persistent: persistent,
     maxRssMb: maxRssMb,
+    evictOthersAboveMb: evictOthersAboveMb,
     timing: timing,
   );
   if (persistent) {
