@@ -16,7 +16,7 @@ import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:args/args.dart';
-import 'package:crypto/crypto.dart' show sha256;
+import 'package:crypto/crypto.dart' show Digest, sha256;
 import 'package:data_assets/data_assets.dart';
 import 'package:file/file.dart'
     show ForwardingDirectory, ForwardingFileSystem, ForwardingFileSystemEntity;
@@ -840,6 +840,7 @@ Future<void> _web(Environment environment, ArgResults args) async {
   await bundle.build(environment);
   await bundle.templatedFilesTarget.build(environment);
   await WebBuiltInAssets(fs).build(environment);
+  _pinServiceWorkerVersion(environment);
   await WebServiceWorker(
     fs,
     compileConfigs,
@@ -849,6 +850,132 @@ Future<void> _web(Environment environment, ArgResults args) async {
   if (devBootstrap != null) {
     _writeDevBootstrap(environment, args, fs.file(_abs(devBootstrap)));
   }
+}
+
+/// Replaces the `serviceWorkerVersion` that `WebTemplatedFiles` writes into
+/// `flutter_bootstrap.js` and each `index.html` with a hash of the bundle.
+///
+/// The tool writes `Random().nextInt(1 << 32)` there (only for the
+/// offline-first strategy, `pwa = True`): its comment says a content hash
+/// would have to cover the whole bundle. Here it does. Every file in the
+/// output directory so far (the compiled code, the assets, the templated
+/// files with the version left out, CanvasKit and `flutter.js`) is hashed by
+/// its path and bytes, and the version becomes the first 32 bits of that
+/// hash, a number as the tool's is. The same inputs then make the same
+/// bundle, and any change to what a browser loads still gives the worker a
+/// new URL. Run before the service worker, which hashes these files.
+///
+/// Where the version lands is taken from the tool's own `WebTemplate`,
+/// rendered over the three forms it substitutes, so a release that words
+/// them differently is still matched.
+void _pinServiceWorkerVersion(Environment environment) {
+  final FileSystem fs = environment.fileSystem;
+  final Directory out = environment.outputDir;
+  final Directory web = environment.projectDir.childDirectory('web');
+  // The files `WebTemplatedFiles` writes: the bootstrap, and each
+  // `index.html` under `web/` at its place in the output.
+  final templated = <File>[
+    out.childFile('flutter_bootstrap.js'),
+    for (final File file in web.listSync(recursive: true).whereType<File>())
+      if (file.basename == 'index.html')
+        out.childFile(fs.path.relative(file.path, from: web.path)),
+  ];
+  final List<_VersionForm> forms = _serviceWorkerVersionForms(environment);
+  final contents = <String, String>{
+    for (final file in templated)
+      if (file.existsSync()) file.path: file.readAsStringSync(),
+  };
+  if (!contents.values.any(
+    (content) => forms.any((form) => form.pattern.hasMatch(content)),
+  )) {
+    return;
+  }
+  String withVersion(String content, String version) {
+    for (final form in forms) {
+      content = content.replaceAllMapped(
+        form.pattern,
+        (_) => '${form.before}$version${form.after}',
+      );
+    }
+    return content;
+  }
+
+  // By the path a browser asks for, so the order is the same on any host.
+  final files = <String, File>{
+    for (final File file in out.listSync(recursive: true).whereType<File>())
+      fs.path.relative(file.path, from: out.path).replaceAll(r'\', '/'): file,
+  };
+  late final Digest digest;
+  final ByteConversionSink sink = sha256.startChunkedConversion(
+    ChunkedConversionSink<Digest>.withCallback(
+      (digests) => digest = digests.single,
+    ),
+  );
+  for (final String path in files.keys.toList()..sort()) {
+    final File file = files[path]!;
+    final String? text = contents[file.path];
+    sink
+      ..add(utf8.encode(path))
+      ..add(const <int>[0])
+      ..add(
+        text != null
+            ? utf8.encode(withVersion(text, ''))
+            : file.readAsBytesSync(),
+      )
+      ..add(const <int>[0]);
+  }
+  sink.close();
+  final String version =
+      (digest.bytes[0] << 24 |
+              digest.bytes[1] << 16 |
+              digest.bytes[2] << 8 |
+              digest.bytes[3])
+          .toString();
+  for (final MapEntry<String, String>(:key, :value) in contents.entries) {
+    fs.file(key).writeAsStringSync(withVersion(value, version));
+  }
+}
+
+/// One way `WebTemplate.withSubstitutions` writes a service worker version:
+/// the text around it, and a pattern matching it with any number there.
+class _VersionForm {
+  _VersionForm(this.before, this.after)
+    : pattern = RegExp('${RegExp.escape(before)}\\d+${RegExp.escape(after)}');
+
+  final String before;
+  final String after;
+  final RegExp pattern;
+}
+
+/// The forms `WebTemplate` writes the version in, found by rendering each
+/// placeholder it substitutes with a marker for the version.
+List<_VersionForm> _serviceWorkerVersionForms(Environment environment) {
+  const marker = 'BAZEL_SERVICE_WORKER_VERSION';
+  final File flutterJs = environment.fileSystem
+      .directory(
+        environment.artifacts.getHostArtifact(HostArtifact.flutterWebSdk).path,
+      )
+      .childDirectory('flutter_js')
+      .childFile('flutter.js');
+  const placeholders = <String>[
+    '{{flutter_service_worker_version}}',
+    'const serviceWorkerVersion = null',
+    "navigator.serviceWorker.register('flutter_service_worker.js')",
+  ];
+  return <_VersionForm>[
+    for (final placeholder in placeholders)
+      if (WebTemplate(placeholder).withSubstitutions(
+            baseHref: '',
+            serviceWorkerVersion: marker,
+            flutterJsFile: flutterJs,
+            logger: environment.logger,
+          )
+          case final String rendered when rendered.contains(marker))
+        _VersionForm(
+          rendered.substring(0, rendered.indexOf(marker)),
+          rendered.substring(rendered.indexOf(marker) + marker.length),
+        ),
+  ];
 }
 
 /// The `flutter_bootstrap.js` that `flutter run -d chrome` serves beside its

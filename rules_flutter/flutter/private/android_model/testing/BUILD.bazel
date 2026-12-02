@@ -24,3 +24,16 @@ java_test(
     main_class = "rules_flutter.android.HostPathsTest",
     use_testrunner = False,
 )
+
+# What a zip part stores rather than deflates (the debug kernel among it), checked on every host.
+java_test(
+    name = "no_compress_test",
+    size = "small",
+    srcs = [
+        "NoCompressTest.java",
+        "//flutter/private/android_model/tools:NoCompress.java",
+    ],
+    javacopts = ["-XepDisableAllChecks"],
+    main_class = "rules_flutter.android.NoCompressTest",
+    use_testrunner = False,
+)

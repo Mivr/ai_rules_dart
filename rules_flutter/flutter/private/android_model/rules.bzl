@@ -982,7 +982,17 @@ rdf_pin_check = rule(
 )
 
 # ---------------------------------------------------------------------------------------------------
-# The escape hatch: one plugin project built by Gradle itself, as one cached action.
+# The escape hatch: one plugin project built by Gradle itself, as one action the machine decides.
+
+# Gradle runs where the app's Android project is, with the machine's Gradle home, JDK and Android
+# SDK: not in a sandbox and not on a remote executor. Those decide the AAR as much as the declared
+# inputs (the project's sources, the app's Gradle files, the pin) do, and none of them is in the
+# action's key, so the result is not cached either (`no-cache`): a disk or remote cache shared with
+# another machine, or kept across a JDK or Android SDK update, would hand back an AAR built by
+# another toolchain. Within one output base the action still runs only when a declared input changes.
+# `local` alone keeps Bazel 9 from caching it; `no-cache` says so, and holds when `local` is dropped
+# (`--modify_execution_info=RdfGradleAar=-local`) or a release changes what `local` implies.
+GRADLE_AAR_EXECUTION_REQUIREMENTS = {"local": "1", "no-cache": "1", "no-remote": "1", "no-sandbox": "1"}
 
 def _rdf_gradle_aar_impl(ctx):
     classes = ctx.actions.declare_file(ctx.label.name + "/classes.jar")
@@ -1010,10 +1020,7 @@ def _rdf_gradle_aar_impl(ctx):
         outputs = [classes, manifest, rtxt, res, assets],
         mnemonic = "RdfGradleAar",
         progress_message = "Gradle builds project %s (gradle_fallback) for %%{label}" % ctx.attr.project,
-        # Gradle runs where the app's Android project is, with the machine's Gradle home, JDK and
-        # Android SDK: not in a sandbox and not on a remote executor. The declared inputs (the
-        # project's sources, the app's Gradle files, the pin) are what the result is cached under.
-        execution_requirements = {"local": "1", "no-remote": "1", "no-sandbox": "1"},
+        execution_requirements = GRADLE_AAR_EXECUTION_REQUIREMENTS,
         use_default_shell_env = True,
     )
     return [

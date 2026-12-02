@@ -503,6 +503,10 @@ def _dart_library_impl(ctx):
             [],
             ctx.files.srcs if ctx.coverage_instrumented() else [],
         ),
+        # The build hook's kernel, on request only (`--output_groups` or a
+        # `filegroup`'s `output_group`): a check that it is the same on every
+        # machine reads it, and nothing builds it otherwise.
+        OutputGroupInfo(hook_kernel = depset([hooks.build_kernel] if hooks != None and hooks.build_kernel != None else [])),
     ] + _own_kernel_providers(ctx, info)
 
 dart_library = rule(

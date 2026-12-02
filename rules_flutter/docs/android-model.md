@@ -379,13 +379,15 @@ not debuggable, and a debuggable build is packaged from per-project dex files); 
 CMake or ndk-build. For the last, `flutter_android_app(native_built_elsewhere = [":jni"])` says that Bazel builds
 that library on the Dart side.
 
-A plugin project the model cannot express can be built by Gradle itself, as one cached action:
+A plugin project the model cannot express can be built by Gradle itself, as one action:
 `flutter_android_pin(gradle_fallback = [":the_plugin"])`, then pin again. The build prints which
 projects take this path. That one action is not hermetic: it runs the app's Gradle wrapper where the
 app's Android project is, offline, with the JDK, Android SDK, Gradle home and pub cache of the machine
-(pass them with `--action_env`), and needs `flutter pub get` done. Its result is cached under the
-project's sources, the app's Gradle files and the pin. Native libraries and bundled jars of such a
-project are not packaged yet.
+(pass them with `--action_env`), and needs `flutter pub get` done. It runs again when the project's
+sources, the app's Gradle files or the pin change. Since the machine's toolchain decides its result
+too, the result is never stored in a disk or remote cache (`no-cache`), where another machine or a
+later JDK could be served it. Native libraries and bundled jars of such a project are not packaged
+yet.
 
 ## Testing what was built
 
