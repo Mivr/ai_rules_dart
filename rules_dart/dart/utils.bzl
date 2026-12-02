@@ -93,6 +93,7 @@ load(
     _multi_root_uri = "multi_root_uri",
     _no_kernel_module = "no_kernel_module",
     _package_of_source = "package_of_source",
+    _shared_source_scan_needed = "shared_source_scan_needed",
 )
 load(
     "//dart/private:dart_library.bzl",
@@ -266,6 +267,12 @@ first_per_package = _first_per_package
 duplicated_source = _duplicated_source
 duplicated_source_message = _duplicated_source_message
 duplicated_source_owners = _duplicated_source_owners
+
+# Whether a program has to run `duplicated_source_owners` over its expanded
+# closure: False when the closure facts of its dependencies show that no
+# source can have two owners, which spares a program with a clean closure the
+# walk.
+shared_source_scan_needed = _shared_source_scan_needed
 
 # The `main` an executable takes from a library in its `deps` (see `entry_point.bzl`).
 entry_point_library = _entry_point_library

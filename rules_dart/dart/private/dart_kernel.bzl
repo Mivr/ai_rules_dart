@@ -57,7 +57,7 @@ load(
     "validate_dart_defines",
     _global_dart_defines = "global_dart_defines",
 )
-load("//dart/private:closure_facts.bzl", "lib_roots_of", "root_key")
+load("//dart/private:closure_facts.bzl", "clean_closure", "closure_facts", "lib_roots_of", "root_key")
 load(
     "//dart/private:common.bzl",
     "STABLE_SCHEME",
@@ -1344,6 +1344,31 @@ def _clean_own_in_lib(own_paths, keys):
             if root_key(root) in keys:
                 return True
     return False
+
+def shared_source_scan_needed(dep_infos, own_paths):
+    """Whether a program has to expand its closure's sources to find one that two targets list.
+
+    `duplicated_source_owners` reads every source of the closure, once per
+    program. When the closure of the program's dependencies is clean
+    (`clean_closure`), the only source it can find is one of the program's own
+    files that lies in a closure package's `lib/` (see `_clean_own_in_lib`),
+    which the closure's owner keys answer without the walk. A program whose
+    closure is not clean, or carries no facts, takes the walk.
+
+    Args:
+      dep_infos: The `DartInfo` of each of the program's dependencies, None
+        for a dependency without one.
+      own_paths: The `short_path` of each of the program's own sources, less
+        a `main` a library in `deps` lists (`entry_point_library`).
+
+    Returns:
+      False when no source of the closure can have two owners; True when the
+      caller has to run `duplicated_source_owners`.
+    """
+    if None in dep_infos:
+        return True
+    clean = clean_closure(closure_facts(None, [], [], dep_infos, []))
+    return clean == None or _clean_own_in_lib(own_paths, clean.keys)
 
 def _clean_entry_needs_scan(sources, keys):
     """Whether a clean closure's entry still needs the cross-package scan.
