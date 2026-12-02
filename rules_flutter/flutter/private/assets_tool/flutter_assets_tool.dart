@@ -118,6 +118,10 @@ ArgParser get _parser => ArgParser()
   ..addOption('pwa-strategy')
   ..addOption('renderer')
   ..addFlag('wasm')
+  // With `--wasm`: whether the dart2js fallback is built beside it, as
+  // `flutter build web --wasm` builds it. Off, the WASM build is listed alone,
+  // as `flutter run -d chrome --wasm` serves it.
+  ..addFlag('js-fallback', defaultsTo: true)
   ..addFlag('wasm-dry-run', defaultsTo: true)
   ..addFlag('source-maps')
   // `<name>=<value>`: `--web-define`, substituted into the web templates.
@@ -822,7 +826,7 @@ Future<void> _web(Environment environment, ArgResults args) async {
   final compileConfigs = <WebCompilerConfig>[
     if (wasm) ...<WebCompilerConfig>[
       WasmCompilerConfig(sourceMaps: sourceMaps),
-      JsCompilerConfig(sourceMaps: sourceMaps),
+      if (args.flag('js-fallback')) JsCompilerConfig(sourceMaps: sourceMaps),
     ] else ...<WebCompilerConfig>[
       JsCompilerConfig(sourceMaps: sourceMaps, renderer: renderer),
       if (args.flag('wasm-dry-run'))

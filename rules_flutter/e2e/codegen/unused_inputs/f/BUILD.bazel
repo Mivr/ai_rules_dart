@@ -1,0 +1,10 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A subclass of `//unused_inputs/e`'s `Base`, with a const constructor of its own.
+dart_library(
+    name = "f",
+    package_name = "unused_f",
+    srcs = ["lib/sub.dart"],
+    visibility = ["//unused_inputs:__subpackages__"],
+    deps = ["//unused_inputs/e"],
+)

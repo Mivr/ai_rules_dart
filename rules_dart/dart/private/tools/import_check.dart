@@ -18,9 +18,13 @@
 // A `--src` that is a directory stands for every `.dart` file under it (a
 // `dart_source_set` or an opaque library keeps its sources in a directory).
 //
+// Bazel passes the arguments as one `@<params>` file, one argument per line,
+// so a target with thousands of sources fits any command-line limit.
+//
 // The tool reads the shared guard through `srcs`, so the relative import
 // reaches it with no package edge: a dependency would make every `dart_library`
-// depend on the tool that checks it, which is a cycle.
+// depend on the tool that checks it, which is a cycle. The params-file
+// expansion comes from the shared worker protocol the same way.
 
 import 'dart:convert';
 import 'dart:io';
@@ -28,6 +32,7 @@ import 'dart:io';
 // ignore: avoid_relative_lib_imports, reason: compiled in place through `srcs`.
 import '../../guard/lib/directive_guard.dart';
 import 'kernel_module_import_check.dart';
+import 'lib/worker_protocol.dart' show expandParamFiles;
 
 export 'kernel_module_import_check.dart';
 
@@ -172,12 +177,16 @@ ImportCheckRequest _request(ImportCheckArgs args) {
   return (label: args.label, allowedPackages: args.packages, sources: sources);
 }
 
+/// Runs the check over [argv], whose `@<params>` arguments are expanded.
 int run(List<String> argv) {
   final ImportCheckArgs args;
   try {
-    args = parseArgs(argv);
+    args = parseArgs(expandParamFiles(argv));
   } on FormatException catch (e) {
     stderr.writeln('$_tool: ${e.message}');
+    return 64;
+  } on FileSystemException catch (e) {
+    stderr.writeln('$_tool: cannot read ${e.path}: ${e.message}');
     return 64;
   }
   final ImportCheckRequest request = _request(args);

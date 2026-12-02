@@ -108,10 +108,14 @@ def flutter_web_app(
             tags, visibility). The compiler settings live there too:
             `profile`, `optimization_level_js`, `optimization_level_wasm`,
             `minify_js`, `minify_wasm`, `strip_wasm`, `native_null_assertions`,
-            `frequency_based_minification`, `enable_experiments`, `dump_info`
-            and `source_maps`. Note this macro always compiles with dart2wasm,
-            so `minify_wasm`, `optimization_level_wasm` and `strip_wasm` are
-            live here while a `compiler = "dart2js"` bundle refuses them.
+            `frequency_based_minification`, `enable_experiments`, `dump_info`,
+            `source_maps` and `js_fallback`. Note this macro always compiles
+            with dart2wasm, so `minify_wasm`, `optimization_level_wasm`,
+            `strip_wasm` and `js_fallback` are live here while a
+            `compiler = "dart2js"` bundle refuses them. A debug (`-c dbg`)
+            build skips the dart2js fallback by default, as
+            `flutter run -d chrome --wasm` does; `js_fallback = "true"` keeps
+            it.
     """
     if "pubspec" not in kwargs and native.glob(["pubspec.yaml"], allow_empty = True):
         kwargs["pubspec"] = "pubspec.yaml"

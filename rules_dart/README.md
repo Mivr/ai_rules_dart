@@ -215,12 +215,14 @@ source the executable and a library both list, and a `main` that only a library
 further down lists, fails the build naming both targets.
 
 A library's module compiles the sources it declares that compile for the VM.
-The compiler's own result decides which those are. A library that does not
-compile, because it imports a `dart:` library the VM lacks such as `dart:html`,
-is left out, and so is every library that imports one that is left out. So is a
-library that imports or parts a file the module does not declare: another target
-of a package split across targets may declare it. A conditional import takes its
-VM alternative. Each module's `.vm_excluded.txt` sidecar lists the sources it left
+The compiler's own result decides which those are. A library that imports a
+`dart:` library the VM lacks, such as `dart:html`, is left out, and so is every
+library that imports one that is left out. So is a library that imports or parts
+a file the module does not declare, and a `part of` file whose library the module
+does not list: another target of a package split across targets may declare it.
+Any other compile error fails the library's own module, naming the error, before
+anything that depends on it compiles. A conditional import takes its VM
+alternative. Each module's `.vm_excluded.txt` sidecar lists the sources it left
 out, and why. An executable that reaches one compiles it from source along with
 its own code; if it still cannot, the compile fails naming the library, the
 import and the module that left it out.
@@ -655,12 +657,23 @@ None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 
 An executable's debug kernel is compiled one library at a time (`DartKernel`
 actions, the module compiler) and then linked (`DartKernelLink`, `kernel_link`).
-Both run as persistent workers that keep state between requests: the module
-compiler keeps the front end's state for the last two targets and environments
-(target platform, widget-creation tracking, experiments, defines) with the
-outlines it loaded, and `kernel_link` keeps the `index.json`, base keys and
-`.dill` files it read, within 128 MB. A build is slow when that state is
-dropped, so the workers can say when and why:
+Both run as persistent workers that keep state between requests:
+
+- The module compiler keeps the front end's state for the last two targets and
+  environments (target platform, widget-creation tracking, experiments,
+  defines) with the outlines it loaded. Over 2048 MB after a request it drops
+  the states of the other targets and environments, never the one it is
+  using. Set another threshold with
+  `--worker_extra_flag=DartKernel=--evict-others-above-mb=N`, or none with
+  `0`. `--worker_extra_flag=DartKernel=--max-rss-mb=N` is a hard budget: over
+  it the worker drops the state in use too, so the next request starts over.
+- `kernel_link` keeps the `index.json`, base keys and `.dill` files it read,
+  within 1024 MB: enough for an app of about 60k files, whose kernels come to
+  about 850 MB. Set another budget with
+  `--worker_extra_flag=DartKernelLink=--max-cache-mb=N`.
+
+A build is slow when that state is dropped, so the workers can say when and
+why:
 
 ```
 # .bazelrc
@@ -678,19 +691,23 @@ kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms ind
 ```
 
 - The phases (`read`, `init`, `compile`, `check`, `write`; for the link `index`,
-  `walk`, `read`, `write`) are milliseconds, after `total`. `failed` is the time
-  of a compile that threw and was compiled again from a fresh state.
+  `walk`, `read`, which also writes the linked kernel, and `write`) are
+  milliseconds, after `total`. `failed` is the time of a compile that threw
+  and was compiled again from a fresh state.
 - `state=kept` means the module compiler reused its state; `state=fresh` comes
   with a `reason`: `cold-start` (a new worker process), `new` (a target or
   environment it has no state for), `evicted` (two others came since),
-  `max-rss` (the worker's `--max-rss-mb=N` budget, if you set one with
-  `--worker_extra_flag=DartKernel=--max-rss-mb=N`, dropped it), `retry` (an
-  internal front-end error), or `reset` (the front end started over: the
-  platform or an option changed). `loaded` counts the dependency outlines it
-  read again, of `outlines`.
+  `max-rss` (after a request the worker held more than a budget and dropped
+  this state: over `--evict-others-above-mb` the states of other targets and
+  environments go, `dropped=others` on that request's line; over
+  `--max-rss-mb` the state in use goes too when it is alone, `dropped=all`),
+  `retry` (an internal front-end error), or `reset` (the front end started
+  over: the platform or an option changed). `loaded` counts the dependency
+  outlines it read again, of `outlines`.
 - `kernel_link` counts the inputs its caches served (`hits`), the ones it read
   from disk (`reads`), and of those the ones whose cached copy changed
-  (`stale`); `evicted` entries went to stay within the budget.
+  (`stale`); `evicted` entries went to stay within the budget, and
+  `uncacheable` inputs were too large to keep.
 
 The flag is not part of any action key, so turning it on or off rebuilds
 nothing, but Bazel starts new worker processes for new flags: the first request

@@ -448,7 +448,11 @@ def declare_hooks(ctx, own_srcs, own_resources):
     )
 
 def _compile_hook(ctx, launch, sdk, records, dart_closure, script, kernel, package_name):
+    # One `--record` per package of the closure: an app's closure overflows a
+    # command line, so the arguments always go through a params file.
     args = ctx.actions.args()
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("multiline")
     args.add("--dart", sdk.dart)
     args.add_all(records, map_each = _record_arg, before_each = "--record")
     args.add("--script", script)
@@ -731,6 +735,8 @@ def run_link_hook(ctx, launch, sdk, package, records, dart_closure, build_output
     kernel = ctx.actions.declare_file("%s/%s.link.dill" % (name, package.package_name))
     _compile_hook(ctx, launch, sdk, records, dart_closure, package.link_hook, kernel, package.package_name)
     args = ctx.actions.args()
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("multiline")
     add_hook_common_args(args, sdk, package.package_name, hooks, records)
     args.add("--hook-kernel", kernel)
     args.add_all(build_outputs, before_each = "--build-assets", expand_directories = False)

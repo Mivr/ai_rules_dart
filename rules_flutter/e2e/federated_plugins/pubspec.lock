@@ -17,6 +17,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  fed_alt_helper:
+    dependency: transitive
+    description:
+      path: "packages/fed_alt_helper"
+      relative: true
+    source: path
+    version: "0.0.1"
   fed_alt_linux:
     dependency: "direct main"
     description:

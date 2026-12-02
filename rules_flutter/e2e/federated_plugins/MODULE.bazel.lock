@@ -3402,7 +3402,7 @@
     },
     "@@ai_rules_flutter+//flutter:extensions.bzl%flutter": {
       "general": {
-        "bzlTransitiveDigest": "Pd+llTFc3TotajbbO3hrk7gbfbzybefeSigzTZqt/qk=",
+        "bzlTransitiveDigest": "1fSqp+SQFVWDLbGLJI7xZBN7N+GqPXg/ViRUErjeFT0=",
         "usagesDigest": "lE263ilyMa+JFyWmbZ3Yb76PHxscgv3itVP85DGPHTQ=",
         "recordedInputs": [
           "REPO_MAPPING:ai_rules_dart+,dart_projects ai_rules_dart++pub+dart_projects",
@@ -3420,18 +3420,20 @@
           "REPO_MAPPING:rules_cc+,platforms platforms",
           "REPO_MAPPING:rules_cc+,rules_cc rules_cc+",
           "REPO_MAPPING:rules_cc++compatibility_proxy+cc_compatibility_proxy,rules_cc rules_cc+",
-          "FILE:@@//pubspec.lock c9f1dbd5d5a079d75029898562a51797befe93efebf6fa0e0eaf98f6518c7ac4",
+          "FILE:@@//pubspec.lock 7ecfafa7ed9a737fe1f5745f8e2815cf5868befb4e2c674489dfde35c31e7c30",
           "REPO_MAPPING:ai_rules_dart+,dart_yaml2json ai_rules_dart++dart+dart_yaml2json",
           "ENV:RULES_DART_TOOLS \\0",
           "FILE:@@ai_rules_flutter+//flutter/private/prebuilt_tools.json 61468467448a94c5c6ced36d05894d7ba2e2f7501ca84270a30da1cd18a3c713",
           "FILE:@@//pubspec.yaml a8082fb568aa11ce453559403523bcfdc651554762031f1676614b5c4d13414b",
           "REPO_MAPPING:ai_rules_dart+,dart_linux-x64 ai_rules_dart++dart+dart_linux-x64",
-          "FILE:@@//packages/fed_alt_linux/pubspec.yaml caef13dd52780e0ecbcfbe700736ca323267e96fc2159d5b08b6ca81aff15814",
+          "FILE:@@//packages/fed_alt_helper/pubspec.yaml 0afe49247cb0954925fafe94bd4a66ba53d70d7896a890b760f59195c39464ac",
+          "FILE:@@//packages/fed_alt_linux/pubspec.yaml 5fc1e78843a1c424c6daf56d4cb0760d85a4fe5c5d2890f08712c1d4d327e2f9",
           "FILE:@@//packages/fed_chain/pubspec.yaml b1162b1a97623037271a70564f830e20b1d55569ff46a5f581ea5f2c2100ed96",
           "FILE:@@//packages/fed_sp/pubspec.yaml 907d5254f67c890dcb7995856c2f8dc599400e3d8d1ab9a1e87b5bfbb907b18e",
           "FILE:@@//packages/fed_sp_linux/pubspec.yaml dae5d752591f52ec89f235ac07e04b1adfcbb4113bde363eb16183d545acc09a",
           "FILE:@@//packages/fed_wrapper/pubspec.yaml 73a531e40772058a65fd95e236272b7c653571b6b5eebfea4e7a20cf435a630f",
           "FILE:@@//test DIR",
+          "FILE:@@//packages/fed_alt_helper/test ENOENT",
           "FILE:@@//packages/fed_alt_linux/test ENOENT",
           "FILE:@@//packages/fed_chain/test ENOENT",
           "FILE:@@//packages/fed_sp/test ENOENT",
@@ -4767,29 +4769,6 @@
               "pubspec_lock": "@@//:pubspec.lock"
             }
           },
-          "deps__fed_alt_linux": {
-            "repoRuleId": "@@ai_rules_flutter+//flutter/private:flutter_pub_package.bzl%flutter_pub_path_package",
-            "attributes": {
-              "package_name": "fed_alt_linux",
-              "path": "packages/fed_alt_linux",
-              "version": "0.0.1",
-              "planned_deps": [
-                "flutter"
-              ],
-              "deps": [
-                "@deps//:flutter"
-              ],
-              "hub_name": "deps",
-              "cycle_deps": {},
-              "hub_packages": "@@ai_rules_flutter++flutter+deps//:pub_packages.json",
-              "plugin_defines": [],
-              "overlay_roots": [
-                "@@ai_rules_flutter+//ext:BUILD.bazel"
-              ],
-              "ios_native_deps": "@@ai_rules_flutter++flutter+deps//:ios_native_deps.json",
-              "pubspec_lock": "@@//:pubspec.lock"
-            }
-          },
           "deps__fed_chain": {
             "repoRuleId": "@@ai_rules_flutter+//flutter/private:flutter_pub_package.bzl%flutter_pub_path_package",
             "attributes": {
@@ -4805,7 +4784,9 @@
                 "@deps//:flutter"
               ],
               "hub_name": "deps",
-              "cycle_deps": {},
+              "cycle_deps": {
+                "fed_alt_linux": "deps__scc__fed_alt_helper__fed_alt_linux"
+              },
               "hub_packages": "@@ai_rules_flutter++flutter+deps//:pub_packages.json",
               "plugin_defines": [],
               "overlay_roots": [
@@ -4876,9 +4857,30 @@
                 "@deps//:fed_alt_linux"
               ],
               "hub_name": "deps",
-              "cycle_deps": {},
+              "cycle_deps": {
+                "fed_alt_linux": "deps__scc__fed_alt_helper__fed_alt_linux"
+              },
               "hub_packages": "@@ai_rules_flutter++flutter+deps//:pub_packages.json",
               "plugin_defines": [],
+              "overlay_roots": [
+                "@@ai_rules_flutter+//ext:BUILD.bazel"
+              ],
+              "ios_native_deps": "@@ai_rules_flutter++flutter+deps//:ios_native_deps.json",
+              "pubspec_lock": "@@//:pubspec.lock"
+            }
+          },
+          "deps__scc__fed_alt_helper__fed_alt_linux": {
+            "repoRuleId": "@@ai_rules_flutter+//flutter/private:flutter_pub_scc_spoke.bzl%flutter_pub_scc_package",
+            "attributes": {
+              "repo_name": "deps__scc__fed_alt_helper__fed_alt_linux",
+              "hub_name": "deps",
+              "hub_packages": "@@ai_rules_flutter++flutter+deps//:pub_packages.json",
+              "members_json": "[{\"name\":\"fed_alt_helper\",\"path\":\"packages/fed_alt_helper\",\"planned_deps\":[\"fed_alt_linux\"],\"source\":\"path\",\"version\":\"0.0.1\"},{\"name\":\"fed_alt_linux\",\"path\":\"packages/fed_alt_linux\",\"planned_deps\":[\"fed_alt_helper\",\"flutter\"],\"source\":\"path\",\"version\":\"0.0.1\"}]",
+              "deps": [
+                "@deps//:flutter"
+              ],
+              "ios_plugin_defines": {},
+              "ios_plugin_deps": {},
               "overlay_roots": [
                 "@@ai_rules_flutter+//ext:BUILD.bazel"
               ],
@@ -4904,6 +4906,7 @@
               "packages": [
                 "characters",
                 "collection",
+                "fed_alt_helper",
                 "fed_alt_linux",
                 "fed_chain",
                 "fed_sp",
@@ -4914,13 +4917,16 @@
                 "meta",
                 "vector_math"
               ],
-              "scc_targets": {},
+              "scc_targets": {
+                "fed_alt_helper": "@deps__scc__fed_alt_helper__fed_alt_linux//:fed_alt_helper",
+                "fed_alt_linux": "@deps__scc__fed_alt_helper__fed_alt_linux//:fed_alt_linux"
+              },
               "files": {
-                "packages/BUILD.bazel": "load(\"@rules_flutter//flutter:defs.bzl\", \"flutter_pub_packages\")\n\nflutter_pub_packages(\n    name = \"packages\",\n    package_graph = \"package_graph.json\",\n    deps = [\n        \"//:characters\",\n        \"//:collection\",\n        \"//:fed_alt_linux\",\n        \"//:fed_chain\",\n        \"//:fed_sp\",\n        \"//:fed_sp_linux\",\n        \"//:fed_wrapper\",\n        \"//:flutter\",\n        \"//:material_color_utilities\",\n        \"//:meta\",\n        \"//:vector_math\",\n    ],\n    visibility = [\"//visibility:public\"],\n)\n",
-                "packages/package_graph.json": "{\n  \"configVersion\": 1,\n  \"packages\": [\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"characters\",\n      \"version\": \"1.4.1\"\n    },\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"collection\",\n      \"version\": \"1.19.1\"\n    },\n    {\n      \"dependencies\": [\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_alt_linux\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_alt_linux\",\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_chain\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_sp_linux\",\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_sp\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_sp_linux\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_alt_linux\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_wrapper\",\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"dependencies\": [\n        \"collection\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"material_color_utilities\",\n      \"version\": \"0.13.0\"\n    },\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"meta\",\n      \"version\": \"1.19.0\"\n    },\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"vector_math\",\n      \"version\": \"2.4.3\"\n    }\n  ],\n  \"roots\": []\n}\n",
+                "packages/BUILD.bazel": "load(\"@rules_flutter//flutter:defs.bzl\", \"flutter_pub_packages\")\n\nflutter_pub_packages(\n    name = \"packages\",\n    package_graph = \"package_graph.json\",\n    deps = [\n        \"//:characters\",\n        \"//:collection\",\n        \"//:fed_alt_helper\",\n        \"//:fed_alt_linux\",\n        \"//:fed_chain\",\n        \"//:fed_sp\",\n        \"//:fed_sp_linux\",\n        \"//:fed_wrapper\",\n        \"//:flutter\",\n        \"//:material_color_utilities\",\n        \"//:meta\",\n        \"//:vector_math\",\n    ],\n    visibility = [\"//visibility:public\"],\n)\n",
+                "packages/package_graph.json": "{\n  \"configVersion\": 1,\n  \"packages\": [\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"characters\",\n      \"version\": \"1.4.1\"\n    },\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"collection\",\n      \"version\": \"1.19.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_alt_linux\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_alt_helper\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_alt_helper\",\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_alt_linux\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_alt_linux\",\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_chain\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_sp_linux\",\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_sp\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"flutter\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_sp_linux\",\n      \"version\": \"0.0.1\"\n    },\n    {\n      \"dependencies\": [\n        \"fed_alt_linux\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"fed_wrapper\",\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"dependencies\": [\n        \"collection\"\n      ],\n      \"devDependencies\": [],\n      \"name\": \"material_color_utilities\",\n      \"version\": \"0.13.0\"\n    },\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"meta\",\n      \"version\": \"1.19.0\"\n    },\n    {\n      \"dependencies\": [],\n      \"devDependencies\": [],\n      \"name\": \"vector_math\",\n      \"version\": \"2.4.3\"\n    }\n  ],\n  \"roots\": []\n}\n",
                 "ios_native_deps.json": "{\"ios_pod_deps\":{},\"ios_pod_ignore\":[],\"ios_pods\":{},\"swift_package_product_deps\":{},\"version\":1}",
-                "packages.bzl": "\"\"\"The packages of the `deps` hub, for the Flutter SDK packages' BUILD files.\"\"\"\n\n_PACKAGES = {name: True for name in [\"characters\", \"collection\", \"fed_alt_linux\", \"fed_chain\", \"fed_sp\", \"fed_sp_linux\", \"fed_wrapper\", \"flutter\", \"material_color_utilities\", \"meta\", \"vector_math\"]}\n\ndef hub_deps(names):\n    \"\"\"Labels of the hub's aliases for the names it holds; other names are dropped.\n\n    Args:\n        names: Dependency names from an SDK package's pubspec.\n\n    Returns:\n        The labels, in the order given.\n    \"\"\"\n    return [Label(\"//:\" + name) for name in names if name in _PACKAGES]\n",
-                "pub_packages.json": "{\"packages\":[\"characters\",\"collection\",\"fed_alt_linux\",\"fed_chain\",\"fed_sp\",\"fed_sp_linux\",\"fed_wrapper\",\"flutter\",\"material_color_utilities\",\"meta\",\"vector_math\"],\"scc_targets\":{}}",
+                "packages.bzl": "\"\"\"The packages of the `deps` hub, for the Flutter SDK packages' BUILD files.\"\"\"\n\n_PACKAGES = {name: True for name in [\"characters\", \"collection\", \"fed_alt_helper\", \"fed_alt_linux\", \"fed_chain\", \"fed_sp\", \"fed_sp_linux\", \"fed_wrapper\", \"flutter\", \"material_color_utilities\", \"meta\", \"vector_math\"]}\n\ndef hub_deps(names):\n    \"\"\"Labels of the hub's aliases for the names it holds; other names are dropped.\n\n    Args:\n        names: Dependency names from an SDK package's pubspec.\n\n    Returns:\n        The labels, in the order given.\n    \"\"\"\n    return [Label(\"//:\" + name) for name in names if name in _PACKAGES]\n",
+                "pub_packages.json": "{\"packages\":[\"characters\",\"collection\",\"fed_alt_helper\",\"fed_alt_linux\",\"fed_chain\",\"fed_sp\",\"fed_sp_linux\",\"fed_wrapper\",\"flutter\",\"material_color_utilities\",\"meta\",\"vector_math\"],\"scc_targets\":{\"fed_alt_helper\":\"@deps__scc__fed_alt_helper__fed_alt_linux//:fed_alt_helper\",\"fed_alt_linux\":\"@deps__scc__fed_alt_helper__fed_alt_linux//:fed_alt_linux\"}}",
                 "swift_package_sha256.json": "{}"
               }
             }
@@ -4941,6 +4947,19 @@
             "attributes": {
               "project": "",
               "is_root": true,
+              "hubs": [
+                "deps"
+              ],
+              "hub_packages": [
+                "flutter"
+              ]
+            }
+          },
+          "flutter_project_packages_fed_alt_helper": {
+            "repoRuleId": "@@ai_rules_flutter+//flutter/private:flutter_l10n_repo.bzl%flutter_l10n_repo",
+            "attributes": {
+              "project": "packages/fed_alt_helper",
+              "is_root": false,
               "hubs": [
                 "deps"
               ],
@@ -5019,6 +5038,7 @@
             "attributes": {
               "projects": {
                 "": "flutter_project_root",
+                "packages/fed_alt_helper": "flutter_project_packages_fed_alt_helper",
                 "packages/fed_alt_linux": "flutter_project_packages_fed_alt_linux",
                 "packages/fed_chain": "flutter_project_packages_fed_chain",
                 "packages/fed_sp": "flutter_project_packages_fed_sp",

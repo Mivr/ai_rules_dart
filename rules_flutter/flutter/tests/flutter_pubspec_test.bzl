@@ -9,6 +9,7 @@ load(
     "//flutter/private:flutter_pubspec.bzl",
     "parse_flutter_block",
     "parse_flutter_plugin_block",
+    "plugin_platforms_json",
     "pubspec_file_roots",
 )
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
@@ -253,6 +254,22 @@ def _unknown_platform_dropped_test_impl(ctx):
     asserts.equals(env, "ForkedPlugin", result.platforms["android"]["pluginClass"])
     return unittest.end(env)
 
+def _platforms_json_implements_test_impl(ctx):
+    """A federated implementation's `plugin_platforms_json` names the package it implements.
+
+    Every spoke writes it, a merged pub cycle's member as well as a single
+    package: without `__implements__`, an alternative implementation is a
+    plugin of its own, and the app registers it beside the one it selects.
+    """
+    env = unittest.begin(ctx)
+    implementation = json.decode(plugin_platforms_json(parse_flutter_plugin_block(_URL_LAUNCHER_MACOS_PUBSPEC)))
+    asserts.equals(env, "url_launcher", implementation.get("__implements__"))
+    asserts.equals(env, "UrlLauncherPlugin", implementation["macos"]["pluginClass"])
+    umbrella = json.decode(plugin_platforms_json(parse_flutter_plugin_block(_PATH_PROVIDER_PUBSPEC)))
+    asserts.true(env, "__implements__" not in umbrella, umbrella)
+    asserts.equals(env, 5, len(umbrella))
+    return unittest.end(env)
+
 def _empty_pubspec_test_impl(ctx):
     env = unittest.begin(ctx)
     result = parse_flutter_plugin_block({})
@@ -345,6 +362,7 @@ _t9_test = unittest.make(_malformed_section_names_nothing_test_impl)
 _t12_test = unittest.make(_parse_flutter_block_test_impl)
 _t18_test = unittest.make(_non_mapping_plugin_test_impl)
 _t19_test = unittest.make(_unknown_platform_dropped_test_impl)
+_t20_test = unittest.make(_platforms_json_implements_test_impl)
 
 def flutter_pubspec_test_suite(name):
     small_unittest_suite(
@@ -362,4 +380,5 @@ def flutter_pubspec_test_suite(name):
         _t12_test,
         _t18_test,
         _t19_test,
+        _t20_test,
     )

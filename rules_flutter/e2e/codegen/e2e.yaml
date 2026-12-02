@@ -3,6 +3,16 @@ commands:
   - name: test all targets
     run: bazel test //... --test_output=errors
     min_tests_executed: 23
+  # A constant of `//unused_inputs/g` holds the value `//unused_inputs/e`'s
+  # const constructor gives it, through `//unused_inputs/f`'s subclass. After
+  # the build above, an edit to that field initializer must rebuild `g`'s
+  # module: the test compares the constant with a fresh instance.
+  - name: super class const constructor edit
+    run: bazel test //:unused_inputs_test --test_output=errors
+    replace_in_files:
+      - path: unused_inputs/e/lib/base.dart
+        from: 'final int value = 42;'
+        to: 'final int value = 43;'
   # Without `pub.project`, the pure-Dart member's test would run outside its
   # package's directory and miss its fixture; the flutter extension fails
   # instead, naming the tag to add. Any build in the workspace says so, the

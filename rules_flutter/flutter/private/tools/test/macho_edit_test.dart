@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 
+import '../crc32.dart' as crc32lib;
 import '../macho_edit.dart' as macho;
 import '../macho_constants.dart' as macho;
 import '../macho_fat.dart' as macho;
@@ -16,6 +17,9 @@ import '../macho_stub.dart' as macho;
 import 'macho_test_support.dart' as support;
 
 typedef _Lc = macho.LoadCommand;
+
+/// A framework zip's central-directory record, as the tests read it.
+typedef _CentralEntry = ({String path, int method, int crc, int size});
 typedef _ObjdumpRes = ProcessResult;
 
 typedef _Input5 = ({Uint8List bytes, int fileLength});
@@ -4457,8 +4461,33 @@ void main() {
     });
   });
 
-  group('frameworkZipDeflate', () {
-    test('compresses large payloads and pins the archive bytes', () {
+  group('writeFrameworkZip', () {
+    /// The central directory's `(path, method, crc)` of each entry, read
+    /// straight from the bytes so the test does not trust the tool's reader.
+    List<_CentralEntry> centralEntries(
+      Uint8List zip,
+    ) {
+      final bd = ByteData.sublistView(zip);
+      final int eocd = zip.length - 22;
+      expect(bd.getUint32(eocd, Endian.little), 0x06054b50);
+      final int count = bd.getUint16(eocd + 10, Endian.little);
+      int pos = bd.getUint32(eocd + 16, Endian.little);
+      final entries = <_CentralEntry>[];
+      for (var i = 0; i < count; i++) {
+        expect(bd.getUint32(pos, Endian.little), 0x02014b50);
+        final int nameLen = bd.getUint16(pos + 28, Endian.little);
+        entries.add((
+          path: utf8.decode(zip.sublist(pos + 46, pos + 46 + nameLen)),
+          method: bd.getUint16(pos + 10, Endian.little),
+          crc: bd.getUint32(pos + 16, Endian.little),
+          size: bd.getUint32(pos + 20, Endian.little),
+        ));
+        pos += 46 + nameLen;
+      }
+      return entries;
+    }
+
+    test('stores every entry and pins the archive bytes', () {
       final Directory dir = Directory.systemTemp.createTempSync('macho_zip_');
       addTearDown(() => dir.deleteSync(recursive: true));
       final sliceDir = Directory('${dir.path}/App.framework/Versions/A')
@@ -4469,23 +4498,159 @@ void main() {
       }
       File('${sliceDir.path}/App').writeAsBytesSync(big);
       File('${sliceDir.path}/small.txt').writeAsStringSync('x');
+      Link('${dir.path}/App.framework/Versions/Current').createSync('A');
 
-      final Uint8List zip = macho.createFrameworkZipBytes(
+      final zipPath = '${dir.path}/out/App.framework.zip';
+      macho.writeFrameworkZip(
         Directory('${dir.path}/App.framework'),
+        zipPath,
         archiveRootName: 'App.framework',
         executableRelPaths: {'App.framework/Versions/A/App'},
       );
+      final Uint8List zip = File(zipPath).readAsBytesSync();
 
-      // 8 KiB of repetitive payload must deflate well below its raw size.
-      expect(zip.length, lessThan(1024));
+      // 8 KiB of repetitive payload would deflate to a few hundred bytes.
+      // Stored, the archive carries it whole: the framework zip is an
+      // intermediate that rules_apple reads back and recompresses itself.
+      expect(zip.length, greaterThan(big.length));
+      final List<_CentralEntry> central = centralEntries(zip);
+      expect(central.map((e) => e.path), [
+        'App.framework/Versions/A/App',
+        'App.framework/Versions/A/small.txt',
+        'App.framework/Versions/Current',
+      ]);
+      expect(central.map((e) => e.method), everyElement(0));
+      expect(central[0].crc, _referenceCrc32(big));
+      expect(central[1].crc, _referenceCrc32(ascii.encode('x')));
+      expect(central[2].crc, _referenceCrc32(ascii.encode('A')));
+
       final List<macho.FrameworkZipEntry> entries = macho
           .readFrameworkZipEntries(zip);
-      expect(entries.length, 2);
-      expect(entries.singleWhere((e) => e.path.endsWith('/App')).data, big);
+      expect(entries.length, 3);
+      final macho.FrameworkZipEntry app = entries.singleWhere(
+        (e) => e.path.endsWith('/App'),
+      );
+      expect(app.data, big);
+      expect(app.isExecutable, isTrue);
+      expect(entries.last.isSymlink, isTrue);
       expect(
         _hex(macho.sha256(zip)),
-        'f8c76bcd3d1d1ac19ab345a1043d3916f94ce22b188951762bb5f66dcd838ec4',
+        '0896c6fb9aac609e1249facb006f687ab93a6b7873b0b2002c4475026f639775',
       );
     });
+
+    test('streams a large entry and patches its CRC into the header', () {
+      final Directory dir = Directory.systemTemp.createTempSync('macho_zip_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final assets = Directory(
+        '${dir.path}/App.framework/Versions/A/Resources/flutter_assets',
+      )..createSync(recursive: true);
+      // Larger than the writer's 1 MiB chunk and not a multiple of it, so
+      // the kernel takes the streaming path and ends on a partial chunk.
+      final kernel = Uint8List(3 * (1 << 20) + 12345);
+      var x = 0x12345678;
+      for (var i = 0; i < kernel.length; i++) {
+        x = (x * 1103515245 + 12345) & 0x7fffffff;
+        kernel[i] = x >>> 16 & 0xff;
+      }
+      File('${assets.path}/kernel_blob.bin').writeAsBytesSync(kernel);
+      File('${assets.path}/AssetManifest.bin').writeAsBytesSync([1, 2, 3]);
+
+      final zipPath = '${dir.path}/App.framework.zip';
+      macho.writeFrameworkZip(
+        Directory('${dir.path}/App.framework'),
+        zipPath,
+        archiveRootName: 'App.framework',
+      );
+      final Uint8List zip = File(zipPath).readAsBytesSync();
+      final List<_CentralEntry> central = centralEntries(zip);
+      final _CentralEntry kernelEntry = central.singleWhere(
+        (e) => e.path.endsWith('/kernel_blob.bin'),
+      );
+      expect(kernelEntry.method, 0);
+      expect(kernelEntry.size, kernel.length);
+      expect(kernelEntry.crc, _referenceCrc32(kernel));
+
+      // The local header carries the same CRC as the central directory.
+      final bd = ByteData.sublistView(zip);
+      final List<macho.FrameworkZipEntry> entries = macho
+          .readFrameworkZipEntries(zip);
+      expect(
+        entries.singleWhere((e) => e.path.endsWith('/kernel_blob.bin')).data,
+        kernel,
+      );
+      var pos = 0;
+      while (bd.getUint32(pos, Endian.little) == 0x04034b50) {
+        final int nameLen = bd.getUint16(pos + 26, Endian.little);
+        final int size = bd.getUint32(pos + 18, Endian.little);
+        final String name = utf8.decode(
+          zip.sublist(pos + 30, pos + 30 + nameLen),
+        );
+        final int crc = bd.getUint32(pos + 14, Endian.little);
+        expect(
+          crc,
+          central.singleWhere((e) => e.path == name).crc,
+          reason: name,
+        );
+        pos += 30 + nameLen + size;
+      }
+      expect(pos, greaterThan(kernel.length));
+
+      // Same tree, same bytes.
+      final again = '${dir.path}/again.zip';
+      macho.writeFrameworkZip(
+        Directory('${dir.path}/App.framework'),
+        again,
+        archiveRootName: 'App.framework',
+      );
+      expect(File(again).readAsBytesSync(), zip);
+    });
   });
+
+  group('crc32', () {
+    test(
+      'matches the check value and a bitwise reference at every alignment',
+      () {
+        expect(crc32lib.crc32(ascii.encode('123456789')), 0xCBF43926);
+        expect(crc32lib.crc32(Uint8List(0)), 0);
+        final data = Uint8List(4096 + 17);
+        for (var i = 0; i < data.length; i++) {
+          data[i] = (i * 31 + 7) & 0xff;
+        }
+        for (final start in [0, 1, 3, 7]) {
+          for (final len in [0, 1, 7, 8, 9, 63, 64, 65, 4096]) {
+            final view = Uint8List.sublistView(data, start, start + len);
+            final int expected = _referenceCrc32(view);
+            expect(crc32lib.crc32(view), expected, reason: '$start+$len');
+            // A plain List<int> takes the byte-at-a-time path.
+            expect(
+              crc32lib.crc32(view.toList()),
+              expected,
+              reason: '$start+$len',
+            );
+          }
+        }
+        // Feeding in pieces, with a length shorter than the buffer.
+        var c = 0xFFFFFFFF;
+        c = crc32lib.crc32Update(c, Uint8List.sublistView(data, 0, 100), 37);
+        c = crc32lib.crc32Update(c, Uint8List.sublistView(data, 37, 4000));
+        expect(
+          (c ^ 0xFFFFFFFF) & 0xFFFFFFFF,
+          _referenceCrc32(Uint8List.sublistView(data, 0, 4000)),
+        );
+      },
+    );
+  });
+}
+
+/// CRC-32 computed bit by bit, the reference the table-driven one must match.
+int _referenceCrc32(List<int> bytes) {
+  var c = 0xFFFFFFFF;
+  for (final b in bytes) {
+    c ^= b;
+    for (var k = 0; k < 8; k++) {
+      c = (c & 1) != 0 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    }
+  }
+  return (c ^ 0xFFFFFFFF) & 0xFFFFFFFF;
 }

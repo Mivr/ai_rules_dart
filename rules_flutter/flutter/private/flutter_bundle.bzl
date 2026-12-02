@@ -427,6 +427,7 @@ def flutter_web_bundle(
         pwa_strategy = None,
         renderer = None,
         wasm = False,
+        js_fallback = True,
         source_maps = False,
         web_defines = {},
         use_local_canvaskit = False,
@@ -456,6 +457,9 @@ def flutter_web_bundle(
       pwa_strategy: `--pwa-strategy`, or None.
       renderer: The web renderer name, or None.
       wasm: Whether the app is built with `--wasm`.
+      js_fallback: Whether a `--wasm` build also carries the dart2js
+        fallback, as `flutter build web --wasm` does. False lists the WASM
+        build alone, as `flutter run -d chrome --wasm` serves it.
       source_maps: Whether source maps are kept.
       web_defines: `--web-define` values, by name.
       use_local_canvaskit: `--no-web-resources-cdn`: the renderer is
@@ -517,6 +521,8 @@ def flutter_web_bundle(
             args.add(flag, value)
     if wasm:
         args.add("--wasm")
+        if not js_fallback:
+            args.add("--no-js-fallback")
     if source_maps:
         args.add("--source-maps")
     _run_tool(

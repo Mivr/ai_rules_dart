@@ -1,0 +1,10 @@
+load("//dart:defs.bzl", "dart_library")
+
+# Stands in for `package:test`'s `test_library`.
+dart_library(
+    name = "test_library",
+    package_name = "fake_test",
+    srcs = ["lib/fake_test.dart"],
+    language_version = "3.11",
+    visibility = ["//dart/tests/summary_closure_fixture:__pkg__"],
+)

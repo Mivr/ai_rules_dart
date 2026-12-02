@@ -6,16 +6,22 @@
 // label, the baseline file, and the offending entry. The `dart_analyze` aspect
 // runs this once per target to slice the validated baseline down to that
 // target's own files, keeping unrelated entries out of `DartAnalyze`'s key.
+//
+// Bazel passes the arguments as one `@<params>` file, one argument per line: a
+// target with thousands of files names each with `--file`, which would
+// overflow a command line. The expansion is the shared worker protocol's,
+// read through `srcs`.
 import 'dart:convert';
 import 'dart:io';
 
 import 'analysis_baseline.dart';
 import 'cli_flags.dart';
+import 'lib/worker_protocol.dart' show expandParamFiles;
 
 /// Validates the baseline and writes either the normalized whole file or one
 /// target's slice.
 void main(List<String> args) {
-  final _SliceArgs parsed = _parseArgs(args);
+  final SliceArgs parsed = parseSliceArgs(args);
   final baselineFile = File(parsed.baseline);
   if (!baselineFile.existsSync()) {
     stderr.writeln(
@@ -41,7 +47,7 @@ void main(List<String> args) {
 }
 
 /// Parsed `baseline_slice` command line.
-typedef _SliceArgs = ({
+typedef SliceArgs = ({
   String config,
   String baseline,
   String baselineDisplay,
@@ -50,12 +56,13 @@ typedef _SliceArgs = ({
   List<String> files,
 });
 
-/// Parses the command line, exiting 64 on an unknown or missing argument.
-_SliceArgs _parseArgs(List<String> args) {
+/// Parses the command line, whose `@<params>` arguments are expanded, exiting
+/// 64 on an unknown or missing argument.
+SliceArgs parseSliceArgs(List<String> args) {
   const requiredSummary = '--config, --baseline, and --out are required';
   final flags = ToolFlags.parse(
     'baseline_slice',
-    args,
+    expandParamFiles(args),
     valueFlags: {'--config', '--baseline', '--baseline-display', '--out'},
     listFlags: {'--file'},
     boolFlags: {'--validate-only'},

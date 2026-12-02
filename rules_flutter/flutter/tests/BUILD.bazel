@@ -4,6 +4,7 @@ load("//flutter/private:common.bzl", "HOST_COMPATIBLE")
 load("//flutter/private:flutter_aot_target.bzl", "flutter_aot_target")
 load(":action_inputs_test.bzl", "action_inputs_test_suite")
 load(":agent_uris_test.bzl", "agent_uris_test_suite")
+load(":analysis_closure_shape_test.bzl", "analysis_closure_shape_test_suite")
 load(":android_aar_test.bzl", "android_aar_test_suite")
 load(":android_model_names_test.bzl", "android_model_names_test_suite")
 load(":aot_flags_test.bzl", "aot_flags_test_suite")
@@ -259,6 +260,8 @@ path_package_test_suite(name = "path_package_test")
 registrant_twin_test_suite(name = "registrant_twin_test")
 
 scc_module_test_suite(name = "scc_module_test")
+
+analysis_closure_shape_test_suite(name = "analysis_closure_shape_test")
 
 kernel_target_modular_test_suite(name = "kernel_target_modular_test")
 

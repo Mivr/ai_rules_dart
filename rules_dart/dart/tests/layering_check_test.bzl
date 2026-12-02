@@ -39,24 +39,35 @@ def _kernel_actions(env):
     target = analysistest.target_under_test(env)
     return [a for a in target[LayeringActionsInfo].actions if a.mnemonic == "DartKernel"]
 
+def _assert_reads(env, ctx, action, what):
+    """Checks that `action` reads `expect_srcs` and none of `forbid_srcs`."""
+    inputs = [f.short_path for f in action.inputs.to_list()]
+    for path in ctx.attr.expect_srcs:
+        asserts.true(env, path in inputs, "%s is an input of the %s" % (path, what))
+    for path in ctx.attr.forbid_srcs:
+        asserts.true(env, path not in inputs, "%s, a dependency's source, is not an input of the %s" % (path, what))
+
 def _action_test_impl(ctx):
-    """Checks which sources the library's module compile reads."""
+    """Checks which sources the library's check and its module compile read."""
     env = analysistest.begin(ctx)
+
+    # The check reads the library's own sources and no dependency's, so a
+    # dependency edit re-runs no consumer's check. That it refuses a
+    # transitive-only import is `e2e/layering_check`'s.
     actions = _check_actions(env)
-    asserts.equals(env, 0, len(actions), "libraries register no DartImportCheck actions of their own")
+    asserts.equals(env, 1, len(actions), "one DartImportCheck per checked library")
+    if len(actions) == 1:
+        _assert_reads(env, ctx, actions[0], "check")
+        tool = [f for f in actions[0].inputs.to_list() if f.basename.startswith("import_check")]
+        asserts.equals(env, 1, len(tool), "the check tool is an input: %s" % actions[0].inputs.to_list())
+
+    # A module compile reads its own sources and no dependency's either: a
+    # change in a dependency's source reaches it through that dependency's
+    # compiled module.
     kernel_actions = _kernel_actions(env)
     asserts.equals(env, 1, len(kernel_actions), "one DartKernel action per checked library")
-    if len(kernel_actions) != 1:
-        return analysistest.end(env)
-
-    # A module compile reads its own sources and no dependency's: a change in a
-    # dependency's source reaches it through that dependency's compiled module.
-    # That the check refuses a transitive-only import is `e2e/layering_check`'s.
-    inputs = [f.short_path for f in kernel_actions[0].inputs.to_list()]
-    for path in ctx.attr.expect_srcs:
-        asserts.true(env, path in inputs, "%s is an input" % path)
-    for path in ctx.attr.forbid_srcs:
-        asserts.true(env, path not in inputs, "%s, a dependency's source, is not an input" % path)
+    if len(kernel_actions) == 1:
+        _assert_reads(env, ctx, kernel_actions[0], "module compile")
     return analysistest.end(env)
 
 layering_action_test = analysistest.make(
@@ -106,16 +117,18 @@ layering_probe = rule(
     doc = "Applies `dart_import_check_aspect` through an attribute and forwards the stamps it collects.",
 )
 
+def _assert_no_module_stamp(env, stamps):
+    """Checks that no stamp is a compiled module, which would build a VM module only to check imports."""
+    modules = [f.basename for f in stamps if f.extension in ("kmod", "koutline", "dill")]
+    asserts.equals(env, [], modules, "every stamp is a check's own output, never a compiled module")
+
 def _probe_test_impl(ctx):
     """Checks the probe's stamp count and `_validation` group."""
     env = analysistest.begin(ctx)
     target = analysistest.target_under_test(env)
-    asserts.equals(
-        env,
-        ctx.attr.expect_stamps,
-        len(target[DartImportCheckInfo].stamps.to_list()),
-        "one stamp per library in the closure",
-    )
+    stamps = target[DartImportCheckInfo].stamps.to_list()
+    asserts.equals(env, ctx.attr.expect_stamps, len(stamps), "one stamp per library in the closure")
+    _assert_no_module_stamp(env, stamps)
     asserts.true(env, len(target[OutputGroupInfo]._validation.to_list()) > 0, "_validation is non-empty")
     return analysistest.end(env)
 
@@ -130,6 +143,7 @@ def _binary_test_impl(ctx):
     target = analysistest.target_under_test(env)
     validation = target[OutputGroupInfo]._validation.to_list()
     asserts.equals(env, ctx.attr.expect_stamps, len(validation), "the executable's own stamp and one per library")
+    _assert_no_module_stamp(env, validation)
     own_checks = [a for a in analysistest.target_actions(env) if a.mnemonic == "DartImportCheck"]
     asserts.equals(env, 1, len(own_checks), "the executable runs one check over its own sources")
     return analysistest.end(env)
@@ -139,28 +153,28 @@ layering_binary_test = analysistest.make(
     attrs = {"expect_stamps": attr.int(doc = "The expected number of `_validation` stamps.", mandatory = True)},
 )
 
-def _library_no_import_check_test_impl(ctx):
-    """Checks that a library with the check on registers no DartImportCheck action of its own."""
+def _library_import_check_test_impl(ctx):
+    """Checks that a library's stamp is its own DartImportCheck's output, not its module."""
     env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
     actions = _check_actions(env)
-    asserts.equals(
-        env,
-        0,
-        len(actions),
-        "library with layering check on registers no DartImportCheck action of its own",
-    )
+    asserts.equals(env, 1, len(actions), "a library with the check on registers one DartImportCheck")
+    own = [f for a in actions for f in a.outputs.to_list()]
+    stamps = target[DartImportCheckInfo].stamps.to_list()
+    asserts.equals(env, [f.path for f in own], [f.path for f in stamps], "the library's stamp is its check's output")
+    _assert_no_module_stamp(env, stamps)
     return analysistest.end(env)
 
-library_no_import_check_test = analysistest.make(
-    _library_no_import_check_test_impl,
+library_import_check_test = analysistest.make(
+    _library_import_check_test_impl,
     extra_target_under_test_aspects = [dart_import_check_aspect, _actions_aspect],
 )
 
 def _refused_test_impl(ctx):
     """Checks that every import check carries the refused libraries, and only then.
 
-    An executable compiled from sources checks with `DartImportCheck` actions; a
-    library checks inside its module compile (`DartKernel` with `--check-imports`).
+    An executable and a library check with `DartImportCheck` actions; a library's
+    module compile runs the same check (`DartKernel` with `--check-imports`).
     """
     env = analysistest.begin(ctx)
     target = analysistest.target_under_test(env)

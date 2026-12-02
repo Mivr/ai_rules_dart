@@ -213,7 +213,20 @@ def _refusal_test_impl(ctx):
         stamps = [f.basename for f in target[OutputGroupInfo]._validation.to_list()]
         for name in ctx.attr.expect_below:
             asserts.true(env, name in stamps, "_validation carries %s: %s" % (name, stamps))
+        _assert_one_check_per_library(env, stamps)
     return analysistest.end(env)
+
+def _assert_one_check_per_library(env, stamps):
+    """No stamp is a compiled module, and no library below is checked twice.
+
+    A module as a stamp would compile a library's VM module only to check its imports; a library's
+    rules_dart check beside its Flutter one would be a second action for the same check.
+    """
+    modules = [s for s in stamps if s.endswith(".kmod") or s.endswith(".koutline") or s.endswith(".dill")]
+    asserts.equals(env, [], modules, "no stamp is a compiled module")
+    below = [s[:-len(".flutter_import_check")] for s in stamps if s.endswith(".flutter_import_check")]
+    twice = [name for name in below if name + ".import_check" in stamps]
+    asserts.equals(env, [], twice, "each library below is checked once: %s" % stamps)
 
 _REFUSAL_ATTRS = {
     "expect_below": attr.string_list(doc = "Stamps of libraries below the target that `_validation` carries."),

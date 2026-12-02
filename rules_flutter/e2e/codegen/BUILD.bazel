@@ -287,10 +287,12 @@ flutter_test(
 
 # Exercises: the kernel `unused_inputs_list` wiring. `//unused_inputs/a`
 # adopts `//unused_inputs/b`'s `part of` file, re-exports
-# `//unused_inputs/c`, and folds a constant from `//unused_inputs/d`; editing
-# any of those must rebuild to the same dill a clean build produces. A wrongly
-# skipped compile would keep a stale value and fail these expectations after
-# an incremental rebuild.
+# `//unused_inputs/c`, and folds a constant from `//unused_inputs/d`;
+# `//unused_inputs/g` holds a constant of `//unused_inputs/f`'s subclass of
+# `//unused_inputs/e`'s `Base`. Editing any of those must rebuild to the same
+# dill a clean build produces. A wrongly skipped compile would keep a stale
+# value and fail these expectations after an incremental rebuild (`e2e.yaml`
+# edits `Base`'s field initializer).
 flutter_test(
     name = "unused_inputs_test",
     package_name = "codegen_e2e",
@@ -299,6 +301,7 @@ flutter_test(
     target_compatible_with = _HOST_COMPATIBLE,
     deps = [
         "//unused_inputs/a",
+        "//unused_inputs/g",
         "@deps//:flutter",
         "@deps//:flutter_test",
     ],

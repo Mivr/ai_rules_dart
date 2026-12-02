@@ -435,7 +435,11 @@ def flutter_kernel_module_action(ctx, tools, module, options):
     ctx.actions.run(
         # The module compiler of the Dart SDK inside Flutter, run by that SDK's `dartaotruntime`.
         executable = tools.dartaotruntime,
-        arguments = [tools.module_compiler.path, args],
+        # As rules_dart's module action: above 2048 MB a worker drops the state
+        # of other flavours and keeps the one in use. A user's
+        # `--worker_extra_flag=DartKernel=--evict-others-above-mb=N` comes later
+        # and wins; `--max-rss-mb=N` drops the state in use too.
+        arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048", args],
         inputs = depset(
             direct = direct_inputs,
             transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []),

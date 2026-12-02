@@ -125,6 +125,71 @@ def resolve_web_minify(minify, mode):
         return False
     fail("unknown minify value: %s" % minify)
 
+def resolve_web_js_fallback(js_fallback, mode, dump_info = False):
+    """Whether a `compiler = "dart2wasm"` target also compiles the dart2js fallback.
+
+    The fallback is the copy of the program `flutter build web --wasm` ships
+    for browsers without WasmGC; the bootstrap lists it second and loads it
+    only where the WASM build cannot run. It is a second whole-program
+    compile, as costly in time and memory as the WASM one, so "auto" skips it
+    in debug, as `flutter run -d chrome --wasm` does: a debug bundle is run
+    in a current browser on the developer's own machine, where WasmGC is
+    always there. Profile and release keep it, since what they build is
+    deployed to browsers nobody chose.
+
+    `dump_info` describes the fallback, so asking for it under "auto" keeps
+    the compile it reads.
+
+    Args:
+        js_fallback: The attr value: "auto", "true" or "false".
+        mode: A `web_build_mode` value.
+        dump_info: Whether the target asked for dart2js's size report.
+
+    Returns:
+        True if the dart2js fallback is compiled and bundled.
+    """
+    if js_fallback == "auto":
+        return mode != "debug" or dump_info
+    if js_fallback == "true":
+        return True
+    if js_fallback == "false":
+        return False
+    fail("unknown js_fallback value: %s" % js_fallback)
+
+# A whole-program web compile's memory, by its input count. Measured at peak
+# RSS per compiler process (`reports/flutter-app.md`, finding 6): 3.2 GB at
+# 15k app sources, 8.0 GB at 30k, 16-20 GB at 61k; the inputs also hold
+# the Dart SDK's and the web SDK's files (about 870 for a small app). A
+# quarter of a megabyte per input above a 1 GB floor books 1.2 GB for a small
+# app, 5 GB at 15k, 8.7 GB at 30k and 16 GB at 61k: high at the small end,
+# never far below what the compiler takes at the large one. The figure
+# is what Bazel books against `--local_resources=memory`, so two of these
+# compiles, or one beside a busy worker pool, wait for each other instead of
+# running a machine into swap. A request larger than the whole budget still
+# runs, alone, once nothing else holds memory.
+_WEB_COMPILE_MEMORY_FLOOR_MB = 1024
+_WEB_COMPILE_MEMORY_MB_PER_INPUT = 0.25
+
+def web_compile_resource_set(_os, inputs_size):
+    """The local resources a dart2wasm or dart2js compile books.
+
+    The `resource_set` of every web compile action: Bazel calls it with the
+    execution OS and the action's input count when it schedules the action
+    locally.
+
+    Args:
+        _os: The execution OS name (unused: the compilers' memory does not
+            depend on it).
+        inputs_size: The number of the action's inputs.
+
+    Returns:
+        A resource dict: one CPU, and memory in MB.
+    """
+    return {
+        "cpu": 1,
+        "memory": _WEB_COMPILE_MEMORY_FLOOR_MB + int(inputs_size * _WEB_COMPILE_MEMORY_MB_PER_INPUT),
+    }
+
 def default_dart2js_optimization_level(mode):
     """The `-O` level a dart2js compile takes in a build mode.
 
@@ -566,6 +631,10 @@ def _web_guarded_run(ctx, args, req, run):
         mnemonic = run.mnemonic,
         progress_message = run.progress_message,
         env = _sandbox_env(req.dart, run.env_dir),
+        # Each compile reads the whole program, and its memory grows with it:
+        # without a booking, `--jobs` runs dart2wasm, dart2js and the worker
+        # pools side by side on a machine with room for one of them.
+        resource_set = web_compile_resource_set,
         toolchain = None,
     )
 

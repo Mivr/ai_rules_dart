@@ -120,6 +120,7 @@ def make_scc_merged_spoke_build_content(repo_name, members, dep_labels, apple_al
     name = "{target_name}",
     package_name = "{m}",
     library = ":merged",
+    member_info = "//{m}:_flutter_info",
 {scc_members}{deps}    visibility = ["//visibility:public"],
 )""".format(
             target_name = target_name,

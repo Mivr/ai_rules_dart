@@ -1,0 +1,10 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A super class whose const constructor gives a field its value. Only `//unused_inputs/f`
+# imports it: `//unused_inputs/a`'s constant runs its constructor through `f`'s subclass.
+dart_library(
+    name = "e",
+    package_name = "unused_e",
+    srcs = ["lib/base.dart"],
+    visibility = ["//unused_inputs:__subpackages__"],
+)

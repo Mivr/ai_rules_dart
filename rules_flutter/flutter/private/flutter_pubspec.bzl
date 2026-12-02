@@ -8,6 +8,8 @@ only reads keys and values out of that:
 
 - `parse_flutter_plugin_block`: `flutter.plugin`, for the plugin spoke,
   keeping only the platforms in `FLUTTER_PLUGIN_PLATFORMS`.
+- `plugin_platforms_json`: that block as the `plugin_platforms_json` a
+  spoke writes on its `flutter_plugin`.
 - `pubspec_file_roots`: where the files the section names live (assets,
   fonts, shaders, licences, deferred components' assets), for the files a
   spoke offers the asset bundle.
@@ -96,6 +98,26 @@ def parse_flutter_plugin_block(pubspec):
         implements = implements,
         ffi_plugin = ffi_plugin,
     )
+
+def plugin_platforms_json(plugin_block):
+    """The `plugin_platforms_json` a spoke writes for a plugin block.
+
+    The block's platforms, and under `__implements__` the package it
+    implements, when it implements one. Every spoke that writes a
+    `flutter_plugin` writes this, a single package's and a merged cycle's
+    member alike: without `__implements__`, an implementation is mistaken
+    for a plugin of its own and registered beside the one its app selects.
+
+    Args:
+        plugin_block: A `parse_flutter_plugin_block` struct.
+
+    Returns:
+        The JSON string.
+    """
+    payload = dict(plugin_block.platforms)
+    if plugin_block.implements:
+        payload["__implements__"] = plugin_block.implements
+    return json.encode(payload)
 
 # ---------------------------------------------------------------------------
 # The files the `flutter:` section names

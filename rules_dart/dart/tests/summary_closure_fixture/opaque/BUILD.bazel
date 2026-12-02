@@ -1,0 +1,16 @@
+load("//dart:defs.bzl", "dart_library", "dart_source_set")
+
+# An opaque `srcs_dir` library has no summary, so no closure that holds it is
+# complete.
+dart_source_set(
+    name = "opaque_srcs",
+    srcs = ["lib/opaque.dart"],
+)
+
+dart_library(
+    name = "opaque",
+    package_name = "closure_opaque",
+    language_version = "3.11",
+    srcs_dir = ":opaque_srcs",
+    visibility = ["//dart/tests/summary_closure_fixture:__pkg__"],
+)

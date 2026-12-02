@@ -82,6 +82,7 @@ load(
 load(
     "//flutter/private:flutter_pubspec.bzl",
     "parse_flutter_plugin_block",
+    "plugin_platforms_json",
     "pubspec_file_roots",
 )
 
@@ -343,7 +344,7 @@ def _emit_single_member_build(ctx, name, p, plugin_block):
     if plugin_block.present:
         apple = detect_apple_plugin_sources(mctx, name, plugin_block)
         desktop = detect_desktop_plugin_sources(mctx, name, plugin_block)
-        platforms_json = json.encode(plugin_block.platforms)
+        platforms_json = plugin_platforms_json(plugin_block)
 
     plugin = struct(
         platforms_json = platforms_json,
