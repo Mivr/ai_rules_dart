@@ -17,7 +17,11 @@ actions. The tests pin:
   configuration of a binary without `defines`;
 - the closure facts a test with `defines` reads through its `deps` edge are
   those of the transitioned configuration, and still clean, so it keeps the
-  clean-closure fast path (`clean_closure`, `executable_package`).
+  clean-closure fast path (`clean_closure`, `executable_package`);
+- every module compile, whatever `defines` its executable sets and whether it
+  is a test or a binary, runs one module compiler, built in one exec
+  configuration: Bazel keys a persistent worker by its tool, so one compiler
+  is one worker pool for every flavour.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -33,6 +37,7 @@ _ModulesInfo = provider(
     fields = {
         "kmods": "depset of module directory paths.",
         "argv": "depset of (label, its `-D`s joined by spaces) for each library's module compile.",
+        "compilers": "depset of the module compiler path each library's module compile runs.",
         "clean": "Whether every direct dependency's closure facts are clean, as `executable_package` reads them.",
     },
 )
@@ -41,16 +46,22 @@ def _modules_aspect_impl(target, ctx):
     deps = getattr(ctx.rule.attr, "deps", [])
     kmods = []
     argv = []
+    compilers = []
     if DartKernelInfo in target and target[DartKernelInfo].kmod != None:
         kmods.append(target[DartKernelInfo].kmod.path)
         for action in target.actions:
             if action.mnemonic == "DartKernel":
                 argv.append((str(target.label), " ".join([a for a in action.argv if a.startswith("-D") and not a.startswith("-Ddart.vm.")])))
+
+                # `dartaotruntime <module compiler> ...`: the tool is the
+                # first argument.
+                compilers.append(action.argv[1])
     clean = all([DartInfo in d and clean_closure(facts_of(d[DartInfo])) != None for d in deps])
     return [_ModulesInfo(
         clean = clean,
         kmods = depset(kmods, transitive = [d[_ModulesInfo].kmods for d in deps if _ModulesInfo in d]),
         argv = depset(argv, transitive = [d[_ModulesInfo].argv for d in deps if _ModulesInfo in d]),
+        compilers = depset(compilers, transitive = [d[_ModulesInfo].compilers for d in deps if _ModulesInfo in d]),
     )]
 
 _modules_aspect = aspect(
@@ -66,6 +77,7 @@ def _compare_impl(ctx):
             clean = t[_ModulesInfo].clean,
             kmods = sorted(t[_ModulesInfo].kmods.to_list()),
             argv = t[_ModulesInfo].argv.to_list(),
+            compilers = t[_ModulesInfo].compilers.to_list(),
         )
         for t in ctx.attr.executables
     })]
@@ -98,6 +110,19 @@ def _shares_test_impl(ctx):
         e["exe_a"].kmods,
         "a binary that compiles from sources must leave its closure's configuration alone",
     )
+    compilers = {}
+    for name in ["test_a", "test_b", "test_plain", "kernel_a", "kernel_plain"]:
+        asserts.true(env, len(e[name].compilers) > 0, "%s: no module compile found" % name)
+        for compiler in e[name].compilers:
+            asserts.true(env, "module_compiler" in compiler, "%s: %s is not the module compiler" % (name, compiler))
+            compilers.setdefault(compiler, []).append(name)
+    asserts.equals(
+        env,
+        1,
+        len(compilers),
+        "every executable must compile its modules with one module compiler, " +
+        "built in one exec configuration (one worker pool), got %s" % compilers,
+    )
     return analysistest.end(env)
 
 _shares_test = analysistest.make(_shares_test_impl)
@@ -125,7 +150,7 @@ def executable_defines_test_suite(name):
         name = name + "_compare",
         executables = [
             _FIXTURE + ":" + n
-            for n in ["test_a", "test_a_twin", "test_b", "test_plain", "kernel_a", "exe_a", "exe_plain"]
+            for n in ["test_a", "test_a_twin", "test_b", "test_plain", "kernel_a", "kernel_plain", "exe_a", "exe_plain"]
         ],
         testonly = True,
         tags = ["manual"],
