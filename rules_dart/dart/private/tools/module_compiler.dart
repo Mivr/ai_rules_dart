@@ -1219,11 +1219,31 @@ class Compiler {
             'imports': importsOf(group.toSet()),
           },
       ];
-      for (final (int i, List<Library> group) in groups.indexed) {
-        File('$output/$i.dill').writeAsBytesSync(
-          _serialize(component, group.toSet().contains, textless: ownFiles),
-        );
-      }
+      // Each group is written from a component of only its libraries, with
+      // the own files' text swapped out once for the module: a filter over
+      // the whole component walks every library of the closure for each
+      // group, which made a module of many groups quadratic in its size.
+      final position = <Library, int>{
+        for (final (int i, Library library) in component.libraries.indexed)
+          library: i,
+      };
+      _withTextless(component, ownFiles, () {
+        try {
+          for (final (int i, List<Library> group) in groups.indexed) {
+            File('$output/$i.dill').writeAsBytesSync(
+              _serializeGroup(
+                component,
+                group.toList()
+                  ..sort((a, b) => position[a]!.compareTo(position[b]!)),
+              ),
+            );
+          }
+        } finally {
+          for (final Library library in own) {
+            library.parent = component;
+          }
+        }
+      });
     }
     const json = JsonEncoder.withIndent('  ');
     File(
@@ -1574,6 +1594,27 @@ Uint8List _serialize(
   bool sources = true,
   Iterable<Uri> textless = const [],
 }) {
+  final sink = _Bytes();
+  _withTextless(
+    component,
+    textless,
+    () => BinaryPrinter(
+      sink,
+      libraryFilter: filter,
+      includeSources: sources,
+      includeOffsets: sources,
+    ).writeComponentFile(component),
+  );
+  return sink.builder.takeBytes();
+}
+
+/// Runs [body] with the source of each file of [textless] in [component]
+/// emptied of its text, its line starts kept, and restores them after.
+void _withTextless(
+  Component component,
+  Iterable<Uri> textless,
+  void Function() body,
+) {
   final Map<Uri, Source> table = component.uriToSource;
   final saved = <Uri, Source>{};
   for (final Uri file in textless) {
@@ -1586,16 +1627,45 @@ Uint8List _serialize(
       source.fileUri,
     )..constantCoverageConstructors = source.constantCoverageConstructors;
   }
-  final sink = _Bytes();
   try {
-    BinaryPrinter(
-      sink,
-      libraryFilter: filter,
-      includeSources: sources,
-      includeOffsets: sources,
-    ).writeComponentFile(component);
+    body();
   } finally {
     table.addAll(saved);
+  }
+}
+
+/// [libraries], in the order [component] holds them, as one kernel with
+/// offsets and sources, as [_serialize] writes them with a filter that keeps
+/// only them.
+///
+/// The kernel is written from a component that holds only [libraries] and
+/// shares [component]'s names, source table and metadata, so writing it
+/// costs what they hold, not what the whole component holds. Each library's
+/// parent is then that component: the caller sets it back.
+Uint8List _serializeGroup(Component component, List<Library> libraries) {
+  final sub = Component(
+    nameRoot: component.root,
+    libraries: libraries,
+    uriToSource: component.uriToSource,
+  )..problemsAsJson = component.problemsAsJson;
+  // Metadata the front end attached to the component itself is written
+  // with the component's own node.
+  final moved = <MetadataRepository<dynamic>>[];
+  for (final MetadataRepository<dynamic> repository
+      in component.metadata.values) {
+    sub.addMetadataRepository(repository);
+    if (repository.mapping.containsKey(component)) {
+      repository.mapping[sub] = repository.mapping[component];
+      moved.add(repository);
+    }
+  }
+  final sink = _Bytes();
+  try {
+    BinaryPrinter(sink).writeComponentFile(sub);
+  } finally {
+    for (final MetadataRepository<dynamic> repository in moved) {
+      repository.mapping.remove(sub);
+    }
   }
   return sink.builder.takeBytes();
 }
