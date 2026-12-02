@@ -49,12 +49,40 @@ def _collect_apple_plugin_inputs(entries, target_platform):
         framework_infos = framework_infos,
     )
 
+def _runner_provided_entries(entries, target_platform, provided, label):
+    """The entries left once the plugins the runner provides are taken out.
+
+    A name that is no Apple plugin library of the application on this
+    platform fails, listing the valid names: a typo would otherwise build and
+    link the library it meant to leave out.
+    """
+    if not provided:
+        return entries
+    known = {}
+    for entry in entries:
+        if entry.platform == target_platform and getattr(entry, "package", None):
+            known[entry.package] = True
+    unknown = [name for name in provided if name not in known]
+    if unknown:
+        fail(("%s: runner_provided_plugins names %s, which %s no %s plugin library of the application; " +
+              "the packages with one are: %s") % (
+            label,
+            ", ".join(unknown),
+            "is" if len(unknown) == 1 else "are",
+            target_platform,
+            ", ".join(sorted(known.keys())) or "(none)",
+        ))
+    left_out = {name: True for name in provided}
+    return [entry for entry in entries if getattr(entry, "package", None) not in left_out]
+
 def _flutter_apple_plugins_aggregator_impl(ctx):
     flutter_info = ctx.attr.application[FlutterApplicationInfo]
     target_platform = ctx.attr.platform
 
     # lint-allow: depset-flatten terminal: the application's Apple plugin libraries, bounded by its plugins
-    collected = _collect_apple_plugin_inputs(flutter_info.apple_plugin_libraries.to_list(), target_platform)
+    entries = flutter_info.apple_plugin_libraries.to_list()
+    entries = _runner_provided_entries(entries, target_platform, ctx.attr.runner_provided_plugins, ctx.label)
+    collected = _collect_apple_plugin_inputs(entries, target_platform)
 
     return [
         DefaultInfo(files = depset(transitive = collected.files)),
@@ -87,6 +115,12 @@ flutter_apple_plugins_aggregator = rule(
             doc = "Target platform: 'macos' or 'ios'.",
             mandatory = True,
             values = ["macos", "ios"],
+        ),
+        "runner_provided_plugins": attr.string_list(
+            doc = "Pub package names of plugins whose native code the runner provides itself " +
+                  "(from its own CocoaPods, for example): their Apple plugin libraries are left " +
+                  "out, so nothing builds or links them. The registrant still registers them. " +
+                  "A name that is no Apple plugin library of the application is an error.",
         ),
     },
     doc = "Merges transitive Apple plugin libraries from a flutter_application " +

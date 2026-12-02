@@ -253,6 +253,7 @@ def flutter_macos_runner_lib_gen(
         application = None,
         module_name = "Runner",
         backend = "rules_apple",
+        runner_provided_plugins = [],
         **kwargs):
     """Generates a swift_library for the default macOS runner.
 
@@ -275,6 +276,9 @@ def flutter_macos_runner_lib_gen(
         module_name: Swift module name (default "Runner").
         backend: Apple bundling backend: `"rules_apple"` (default) or
             `"xtool"` (explicit opt-in).
+        runner_provided_plugins: Pub package names of plugins whose native
+            code the runner provides itself: the aggregator leaves their
+            Apple plugin libraries out, so nothing builds or links them.
         **kwargs: Additional arguments passed to swift_library.
     """
     if backend not in ("rules_apple", "xtool"):
@@ -289,6 +293,7 @@ def flutter_macos_runner_lib_gen(
             name = aggregator_name,
             application = application,
             platform = "macos",
+            runner_provided_plugins = runner_provided_plugins,
             tags = internal_tags,
             visibility = ["//visibility:private"],
         )
