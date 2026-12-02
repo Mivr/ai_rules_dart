@@ -161,8 +161,8 @@ def validate_web_wasm_only_attrs(compiler, set_attrs, what):
     """Refuse wasm-only settings on a target that runs no wasm compile.
 
     `compiler = "dart2wasm"` runs both compilers — dart2wasm for the app and
-    dart2js for the browsers without WASM — so a dart2js-only setting is live
-    in both compiler modes. The reverse is not true: `compiler = "dart2js"`
+    dart2js for the browsers without WASM, unless `js_fallback` leaves the
+    second out — so a dart2js-only setting is live in both compiler modes. The reverse is not true: `compiler = "dart2js"`
     runs no wasm compile at all, and a wasm-only setting there would be
     accepted and reach nothing.
 
