@@ -789,7 +789,7 @@ class Compiler {
       }
 
       await compiler.context.runInContext((_) async {
-        _makeStable(component);
+        _makeStable(component, compiled);
         if (!r.entry) component.setMainMethodAndMode(null, true);
         if (linkedMainProcedure != null) {
           component.setMainMethodAndMode(linkedMainProcedure.reference, true);
@@ -1568,12 +1568,34 @@ Uint8List _nativeAssetsKernel(String path) {
   return sink.builder.takeBytes();
 }
 
-/// As `makeStable` in the SDK's `compute_kernel.dart`.
-void _makeStable(Component component) {
-  component.libraries.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+/// As `makeStable` in the SDK's `compute_kernel.dart`, for the libraries of
+/// [component] this request [compiled] from source: only they are written.
+///
+/// They are put in order of file among the slots they hold, so what is
+/// written keeps the order a sort of the whole component gives it, and only
+/// they are named. The other libraries, the platform's and each dependency
+/// outline's, were named when they were read, and sorting and naming every
+/// library of the closure cost each request time in proportion to the
+/// closure, not to the module.
+void _makeStable(Component component, List<Library> compiled) {
+  final Set<Library> mine = compiled.toSet();
+  final List<Library> all = component.libraries;
+  final List<int> slots = [
+    for (final (int i, Library library) in all.indexed)
+      if (mine.contains(library)) i,
+  ];
+  final List<Library> sorted = [for (final int i in slots) all[i]]
+    ..sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+  for (final (int j, int i) in slots.indexed) {
+    all[i] = sorted[j];
+  }
   component.problemsAsJson?.sort();
-  component.computeCanonicalNames();
-  for (final Library library in component.libraries) {
+  // Every library is named before any export list is sorted: references
+  // sort by name, and a barrel sorts before the files it exports.
+  for (final Library library in sorted) {
+    component.computeCanonicalNamesForLibrary(library);
+  }
+  for (final Library library in sorted) {
     library.additionalExports.sort();
     library.problemsAsJson?.sort();
   }
