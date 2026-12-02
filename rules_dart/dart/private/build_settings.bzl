@@ -221,6 +221,23 @@ native_defines_reset = transition(
     outputs = [EXECUTABLE_DEFINES_SETTING, EXECUTABLE_DEFINES_FILE_SETTING],
 )
 
+_VM_PRODUCT_SETTING = str(Label("//dart/private:vm_product"))
+
+def _module_compiler_reset_impl(_settings, _attr):
+    return executable_defines_settings() | {_VM_PRODUCT_SETTING: True}
+
+# The incoming transition of `dart_module_compiler`: back to the defaults of
+# every Dart setting a closure above it sets (an executable's defines, and the
+# `dart.vm.product` value a test's modules compile with), so one SDK builds one
+# module compiler, which Bazel runs as one worker pool, for every executable.
+# The exec configuration keeps such settings, unless
+# `--incompatible_exclude_starlark_flags_from_exec_config`.
+module_compiler_reset = transition(
+    implementation = _module_compiler_reset_impl,
+    inputs = [],
+    outputs = [EXECUTABLE_DEFINES_SETTING, EXECUTABLE_DEFINES_FILE_SETTING, _VM_PRODUCT_SETTING],
+)
+
 def _executable_defines_transition_impl(_settings, attr):
     return executable_defines_settings(getattr(attr, "defines", None) or [])
 

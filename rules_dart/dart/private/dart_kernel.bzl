@@ -918,6 +918,11 @@ def _kmod_args(ctx, args, request):
         args.add_all(request.direct_packages, before_each = "--direct-package")
         args.add_all(request.refused_libraries, before_each = "--refused-library")
 
+# Over this many megabytes after a request, a module compiler worker drops
+# the front-end states of other targets and environments, never the one in
+# use (see `--evict-others-above-mb` in `tools/module_compiler.dart`).
+_MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB = 2048
+
 def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
     """Compiles one module with the SDK's module compiler.
 
@@ -997,8 +1002,13 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         executable = tools.dartaotruntime,
         # The startup arguments name the SDK's compiler, so every module of one
         # SDK shares a worker. Bazel sends each request's arguments through the
-        # params file.
-        arguments = [tools.module_compiler.path, args],
+        # params file. A worker over its memory budget after a request drops
+        # what it keeps for other targets and environments, and keeps the
+        # state in use: at about 60k files one state is 1-3 GB, and every
+        # flavour shares the pool. A user's
+        # `--worker_extra_flag=DartKernel=--evict-others-above-mb=N` comes
+        # later and wins; `--max-rss-mb=N` drops the state in use too.
+        arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB, args],
         inputs = depset(
             direct = direct_inputs,
             transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []),
