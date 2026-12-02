@@ -1,0 +1,3 @@
+name: build_runner_config_fixture
+environment:
+  sdk: ^3.4.0

@@ -10,6 +10,7 @@ written by `build_runner_targets` below), so the builders, their versions and
 
 load("@bazel_skylib//lib:paths.bzl", "paths")
 load("//dart:providers.bzl", "DartInfo")
+load("//dart/private:build_settings.bzl", "tool_reset")
 load("//dart/private:dart_analyzer_summary.bzl", "embedder_in_closure")
 load("//dart/private:dart_binary.bzl", _dart_binary = "dart_binary")
 load("//dart/private:dart_library.bzl", _dart_library = "dart_library")
@@ -118,8 +119,15 @@ def _summary_impl(ctx):
         BuildRunnerSdkSummaryInfo(file = out, flutter = flutter),
     ]
 
+# The summary and the tool bundle are reached through `dart_build_runner`'s
+# exec edges, which keep the Starlark settings of the closure above (a test's
+# `dart.vm.product`, an executable's defines). The runner itself resets them
+# (`dart_binary`'s `exec_tool_reset`), so without the same reset here the
+# summary was built once more in each such configuration, and the one runner
+# worker was handed a summary at each of their paths.
 build_runner_sdk_summary = rule(
     implementation = _summary_impl,
+    cfg = tool_reset,
     doc = """The SDK summary `build_runner`'s analyzer reads, made once with the runner's own analyzer.
 
 The hub makes the plain Dart one (`@<hub>//build_runner:sdk_summary`). A package that
@@ -148,6 +156,7 @@ def _tool_impl(ctx):
 
 build_runner_tool = rule(
     implementation = _tool_impl,
+    cfg = tool_reset,
     doc = "Bundles a lock's runner with its package graph and SDK summary for `dart_build_runner.runner`.",
     attrs = {
         "runner": attr.label(mandatory = True, executable = True, cfg = "exec"),
