@@ -215,12 +215,14 @@ source the executable and a library both list, and a `main` that only a library
 further down lists, fails the build naming both targets.
 
 A library's module compiles the sources it declares that compile for the VM.
-The compiler's own result decides which those are. A library that does not
-compile, because it imports a `dart:` library the VM lacks such as `dart:html`,
-is left out, and so is every library that imports one that is left out. So is a
-library that imports or parts a file the module does not declare: another target
-of a package split across targets may declare it. A conditional import takes its
-VM alternative. Each module's `.vm_excluded.txt` sidecar lists the sources it left
+The compiler's own result decides which those are. A library that imports a
+`dart:` library the VM lacks, such as `dart:html`, is left out, and so is every
+library that imports one that is left out. So is a library that imports or parts
+a file the module does not declare, and a `part of` file whose library the module
+does not list: another target of a package split across targets may declare it.
+Any other compile error fails the library's own module, naming the error, before
+anything that depends on it compiles. A conditional import takes its VM
+alternative. Each module's `.vm_excluded.txt` sidecar lists the sources it left
 out, and why. An executable that reaches one compiles it from source along with
 its own code; if it still cannot, the compile fails naming the library, the
 import and the module that left it out.
