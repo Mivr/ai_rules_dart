@@ -52,9 +52,17 @@ _NOT_WINDOWS = select({
     "//conditions:default": [],
 })
 
+_KERNEL_TESTS = [
+    "flutter_dev_test",
+    "kernel_seed_test",
+    "seed_test",
+]
+
 [dart_test(
     name = name,
     size = "small",
+    # Handcrafted kernel components.
+    srcs = ["test/kernel_fixture.dart"] if name in _KERNEL_TESTS else [],
     main = "test/%s.dart" % name,
     # It runs fake `bazel` and `flutter` executables, which it writes as shell scripts.
     target_compatible_with = _NOT_WINDOWS if name == "flutter_dev_test" else [],
@@ -65,8 +73,10 @@ _NOT_WINDOWS = select({
 ) for name in [
     "build_events_test",
     "flutter_dev_test",
+    "kernel_seed_test",
     "machine_proxy_test",
     "options_test",
     "project_files_test",
+    "seed_test",
     "stock_tool_test",
 ]]

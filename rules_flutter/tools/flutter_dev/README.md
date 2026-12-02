@@ -43,6 +43,16 @@ there. Its own options:
 4. Hand over: `flutter run --no-pub --use-application-binary <the build> ...` or
    `flutter attach ...`. On the web, `flutter run -d chrome` compiles and serves the sources
    itself; Bazel's web output is not used.
+
+   In debug mode the stock compiler starts from the kernel Bazel built
+   (`--initialize-from-dill=.dart_tool/flutter_dev/seed.dill`), so its first compile is
+   incremental instead of the whole program again. The seed is that kernel with the stock tool's
+   file URIs and the text of every file older than the build; the stock compiler recompiles the
+   files that changed since. It is only used when the stock tool would compile the same: the
+   app's `defines` and `dart_defines` passed again as `--dart-define` (the tool prints which ones
+   are missing), widget tracking as the rule has it, and no `--dart-define-from-file`,
+   `--extra-front-end-options` or `--enable-experiment`. Otherwise the stock tool compiles
+   everything, as it would without `flutter_dev`.
 5. Once the app has started, ask the stock tool for one hot restart. The app starts with the
    kernel Bazel compiled, whose library URIs no file on disk matches, so breakpoints cannot bind
    to it; after the restart it runs the stock tool's own compile, and breakpoints bind from the
