@@ -513,6 +513,10 @@ class _Runner {
     final dir = Directory(p.join('.dart_tool', 'build_resolvers'))
       ..createSync(recursive: true);
     final target = p.join(dir.path, 'sdk.sum');
+    // A worker that serves a second summary (another configuration's)
+    // replaces the first; Windows refuses to copy over an existing file.
+    final previous = File(target);
+    if (previous.existsSync()) previous.deleteSync();
     File(summary).copySync(target);
     final config = await loadPackageConfigUri(
       Uri.parse(buildProcessState.packageConfigUri),
