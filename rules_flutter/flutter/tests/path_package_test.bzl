@@ -127,12 +127,15 @@ def _make_mock_link_ctx(tree, path_value = "platform_assets", package_name = "pl
         case_insensitive_fs: Resolve lookups folding case.
 
     Returns:
-        struct(ctx, watched, linked, read_pubspec): the fake ctx, the
-        watched path strings, the symlinked (link name, resolved target)
-        pairs, and the pubspec reader to hand `link_path_package` (a
-        `pubspec.yaml` leaf holds the JSON `yaml_to_json` decodes it to).
+        struct(ctx, watched, listed, linked, read_pubspec): the fake ctx,
+        the watched path strings, the path strings whose listing a
+        `readdir` watched (every call without `watch = "no"`), the
+        symlinked (link name, resolved target) pairs, and the pubspec
+        reader to hand `link_path_package` (a `pubspec.yaml` leaf holds
+        the JSON `yaml_to_json` decodes it to).
     """
     watched = []
+    listed = []
     linked = []
     linked_names = {}
 
@@ -158,7 +161,9 @@ def _make_mock_link_ctx(tree, path_value = "platform_assets", package_name = "pl
             names = sorted(node.keys()) if is_dir else []
             kid_base = look
 
-        def _readdir():
+        def _readdir(watch = "auto"):
+            if watch != "no":
+                listed.append(full)
             return [_make_path(rel + "/" + c if rel else c, kid_base + "/" + c if kid_base != None and kid_base else c) for c in names]
 
         def _get_child(*segments):
@@ -211,6 +216,7 @@ def _make_mock_link_ctx(tree, path_value = "platform_assets", package_name = "pl
             read = _read,
         ),
         watched = watched,
+        listed = listed,
         linked = linked,
         read_pubspec = _read_pubspec,
     )
@@ -960,6 +966,23 @@ def _case_probe_needs_readdir_evidence_test_impl(ctx):
 
 case_probe_needs_readdir_evidence_test = unittest.make(_case_probe_needs_readdir_evidence_test_impl)
 
+def _case_probe_watches_no_listing_test_impl(ctx):
+    """The case probe reads its parent's listing without watching it.
+
+    A watched listing would refetch every path spoke, and re-evaluate the
+    `flutter` extension, whenever an entry appeared beside the package
+    (a sibling package, a scratch file, Finder's `.DS_Store`), and only
+    on a folding host, so the recorded inputs would differ by host.
+    """
+    env = unittest.begin(ctx)
+    folded = _make_mock_link_ctx({"pkgs": {"mypkg": {"lib": {}}}}, path_value = "pkgs/mypkg", package_name = "mypkg", case_insensitive_fs = True)
+    asserts.true(env, detect_case_insensitive_host(folded.ctx, ["pkgs", "mypkg"]))
+    asserts.equals(env, [], folded.listed)
+    asserts.equals(env, [], folded.watched)
+    return unittest.end(env)
+
+case_probe_watches_no_listing_test = unittest.make(_case_probe_watches_no_listing_test_impl)
+
 def _case_rule_folds_only_on_insensitive_hosts_test_impl(ctx):
     """Path comparisons fold case exactly on case-insensitive hosts.
 
@@ -1353,6 +1376,7 @@ def path_package_test_suite(name):
         ancestor_link_is_refused_test,
         case_folded_skip_applies_end_to_end_test,
         case_probe_needs_readdir_evidence_test,
+        case_probe_watches_no_listing_test,
         case_rule_folds_only_on_insensitive_hosts_test,
         cycle_refusal_names_the_link_test,
         dir_link_mirrors_not_symlinks_test,

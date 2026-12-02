@@ -961,9 +961,13 @@ def _toolchain_extension(module_ctx):
     # the full set makes tidy force repos they don't. Letting users maintain
     # their own use_repo lists (rules_python does the same) is the right
     # tradeoff for an extension with this many optional outputs.
-    if recorded:
-        return module_ctx.extension_metadata(facts = recorded)
-    return module_ctx.extension_metadata(reproducible = True)
+    #
+    # Reproducible even when planning records facts: every generated repo
+    # is a function of the watched inputs and the facts, and the lockfile
+    # keeps the facts in their own section. A non-reproducible result would
+    # store every generated repo spec (the hub's package graph included)
+    # and host-specific recorded inputs in `MODULE.bazel.lock`.
+    return module_ctx.extension_metadata(facts = recorded, reproducible = True)
 
 flutter = module_extension(
     implementation = _toolchain_extension,

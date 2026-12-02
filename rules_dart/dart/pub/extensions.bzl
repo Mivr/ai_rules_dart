@@ -664,11 +664,17 @@ def _pub_collect_tags(ctx):
     return package_tags, lock_tags, root_repos, plan_files, project_locks
 
 def _pub_extension_metadata(ctx, root_repos, recorded):
-    """Returns this evaluation's metadata: the root's direct deps plus the planning facts for the lockfile."""
+    """Returns this evaluation's metadata: the root's direct deps plus the planning facts for the lockfile.
+
+    Reproducible: every generated repo is a function of the watched inputs
+    and the facts, which the lockfile keeps in their own section, so it
+    need not store the generated repo specs too.
+    """
     return ctx.extension_metadata(
         root_module_direct_deps = [name for name, dev in root_repos.items() if not dev],
         root_module_direct_dev_deps = [name for name, dev in root_repos.items() if dev],
         facts = recorded,
+        reproducible = True,
     )
 
 def _pub_impl(ctx):

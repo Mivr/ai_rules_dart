@@ -123,7 +123,12 @@ def detect_case_insensitive_host(ctx, segments):
             parent = ctx.workspace_root.get_child(*segments[:i])
         else:
             parent = ctx.workspace_root
-        for child in parent.readdir():
+
+        # Unwatched: whether the host folds case does not change when an
+        # entry is added beside the package, and a watched listing would
+        # refetch (and re-evaluate the extension) on every such sibling,
+        # `.DS_Store` included, on a folding host only.
+        for child in parent.readdir(watch = "no"):
             if child.basename == flipped_seg:
                 return False
         return True
