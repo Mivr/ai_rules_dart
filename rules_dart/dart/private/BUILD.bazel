@@ -640,6 +640,7 @@ bzl_library(
     name = "module_compiler",
     srcs = ["module_compiler.bzl"],
     visibility = ["//visibility:public"],
+    deps = [":build_settings"],
 )
 
 bzl_library(
