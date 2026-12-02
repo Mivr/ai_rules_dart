@@ -405,11 +405,21 @@ def _fetch_fallback_archives(ctx, hosted_fallback):
         url = fallback_archive_url(e.pkg.url, e.name, e.pkg.version)
         archive = "%s/hosted_%d.tar.gz" % (_SCRATCH, i)
         token = pinned_download(ctx, url = url, output = archive, sha256 = e.pkg.sha256, block = False, allow_fail = True)
-        started.append(struct(key = key, name = e.name, version = e.pkg.version, listing = listing_url(e.pkg.url, e.name), archive = archive, out = "%s/hosted_%d" % (_SCRATCH, i), url = url, token = token))
+        started.append(struct(
+            key = key,
+            name = e.name,
+            version = e.pkg.version,
+            listing = listing_url(e.pkg.url, e.name),
+            version_document = version_url(e.pkg.url, e.name, e.pkg.version),
+            archive = archive,
+            out = "%s/hosted_%d" % (_SCRATCH, i),
+            url = url,
+            token = token,
+        ))
     pending = []
     for s in started:
         if not s.token.wait().success:
-            fail(archive_fetch_error(s.name, s.version, s.url, s.listing))
+            fail(archive_fetch_error(s.name, s.version, s.url, s.listing, s.version_document))
         raw = ctx.read(s.archive, watch = "no")
         trimmed = trim_gzip_trailing_nulls(raw)
         if trimmed != raw:

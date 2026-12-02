@@ -162,7 +162,7 @@ def _url_host(url):
         return host.partition("]")[0] + "]"
     return host.partition(":")[0]
 
-def archive_fetch_error(name, version, url, listing = None):
+def archive_fetch_error(name, version, url, listing = None, version_document = None):
     """The failure for a hosted package whose archive could not be downloaded.
 
     Bazel prints the cause of each failed download (the HTTP status, a
@@ -173,13 +173,21 @@ def archive_fetch_error(name, version, url, listing = None):
       version: The locked version.
       url: The archive URL.
       listing: The listing URL that failed before it, when planning tried one.
+      version_document: The version document URL that failed before the
+        listing, when planning tried one.
 
     Returns:
       The message.
     """
     tried = "its archive %s" % url
-    if listing:
-        tried = "the server's listing %s or %s" % (listing, tried)
+    if listing and version_document:
+        tried = "the server's version document %s, its listing %s or %s" % (version_document, listing, tried)
+    elif listing or version_document:
+        tried = "the server's %s %s or %s" % (
+            "listing" if listing else "version document",
+            listing or version_document,
+            tried,
+        )
     return (
         "pub package \"%s\" %s: could not download %s (Bazel's WARNING above says why). " +
         "If the server needs a token (`dart pub token add`), give it to Bazel with a credential helper for " +
