@@ -258,7 +258,7 @@ def precompute_hub_apple_pods(
     return resolved
 
 def hub_cocoapods_attrs(hub_name, all_package_names, podfile, lock_label, pub_tag):
-    """Serialise CocoaPods tag inputs and precompute hub pod resolutions.
+    """Resolve the hub's pods once and slice the result per plugin spoke.
 
     Args:
         hub_name: The `flutter.pub` hub name.
@@ -268,10 +268,8 @@ def hub_cocoapods_attrs(hub_name, all_package_names, podfile, lock_label, pub_ta
         pub_tag: The `flutter.pub` tag struct.
 
     Returns:
-        `struct(ios_pod_deps, ios_pod_ignore, ios_pods_json, spoke_ios_pods)`:
-        the first three for the hub rule, and `spoke_ios_pods` mapping each
-        plugin package the lock lists pods for to its spoke's `ios_pods`
-        (see `spoke_ios_pods`).
+        `struct(spoke_ios_pods)`: each plugin package the lock lists pods
+        for, mapped to its spoke's `ios_pods` (see `spoke_ios_pods`).
     """
     raw_deps = pub_tag.ios_pod_deps if hasattr(pub_tag, "ios_pod_deps") else {}
     ios_pod_deps = {key: str(raw_deps[key]) for key in sorted(raw_deps)}
@@ -285,12 +283,7 @@ def hub_cocoapods_attrs(hub_name, all_package_names, podfile, lock_label, pub_ta
         ios_pod_deps = ios_pod_deps,
         ios_pod_ignore = ios_pod_ignore,
     )
-    return struct(
-        ios_pod_deps = ios_pod_deps,
-        ios_pod_ignore = ios_pod_ignore,
-        ios_pods_json = json.encode(ios_pods),
-        spoke_ios_pods = spoke_ios_pods(podfile, ios_pods),
-    )
+    return struct(spoke_ios_pods = spoke_ios_pods(podfile, ios_pods))
 
 def spoke_ios_pods(podfile, ios_pods):
     """Slices `Podfile.lock` per plugin: what each Apple plugin spoke needs of it.

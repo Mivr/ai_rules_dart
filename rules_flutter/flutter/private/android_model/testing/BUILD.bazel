@@ -37,3 +37,18 @@ java_test(
     main_class = "rules_flutter.android.NoCompressTest",
     use_testrunner = False,
 )
+
+# The stale-pin check: which differences between the pin and the build fail, and what the message
+# says to do; checked on every host.
+java_test(
+    name = "pin_check_test",
+    size = "small",
+    srcs = [
+        "PinCheckTest.java",
+        "//flutter/private/android_model/tools:PinCheck.java",
+        "//flutter/private/android_model/tools:ToolArgs.java",
+    ],
+    javacopts = ["-XepDisableAllChecks"],
+    main_class = "rules_flutter.android.PinCheckTest",
+    use_testrunner = False,
+)

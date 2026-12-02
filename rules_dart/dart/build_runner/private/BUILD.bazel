@@ -6,6 +6,7 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "//dart:providers",
+        "//dart/private:build_settings",
         "//dart/private:dart_analyzer_summary",
         "//dart/private:dart_binary",
         "//dart/private:dart_library",

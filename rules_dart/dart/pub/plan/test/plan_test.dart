@@ -4,6 +4,7 @@
 // pair must plan exactly the lock's hosted entries, or the module that ships
 // them makes requests in every module that depends on it.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:rules_dart_pub_plan/plan.dart';
@@ -117,6 +118,150 @@ void main(List<String> args) {
       () => planFromListing({'versions': <Object>[]}, entry),
       throwsFormatException,
     );
+  });
+
+  test('a version document plans the locked version', () {
+    final HostedEntry entry = hostedEntries(_lock)['meta']!;
+    expect(
+      entry.versionUri().toString(),
+      'https://pub.dev/api/packages/meta/versions/1.2.0',
+    );
+    expect(
+      entry.versionUri('https://mirror.example/').toString(),
+      'https://mirror.example/api/packages/meta/versions/1.2.0',
+    );
+    expect(
+      planFromVersion({
+        'version': '1.2.0',
+        'archive_sha256': 'AAAA',
+        'pubspec': {
+          'dependencies': {'z': '^1.0.0', 'a': '^2.0.0'},
+          'environment': {'sdk': '^3.0.0'},
+        },
+      }, entry),
+      {
+        'deps': ['a', 'z'],
+        'sdk': '^3.0.0',
+        'archive_url': 'https://pub.dev/packages/meta/versions/1.2.0.tar.gz',
+      },
+    );
+  });
+
+  test('a version document that does not answer leaves it to the listing', () {
+    final HostedEntry entry = hostedEntries(_lock)['meta']!;
+    expect(planFromVersion(null, entry), isNull);
+    expect(planFromVersion(<Object>[], entry), isNull);
+    expect(
+      planFromVersion({
+        'version': '1.1.0',
+        'pubspec': <String, Object?>{},
+      }, entry),
+      isNull,
+    );
+    expect(planFromVersion({'version': '1.2.0'}, entry), isNull);
+    expect(
+      () => planFromVersion({
+        'version': '1.2.0',
+        'archive_sha256': 'bbbb',
+        'pubspec': <String, Object?>{},
+      }, entry),
+      throwsFormatException,
+    );
+  });
+
+  group('planning a lock', () {
+    const twoPackages = '''
+packages:
+  meta:
+    description:
+      name: meta
+      sha256: "aaaa"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.2.0"
+  path:
+    description:
+      name: path
+      sha256: "cccc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.9.0"
+''';
+    final Map<String, Object?> metaVersion = {
+      'version': '1.2.0',
+      'archive_url': 'https://pub.dev/api/archives/meta-1.2.0.tar.gz',
+      'pubspec': {
+        'dependencies': {'z': 'any'},
+      },
+    };
+    final Map<String, Object?> pathListing = {
+      'versions': [
+        {'version': '1.8.0', 'pubspec': <String, Object?>{}},
+        {
+          'version': '1.9.0',
+          'pubspec': {
+            'environment': {'sdk': '^3.4.0'},
+          },
+        },
+      ],
+    };
+
+    test('asks for each version document, and a listing only when it '
+        'is not answered', () async {
+      final requested = <String>[];
+      Future<({int status, String body})> fetch(Uri uri) async {
+        requested.add('$uri');
+        return switch ('$uri') {
+          'https://mirror.example/api/packages/meta/versions/1.2.0' => (
+            status: 200,
+            body: jsonEncode(metaVersion),
+          ),
+          'https://mirror.example/api/packages/path' => (
+            status: 200,
+            body: jsonEncode(pathListing),
+          ),
+          _ => (status: 404, body: '{"error": {}}'),
+        };
+      }
+
+      final Map<String, Map<String, Object>> plans = await planLock(
+        twoPackages,
+        fetch,
+        server: 'https://mirror.example',
+      );
+      expect(requested, [
+        'https://mirror.example/api/packages/meta/versions/1.2.0',
+        'https://mirror.example/api/packages/path/versions/1.9.0',
+        'https://mirror.example/api/packages/path',
+      ]);
+      expect(plans, {
+        'pub.plan.v1/hosted/meta/1.2.0/aaaa/https://pub.dev': {
+          'deps': ['z'],
+          'sdk': '',
+          'archive_url': 'https://pub.dev/api/archives/meta-1.2.0.tar.gz',
+        },
+        'pub.plan.v1/hosted/path/1.9.0/cccc/https://pub.dev': {
+          'deps': <String>[],
+          'sdk': '^3.4.0',
+          'archive_url': 'https://pub.dev/packages/path/versions/1.9.0.tar.gz',
+        },
+      });
+    });
+
+    test('fails when neither document answers', () async {
+      Future<({int status, String body})> fetch(Uri uri) async =>
+          (status: 404, body: 'not found');
+      await expectLater(
+        planLock(twoPackages, fetch),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'https://pub.dev/api/packages/meta: HTTP 404',
+          ),
+        ),
+      );
+    });
   });
 
   test('a stale plan names what it misses and what it has extra', () {

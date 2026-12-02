@@ -199,9 +199,32 @@ def _lock_android_plugins_test_impl(ctx):
     info = analysistest.target_under_test(env)[FlutterPubPackagesInfo]
     asserts.equals(env, ["lock_android_plugin 1.2.3"], info.android_plugins)
     asserts.equals(env, ["dev_only_plugin"], info.left_out, "the packages it leaves out, whose plugins it cannot say")
+    asserts.equals(
+        env,
+        ["lock_android_plugin 1.2.3", "lock_facing_plugin 3.0.0", "lock_ios_plugin 2.0.0"],
+        info.packages,
+        "every package it holds, plugin or not, at its version",
+    )
     return analysistest.end(env)
 
 _lock_android_plugins_test = analysistest.make(_lock_android_plugins_test_impl)
+
+def _cycle_and_overlay_plugins_test_impl(ctx):
+    """A merged dependency cycle's plugins are the lock's; a package whose target is no plugin is held.
+
+    The cycle's member with an Android side is an Android plugin of the lock at its own version,
+    as the pin (from `.flutter-plugins-dependencies`) has it, so the Android pin check does not call
+    it gone. A plugin package whose overlay is a plain Dart library is not one of them, but the
+    lock holds it at its version, so the check says what fixes the difference instead of asking for
+    a pin that cannot.
+    """
+    env = analysistest.begin(ctx)
+    info = analysistest.target_under_test(env)[FlutterPubPackagesInfo]
+    asserts.equals(env, ["scc_a 1.0.0"], info.android_plugins)
+    asserts.equals(env, ["overlaid 4.0.0", "scc_a 1.0.0", "scc_b 2.0.0"], info.packages)
+    return analysistest.end(env)
+
+_cycle_and_overlay_plugins_test = analysistest.make(_cycle_and_overlay_plugins_test_impl)
 
 def flutter_plugin_test_suite(name):
     """Defines unit and analysis tests for `flutter_plugin` and Apple plugin library routing.
@@ -336,6 +359,10 @@ def flutter_plugin_test_suite(name):
         name = name + "_lock_android_plugins",
         target_under_test = ":" + name + "_lock_packages",
     )
+    _cycle_and_overlay_plugins_test(
+        name = name + "_cycle_and_overlay_plugins",
+        target_under_test = "//flutter/tests/lock_plugins_fixture:packages",
+    )
 
     shape_tests = _plugin_shape_tests(name)
 
@@ -349,6 +376,7 @@ def flutter_plugin_test_suite(name):
             ":" + name + "_explicit_attr_routing",
             ":" + name + "_bare_apple_libs_fails",
             ":" + name + "_lock_android_plugins",
+            ":" + name + "_cycle_and_overlay_plugins",
         ] + shape_tests,
     )
 

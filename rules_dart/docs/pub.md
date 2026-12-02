@@ -68,8 +68,9 @@ instead: what planning records for each hosted package, written ahead of time.
 bazel run @rules_dart//dart/pub/plan -- write --lock path/to/pubspec.lock --out path/to/pub_plan.json
 ```
 
-`write` reads each package's listing, one request at a time and at most four a
-second, so it needs the network: the lock's server, or a mirror given with
+`write` reads each locked version's document, as planning does (and the
+package's listing only when the server does not answer that), one request at a
+time and at most four a second, so it needs the network: the lock's server, or a mirror given with
 `--server <url>` (the plan keeps naming the lock's own server). Whoever changes
 one of the rules' own locks (`//dart/ext:pubspec.lock`, rules_flutter's
 `//tools/tool_deps:pubspec.lock` and `//flutter/private/gen_l10n:pubspec.lock`)
@@ -463,9 +464,9 @@ cat > /dev/null
 printf '{"headers":{"Authorization":["Bearer %s"]}}\n' "$PUB_EXAMPLE_TOKEN"
 ```
 
-Both requests planning sends (the listing and, when the server cannot answer
-for a version, the archive) and every archive a package repository fetches go
-through it. Bazel records nothing the helper prints: the token is in no
+Every request planning sends (the version document, the listing when the
+server does not answer that, and the archive when it answers neither) and
+every archive a package repository fetches go through it. Bazel records nothing the helper prints: the token is in no
 lockfile, fact, repository attribute or log. An archive already in the
 repository cache is found by its `sha256` and needs no request at all.
 
@@ -474,12 +475,12 @@ plan is already in `MODULE.bazel.lock`, the package's repository) fails after
 Bazel's own WARNING line with the status:
 
 ```text
-pub package "t38_secret" 1.0.0: could not download the server's listing https://pub.example.com/repo/dart/api/packages/t38_secret or its archive https://pub.example.com/repo/dart/packages/t38_secret/versions/1.0.0.tar.gz (Bazel's WARNING above says why). If the server needs a token (`dart pub token add`), give it to Bazel with a credential helper for its host: `--credential_helper=pub.example.com=<helper>` in .bazelrc (see docs/pub.md, Private servers). ...
+pub package "t38_secret" 1.0.0: could not download the server's version document https://pub.example.com/repo/dart/api/packages/t38_secret/versions/1.0.0, its listing https://pub.example.com/repo/dart/api/packages/t38_secret or its archive https://pub.example.com/repo/dart/packages/t38_secret/versions/1.0.0.tar.gz (Bazel's WARNING above says why). If the server needs a token (`dart pub token add`), give it to Bazel with a credential helper for its host: `--credential_helper=pub.example.com=<helper>` in .bazelrc (see docs/pub.md, Private servers). ...
 ```
 
 A server on plain `http://` works, more slowly: Bazel sends no unchecksummed
 request over plain HTTP, so planning reads each package's archive (pinned by
-the lock's `sha256`) instead of its listing.
+the lock's `sha256`) instead of its version document.
 
 # Workspaces
 

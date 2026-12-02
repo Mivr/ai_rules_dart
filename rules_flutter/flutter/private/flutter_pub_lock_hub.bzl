@@ -6,8 +6,8 @@ repository of a dependency cycle). This file renders what a Flutter hub adds
 through that rule's `files`:
 
 - `swift_package_sha256.json` and `ios_native_deps.json`, the SwiftPM checksum
-  table and the native-dependency mappings a plugin spoke reads lazily, only
-  once it finds a `Package.swift` or a pod it needs.
+  table and product mapping a plugin spoke reads lazily, only once it finds a
+  `Package.swift` that links a product.
 - `pub_packages.json`, the hub's package names and cycle members, which an
   Apple plugin spoke reads lazily to name a sibling plugin's library.
 - `packages.bzl`, which a Flutter SDK package's BUILD file loads to keep the
@@ -36,8 +36,12 @@ def hub_scc_targets(merged_members):
         for member in sorted(merged_members)
     }
 
-def ios_native_deps_json(swift_package_product_deps, ios_pod_deps, ios_pod_ignore, ios_pods_json):
+def ios_native_deps_json(swift_package_product_deps):
     """Renders the hub's `ios_native_deps.json`.
+
+    It holds the SwiftPM product mapping only: a plugin spoke's CocoaPods
+    resolutions come from its own `Podfile.lock` slice (its `ios_pods`
+    attribute), so a pod mapping never changes this file.
 
     Each label is already canonical (the extension serialised it from the
     module that wrote the tag), so a spoke's generated BUILD file can name it
@@ -45,18 +49,11 @@ def ios_native_deps_json(swift_package_product_deps, ios_pod_deps, ios_pod_ignor
 
     Args:
         swift_package_product_deps: `<identity>:<product>` to canonical label.
-        ios_pod_deps: Pod name to canonical label.
-        ios_pod_ignore: Pod names to drop.
-        ios_pods_json: JSON-encoded precomputed pod resolution mapping.
 
     Returns:
         The file content.
     """
-    ios_pods_raw = json.decode(ios_pods_json) if ios_pods_json else {}
     return json.encode({
-        "ios_pod_deps": {key: ios_pod_deps[key] for key in sorted(ios_pod_deps)},
-        "ios_pod_ignore": sorted(ios_pod_ignore),
-        "ios_pods": {key: ios_pods_raw[key] for key in sorted(ios_pods_raw)},
         "swift_package_product_deps": {key: swift_package_product_deps[key] for key in sorted(swift_package_product_deps)},
         "version": 1,
     })

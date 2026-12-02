@@ -881,7 +881,6 @@ def _emit_pub_hub(module_ctx, hub, plans, hook_settings):
     declare_sdk_spokes(struct(hub_name = hub_name), sorted(hub.sdk_flutter.keys()), hub.toolchain_info)
     _create_swiftpm_spokes(hub_name, pub_tag, module_ctx)
 
-    pod_hub = hub.pods
     pub_lock_hub(
         name = hub_name,
         hub_name = hub_name,
@@ -895,9 +894,6 @@ def _emit_pub_hub(module_ctx, hub, plans, hook_settings):
             pub_tag.swift_package_sha256,
             ios_native_deps_json(
                 {key: str(pub_tag.swift_package_product_deps[key]) for key in pub_tag.swift_package_product_deps},
-                pod_hub.ios_pod_deps,
-                pod_hub.ios_pod_ignore,
-                pod_hub.ios_pods_json,
             ),
             hub_package_graph(
                 {name: pkg.version for pkgs in (hub.hosted, hub.git, hub.path_pkgs) for name, pkg in pkgs.items()},

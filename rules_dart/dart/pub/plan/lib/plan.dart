@@ -31,11 +31,18 @@ extension HostedEntryPlan on HostedEntry {
   /// The fact key the extension looks this entry up under.
   String get key => '$planSchema/hosted/$name/$version/$sha256/$url';
 
-  /// The server's listing of every version of the package.
+  /// The server's document of the locked version: its pubspec and archive,
+  /// about a kilobyte.
+  Uri versionUri([String? server]) => Uri.parse(
+    '${_trimSlash(server ?? url)}/api/packages/$name/versions/$version',
+  );
+
+  /// The server's listing of every version of the package, asked only when
+  /// the server does not answer [versionUri].
   Uri listingUri([String? server]) =>
       Uri.parse('${_trimSlash(server ?? url)}/api/packages/$name');
 
-  /// The archive URL the extension uses when the listing names none.
+  /// The archive URL the extension uses when the server names none.
   String get fallbackArchiveUrl =>
       '${_trimSlash(url)}/packages/$name/versions/$version.tar.gz';
 }
@@ -64,6 +71,21 @@ Map<String, HostedEntry> hostedEntries(String lockText) {
   return entries;
 }
 
+/// Plans one entry from its server's version document, as the extension does.
+///
+/// Returns null when the document does not answer for the locked version (it
+/// is not a JSON object, names another version or has no pubspec): the
+/// extension then asks the listing. Throws a [FormatException] when it
+/// carries another archive sha256 than the lock.
+Map<String, Object>? planFromVersion(Object? document, HostedEntry entry) {
+  if (document is! Map<String, Object?> ||
+      document['version'] != entry.version ||
+      document['pubspec'] is! Map<String, Object?>) {
+    return null;
+  }
+  return _planFromEntry(document, entry, 'the version document');
+}
+
 /// Plans one entry from its server's listing, as the extension does.
 ///
 /// Throws a [FormatException] when the listing does not list the locked
@@ -84,17 +106,24 @@ Map<String, Object> planFromListing(
       '${entry.name}: the listing does not list ${entry.version}',
     );
   }
-  final Map<String, Object?> version = match.first;
+  return _planFromEntry(match.first, entry, 'the listing');
+}
+
+Map<String, Object> _planFromEntry(
+  Map<String, Object?> version,
+  HostedEntry entry,
+  String source,
+) {
   final Object? pubspec = version['pubspec'];
   if (pubspec is! Map<String, Object?>) {
     throw FormatException(
-      '${entry.name} ${entry.version}: the listing entry has no pubspec',
+      '${entry.name} ${entry.version}: $source has no pubspec',
     );
   }
   final Object? listedSha = version['archive_sha256'];
   if (listedSha != null && '$listedSha'.toLowerCase() != entry.sha256) {
     throw FormatException(
-      '${entry.name} ${entry.version}: the lock pins sha256 ${entry.sha256}, the listing says $listedSha',
+      '${entry.name} ${entry.version}: the lock pins sha256 ${entry.sha256}, $source says $listedSha',
     );
   }
   final Object? deps = pubspec['dependencies'];
@@ -108,6 +137,59 @@ Map<String, Object> planFromListing(
         ? archiveUrl
         : entry.fallbackArchiveUrl,
   };
+}
+
+/// One GET of a hosted API document: the HTTP status and the body.
+typedef Fetch = Future<({int status, String body})> Function(Uri uri);
+
+/// Plans every hosted entry of a lock, one request at a time, in name order.
+///
+/// Each entry costs one request for its version document
+/// ([HostedEntryPlan.versionUri]); only an entry the server does not answer
+/// that way (the endpoint is marked deprecated in the hosted repository
+/// spec) costs a second one, for the package's listing. [server] sends the
+/// requests to another server (a mirror); the plans keep naming the lock's
+/// own server. Throws a [FormatException] when neither document plans an
+/// entry, or one contradicts the lock.
+Future<Map<String, Map<String, Object>>> planLock(
+  String lockText,
+  Fetch fetch, {
+  String? server,
+}) async {
+  final List<HostedEntry> entries = hostedEntries(lockText).values.toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+  final plans = <String, Map<String, Object>>{};
+  for (final entry in entries) {
+    final ({int status, String body}) versionDoc = await fetch(
+      entry.versionUri(server),
+    );
+    final Map<String, Object>? fromVersion = versionDoc.status == 200
+        ? planFromVersion(_decode(versionDoc.body), entry)
+        : null;
+    if (fromVersion != null) {
+      plans[entry.key] = fromVersion;
+      continue;
+    }
+    final Uri listingUri = entry.listingUri(server);
+    final ({int status, String body}) listing = await fetch(listingUri);
+    if (listing.status != 200) {
+      throw FormatException('$listingUri: HTTP ${listing.status}');
+    }
+    final Object? decoded = _decode(listing.body);
+    if (decoded is! Map<String, Object?>) {
+      throw FormatException('$listingUri: the listing is not a JSON object');
+    }
+    plans[entry.key] = planFromListing(decoded, entry);
+  }
+  return plans;
+}
+
+Object? _decode(String body) {
+  try {
+    return jsonDecode(body);
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Renders a plan file from plans by fact key, sorted so it diffs well.

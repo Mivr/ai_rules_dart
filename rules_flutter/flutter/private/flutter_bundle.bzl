@@ -36,6 +36,7 @@ FlutterPubPackagesInfo = provider(
         "android_plugins": "list[str]: `<name> <version>` of every package of the lock that is a Flutter plugin with an Android implementation (as `.flutter-plugins-dependencies` lists them), sorted. What an app's Android pin depends on of the lock.",
         "package_graph": "File or None: the lock's package graph, in the shape of pub's `.dart_tool/package_graph.json`, without the project's own package.",
         "left_out": "list[str]: the packages of the lock the target leaves out (`:main` leaves out those only dev dependencies reach), whose plugins `android_plugins` cannot say.",
+        "packages": "list[str]: `<name> <version>` of every package the target holds, sorted, whatever its target says of plugins. An Android pin check tells by it a plugin whose target declares no Android side (an overlay that leaves it out) from one the lock no longer holds.",
     },
 )
 
@@ -195,8 +196,8 @@ def lock_android_plugins(ctx):
         ctx: The context of a rule with `BUNDLE_ATTRS`.
 
     Returns:
-        `struct(plugins, left_out)`: `FlutterPubPackagesInfo.android_plugins` and `left_out` of the
-        app's `pub_packages`; or None.
+        `struct(plugins, left_out, packages)`: `FlutterPubPackagesInfo.android_plugins`, `left_out`
+        and `packages` of the app's `pub_packages`; or None.
     """
     pub = _pub_packages(ctx)
     if not pub or FlutterPubPackagesInfo not in pub or ctx.label.repo_name:
@@ -205,7 +206,7 @@ def lock_android_plugins(ctx):
     if not own or own.repo_name != pub.label.repo_name or own.package != pub.label.package:
         return None
     info = pub[FlutterPubPackagesInfo]
-    return struct(plugins = info.android_plugins, left_out = info.left_out)
+    return struct(plugins = info.android_plugins, left_out = info.left_out, packages = info.packages)
 
 def _bundle_infos(ctx):
     infos = [d[DartInfo] for d in ctx.attr.deps if DartInfo in d]
@@ -562,20 +563,26 @@ def implements_android(plugin):
     android = plugin.platforms.get("android")
     return type(android) == "dict" and "default_package" not in android
 
-def _android_plugins(deps):
-    """`<name> <version>` of the plugins `deps` themselves define that have an Android implementation.
+def _lock_plugins(deps):
+    """What `deps`, the packages of one lock, say of the lock: its Android plugins and its packages.
 
     `deps` are the packages of one lock, a target each. A dependency says which plugins it defines
     (`FlutterInfo.own_plugins`) and at which version (its own package records); what a plugin is on
     each platform is in the entries of `FlutterInfo.plugins`, which hold the dependency's closure,
     so the entries are read once for all of them and kept by name.
+
+    Returns:
+        `struct(android_plugins, packages)`: `<name> <version>` of the plugins `deps` themselves
+        define that have an Android implementation, and of every package they own.
     """
+    held = {}
     versions = {}
     closures = []
     for dep in deps:
+        owned = {record.package_name: record.version or "" for record in owned_package_records(dep[DartInfo])}
+        held.update(owned)
         if FlutterInfo not in dep or not dep[FlutterInfo].own_plugins:
             continue
-        owned = {record.package_name: record.version for record in owned_package_records(dep[DartInfo])}
         for name in dep[FlutterInfo].own_plugins:
             versions[name] = owned.get(name, "")
         closures.append(dep[FlutterInfo].plugins)
@@ -586,7 +593,10 @@ def _android_plugins(deps):
     for entry in entries:
         if entry.name in versions and entry.name not in found:
             found[entry.name] = implements_android(plugin_metadata(entry))
-    return sorted(["%s %s" % (name, versions[name]) for name, android in found.items() if android])
+    return struct(
+        android_plugins = sorted(["%s %s" % (name, versions[name]) for name, android in found.items() if android]),
+        packages = sorted(["%s %s" % (name, version) for name, version in held.items()]),
+    )
 
 _PLUGINS_FROM_MODEL = str(Label("//flutter/settings:plugins_from_model"))
 _APPLE_BACKEND = str(Label("//flutter/settings:apple_backend"))
@@ -609,12 +619,14 @@ _no_apple_libraries = transition(
 )
 
 def _flutter_pub_packages_impl(ctx):
+    lock = _lock_plugins(ctx.attr.deps)
     return [
         dart_info_no_package(deps = ctx.attr.deps),
         FlutterPubPackagesInfo(
-            android_plugins = _android_plugins(ctx.attr.deps),
+            android_plugins = lock.android_plugins,
             package_graph = ctx.file.package_graph,
             left_out = ctx.attr.left_out,
+            packages = lock.packages,
         ),
     ]
 

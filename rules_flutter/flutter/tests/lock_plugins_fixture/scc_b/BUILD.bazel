@@ -1,0 +1,22 @@
+load("@rules_dart//dart:defs.bzl", "dart_package_member")
+load("//flutter:defs.bzl", "flutter_plugin")
+
+dart_package_member(
+    name = "scc_b",
+    package_name = "scc_b",
+    srcs = ["lib/scc_b.dart"],
+    language_version = "3.0",
+    tags = ["manual"],
+    version = "2.0.0",
+    visibility = ["//flutter/tests/lock_plugins_fixture:__pkg__"],
+)
+
+flutter_plugin(
+    name = "_flutter_info",
+    package_name = "scc_b",
+    srcs = [],
+    platforms = ["ios"],
+    plugin_class = "SccBPlugin",
+    tags = ["manual"],
+    visibility = ["//flutter/tests/lock_plugins_fixture:__pkg__"],
+)
