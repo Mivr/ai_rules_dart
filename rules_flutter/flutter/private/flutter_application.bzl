@@ -431,17 +431,19 @@ def _flutter_application_impl(ctx):
 
     # For an Android app built from its Gradle model: the plugins with an Android side, which the
     # pin was written for and its check compares. All those of the app's own lock, with their
-    # versions (`complete`); or, when the app's packages come from another lock, those the app
-    # depends on (`partial`: the pin may hold more).
+    # versions (`complete`), and as `~<name>` each package the app's `pub_packages` leave out (a
+    # package only dev dependencies reach, which the check takes as it is in the pin); or, when
+    # the app's packages come from another lock, those the app depends on (`partial`: the pin may
+    # hold more).
     plugins_file = None
     if flutter_sdk_info.target_os == "android":
-        android_plugins = lock_android_plugins(ctx)
-        kind = "complete"
-        if android_plugins == None:
-            kind = "partial"
-            android_plugins = sorted([p.name + " " for p in plugins.all_plugins if implements_android(p)])
+        lock = lock_android_plugins(ctx)
+        if lock == None:
+            lines = ["partial"] + sorted([p.name + " " for p in plugins.all_plugins if implements_android(p)])
+        else:
+            lines = ["complete"] + lock.plugins + ["~" + name for name in lock.left_out]
         plugins_file = ctx.actions.declare_file(ctx.label.name + ".android_plugins")
-        ctx.actions.write(plugins_file, "".join([line + "\n" for line in [kind] + android_plugins]))
+        ctx.actions.write(plugins_file, "".join([line + "\n" for line in lines]))
     return _application_providers(flutter_sdk_info, is_debug, outputs, plugins, plugins_file)
 
 flutter_application = rule(

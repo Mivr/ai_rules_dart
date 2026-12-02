@@ -35,6 +35,7 @@ FlutterPubPackagesInfo = provider(
     fields = {
         "android_plugins": "list[str]: `<name> <version>` of every package of the lock that is a Flutter plugin with an Android implementation (as `.flutter-plugins-dependencies` lists them), sorted. What an app's Android pin depends on of the lock.",
         "package_graph": "File or None: the lock's package graph, in the shape of pub's `.dart_tool/package_graph.json`, without the project's own package.",
+        "left_out": "list[str]: the packages of the lock the target leaves out (`:main` leaves out those only dev dependencies reach), whose plugins `android_plugins` cannot say.",
     },
 )
 
@@ -107,12 +108,14 @@ BUNDLE_ATTRS = {
         allow_files = True,
     ),
     "pub_packages": attr.label(
-        doc = "Every package of the lock (`@<hub>//packages`), so the package config " +
-              "the tool reads lists dev dependencies too, as `pub get` writes it: " +
-              "`NOTICES` holds their licences. By default (set by the macros) the `packages` " +
-              "of the `flutter.pub` hub whose lock is in the target's package or the nearest " +
-              "enclosing one; failing that, of the hub the first of `deps` that comes from " +
-              "one belongs to; without a hub, the packages of `deps`.",
+        doc = "The packages of the lock the package config the tool reads lists, besides " +
+              "those of `deps`; `NOTICES` holds their licences. By default (set by the " +
+              "macros) `@<hub>//packages:main`, the packages the project's regular " +
+              "dependencies reach, of the `flutter.pub` hub whose lock is in the target's " +
+              "package or the nearest enclosing one; failing that, of the hub the first of " +
+              "`deps` that comes from one belongs to; without a hub, the packages of `deps`. " +
+              "`@<hub>//packages` is every package of the lock, dev dependencies too, as " +
+              "`pub get` writes the package config, for their licences in `NOTICES`.",
         providers = [DartInfo],
         # Only the packages' files are read, and they do not depend on the
         # configuration; in the app's own (say Android) configuration a package
@@ -120,7 +123,7 @@ BUNDLE_ATTRS = {
         cfg = "exec",
     ),
     "_hub_packages": attr.label(
-        doc = "The default of `pub_packages`: the `packages` of the hub of `deps`.",
+        doc = "The default of `pub_packages`: the `packages:main` of the hub of `deps`.",
         default = _hub_packages_of,
         providers = [DartInfo],
         cfg = "exec",
@@ -185,19 +188,24 @@ def lock_android_plugins(ctx):
 
     The lock is the app's own when a `flutter.pub` hub reads the `pubspec.lock` of the app's
     package; an app in a subdirectory of a project whose hub it shares has a `pubspec.lock` of its
-    own that no hub reads, and only the plugins it depends on are known.
+    own that no hub reads, and only the plugins it depends on are known. Either target of the hub's
+    `packages` package says them: `:main` for the packages it holds, naming the ones it leaves out.
 
     Args:
         ctx: The context of a rule with `BUNDLE_ATTRS`.
 
     Returns:
-        `FlutterPubPackagesInfo.android_plugins` of the app's `pub_packages`, or None.
+        `struct(plugins, left_out)`: `FlutterPubPackagesInfo.android_plugins` and `left_out` of the
+        app's `pub_packages`; or None.
     """
     pub = _pub_packages(ctx)
     if not pub or FlutterPubPackagesInfo not in pub or ctx.label.repo_name:
         return None
     own = PUB_HUBS_BY_PACKAGE.get(ctx.label.package)
-    return pub[FlutterPubPackagesInfo].android_plugins if own and own == pub.label else None
+    if not own or own.repo_name != pub.label.repo_name or own.package != pub.label.package:
+        return None
+    info = pub[FlutterPubPackagesInfo]
+    return struct(plugins = info.android_plugins, left_out = info.left_out)
 
 def _bundle_infos(ctx):
     infos = [d[DartInfo] for d in ctx.attr.deps if DartInfo in d]
@@ -606,15 +614,21 @@ def _flutter_pub_packages_impl(ctx):
         FlutterPubPackagesInfo(
             android_plugins = _android_plugins(ctx.attr.deps),
             package_graph = ctx.file.package_graph,
+            left_out = ctx.attr.left_out,
         ),
     ]
 
 flutter_pub_packages = rule(
     implementation = _flutter_pub_packages_impl,
-    doc = "Every package of a pub lock, for an app's `pub_packages`. A Flutter hub declares one as `@<hub>//packages`.",
+    doc = "Packages of a pub lock, for an app's `pub_packages`. A Flutter hub declares two: " +
+          "`@<hub>//packages:main`, those the project's regular dependencies reach, and " +
+          "`@<hub>//packages`, every one.",
     attrs = {
+        "left_out": attr.string_list(
+            doc = "The packages of the lock `deps` leave out (those only dev dependencies reach).",
+        ),
         "deps": attr.label_list(
-            doc = "The lock's packages.",
+            doc = "The lock's packages, or those of them the target holds.",
             providers = [DartInfo],
             cfg = _no_apple_libraries,
         ),

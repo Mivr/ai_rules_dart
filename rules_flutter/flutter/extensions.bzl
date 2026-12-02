@@ -30,7 +30,7 @@ load(
     "plan_scope_sccs",
     "read_pub_plans",
 )
-load("@rules_dart//dart/pub:yaml.bzl", "lock_packages", "yaml_to_json")
+load("@rules_dart//dart/pub:yaml.bzl", "lock_packages", "yaml_to_json", "yaml_to_json_or_error")
 load("//flutter/private:artifact_urls.bzl", "source_strip_prefix")
 load("//flutter/private:flutter_assets_tool_repo.bzl", "flutter_assets_tool_repo")
 load("//flutter/private:flutter_l10n_repo.bzl", "register_l10n_repos")
@@ -39,7 +39,7 @@ load("//flutter/private:flutter_pub_apple_pods_hub.bzl", "hub_podfile_lock")
 load("//flutter/private:flutter_pub_cycle_breaks.bzl", "apply_cycle_breaks", "cycle_breaks_lock_error")
 load("//flutter/private:flutter_pub_git.bzl", "git_package_subdir")
 load("//flutter/private:flutter_pub_hubs.bzl", "register_pub_hubs_index")
-load("//flutter/private:flutter_pub_lock_hub.bzl", "flutter_pub_hub_files", "hub_package_graph", "hub_scc_targets", "ios_native_deps_json")
+load("//flutter/private:flutter_pub_lock_hub.bzl", "flutter_pub_hub_files", "hub_main_packages", "hub_package_graph", "hub_scc_targets", "ios_native_deps_json")
 load(
     "//flutter/private:flutter_pub_overlays.bzl",
     "hub_overlay_roots",
@@ -663,9 +663,50 @@ def _collect_pub_hub(pub_tag, selected_info, user_overlay_roots, pub_yaml):
         path_pkgs = path_pkgs,
         sdk_flutter = sdk_flutter,
         all_package_names = sorted(all_package_names),
+        kinds = {name: str(info.get("dependency", "")) for name, info in lock_pkgs.items() if type(info) == "dict"},
         toolchain_info = toolchain_info,
         scope = struct(hosted = hosted, git = git),
     )
+
+# How deep pub workspaces nest under a lock's directory, at most, for
+# `_workspace_dependencies`.
+_WORKSPACE_DEPTH = 8
+
+def _workspace_dependencies(module_ctx, lock):
+    """The regular dependencies the lock's pubspec and the members of its pub workspace declare.
+
+    pub marks a member's dependencies `transitive` in the lock, which names
+    the direct dependencies of the lock's own pubspec only. A workspace a
+    member declares is followed too.
+
+    Returns:
+        The names; None when a pubspec cannot be read (then every package of
+        the lock is taken as a regular dependency).
+    """
+    found = {}
+    level = [module_ctx.path(lock).dirname]
+    for _ in range(_WORKSPACE_DEPTH):
+        pubspecs = [d.get_child("pubspec.yaml") for d in level]
+        for pubspec in pubspecs if lock.repo_name == "" else []:
+            module_ctx.watch(pubspec)
+        present = [i for i in range(len(pubspecs)) if pubspecs[i].exists]
+        decoded = yaml_to_json_or_error(module_ctx, [pubspecs[i] for i in present])
+        if decoded.error != None:
+            return None
+        nested = []
+        for k in range(len(present)):
+            spec = decoded.data[k]
+            deps = spec.get("dependencies") if type(spec) == "dict" else None
+            for name in deps if type(deps) == "dict" else []:
+                found[name] = True
+            members = spec.get("workspace") if type(spec) == "dict" else None
+            for member in members if type(members) == "list" else []:
+                if type(member) == "string" and member and "*" not in member and not member.startswith("/") and member[1:2] != ":":
+                    nested.append(module_ctx.path(str(level[present[k]]) + "/" + member))
+        if not nested:
+            break
+        level = nested
+    return sorted(found)
 
 def _plan_hub_graph(module_ctx, hub, plans):
     """Plans one hub's dependency cycles from the planned and the path packages' names.
@@ -860,8 +901,16 @@ def _emit_pub_hub(module_ctx, hub, plans, hook_settings):
                 {name: pkg.version for pkgs in (hub.hosted, hub.git, hub.path_pkgs) for name, pkg in pkgs.items()},
                 graph.raw,
             ),
+            main_packages = _hub_main_packages(module_ctx, hub, graph),
         ),
     )
+
+def _hub_main_packages(module_ctx, hub, graph):
+    """The packages of the hub's `packages:main`: those the project's regular dependencies reach."""
+    members = _workspace_dependencies(module_ctx, hub.pub_tag.lock)
+    if members == None:
+        return None
+    return hub_main_packages(hub.all_package_names, hub.kinds, graph.raw, members)
 
 def _register_pub_hubs(module_ctx, selected_info, root_overlay_roots, pub_yaml):
     """Plans every `flutter.pub` tag with rules_dart's planner and generates its repositories.

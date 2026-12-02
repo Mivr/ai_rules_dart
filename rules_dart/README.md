@@ -156,7 +156,10 @@ restated:
   so is `failures/`. A file whose name cannot be a label (a `:`, a `\` or a
   control character) fails the package's tests at analysis, naming it. A file
   outside `test/` that a test reads is named in `data`. Editing a fixture reruns
-  every test of the package.
+  every test of the package; adding or removing one loads that package again,
+  and no other. The macro globs `test/` in the package, so a `dart_test` of a
+  project's package is declared in its BUILD file or from a legacy macro: from
+  a symbolic macro, Bazel refuses the `glob`.
 - **`dart_test.yaml`.** The project's `dart_test.yaml` is in the test's
   `data`, and `package:test` reads it from the directory the test runs in, as
   under `dart test`: its tags, `skip`, `test_on` and presets apply. Its

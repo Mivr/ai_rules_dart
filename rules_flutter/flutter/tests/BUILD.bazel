@@ -76,6 +76,7 @@ load(":podspec_xcconfig_defines_test.bzl", "podspec_xcconfig_defines_test_suite"
 load(":profile_mode_test.bzl", "profile_mode_test_suite")
 load(":pub_lock_sdks_test.bzl", "pub_lock_sdks_test_suite")
 load(":pub_packages_default_test.bzl", "pub_packages_default_test_suite")
+load(":pub_packages_main_test.bzl", "pub_packages_main_test_suite")
 load(":registrant_twin_test.bzl", "registrant_twin_test_suite")
 load(":repo_metadata_test.bzl", "repo_metadata_test_suite")
 load(":scc_module_test.bzl", "scc_module_test_suite")
@@ -314,6 +315,8 @@ app_entrypoint_test_suite(name = "app_entrypoint_test")
 agent_uris_test_suite(name = "agent_uris_test")
 
 pub_packages_default_test_suite(name = "pub_packages_default_test")
+
+pub_packages_main_test_suite(name = "pub_packages_main_test")
 
 l10n_hub_test_suite(name = "l10n_hub_test")
 

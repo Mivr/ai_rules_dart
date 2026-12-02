@@ -198,6 +198,7 @@ def _lock_android_plugins_test_impl(ctx):
     env = analysistest.begin(ctx)
     info = analysistest.target_under_test(env)[FlutterPubPackagesInfo]
     asserts.equals(env, ["lock_android_plugin 1.2.3"], info.android_plugins)
+    asserts.equals(env, ["dev_only_plugin"], info.left_out, "the packages it leaves out, whose plugins it cannot say")
     return analysistest.end(env)
 
 _lock_android_plugins_test = analysistest.make(_lock_android_plugins_test_impl)
@@ -328,6 +329,7 @@ def flutter_plugin_test_suite(name):
             ":" + name + "_lock_ios_plugin",
             ":" + name + "_lock_android_plugin",
         ],
+        left_out = ["dev_only_plugin"],
         tags = ["manual"],
     )
     _lock_android_plugins_test(
