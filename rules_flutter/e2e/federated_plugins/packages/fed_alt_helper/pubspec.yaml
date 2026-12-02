@@ -1,0 +1,9 @@
+name: fed_alt_helper
+version: 0.0.1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  fed_alt_linux:
+    path: ../fed_alt_linux

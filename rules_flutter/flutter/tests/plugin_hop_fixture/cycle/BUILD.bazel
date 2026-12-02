@@ -1,0 +1,14 @@
+load("//flutter:utils.bzl", "flutter_pub_scc_member_target")
+
+# The plugin as a merged pub cycle's member, as a merged spoke writes it: the
+# member's public target stands for its `_flutter_info` (`member_info`), one of
+# the cycle's `scc_members`, and the merged library is a pub package's.
+flutter_pub_scc_member_target(
+    name = "cycle",
+    package_name = "plugin_hop_plugin",
+    library = "//flutter/tests/plugin_hop_fixture/pub_wrapper",
+    member_info = "//flutter/tests/plugin_hop_fixture/plugin",
+    scc_members = ["//flutter/tests/plugin_hop_fixture/plugin"],
+    tags = ["manual"],
+    visibility = ["//flutter/tests:__subpackages__"],
+)

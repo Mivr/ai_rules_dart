@@ -3,7 +3,8 @@
 A merged spoke combines strongly connected components of pub packages into a
 single repository. Each `flutter_pub_scc_member_target` exposes the merged
 `DartInfo` (and `DartKernelInfo`), `dart:ui`-aware `DartAnalyzableInfo`, and
-the combined `FlutterInfo` across all cycle members and outside dependencies.
+the combined `FlutterInfo` across all cycle members and outside dependencies,
+declaring as its own the plugin its member declares (`member_info`).
 The merged library is one compilation unit: `flutter_kernel_module_aspect`
 compiles it into one module over every member's sources and package records,
 and a member target, reached through its `library`, is that module.
@@ -28,7 +29,10 @@ def _flutter_pub_scc_member_target_impl(ctx):
         ),
         ctx.attr.library[DartInfo],
         dart_analyzable_info(deps = [ctx.attr.library, ctx.attr._sky_engine]),
-        flutter_info(deps = ctx.attr.scc_members + ctx.attr.deps),
+        flutter_info(
+            deps = ctx.attr.scc_members + ctx.attr.deps,
+            stands_for = ctx.attr.member_info[FlutterInfo] if ctx.attr.member_info else None,
+        ),
     ]
     if DartKernelInfo in ctx.attr.library:
         providers.append(ctx.attr.library[DartKernelInfo])
@@ -50,6 +54,12 @@ flutter_pub_scc_member_target = rule(
             default = [],
             providers = [FlutterInfo],
             doc = "The per-member `_flutter_info` targets across the SCC.",
+        ),
+        "member_info": attr.label(
+            providers = [FlutterInfo],
+            doc = "This member's own `_flutter_info` target, one of `scc_members`. " +
+                  "The plugin it declares is this target's own, so an application " +
+                  "that depends on this member names it, as it would the package outside a cycle.",
         ),
         "deps": attr.label_list(
             default = [],

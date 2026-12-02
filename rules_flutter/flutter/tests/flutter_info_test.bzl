@@ -232,12 +232,16 @@ def _graph_tests(name):
     graph_node(name = name + "_lib_wrapper_first", deps = [n("a_wrapper"), n("alt"), n("sp")], tags = t)
     graph_node(name = name + "_lib_alt_first", deps = [n("alt"), n("a_wrapper"), n("sp")], tags = t)
 
-    # A plain `dart_library` wrapper, with no `FlutterInfo` of its own, and an
-    # app-owned library over it: what it forwards is never direct.
+    # A plain `dart_library` wrapper, with no `FlutterInfo` of its own, app-owned
+    # and from pub, and an app-owned library over the first: the app-owned one
+    # makes `alt` direct as an app-owned `graph_node` does, the pub one never,
+    # and the library over it does not, as two hops down.
     dart_library(name = name + "_dart_wrapper", package_name = "dart_wrapper", deps = [n("alt")], tags = t)
+    dart_library(name = name + "_pub_dart_wrapper", package_name = "pub_dart_wrapper", version = "1.0.0", deps = [n("alt")], tags = t)
     graph_node(name = name + "_lib_over_dart_wrapper", deps = [n("dart_wrapper")], tags = t)
     application_collector(name = name + "_app_pub_wrapper", deps = [n("sp"), n("pub_wrapper")], tags = t)
     application_collector(name = name + "_app_dart_wrapper", deps = [n("sp"), n("dart_wrapper")], tags = t)
+    application_collector(name = name + "_app_pub_dart_wrapper", deps = [n("sp"), n("pub_dart_wrapper")], tags = t)
     application_collector(name = name + "_app_lib_over_dart_wrapper", deps = [n("sp"), n("lib_over_dart_wrapper")], tags = t)
     application_collector(name = name + "_app_owned_wrapper", deps = [n("sp"), n("a_wrapper")], tags = t)
     application_collector(name = name + "_app_lib_wrapper_first", deps = [n("lib_wrapper_first")], tags = t)
@@ -245,7 +249,8 @@ def _graph_tests(name):
     both = ["alt", "sp"]
     for case, direct in {
         "pub_wrapper": ["sp"],
-        "dart_wrapper": ["sp"],
+        "dart_wrapper": both,
+        "pub_dart_wrapper": ["sp"],
         "lib_over_dart_wrapper": ["sp"],
         "owned_wrapper": both,
         "lib_wrapper_first": both,
@@ -257,7 +262,7 @@ def _graph_tests(name):
             direct = direct,
             plugins = both,
         )
-    return [n("direct_" + case) for case in ["pub_wrapper", "dart_wrapper", "lib_over_dart_wrapper", "owned_wrapper", "lib_wrapper_first", "lib_alt_first"]]
+    return [n("direct_" + case) for case in ["pub_wrapper", "dart_wrapper", "pub_dart_wrapper", "lib_over_dart_wrapper", "owned_wrapper", "lib_wrapper_first", "lib_alt_first"]]
 
 def flutter_info_test_suite(name):
     """Defines the `flutter_info()` constructor tests.
