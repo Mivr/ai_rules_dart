@@ -29,7 +29,12 @@
 // Supports both one-shot execution (with `@flagfile` expansion) and Bazel's
 // `--persistent_worker` binary protobuf protocol over stdin/stdout, caching
 // parsed `index.json` manifests, `--base-keys` sets, and `.dill` bytes across
-// requests.
+// requests. The caches hold at most `--max-cache-mb=N` megabytes together
+// (1024 by default, enough for every kernel of an app of about 60k files),
+// least recently used first out; `--max-cache-mb=0` keeps nothing. The flag
+// is a startup argument: `--worker_extra_flag=DartKernelLink=--max-cache-mb=N`.
+// The linked kernel is written as it is read, so the output is never held in
+// memory whole.
 //
 // With `--worker-timing` (or `RULES_DART_WORKER_TIMING=1`; see
 // `lib/worker_timing.dart`) each request also writes one line to stderr: the
@@ -92,24 +97,37 @@ class KernelLinkCache {
     int? maxSingleDillBytes,
   }) : maxIndexCacheBytes =
            maxIndexCacheBytes ??
-           (maxCacheBytes < defaultMaxIndexCacheBytes
-               ? maxCacheBytes
-               : defaultMaxIndexCacheBytes),
+           _share(maxCacheBytes, indexShare, minMaxIndexCacheBytes),
        maxBaseKeysCacheBytes =
            maxBaseKeysCacheBytes ??
-           (maxCacheBytes < defaultMaxBaseKeysCacheBytes
-               ? maxCacheBytes
-               : defaultMaxBaseKeysCacheBytes),
+           _share(maxCacheBytes, indexShare, minMaxBaseKeysCacheBytes),
        maxSingleDillBytes =
            maxSingleDillBytes ??
-           (maxCacheBytes < defaultMaxSingleDillBytes
-               ? maxCacheBytes
-               : defaultMaxSingleDillBytes);
+           _share(maxCacheBytes, singleDillShare, minMaxSingleDillBytes);
 
-  static const int defaultMaxCacheBytes = 128 * 1024 * 1024;
-  static const int defaultMaxIndexCacheBytes = 8 * 1024 * 1024;
-  static const int defaultMaxBaseKeysCacheBytes = 8 * 1024 * 1024;
-  static const int defaultMaxSingleDillBytes = 16 * 1024 * 1024;
+  /// The default budget of all caches together. The kernels an app of about
+  /// 60k files links come to about 850 MB: with less, every link evicts what
+  /// the next one reads.
+  static const int defaultMaxCacheBytes = 1024 * 1024 * 1024;
+
+  /// The parsed `index.json` manifests, and the `--base-keys` sets, may each
+  /// take up to this share of the budget (an app of about 600 modules has
+  /// about 20 MB of manifests), but never less than their minimum.
+  static const int indexShare = 8;
+  static const int minMaxIndexCacheBytes = 8 * 1024 * 1024;
+  static const int minMaxBaseKeysCacheBytes = 8 * 1024 * 1024;
+
+  /// A single kernel is cached when it is at most this share of the budget,
+  /// or at most its minimum.
+  static const int singleDillShare = 16;
+  static const int minMaxSingleDillBytes = 16 * 1024 * 1024;
+
+  /// [total] / [share], and at least [floor], but never more than [total].
+  static int _share(int total, int share, int floor) {
+    final int part = total ~/ share;
+    final atLeast = part < floor ? floor : part;
+    return atLeast < total ? atLeast : total;
+  }
 
   final int maxCacheBytes;
   final int maxIndexCacheBytes;
@@ -455,11 +473,14 @@ class KernelLinkCache {
 Future<void> main(List<String> args) async {
   final List<String> expanded = expandParamFiles(args);
   final bool timing = takeWorkerTiming(expanded);
+  final int? maxCacheMb = takeMaxCacheMb(expanded);
+  final cache = maxCacheMb == null
+      ? KernelLinkCache()
+      : KernelLinkCache(maxCacheBytes: maxCacheMb << 20);
   if (expanded.contains('--persistent_worker')) {
-    await _runPersistentWorker(timing: timing);
+    await _runPersistentWorker(cache, timing: timing);
     return;
   }
-  final cache = KernelLinkCache();
   final WorkerTiming? timed = timing ? WorkerTiming(_tool) : null;
   final int code = linkOne(
     expanded,
@@ -504,8 +525,29 @@ void _reportTiming(
   stderr.writeln(timing.line());
 }
 
-Future<void> _runPersistentWorker({required bool timing}) async {
-  final cache = KernelLinkCache();
+/// Removes every `--max-cache-mb=N` from [args], and returns the last N: the
+/// budget of the link caches, in megabytes.
+int? takeMaxCacheMb(List<String> args) {
+  const flag = '--max-cache-mb=';
+  int? megabytes;
+  args.removeWhere((String arg) {
+    if (!arg.startsWith(flag)) return false;
+    final int? value = int.tryParse(arg.substring(flag.length));
+    if (value == null || value < 0) {
+      throw FormatException(
+        '$arg: --max-cache-mb takes a number of megabytes, 0 or more.',
+      );
+    }
+    megabytes = value;
+    return true;
+  });
+  return megabytes;
+}
+
+Future<void> _runPersistentWorker(
+  KernelLinkCache cache, {
+  required bool timing,
+}) async {
   var served = 0;
   await for (final bytes in WorkerFrames(stdin)) {
     final request = WorkerRequest.read(bytes, copyDigests: false);
@@ -782,17 +824,23 @@ void _emitLinked(_LinkedOutput linked) {
       if (!linked.baseKeys.contains(kernel.key)) kernel,
   ];
 
-  final outBuilder = BytesBuilder(copy: false);
-  if (platform != null) {
-    outBuilder.add(linked.cache.dillBytesOf(platform, linked.inputs));
-  }
-  for (final kernel in emitted) {
-    outBuilder.add(linked.cache.dillBytesOf(kernel.path, linked.inputs));
+  // Each kernel goes to the output as it is read: the whole program is
+  // never held in memory, beside what the cache keeps of it.
+  final RandomAccessFile out = File(linked.output)
+      .openSync(mode: FileMode.writeOnly);
+  try {
+    if (platform != null) {
+      out.writeFromSync(linked.cache.dillBytesOf(platform, linked.inputs));
+    }
+    for (final kernel in emitted) {
+      out.writeFromSync(linked.cache.dillBytesOf(kernel.path, linked.inputs));
+    }
+  } finally {
+    out.closeSync();
   }
   linked.timing
     ?..lap('read')
     ..fact('kernels', emitted.length);
-  File(linked.output).writeAsBytesSync(outBuilder.takeBytes());
 
   if (writeKeysPath != null) {
     final keysOut = StringBuffer();

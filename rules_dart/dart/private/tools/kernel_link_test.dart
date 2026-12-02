@@ -172,6 +172,93 @@ void main(List<String> args) {
       },
     );
 
+    /// Links [args] [times] times in one worker started with [flags], each
+    /// request with the digests [digests] gives for [dep], and returns the
+    /// worker's timing lines.
+    Future<List<String>> linkInWorker(
+      List<String> args, {
+      List<String> flags = const [],
+      int times = 2,
+      int dep = 4,
+    }) async {
+      final Process proc = await Process.start(_dartBin, [
+        _toolDillPath,
+        '--persistent_worker',
+        '--worker-timing',
+        ...flags,
+      ]);
+      final Future<String> stderrFuture = proc.stderr
+          .transform(utf8.decoder)
+          .join();
+      final responses = StreamIterator<List<int>>(proc.stdout);
+      for (var id = 1; id <= times; id++) {
+        proc.stdin.add(_requestFrameForTest(args, id, inputs: digests(dep)));
+        await proc.stdin.flush();
+        final (
+          int code,
+          String output,
+          int requestId,
+        ) = await _readResponseForTest(responses)
+            .timeout(const Duration(minutes: 2));
+        expect((code, output, requestId), (0, '', id));
+      }
+      await proc.stdin.close();
+      expect(await proc.exitCode, 0);
+      return const LineSplitter().convert(await stderrFuture);
+    }
+
+    test(
+      'keeps a kernel of an app-sized link, which a 128 MB budget did not',
+      skip: skip,
+      () async {
+        final List<String> args = writeModules();
+        // A kernel over the old 16 MB single-kernel limit (a sixteenth of the
+        // old 128 MB budget would not hold the kernels of a 60k-file app).
+        final big = Uint8List(20 << 20);
+        File('${_tmp.path}/dep/0.dill').writeAsBytesSync(big);
+        final List<String> lines = await linkInWorker(args);
+        expect(lines, [
+          matches(RegExp(' hits=0 reads=4 stale=0 evicted=0 uncacheable=0 ')),
+          matches(RegExp(' hits=4 reads=0 stale=0 evicted=0 uncacheable=0 ')),
+        ]);
+        expect(
+          File('${_tmp.path}/out.dill').lengthSync(),
+          'entry'.length + big.length,
+        );
+      },
+    );
+
+    test(
+      'keeps no more than --max-cache-mb, the last one given',
+      skip: skip,
+      () async {
+        final List<String> args = writeModules();
+        File('${_tmp.path}/dep/0.dill').writeAsBytesSync(Uint8List(2 << 20));
+        final List<String> lines = await linkInWorker(
+          args,
+          flags: ['--max-cache-mb=64', '--max-cache-mb=1'],
+        );
+        expect(lines, [
+          matches(RegExp(' hits=0 reads=4 stale=0 evicted=0 uncacheable=1 ')),
+          matches(
+            RegExp(
+              ' hits=3 reads=1 stale=0 evicted=0 uncacheable=1 .* '
+              r'reason=uncacheable: 1 inputs over the size limits$',
+            ),
+          ),
+        ]);
+        final List<String> none = await linkInWorker(
+          args,
+          flags: ['--max-cache-mb=0'],
+        );
+        expect(none.last, matches(RegExp(' hits=0 reads=4 .* uncacheable=4 ')));
+        expect(
+          File('${_tmp.path}/out.dill').lengthSync(),
+          'entry'.length + (2 << 20),
+        );
+      },
+    );
+
     test('writes nothing when it is off', skip: skip, () async {
       final List<String> args = writeModules();
       final Process proc = await Process.start(_dartBin, [

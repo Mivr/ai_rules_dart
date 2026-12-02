@@ -659,8 +659,10 @@ Both run as persistent workers that keep state between requests: the module
 compiler keeps the front end's state for the last two targets and environments
 (target platform, widget-creation tracking, experiments, defines) with the
 outlines it loaded, and `kernel_link` keeps the `index.json`, base keys and
-`.dill` files it read, within 128 MB. A build is slow when that state is
-dropped, so the workers can say when and why:
+`.dill` files it read, within 1024 MB: enough for an app of about 60k files,
+whose kernels come to about 850 MB. Set another budget with
+`--worker_extra_flag=DartKernelLink=--max-cache-mb=N`. A build is slow when
+that state is dropped, so the workers can say when and why:
 
 ```
 # .bazelrc
@@ -678,8 +680,9 @@ kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms ind
 ```
 
 - The phases (`read`, `init`, `compile`, `check`, `write`; for the link `index`,
-  `walk`, `read`, `write`) are milliseconds, after `total`. `failed` is the time
-  of a compile that threw and was compiled again from a fresh state.
+  `walk`, `read`, which also writes the linked kernel, and `write`) are
+  milliseconds, after `total`. `failed` is the time of a compile that threw
+  and was compiled again from a fresh state.
 - `state=kept` means the module compiler reused its state; `state=fresh` comes
   with a `reason`: `cold-start` (a new worker process), `new` (a target or
   environment it has no state for), `evicted` (two others came since),
@@ -690,7 +693,8 @@ kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms ind
   read again, of `outlines`.
 - `kernel_link` counts the inputs its caches served (`hits`), the ones it read
   from disk (`reads`), and of those the ones whose cached copy changed
-  (`stale`); `evicted` entries went to stay within the budget.
+  (`stale`); `evicted` entries went to stay within the budget, and
+  `uncacheable` inputs were too large to keep.
 
 The flag is not part of any action key, so turning it on or off rebuilds
 nothing, but Bazel starts new worker processes for new flags: the first request
