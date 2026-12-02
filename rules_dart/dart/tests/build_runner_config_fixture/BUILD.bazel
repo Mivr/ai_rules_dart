@@ -1,0 +1,58 @@
+load("//dart:defs.bzl", "build_runner_sdk_summary", "dart_binary", "dart_build_runner", "dart_library", "dart_test")
+load("//dart/build_runner/private:build_runner.bzl", "build_runner_tool")
+
+# A lock's runner as its hub writes it (`build_runner_targets`), over a stand-in
+# runner, and a package whose generated file a test with `defines` reaches: the
+# `build_runner_config_test` suite in `//dart/tests` checks that the generated
+# file's action reads the same SDK summary in the test's closure as on its own.
+
+package(default_visibility = ["//dart/tests:__pkg__"])
+
+dart_binary(
+    name = "runner",
+    compile_mode = "kernel",
+    launcher = True,
+    main = "runner/main.dart",
+    tags = ["manual"],
+)
+
+build_runner_sdk_summary(
+    name = "sdk_summary",
+    runner = ":runner",
+    tags = ["manual"],
+)
+
+build_runner_tool(
+    name = "build_runner",
+    package_graph = "package_graph.json",
+    runner = ":runner",
+    sdk_summary = ":sdk_summary",
+    tags = ["manual"],
+)
+
+dart_build_runner(
+    name = "gen",
+    srcs = ["lib/gen.dart"],
+    outs = ["lib/gen.g.dart"],
+    runner = ":build_runner",
+    tags = ["manual"],
+)
+
+dart_library(
+    name = "gen_lib",
+    package_name = "build_runner_config_fixture",
+    srcs = [
+        "lib/gen.dart",
+        ":gen",
+    ],
+    tags = ["manual"],
+)
+
+dart_test(
+    name = "test_defines",
+    size = "small",
+    defines = ["FLAVOR=dev"],
+    main = "main.dart",
+    tags = ["manual"],
+    deps = [":gen_lib"],
+)

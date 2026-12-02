@@ -3,7 +3,7 @@
 - a debug app that is plain, tracks widget creation or sits over the registrant twin closure: `DartKernel`
   modules, one `DartKernelLink`, no `FlutterKernelCompile`;
 - a define, a global define, a define file and a flavor (alone or beside tracking) stay modular: they are the
-  configuration of the app's `deps`, and the entry compile carries them too;
+  configuration of the app's `module_deps`, and the entry compile carries them too;
 - a native asset (alone or beside tracking, and in a `flutter_test`) stays modular: the entry module embeds
   the native-assets mapping (`--native-assets`);
 - `track_widget_creation` is on by default, as in stock `flutter`: a debug app that does not set it tracks, and its

@@ -36,7 +36,10 @@ added or upgraded without a new pin. The pin holds the list (`android_plugins`: 
 what the app's `pub_packages` say of the lock; an app that names no lock (`pub_packages` and no
 package of a `flutter.pub` hub in `deps`) is not compared. A plugin of a package only dev
 dependencies reach, which the default `pub_packages` (`@<hub>//packages:main`) leave out and the app
-does not build, is taken as the pin has it.
+does not build, is taken as the pin has it. A plugin the pin has and the lock holds at the same
+version, but whose Bazel target declares no Android side (an overlay that writes the package as a
+`dart_library`, or a `flutter_plugin` without `android`), fails the build too, saying so: Gradle reads
+the package's pubspec, so pinning again keeps it; give the overlay the pubspec's `android` platform.
 
 `bazel run //:android_pin -- --check` fails when the file is not what Gradle gives now, without writing
 it (for CI). Two pins of the same inputs are the same bytes.

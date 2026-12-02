@@ -7,8 +7,10 @@ import 'dart:io';
 import 'package:flutter_dev/src/bazel.dart';
 import 'package:flutter_dev/src/build_events.dart';
 import 'package:flutter_dev/src/ide.dart';
+import 'package:flutter_dev/src/kernel_seed.dart';
 import 'package:flutter_dev/src/options.dart';
 import 'package:flutter_dev/src/project_files.dart';
+import 'package:flutter_dev/src/seed.dart';
 import 'package:flutter_dev/src/session.dart';
 import 'package:flutter_dev/src/stock_tool.dart';
 
@@ -109,11 +111,13 @@ Future<int> _session(
   final state = State.load(projectDir);
   final List<String> known = state.generators[target] ?? const <String>[];
   const groups = <String>[stockDevGroup, generatedGroup];
+  // A file older than this is what the build compiled (see `writeSeed`).
+  final DateTime buildStart = markBuildStart('$projectDir/$toolDir');
   final BuildOutputs out = options.web
       ? await bazel.build(<String>[target], groups: groups, withDefault: false)
       : await bazel.build(
           <String>[target, ...known],
-          groups: groups,
+          groups: <String>[...groups, seedGroup],
           withDefault: true,
         );
   final app = AppInfo.from(out, target);
@@ -207,7 +211,15 @@ Future<int> _session(
     return _ide(options, self, projectDir, target, tool);
   }
 
-  // 3. Hand over.
+  // 3. Hand over, the stock compiler starting from the kernel Bazel built when it can.
+  final String? seed = _seed(
+    options,
+    app,
+    bazelConfig,
+    config,
+    projectDir,
+    buildStart,
+  );
   final bool restart =
       options.autoRestart &&
       options.mode == Mode.debug &&
@@ -225,6 +237,7 @@ Future<int> _session(
       ]);
     }
   }
+  if (seed != null) args.add('--initialize-from-dill=$seed');
   String? pidFile;
   if (!options.machine && restart && !Platform.isWindows) {
     pidFile = _option(options.commandArgs, '--pid-file');
@@ -254,6 +267,61 @@ Future<int> _session(
           restart: restart,
           environment: environment,
         ));
+}
+
+/// The seed of the stock compiler (`--initialize-from-dill`), written from the debug kernel of
+/// [app]; null when there is none to start from, or the stock tool would not compile the kernel's
+/// libraries as they are (it then compiles the whole program, and the reason is printed).
+String? _seed(
+  Options options,
+  AppInfo app,
+  Map<String, Object?> bazelConfig,
+  Map<String, Object?> stockConfig,
+  String projectDir,
+  DateTime buildStart,
+) {
+  final SeedKernel? kernel = app.kernel;
+  if (kernel == null ||
+      options.web ||
+      options.mode != Mode.debug ||
+      options.hasOption('--initialize-from-dill')) {
+    return null;
+  }
+  try {
+    final String? mismatch = seedMismatch(
+      options.commandArgs,
+      trackWidgetCreation: kernel.trackWidgetCreation,
+      environment: kernel.environment(),
+    );
+    if (mismatch != null) {
+      stderr.writeln(
+        'flutter_dev: the stock tool compiles the whole app, not from the kernel Bazel built: '
+        '$mismatch.',
+      );
+      return null;
+    }
+    final clock = Stopwatch()..start();
+    final ({String path, SeedStats? stats}) seed = writeSeed(
+      kernel: kernel,
+      dir: '$projectDir/$toolDir',
+      bazelConfig: bazelConfig,
+      stockConfig: stockConfig,
+      buildStart: buildStart,
+    );
+    final SeedStats? stats = seed.stats;
+    stderr.writeln(
+      stats == null
+          ? 'flutter_dev: the stock tool starts from the kernel Bazel built (${seed.path}).'
+          : 'flutter_dev: the stock tool starts from the kernel Bazel built (${seed.path}: '
+                '${stats.sources} sources, written in ${clock.elapsedMilliseconds} ms).',
+    );
+    return seed.path;
+  } on KernelFormatException catch (e) {
+    stderr.writeln('flutter_dev: the stock tool compiles the whole app: $e.');
+  } on FileSystemException catch (e) {
+    stderr.writeln('flutter_dev: the stock tool compiles the whole app: $e.');
+  }
+  return null;
 }
 
 /// The package config entries of the dev dependencies the app's config lacks: from the last run

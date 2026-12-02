@@ -10,6 +10,8 @@ import 'dart:io';
 import 'package:flutter_dev/flutter_dev.dart';
 import 'package:test/test.dart';
 
+import 'kernel_fixture.dart';
+
 late Directory tmp;
 late String ws;
 late String execRoot;
@@ -95,8 +97,24 @@ void main() {
         'label': '@@//:app_flutter',
         'package': 'counter',
         'packageConfig': '$st/app_flutter.package_config.json',
+        'kernel': '$st/app_flutter.dill',
+        'trackWidgetCreation': true,
+        'defines': <String>['APP_ENV=dev'],
+        'definesFile': null,
       }),
     );
+    // The debug kernel: a component of the app's main library, which the seed gets the text of.
+    File('$execRoot/$st/app_flutter.dill').writeAsBytesSync(
+      writeComponent(
+        Component(
+          sources: <Source>[Source('org-dartlang-app:///lib/main.dart')],
+        ),
+      ),
+    );
+    _write('$ws/lib/main.dart', 'void main() {}\n');
+    File(
+      '$ws/lib/main.dart',
+    ).setLastModifiedSync(DateTime.now().subtract(const Duration(hours: 1)));
     _write(
       '$execRoot/$st/app_flutter.package_config.json',
       jsonEncode(<String, Object?>{
@@ -140,6 +158,7 @@ void main() {
         '$st/app_flutter.flutter_stock_dev.json',
         '$st/app_flutter.package_config.json',
       ],
+      ('//:app', 'flutter_stock_dev_seed'): <String>['$st/app_flutter.dill'],
       ('//:app', 'flutter_stock_dev_generated'): <String>[
         '$st/l10n.flutter_stock_dev_generated.json',
         '$st/lib/l10n/x.dart',
@@ -207,6 +226,7 @@ esac
         '--bazel-target=//:app',
         '-d',
         'emulator-5584',
+        '--dart-define=APP_ENV=dev',
       ],
       self: '${tmp.path}/flutter_dev',
       environment: env(),
@@ -223,7 +243,8 @@ esac
       allOf(
         contains('bazel build -c dbg'),
         contains(
-          '--output_groups=+flutter_stock_dev,+flutter_stock_dev_generated',
+          '--output_groups=+flutter_stock_dev,+flutter_stock_dev_generated,'
+          '+flutter_stock_dev_seed',
         ),
         endsWith('-- //:app'),
       ),
@@ -239,8 +260,16 @@ esac
     );
     expect(
       lines[2],
-      'flutter run --no-pub --use-application-binary $execRoot/bazel-out/k8-dbg/bin/app.apk --machine -d emulator-5584',
+      'flutter run --no-pub --use-application-binary $execRoot/bazel-out/k8-dbg/bin/app.apk '
+      '--initialize-from-dill=$ws/.dart_tool/flutter_dev/seed.dill '
+      '--machine -d emulator-5584 --dart-define=APP_ENV=dev',
     );
+    // The stock compiler starts from Bazel's kernel, with the stock tool's URI and the text.
+    final Component seed = readComponent(
+      File('$ws/.dart_tool/flutter_dev/seed.dill').readAsBytesSync(),
+    );
+    expect(seed.sources.single.uri, Uri.file('$ws/lib/main.dart').toString());
+    expect(seed.sources.single.text, 'void main() {}\n');
     expect(
       lines[3],
       allOf(contains('"app.restart"'), contains('"fullRestart":true')),
@@ -360,6 +389,46 @@ esac
       'request {}',
     );
   });
+
+  test(
+    'no seed when the defines differ, or the command line names its own',
+    () async {
+      Future<String> flutterLine(List<String> args) async {
+        if (File(_log).existsSync()) File(_log).deleteSync();
+        await flutterDev(
+          <String>['run', '--machine', '--bazel-target=//:app', ...args],
+          self: '${tmp.path}/flutter_dev',
+          environment: env(),
+          input: Stream<List<int>>.value(utf8.encode('{}\n')),
+          output: File('${tmp.path}/stdout').openWrite(),
+        );
+        return log().firstWhere((String l) => l.startsWith('flutter '));
+      }
+
+      expect(
+        await flutterLine(<String>[]),
+        isNot(contains('--initialize-from-dill')),
+      );
+      expect(
+        await flutterLine(<String>['--dart-define=APP_ENV=prod']),
+        isNot(contains('--initialize-from-dill')),
+      );
+      expect(
+        await flutterLine(<String>[
+          '-DAPP_ENV=dev',
+          '--initialize-from-dill=mine.dill',
+        ]),
+        allOf(
+          isNot(contains('flutter_dev/seed.dill')),
+          contains('--initialize-from-dill=mine.dill'),
+        ),
+      );
+      expect(
+        await flutterLine(<String>['-DAPP_ENV=dev', '--profile']),
+        isNot(contains('--initialize-from-dill')),
+      );
+    },
+  );
 
   test(
     "a failed build stops with Bazel's exit code, before the stock tool",

@@ -34,6 +34,7 @@ load(
     "flutter_closure_packages",
     "flutter_closure_twins",
     "flutter_module_tools",
+    "module_deps_of",
 )
 load("//flutter/private:native_sources.bzl", "native_sources_aspect")
 load("//flutter/private:plugin_registrant.bzl", "generate_dart_plugin_registrant")
@@ -163,11 +164,17 @@ def collect_binding_contracts(native_deps):
     return pairs
 
 def _kernel_source_inputs(ctx):
-    """Collect the kernel compile's sources and synthesize the app package."""
+    """Collect the kernel compile's sources and synthesize the app package.
+
+    Read off the edge the modules compile on (`module_deps_of`), so a debug
+    entry module's package records are its modules' own. In profile and
+    release that edge is configured as `deps` is.
+    """
+    deps = module_deps_of(ctx)
 
     # lint-allow: depset-flatten terminal: an application's whole-program compile and package config place every source, once
-    all_srcs = list(ctx.files.srcs) + collect_transitive_srcs(ctx.attr.deps).to_list()
-    closure = flutter_closure_packages(ctx.attr.deps)
+    all_srcs = list(ctx.files.srcs) + collect_transitive_srcs(deps).to_list()
+    closure = flutter_closure_packages(deps)
     packages = closure.packages
 
     # Register the app itself as a package so the frontend_server keys the

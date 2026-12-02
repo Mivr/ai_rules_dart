@@ -124,11 +124,24 @@ def _errors_test_impl(ctx):
 
 def _archive_error_test_impl(ctx):
     env = unittest.begin(ctx)
-    msg = archive_fetch_error("t38_secret", "1.0.0", "https://pub.example.com:8443/repo/api/archives/t38_secret-1.0.0.tar.gz", "https://pub.example.com:8443/repo/api/packages/t38_secret")
+    base = "https://pub.example.com:8443/repo/api"
+    archive = base + "/archives/t38_secret-1.0.0.tar.gz"
+    msg = archive_fetch_error("t38_secret", "1.0.0", archive, base + "/packages/t38_secret", base + "/packages/t38_secret/versions/1.0.0")
     asserts.true(env, "\"t38_secret\" 1.0.0" in msg, msg)
-    asserts.true(env, "listing https://pub.example.com:8443/repo/api/packages/t38_secret" in msg, msg)
+
+    # Planning asks for the version document first, then the listing, then
+    # the archive: the message names all three, in that order.
+    tried = (
+        "could not download the server's version document " + base + "/packages/t38_secret/versions/1.0.0, " +
+        "its listing " + base + "/packages/t38_secret or its archive " + archive + " ("
+    )
+    asserts.true(env, tried in msg, msg)
     asserts.true(env, "--credential_helper=pub.example.com=<helper>" in msg, msg)
     asserts.true(env, "`dart pub get`" in msg, msg)
+
+    listing_only = archive_fetch_error("t38_secret", "1.0.0", archive, base + "/packages/t38_secret")
+    asserts.true(env, "the server's listing " + base + "/packages/t38_secret or its archive " in listing_only, listing_only)
+    asserts.true(env, "could not download its archive " + archive + " (" in archive_fetch_error("t38_secret", "1.0.0", archive), archive)
     return unittest.end(env)
 
 _path_dir_test = unittest.make(_path_dir_test_impl)

@@ -1,0 +1,23 @@
+load("@rules_dart//dart:defs.bzl", "dart_package_member")
+load("//flutter:defs.bzl", "flutter_plugin")
+
+dart_package_member(
+    name = "scc_a",
+    package_name = "scc_a",
+    srcs = ["lib/scc_a.dart"],
+    language_version = "3.0",
+    tags = ["manual"],
+    version = "1.0.0",
+    visibility = ["//flutter/tests/lock_plugins_fixture:__pkg__"],
+)
+
+flutter_plugin(
+    name = "_flutter_info",
+    package_name = "scc_a",
+    srcs = [],
+    android_package = "com.example.scc_a",
+    platforms = ["android"],
+    plugin_class = "SccAPlugin",
+    tags = ["manual"],
+    visibility = ["//flutter/tests/lock_plugins_fixture:__pkg__"],
+)

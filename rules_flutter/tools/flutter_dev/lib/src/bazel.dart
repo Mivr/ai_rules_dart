@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter_dev/src/build_events.dart';
 import 'package:flutter_dev/src/options.dart';
 import 'package:flutter_dev/src/repo_name.dart';
+import 'package:flutter_dev/src/seed.dart';
 
 /// The rules' repository on the `bazel build` command line: by the canonical name of the
 /// repository this tool was built in, so it resolves whatever name the user's workspace gives the
@@ -29,6 +30,10 @@ const String stockDevGroup = 'flutter_stock_dev';
 
 /// The output group with the generated Dart sources and their generators.
 const String generatedGroup = 'flutter_stock_dev_generated';
+
+/// The output group with a debug application's kernel and its defines file, which the stock
+/// compiler starts from.
+const String seedGroup = 'flutter_stock_dev_seed';
 
 /// The output group of [devPackagesAspect]: one JSON file per package.
 const String devPackagesGroup = 'flutter_stock_dev_packages';
@@ -163,6 +168,7 @@ class AppInfo {
     required this.package,
     required this.flutterVersion,
     required this.packageConfig,
+    this.kernel,
   });
 
   /// Reads the one application description among [outputs] of [target].
@@ -190,11 +196,27 @@ class AppInfo {
     final json = jsonDecode(
       File(outputs.absolute(path)).readAsStringSync(),
     ) as Map<String, Object?>;
+    final kernel = json['kernel'] as String?;
+    final definesFile = json['definesFile'] as String?;
     return AppInfo(
       label: normalizeLabel(json['label']! as String),
       package: json['package'] as String?,
       flutterVersion: json['flutterVersion'] as String?,
       packageConfig: outputs.absolute(json['packageConfig']! as String),
+      kernel: kernel == null
+          ? null
+          : SeedKernel(
+              path: outputs.absolute(kernel),
+              trackWidgetCreation: json['trackWidgetCreation'] == true,
+              defines: <String>[
+                for (final Object? d
+                    in (json['defines'] as List<Object?>?) ?? const <Object?>[])
+                  d! as String,
+              ],
+              definesFile: definesFile == null
+                  ? null
+                  : outputs.absolute(definesFile),
+            ),
     );
   }
 
@@ -209,6 +231,9 @@ class AppInfo {
 
   /// The absolute path of its package config.
   final String packageConfig;
+
+  /// Its debug kernel; null outside a debug build.
+  final SeedKernel? kernel;
 }
 
 /// A generated Dart source the app compiles.

@@ -15,6 +15,7 @@ exports_files([
     "Release.java",
     "Resources.java",
     "Sign.java",
+    "ToolArgs.java",
     "model.init.gradle",
 ])
 

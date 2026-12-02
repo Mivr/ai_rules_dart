@@ -12,12 +12,19 @@ those rules apply a split transition to their `deps`, so the
 (`…-ST-<hash>`) nothing can name and no sibling re-derives. An aspect rides the
 existing dep edges in the configuration they already have.
 
-`flutter_dev_files` fills two groups, with only what the stock tool and the IDE
-read:
+`flutter_dev_files` fills three groups, with only what the stock tool and the
+IDE read:
 
 - `flutter_stock_dev`: per application, its package config and a JSON file
-  naming that config, the package and the Flutter version of the toolchain.
+  naming that config, the package, the Flutter version of the toolchain, and
+  for a debug application its kernel and the defines it compiled with.
   Nothing else of the application, so a web session builds no kernel.
+- `flutter_stock_dev_seed`: a debug application's kernel and its `dart_defines`
+  file. `flutter_dev` rewrites the kernel's file URIs to the stock tool's and
+  starts the stock compiler from it (`--initialize-from-dill`), so the stock
+  tool's first compile is incremental instead of the whole program again. The
+  app the stock tool installs holds the same kernel, so the group adds no
+  action to a build of the app; a web session does not ask for it.
 - `flutter_stock_dev_generated`: every generated Dart source of the main
   repository that a target lists in `srcs` (gen-l10n output, builder output),
   with a JSON file per such target mapping each source to the target that
@@ -34,12 +41,14 @@ as `pub get`'s does (`flutter_lints`, `flutter_test` and their closure).
 load("@rules_dart//dart:providers.bzl", "DartInfo")
 load("@rules_dart//dart:utils.bzl", "owned_package_records")
 load("//flutter:providers.bzl", "FlutterApplicationInfo")
+load("//flutter/private:flutter_defines_files.bzl", "entry_dart_env")
 
 visibility("public")
 
 # The groups `flutter_dev` requests (see the module docstring).
 STOCK_DEV_GROUP = "flutter_stock_dev"
 STOCK_DEV_GENERATED_GROUP = "flutter_stock_dev_generated"
+STOCK_DEV_SEED_GROUP = "flutter_stock_dev_seed"
 
 # The group of `flutter_dev_packages` (below).
 STOCK_DEV_PACKAGES_GROUP = "flutter_stock_dev_packages"
@@ -55,28 +64,65 @@ def _generated_dart_srcs(ctx):
         if not f.is_source and f.extension == "dart" and not f.short_path.startswith("../")
     ]
 
-def _stock_dev_info(target, ctx):
-    """Writes the JSON `flutter_dev` reads for one application."""
+FlutterStockDevInfo = provider(
+    doc = "What `flutter_dev` reads about one application: the content of its `.flutter_stock_dev.json`.",
+    fields = {
+        "record": "dict: the JSON's fields (see `_stock_dev_record`).",
+    },
+)
+
+def _stock_dev_record(ctx, app, env):
+    """The fields of the JSON `flutter_dev` reads for one application.
+
+    `kernel`, `trackWidgetCreation`, `defines` and `definesFile` describe the debug kernel, for the
+    stock compiler to start from: the file, whether it tracks widget creation, and the environment
+    it compiled with (the `-D`s, after the `dart_defines` file's lines). None outside debug.
+    """
     toolchain = ctx.toolchains[_FLUTTER_TOOLCHAIN]
     sdk = getattr(toolchain, "flutter_sdk_info", None) if toolchain else None
-    app = target[FlutterApplicationInfo]
-    info = ctx.actions.declare_file(ctx.label.name + ".flutter_stock_dev.json")
-    ctx.actions.write(info, json.encode({
+    record = {
         "debug": app.is_debug,
         "flutterVersion": sdk.version if sdk else None,
         "label": str(ctx.label),
         "package": getattr(ctx.rule.attr, "package_name", None),
         "packageConfig": app.package_config.path,
-    }))
-    return [info, app.package_config]
+        "kernel": None,
+        "trackWidgetCreation": None,
+        "defines": None,
+        "definesFile": None,
+    }
+    if env != None:
+        record["kernel"] = app.kernel_dill.path
+        record["trackWidgetCreation"] = bool(getattr(ctx.rule.attr, "track_widget_creation", False))
+        record["defines"] = list(env.defines)
+        record["definesFile"] = env.flagfile.path if env.flagfile else None
+    return record
+
+def _stock_dev_info(target, ctx):
+    """Writes the JSON `flutter_dev` reads for one application; returns the groups' files."""
+    app = target[FlutterApplicationInfo]
+
+    # The environment of the debug kernel: the application's own (its attributes, as its entry
+    # module compiles with them).
+    env = entry_dart_env(struct(attr = ctx.rule.attr)) if app.is_debug and app.kernel_dill != None else None
+    record = _stock_dev_record(ctx, app, env)
+    info = ctx.actions.declare_file(ctx.label.name + ".flutter_stock_dev.json")
+    ctx.actions.write(info, json.encode(record))
+    seed = [app.kernel_dill] + ([env.flagfile] if env.flagfile else []) if env != None else []
+    return struct(stock = [info, app.package_config], seed = seed, record = record)
 
 def _flutter_dev_files_aspect_impl(target, ctx):
     stock = []
     generated = []
+    seed = []
+    providers = []
 
     # The application itself.
     if FlutterApplicationInfo in target:
-        stock.append(depset(_stock_dev_info(target, ctx)))
+        app = _stock_dev_info(target, ctx)
+        stock.append(depset(app.stock))
+        seed.append(depset(app.seed))
+        providers.append(FlutterStockDevInfo(record = app.record))
 
     # Each generated source with the target that generates it, so the tool can rebuild that
     # target alone. A source two targets list is written twice, with the same content.
@@ -104,7 +150,7 @@ def _flutter_dev_files_aspect_impl(target, ctx):
         for dep in deps:
             if type(dep) == "Target" and OutputGroupInfo in dep:
                 groups = dep[OutputGroupInfo]
-                for name, into in [(STOCK_DEV_GROUP, stock), (STOCK_DEV_GENERATED_GROUP, generated)]:
+                for name, into in [(STOCK_DEV_GROUP, stock), (STOCK_DEV_GENERATED_GROUP, generated), (STOCK_DEV_SEED_GROUP, seed)]:
                     group = getattr(groups, name, None)
                     if group != None:
                         into.append(group)
@@ -112,7 +158,8 @@ def _flutter_dev_files_aspect_impl(target, ctx):
     return [OutputGroupInfo(**{
         STOCK_DEV_GROUP: depset(transitive = stock),
         STOCK_DEV_GENERATED_GROUP: depset(transitive = generated),
-    })]
+        STOCK_DEV_SEED_GROUP: depset(transitive = seed),
+    })] + providers
 
 flutter_dev_files = aspect(
     implementation = _flutter_dev_files_aspect_impl,
@@ -124,7 +171,7 @@ Applied by `flutter_dev`, not by users:
 
     bazel build //:app \\
       --aspects=@rules_flutter//flutter:dev_files.bzl%flutter_dev_files \\
-      --output_groups=+flutter_stock_dev,+flutter_stock_dev_generated
+      --output_groups=+flutter_stock_dev,+flutter_stock_dev_generated,+flutter_stock_dev_seed
 
 Requesting the group is what makes those files top-level, so bazel writes them
 to this machine even when a cache served the actions that produced them.

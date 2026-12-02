@@ -140,6 +140,7 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         ":providers",
+        "//flutter/private:flutter_defines_files",
         "@rules_dart//dart:providers",
         "@rules_dart//dart:utils",
     ],

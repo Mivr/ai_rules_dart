@@ -1,0 +1,43 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+load("//flutter:utils.bzl", "flutter_pub_scc_member_target")
+load("//flutter/private:flutter_bundle.bzl", "flutter_pub_packages")
+
+# The packages of a lock as its hub holds them, for `flutter_plugin_test`'s check of what they say
+# of the lock: a dependency cycle merged into one repository, as a merged spoke writes it (one
+# `dart_library` over the members, a member target each that stands for its `_flutter_info`), of
+# a plugin with an Android side (`scc_a`) and one for iOS only (`scc_b`); and a plugin package
+# whose overlay is a plain `dart_library` (`overlaid`), so its target declares no plugin at all.
+dart_library(
+    name = "merged",
+    members = [
+        "//flutter/tests/lock_plugins_fixture/scc_a",
+        "//flutter/tests/lock_plugins_fixture/scc_b",
+    ],
+    tags = ["manual"],
+)
+
+[
+    flutter_pub_scc_member_target(
+        name = member,
+        package_name = member,
+        library = ":merged",
+        member_info = "//flutter/tests/lock_plugins_fixture/%s:_flutter_info" % member,
+        scc_members = [
+            "//flutter/tests/lock_plugins_fixture/scc_a:_flutter_info",
+            "//flutter/tests/lock_plugins_fixture/scc_b:_flutter_info",
+        ],
+        tags = ["manual"],
+    )
+    for member in ("scc_a", "scc_b")
+]
+
+flutter_pub_packages(
+    name = "packages",
+    tags = ["manual"],
+    visibility = ["//flutter/tests:__subpackages__"],
+    deps = [
+        ":scc_a",
+        ":scc_b",
+        "//flutter/tests/lock_plugins_fixture/overlaid",
+    ],
+)
