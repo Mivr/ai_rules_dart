@@ -122,7 +122,10 @@ def _declare_check(ctx, tool, runtime, request):
     label = "//%s:%s" % (ctx.label.package, ctx.label.name)
     stamp = ctx.actions.declare_file(ctx.label.name + ".import_check")
     args = ctx.actions.args()
-    args.use_param_file("@%s")
+
+    # Always a params file: a package of thousands of sources overflows a
+    # command line, and the tool reads one form only.
+    args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
     args.add("--label", label)
     args.add_all(request.own_packages, before_each = "--own-package")

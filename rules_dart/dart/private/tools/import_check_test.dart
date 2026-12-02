@@ -335,6 +335,59 @@ void main() {
       });
     }
 
+    test('a @params file carries the whole command line', () {
+      // Bazel passes the arguments as one multiline params file. A package of
+      // 6,000 files once failed here with "...params needs a value".
+      final srcs = <String>[];
+      for (var i = 0; i < 6000; i++) {
+        srcs.addAll([
+          '--src',
+          write('src/lib/f$i.dart', "import 'package:mid/mid.dart';\n"),
+        ]);
+      }
+      final out = '${dir.path}/stamp';
+      final params = File('${dir.path}/import_check-0.params')
+        ..writeAsStringSync(
+          [
+            '--label',
+            '//pkg:user',
+            '--direct-package',
+            'mid',
+            '--refused-library',
+            'dart:mirrors',
+            ...srcs,
+            '--output',
+            out,
+          ].join('\n'),
+        );
+      expect(run(['@${params.path}']), 0);
+      expect(File(out).existsSync(), isTrue);
+    });
+
+    test('a violation read through a @params file fails the check', () {
+      final String bad = write('src/lib/bad.dart', "import 'dart:mirrors';\n");
+      final out = '${dir.path}/stamp';
+      final params = File('${dir.path}/import_check-0.params')
+        ..writeAsStringSync(
+          [
+            '--label',
+            '//pkg:user',
+            '--refused-library',
+            'dart:mirrors',
+            '--src',
+            bad,
+            '--output',
+            out,
+          ].join('\n'),
+        );
+      expect(run(['@${params.path}']), 1);
+      expect(File(out).existsSync(), isFalse);
+    });
+
+    test('a missing @params file is a usage error', () {
+      expect(run(['@${dir.path}/missing.params']), 64);
+    });
+
     test('--refused-library with no value is a usage error', () {
       expect(run(['--label', '//pkg:user', '--refused-library']), 64);
     });

@@ -101,7 +101,7 @@ def _refusal_stamp(ctx, srcs, deps, dart_info, refused):
     if dart_info.package_name:
         own[dart_info.package_name] = True
     args = ctx.actions.args()
-    args.use_param_file("@%s")
+    args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
     args.add("--label", "//%s:%s" % (ctx.label.package, ctx.label.name))
     args.add_all(sorted(own), before_each = "--own-package")

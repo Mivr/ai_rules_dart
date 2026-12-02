@@ -193,6 +193,11 @@ def _run_baseline_tool(ctx, dart_sdk_info, config_label, baseline, out, args, ac
     )
     if mismatch != None:
         fail(mismatch)
+
+    # One `--file` per checked file: a target of thousands overflows a
+    # command line, so the arguments always go through a params file.
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("multiline")
     args.add("--config", str(config_label))
     args.add("--baseline", baseline)
     args.add("--baseline-display", baseline.short_path)

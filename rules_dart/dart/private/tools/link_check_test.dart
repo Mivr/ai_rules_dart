@@ -171,6 +171,28 @@ void main() {
       expect(File(stamp).existsSync(), isFalse);
     });
 
+    test('a @params file carries the whole command line', () {
+      // Bazel passes the arguments as one multiline params file.
+      final srcs = <String>[];
+      for (var i = 0; i < 6000; i++) {
+        final file = File('${dir.path}/src/f$i.dart')
+          ..createSync(recursive: true)
+          ..writeAsStringSync("import 'dart:io';\n");
+        srcs.addAll(['--src', file.path]);
+      }
+      final stamp = '${dir.path}/stamp';
+      final params = File('${dir.path}/link_check-0.params')
+        ..writeAsStringSync(
+          ['--label', '//a:b', ...srcs, '--output', stamp].join('\n'),
+        );
+      expect(run(['@${params.path}']), 0);
+      expect(File(stamp).existsSync(), isTrue);
+    });
+
+    test('a missing @params file is a usage error', () {
+      expect(run(['@${dir.path}/missing.params']), 64);
+    });
+
     test('the summary names the target and the way out', () {
       final String line = summaryLine('//a:b', 2);
       expect(line, contains('//a:b'));

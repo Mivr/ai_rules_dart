@@ -210,12 +210,30 @@ dart_binary(
         "analysis_baseline.dart",
         "baseline_json.dart",
         "cli_flags.dart",
+        "lib/worker_protocol.dart",
     ],
     code_assets_from_deps = False,
     compile_mode = "kernel",
     main = "baseline_slice.dart",
     modular_kernel = False,
     visibility = ["//dart:__subpackages__"],
+)
+
+# The slicer's command line, given inline and through a `@<params>` file.
+dart_test(
+    name = "baseline_slice_test",
+    size = "small",
+    srcs = [
+        "analysis_baseline.dart",
+        "baseline_json.dart",
+        "baseline_slice.dart",
+        "cli_flags.dart",
+        "lib/worker_protocol.dart",
+    ],
+    main = "baseline_slice_test.dart",
+    deps = [
+        "@ext_pub_deps//:test",
+    ],
 )
 
 # Drives the built `analyze_runner` as a subprocess (it exits rather than
@@ -715,13 +733,15 @@ dart_binary(
 # sources and fails when one imports a package its own `deps` do not provide.
 # Like `kernel_link` it takes no `dart_library` dependency, because every
 # `dart_binary` and `dart_library` aspect names it as an implicit exec tool, so
-# a dependency would be a cycle. It reads the shared guard through `srcs`: the
-# file compiles in place, so the relative import reaches it with no package edge.
+# a dependency would be a cycle. It reads the shared guard and the worker
+# protocol's params-file expansion through `srcs`: the files compile in place,
+# so the relative imports reach them with no package edge.
 dart_binary(
     name = "import_check",
     srcs = [
         "kernel_module_import_check.dart",
         "lib/layering_message.dart",
+        "lib/worker_protocol.dart",
         "//dart/guard:lib/directive_guard.dart",
     ],
     code_assets_from_deps = False,
@@ -746,6 +766,7 @@ dart_binary(
         "import_check.dart",
         "kernel_module_import_check.dart",
         "lib/layering_message.dart",
+        "lib/worker_protocol.dart",
         "//dart/guard:lib/directive_guard.dart",
     ],
     code_assets_from_deps = False,
@@ -764,6 +785,7 @@ dart_test(
         "import_check.dart",
         "kernel_module_import_check.dart",
         "lib/layering_message.dart",
+        "lib/worker_protocol.dart",
         "link_check.dart",
         "//dart/guard:lib/directive_guard.dart",
     ],
@@ -781,6 +803,7 @@ dart_test(
         "import_check.dart",
         "kernel_module_import_check.dart",
         "lib/layering_message.dart",
+        "lib/worker_protocol.dart",
         "//dart/guard:lib/directive_guard.dart",
     ],
     main = "import_check_test.dart",
