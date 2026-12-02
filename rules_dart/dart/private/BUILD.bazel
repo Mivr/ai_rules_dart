@@ -658,6 +658,7 @@ bzl_library(
     srcs = ["prebuilt_tools.bzl"],
     visibility = ["//visibility:public"],
     deps = [
+        ":build_settings",
         ":download",
         ":toolchains_repo",
         "//dart:providers",

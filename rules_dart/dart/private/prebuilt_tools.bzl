@@ -46,6 +46,7 @@ modules: the table is then read as empty.
 """
 
 load("//dart:providers.bzl", "DartCompileInfo")
+load("//dart/private:build_settings.bzl", "tool_reset")
 load("//dart/private:download.bzl", "pinned_download_and_extract")
 load("//dart/private:toolchains_repo.bzl", "PLATFORMS")
 
@@ -93,6 +94,7 @@ def _prebuilt_dart_tool_impl(ctx):
 
 prebuilt_dart_tool = rule(
     implementation = _prebuilt_dart_tool_impl,
+    cfg = tool_reset,
     doc = "One tool of a release's prebuilt set: the file the release built, with the `DartCompileInfo` its source target has.",
     attrs = {
         "src": attr.label(doc = "The snapshot or executable.", mandatory = True, allow_single_file = True),
@@ -131,6 +133,10 @@ def _dart_prebuilt_or_source_impl(ctx):
 
 dart_prebuilt_or_source = rule(
     implementation = _dart_prebuilt_or_source_impl,
+    # A tool, built once whatever Dart settings the exec configuration
+    # inherits from the closure that runs it: Bazel keys a persistent worker
+    # by its executable's path, so one path per tool is one worker pool.
+    cfg = tool_reset,
     doc = "An AOT snapshot tool: the prebuilt snapshot the exec Dart toolchain carries for its own SDK (`DartSdkInfo.prebuilt_tools`), the source target when it carries none. Both are analyzed; only the chosen one is built.",
     attrs = {
         "tool": attr.string(doc = "The tool's name in `PREBUILT_TOOLS`.", mandatory = True, values = SNAPSHOT_TOOLS),
