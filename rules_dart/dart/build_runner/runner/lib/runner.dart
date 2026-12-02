@@ -514,10 +514,20 @@ class _Runner {
       ..createSync(recursive: true);
     final target = p.join(dir.path, 'sdk.sum');
     // A worker that serves a second summary (another configuration's)
-    // replaces the first; Windows refuses to copy over an existing file.
+    // replaces the first. The bytes are written rather than copied: a copy
+    // keeps the Bazel output's read-only mode, which Windows then refuses
+    // to delete or overwrite.
     final previous = File(target);
-    if (previous.existsSync()) previous.deleteSync();
-    File(summary).copySync(target);
+    if (previous.existsSync()) {
+      try {
+        previous.deleteSync();
+      } on FileSystemException {
+        // A read-only copy an older runner left: Windows renames it.
+        final stamp = DateTime.now().microsecondsSinceEpoch;
+        previous.renameSync('$target.$pid.$stamp.old');
+      }
+    }
+    File(target).writeAsBytesSync(File(summary).readAsBytesSync());
     final config = await loadPackageConfigUri(
       Uri.parse(buildProcessState.packageConfigUri),
     );
