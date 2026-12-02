@@ -84,6 +84,26 @@ flutter_web_bundle(
     ],
 )
 
+# The same bundle again under another name. Built twice from the same
+# inputs, a bundle must come out byte for byte the same (pwa = True included:
+# the service worker version is a hash of the bundle, not a random number),
+# or a cache serves neither it nor anything packaged from it.
+flutter_web_bundle(
+    name = "app_js_twin",
+    package_name = "web_example",
+    base_href = "/web_example_js/",
+    compiler = "dart2js",
+    frequency_based_minification = False,
+    main = "lib/main.dart",
+    pub_packages = "@deps//packages",
+    pubspec = "pubspec.yaml",
+    pubspec_srcs = _PUBSPEC_SRCS + glob(["web/**"]),
+    renderer = "canvaskit",
+    deps = [
+        "@deps//:flutter",
+    ],
+)
+
 # =============================================================================
 # Approach 3: Tier 1 with pwa = False (no service worker)
 # =============================================================================
@@ -189,6 +209,16 @@ dart_test(
         ":app_wasm",
     ],
     main = "test/verify_service_worker_test.dart",
+)
+
+dart_test(
+    name = "verify_deterministic_bundle_test",
+    size = "small",
+    data = [
+        ":app_js",
+        ":app_js_twin",
+    ],
+    main = "test/verify_deterministic_bundle_test.dart",
 )
 
 # The workspace's lint ruleset, bundled with the pub package whose YAML its
