@@ -28,13 +28,14 @@
 //
 // Which libraries a module leaves out is decided on the front end's result,
 // not by scanning directives. A library module leaves out a library of its own
-// that does not compile (it imports a `dart:` library the target lacks, say),
-// one that imports a library no dependency module defines, and every library
-// that imports one of those; it then compiles once more with exactly the
-// libraries it keeps, so the result never depends on the first attempt. An
-// executable's entry (`--no-drop`) leaves nothing out: it compiles from source
-// whatever it reaches that no module defines, so the genuine error is
-// reported, and any error fails the action.
+// that imports a `dart:` library the target lacks, one that imports a library
+// no dependency module defines, a `part of` file whose library it does not
+// compile, and every library that imports one of those; it then compiles once
+// more with exactly the libraries it keeps, so the result never depends on the
+// first attempt. Any other error in a library it would keep fails the module,
+// where the error is. An executable's entry (`--no-drop`) leaves nothing out:
+// it compiles from source whatever it reaches that no module defines, so the
+// genuine error is reported, and any error fails the action.
 //
 // The front end reads through a file system that serves only the files the
 // request declares, so a compile cannot read a file Bazel does not track.
@@ -774,6 +775,7 @@ class Compiler {
           return 1;
         }
       } else {
+        final kept = <fe.CfeDiagnosticMessage>[];
         final Map<Library, String>? bad = _unfit(
           r,
           compiled,
@@ -781,9 +783,19 @@ class Compiler {
           errors,
           depLeftOut,
           {for (final e in undeclared.entries) e.key: e.value.reason},
+          kept,
         );
         if (bad == null) {
           log.write(out);
+          return 1;
+        }
+        // An error of a library the module would keep is the module's own
+        // mistake: it fails here, where it is, rather than in every module
+        // and executable that reaches the library.
+        if (kept.isNotEmpty) {
+          for (final fe.CfeDiagnosticMessage error in kept) {
+            fe.printDiagnosticMessage(error, log.writeln);
+          }
           return 1;
         }
         if (bad.isNotEmpty) {
@@ -873,6 +885,18 @@ class Compiler {
         // front end read of it: the program's `main` is there.
         if (linkedMain != null) fromDill[linkedMain.importUri],
       };
+      // A constant of the module's own holds the values its class's const
+      // constructor gave it, down its whole chain of super classes and
+      // mixins: field initializers, initializer lists, defaults. The front
+      // end marks a dependency needed when a constant reads one of its
+      // static constants, not when it runs one of its constructors, so an
+      // edit to a super class's const constructor in a module no other use
+      // reaches would leave this module's constants stale.
+      if (r.inputModules.any((dir) => !needed.contains(outlineOf[dir]))) {
+        for (final Library library in _constantClassLibraries(own)) {
+          needed.add(fromDill[library.importUri]);
+        }
+      }
       _writeUnused(r, [
         for (final String dir in r.inputModules)
           if (!needed.contains(outlineOf[dir]) &&
@@ -955,8 +979,26 @@ class Compiler {
     }
   }
 
+  /// The library of the class of each instance constant in [own], and of
+  /// every class in that class's chain of super classes and mixins.
+  Set<Library> _constantClassLibraries(List<Library> own) {
+    final visitor = _ConstantClasses();
+    for (final Library library in own) {
+      library.accept(visitor);
+    }
+    return visitor.libraries;
+  }
+
   /// The libraries of a library module that cannot stay, each with the
   /// reason, or null when an error belongs to none of them.
+  ///
+  /// A library cannot stay when the target cannot compile it, whatever its
+  /// code: it imports a `dart:` library the target lacks (`dart:html` or
+  /// `dart:ui` on the VM), or a file the request does not declare, or a
+  /// library its dependency module left out, or it is a `part of` file whose
+  /// library is not in the module; and so does every library that imports
+  /// one that cannot stay. Each other error is in a library the module
+  /// keeps, and is added to [kept]: the module fails on it.
   Map<Library, String>? _unfit(
     Request r,
     List<Library> compiled,
@@ -964,6 +1006,7 @@ class Compiler {
     List<fe.CfeDiagnosticMessage> errors,
     Map<String, ({String dir, String reason})> depLeftOut,
     Map<Library, String> undeclared,
+    List<fe.CfeDiagnosticMessage> kept,
   ) {
     final owner = <Uri, Library>{
       for (final Library library in compiled)
@@ -991,7 +1034,7 @@ class Compiler {
       if (library == null) return null;
       // An error in a library that is not this module's is left to the
       // rule above: whatever imports that library is left out.
-      if (own.contains(library)) {
+      if (own.contains(library) && _leftOutCodes.contains(error.codeName)) {
         bad[library] ??=
             'compile error: ${error.plainTextFormatted.first.split('\n').first}';
       }
@@ -1010,8 +1053,26 @@ class Compiler {
         }
       }
     }
+    for (final fe.CfeDiagnosticMessage error in errors) {
+      final Library? library = owner[getMessageUri(error)];
+      if (library != null &&
+          own.contains(library) &&
+          !bad.containsKey(library)) {
+        kept.add(error);
+      }
+    }
     return bad;
   }
+
+  /// The codes of the front end's errors that leave a library out rather
+  /// than fail the module: an import of a `dart:` library the target does
+  /// not have, and a `part of` file whose library this module does not
+  /// compile (a library of another target of the package adopts it).
+  static const _leftOutCodes = {
+    'UnavailableDartLibrary',
+    'DeprecatedJsInteropLibraryImport',
+    'PartOrphan',
+  };
 
   /// The strict-layering violations of [own]: a `package:` import whose
   /// package is neither the target's own nor a direct dependency's, and an
@@ -1375,6 +1436,33 @@ class Compiler {
         'reasons': {for (final String key in staged) key: reasons[key]},
       })}\n',
     );
+  }
+}
+
+/// Collects, over the trees it visits, the library of the class of each
+/// instance constant, nested ones included, and of every class in that
+/// class's chain of super classes and mixins.
+class _ConstantClasses extends RecursiveVisitor {
+  final Set<Library> libraries = {};
+  final Set<Constant> _seen = Set.identity();
+
+  @override
+  void defaultConstantReference(Constant constant) {
+    if (!_seen.add(constant)) return;
+    if (constant is InstanceConstant) {
+      for (Class? c = constant.classNode; c != null; c = c.superclass) {
+        libraries.add(c.enclosingLibrary);
+        if (c.mixedInClass case final Class mixin) {
+          libraries.add(mixin.enclosingLibrary);
+        }
+        // The VM target's outline has the mixin application turned into a
+        // class of its own, with the mixin last among its interfaces.
+        if (c.isEliminatedMixin && c.implementedTypes.isNotEmpty) {
+          libraries.add(c.implementedTypes.last.classNode.enclosingLibrary);
+        }
+      }
+    }
+    constant.visitChildren(this);
   }
 }
 

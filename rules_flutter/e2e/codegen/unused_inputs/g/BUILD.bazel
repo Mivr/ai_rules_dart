@@ -1,0 +1,12 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A constant of `//unused_inputs/f`'s subclass: its value comes from
+# `//unused_inputs/e`'s const constructor, a module this one reaches only
+# through `f`'s.
+dart_library(
+    name = "g",
+    package_name = "unused_g",
+    srcs = ["lib/super_const.dart"],
+    visibility = ["//:__pkg__"],
+    deps = ["//unused_inputs/f"],
+)

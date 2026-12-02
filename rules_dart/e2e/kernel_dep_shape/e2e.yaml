@@ -32,3 +32,19 @@ commands:
         - "reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
   - name: the package shape of the same edges compiles
     run: bazel build //pkg:good_app
+  # A syntax error in a dependency's own source fails that dependency's
+  # module, naming the error, before any module or entry that imports it
+  # compiles. Last: the edit stays for the commands after it.
+  - name: a syntax error in a dependency fails the dependency's own module
+    run: bazel build //pkg:good_app
+    replace_in_files:
+      - path: dep/lib/d.dart
+        from: "const String depValue = 'dep';"
+        to: "const String depValue = 'dep'"
+    expect:
+      non_zero: true
+      output_contains:
+        - "Compiling Dart kernel module dep/dep.kmod failed"
+        - "dep/lib/d.dart:2:25: Error: Expected ';' after this."
+      output_not_contains:
+        - "left it out"

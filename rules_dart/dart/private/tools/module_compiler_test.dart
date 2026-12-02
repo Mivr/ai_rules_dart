@@ -422,7 +422,7 @@ void main(List<String> args) {
       'an initializer that changes the inferred type': (
         (s) => s
             .replaceFirst('[1, 2, 3]', '[1.5]')
-            .replaceFirst('List<int> cache', 'var cache'),
+            .replaceFirst('List<int> cache', 'cache'),
         true,
       ),
       'a new public function': ((s) => '$s\nint added() => 1;\n', true),
@@ -1146,6 +1146,32 @@ void main() => print(where());
         ),
       );
     });
+
+    test('fails the module on an error of a library it would keep, naming '
+        'that error alone', () {
+      _write('leaf/lib/broken.dart', 'int broken( => 1;\n');
+      _write('leaf/lib/uses_broken.dart', '''
+import 'broken.dart';
+
+int twice() => broken() * 2;
+''');
+      final ProcessResult result = _run(_moduleArgs('leaf'));
+      expect(result.exitCode, 1);
+      final stderr = result.stderr as String;
+      expect(stderr, contains('leaf/lib/broken.dart:1:'));
+      expect(stderr, contains('Error:'));
+      // The library the target cannot compile is still only left out.
+      expect(stderr, isNot(contains("'dart:html'")));
+    });
+
+    test('fails a dependency with a syntax error in its own module, not in '
+        'the modules that import it', () {
+      _write('leaf/lib/leaf.dart', '$_leaf\nint broken( => 1;\n');
+      final ProcessResult result = _run(_moduleArgs('leaf'));
+      expect(result.exitCode, 1);
+      expect(result.stderr, contains('leaf/lib/leaf.dart:'));
+      expect(Directory('${_ws.path}/out/leaf.koutline').existsSync(), isFalse);
+    });
   });
 
   test('an entry with an error fails, and names it', () {
@@ -1576,6 +1602,38 @@ native-assets:
     _compile(_moduleArgs('top', deps: ['leaf', 'mid']));
     expect(_text('out/top.unused'), 'out/leaf.koutline\nout/mid.koutline\n');
     expect(_text('out/mid.unused'), '');
+  });
+
+  test('the unused-inputs list keeps the dependency whose super class const '
+      'constructor a constant of the module ran', () {
+    _write('base/lib/base.dart', '''
+class Base {
+  const Base();
+
+  final int value = 42;
+}
+''');
+    _write('tone/lib/tone.dart', '''
+mixin Tone {}
+''');
+    _write('sub/lib/sub.dart', '''
+import 'package:base/base.dart';
+import 'package:tone/tone.dart';
+
+class Sub extends Base with Tone {
+  const Sub();
+}
+''');
+    _write('user/lib/user.dart', '''
+import 'package:sub/sub.dart';
+
+const Object sub = Sub();
+''');
+    _compile(_moduleArgs('base'));
+    _compile(_moduleArgs('tone'));
+    _compile(_moduleArgs('sub', deps: ['base', 'tone']));
+    _compile(_moduleArgs('user', deps: ['base', 'sub', 'tone']));
+    expect(_text('out/user.unused'), '');
   });
 }
 
