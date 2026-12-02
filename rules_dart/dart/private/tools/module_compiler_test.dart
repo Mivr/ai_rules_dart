@@ -1475,6 +1475,38 @@ native-assets:
     expect(_text('out/top.unused'), 'out/leaf.koutline\nout/mid.koutline\n');
     expect(_text('out/mid.unused'), '');
   });
+
+  test('the unused-inputs list keeps the dependency whose super class const '
+      'constructor a constant of the module ran', () {
+    _write('base/lib/base.dart', '''
+class Base {
+  const Base();
+
+  final int value = 42;
+}
+''');
+    _write('tone/lib/tone.dart', '''
+mixin Tone {}
+''');
+    _write('sub/lib/sub.dart', '''
+import 'package:base/base.dart';
+import 'package:tone/tone.dart';
+
+class Sub extends Base with Tone {
+  const Sub();
+}
+''');
+    _write('user/lib/user.dart', '''
+import 'package:sub/sub.dart';
+
+const Object sub = Sub();
+''');
+    _compile(_moduleArgs('base'));
+    _compile(_moduleArgs('tone'));
+    _compile(_moduleArgs('sub', deps: ['base', 'tone']));
+    _compile(_moduleArgs('user', deps: ['base', 'sub', 'tone']));
+    expect(_text('out/user.unused'), '');
+  });
 }
 
 const _timingEnv = 'RULES_DART_WORKER_TIMING';

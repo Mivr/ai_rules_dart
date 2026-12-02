@@ -818,6 +818,18 @@ class Compiler {
         // front end read of it: the program's `main` is there.
         if (linkedMain != null) fromDill[linkedMain.importUri],
       };
+      // A constant of the module's own holds the values its class's const
+      // constructor gave it, down its whole chain of super classes and
+      // mixins: field initializers, initializer lists, defaults. The front
+      // end marks a dependency needed when a constant reads one of its
+      // static constants, not when it runs one of its constructors, so an
+      // edit to a super class's const constructor in a module no other use
+      // reaches would leave this module's constants stale.
+      if (r.inputModules.any((dir) => !needed.contains(outlineOf[dir]))) {
+        for (final Library library in _constantClassLibraries(own)) {
+          needed.add(fromDill[library.importUri]);
+        }
+      }
       _writeUnused(r, [
         for (final String dir in r.inputModules)
           if (!needed.contains(outlineOf[dir]) &&
@@ -898,6 +910,16 @@ class Compiler {
     if (r.unusedInputs case final String path) {
       File(path).writeAsStringSync(lines.map((l) => '$l\n').join());
     }
+  }
+
+  /// The library of the class of each instance constant in [own], and of
+  /// every class in that class's chain of super classes and mixins.
+  Set<Library> _constantClassLibraries(List<Library> own) {
+    final visitor = _ConstantClasses();
+    for (final Library library in own) {
+      library.accept(visitor);
+    }
+    return visitor.libraries;
   }
 
   /// The libraries of a library module that cannot stay, each with the
@@ -1300,6 +1322,33 @@ class Compiler {
         'reasons': {for (final String key in staged) key: reasons[key]},
       })}\n',
     );
+  }
+}
+
+/// Collects, over the trees it visits, the library of the class of each
+/// instance constant, nested ones included, and of every class in that
+/// class's chain of super classes and mixins.
+class _ConstantClasses extends RecursiveVisitor {
+  final Set<Library> libraries = {};
+  final Set<Constant> _seen = Set.identity();
+
+  @override
+  void defaultConstantReference(Constant constant) {
+    if (!_seen.add(constant)) return;
+    if (constant is InstanceConstant) {
+      for (Class? c = constant.classNode; c != null; c = c.superclass) {
+        libraries.add(c.enclosingLibrary);
+        if (c.mixedInClass case final Class mixin) {
+          libraries.add(mixin.enclosingLibrary);
+        }
+        // The VM target's outline has the mixin application turned into a
+        // class of its own, with the mixin last among its interfaces.
+        if (c.isEliminatedMixin && c.implementedTypes.isNotEmpty) {
+          libraries.add(c.implementedTypes.last.classNode.enclosingLibrary);
+        }
+      }
+    }
+    constant.visitChildren(this);
   }
 }
 
