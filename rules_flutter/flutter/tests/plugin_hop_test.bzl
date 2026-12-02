@@ -10,6 +10,9 @@ plain Dart libraries below an application, and below a `flutter_library`:
   host and on Android;
 - the `flutter_library` over the Dart libraries carries the plugin on its own
   `FlutterInfo`, and does not count it near.
+
+And an application that depends on the plugin as a merged pub cycle's member
+names it: the member's target declares its member's plugin as its own.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -47,7 +50,12 @@ def _app_impl(ctx):
     plugins = {p.name: p for p in info.plugins}
     asserts.true(env, _PLUGIN in plugins, "the plugin below the Dart libraries is not the application's: %s" % sorted(plugins))
     if _PLUGIN in plugins:
-        asserts.false(env, plugins[_PLUGIN].direct, "a plugin reached through a Dart library is not one the application names")
+        asserts.equals(
+            env,
+            ctx.attr.direct,
+            plugins[_PLUGIN].direct,
+            "whether the application names the plugin",
+        )
     labels = [lib.label for lib in info.apple_plugin_libraries.to_list()]
     asserts.true(
         env,
@@ -78,7 +86,10 @@ def _library_impl(ctx):
     )
     return analysistest.end(env)
 
-_app_test = analysistest.make(_app_impl)
+_app_test = analysistest.make(
+    _app_impl,
+    attrs = {"direct": attr.bool(doc = "Whether the application names the plugin.")},
+)
 _android_registrant_test = analysistest.make(
     _android_registrant_impl,
     config_settings = {"//command_line_option:platforms": str(Label("//flutter/platforms:android_arm64"))},
@@ -91,23 +102,29 @@ def plugin_hop_test_suite(name):
     Args:
         name: The test suite name.
     """
-    for app, dep in {
-        "_plugin_hop_app_one": "//flutter/tests/plugin_hop_fixture/wrapper",
-        "_plugin_hop_app_two": "//flutter/tests/plugin_hop_fixture/outer",
-        "_plugin_hop_app_library": "//flutter/tests/plugin_hop_fixture/library",
-    }.items():
+
+    # The application's dependency, and whether the plugin below it is one the
+    # application names.
+    cases = {
+        "one": ("//flutter/tests/plugin_hop_fixture/wrapper", False),
+        "two": ("//flutter/tests/plugin_hop_fixture/outer", False),
+        "library": ("//flutter/tests/plugin_hop_fixture/library", False),
+        "cycle": ("//flutter/tests/plugin_hop_fixture/cycle", True),
+    }
+    for case, (dep, _) in cases.items():
         flutter_application(
-            name = app,
+            name = "_plugin_hop_app_" + case,
             package_name = "plugin_hop_app",
             main = "lib/language_version_main.dart",
             tags = ["manual"],
             deps = [dep],
         )
     tests = []
-    for case in ["one", "two", "library"]:
+    for case, (_, direct) in cases.items():
         _app_test(
             name = name + "_app_" + case,
             target_under_test = ":_plugin_hop_app_" + case,
+            direct = direct,
             target_compatible_with = HOST_COMPATIBLE,
         )
         tests.append(":" + name + "_app_" + case)

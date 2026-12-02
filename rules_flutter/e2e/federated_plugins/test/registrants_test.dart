@@ -10,6 +10,11 @@
 /// 4. `app_wrapper_only` (deps `fed_wrapper`, a plain Dart package over
 ///    `fed_alt_linux`): registers `fed_alt_linux`, the one implementation.
 ///
+/// `fed_alt_linux` and the plain Dart package `fed_alt_helper` depend on each
+/// other, so the hub merges them into one spoke. The alternative still
+/// implements `fed_sp` (1 and 2 do not register it beside the default), and an
+/// application that depends on it names it (3 registers it, not the default).
+///
 /// And `app_sp_wrapper` reaches `fed_alt_linux` through `fed_wrapper`: it is
 /// among the plugins the application registers from, not direct, so the
 /// endorsed default wins over it rather than it going unseen.

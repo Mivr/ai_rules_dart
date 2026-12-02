@@ -1,0 +1,14 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A pub package with no plugin block that depends on the plugin: its package
+# record states the version pub resolved, as a spoke's does, so the plugin it
+# reaches is not one an application names.
+dart_library(
+    name = "pub_wrapper",
+    package_name = "plugin_hop_pub_wrapper",
+    srcs = ["lib/pub_wrapper.dart"],
+    tags = ["manual"],
+    version = "1.0.0",
+    visibility = ["//flutter/tests:__subpackages__"],
+    deps = ["//flutter/tests/plugin_hop_fixture/plugin"],
+)

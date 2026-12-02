@@ -5,6 +5,8 @@ environment:
   sdk: ^3.13.0
 
 dependencies:
+  fed_alt_helper:
+    path: ../fed_alt_helper
   flutter:
     sdk: flutter
 

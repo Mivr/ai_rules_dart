@@ -1,4 +1,8 @@
-"""E2e test: federated plugin resolution on Linux desktop."""
+"""E2e test: federated plugin resolution on Linux desktop.
+
+The alternative implementation `fed_alt_linux` is in a pub dependency cycle with
+`fed_alt_helper`, so `@deps//:fed_alt_linux` is a merged cycle's member target.
+"""
 
 load("@rules_dart//dart:defs.bzl", "dart_analysis_config", "dart_analysis_options", "dart_test")
 load("@rules_flutter//flutter:defs.bzl", "flutter_application")

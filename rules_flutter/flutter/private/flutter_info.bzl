@@ -366,7 +366,8 @@ def flutter_info(
         plugins = [],
         asset_channels = None,
         plugin_libraries = None,
-        native_channels = None):
+        native_channels = None,
+        stands_for = None):
     """Builds a `FlutterInfo`, merging its dependencies' contributions.
 
     The caller supplies only what this target contributes itself, grouped into
@@ -399,6 +400,11 @@ def flutter_info(
       native_channels: A `flutter_native_channels()` struct with this target's
         `native_libs`, `native_lib_sources`, `binding_contracts` and
         `data_assets`.
+      stands_for: The `FlutterInfo` of one of `deps` that this target stands
+        for, as a merged pub cycle's member target stands for its member's
+        `_flutter_info`: the plugins that dependency declares are this
+        target's own too, so an application that depends on this target
+        names them. Their entries already arrive through `deps`.
 
     Returns:
       A `FlutterInfo` carrying this target's channels merged with every dependency's.
@@ -416,9 +422,13 @@ def flutter_info(
         for name in info.own_plugins:
             near[name] = True
 
-    return _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, native_channels, near.keys())
+    own = [p.name for p in plugins]
+    if stands_for != None:
+        own += [name for name in stands_for.own_plugins if name not in own]
 
-def _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, native_channels, near_plugins):
+    return _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, native_channels, near.keys(), own)
+
+def _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, native_channels, near_plugins, own_plugins):
     """The `FlutterInfo` of `flutter_info()`, over dependency infos already read."""
     assets = _merge_asset_channels(dep_infos, asset_channels)
     libraries = _merge_plugin_libraries(dep_infos, plugin_libraries)
@@ -432,7 +442,7 @@ def _build_flutter_info(dep_infos, plugins, asset_channels, plugin_libraries, na
             order = "preorder",
             transitive = [info.plugins for info in dep_infos],
         ),
-        own_plugins = tuple([p.name for p in plugins]),
+        own_plugins = tuple(own_plugins),
         near_plugins = tuple(near_plugins),
         transitive_native_libs = native.transitive_native_libs,
         native_lib_sources = native.native_lib_sources,
@@ -495,6 +505,7 @@ def _flutter_info_forward_aspect_impl(target, ctx):
         plugin_libraries = flutter_plugin_libraries(),
         native_channels = flutter_native_channels(),
         near_plugins = (),
+        own_plugins = (),
     ))]
 
 flutter_info_forward_aspect = aspect(
