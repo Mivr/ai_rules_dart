@@ -1635,6 +1635,43 @@ const Object sub = Sub();
     _compile(_moduleArgs('user', deps: ['base', 'sub', 'tone']));
     expect(_text('out/user.unused'), '');
   });
+
+  test('the unused-inputs list keeps the dependency whose super class const '
+      'constructor a constant in a body or a non-const initializer ran', () {
+    // The module's outline drops bodies and non-const initializers, and it
+    // is written before the unused inputs are: the constants must be read
+    // before.
+    _write('base/lib/base.dart', '''
+class Base {
+  const Base();
+
+  final int value = 42;
+}
+''');
+    _write('sub/lib/sub.dart', '''
+import 'package:base/base.dart';
+
+class Sub extends Base {
+  const Sub();
+}
+''');
+    _write('body/lib/body.dart', '''
+import 'package:sub/sub.dart';
+
+Object sub() => const Sub();
+''');
+    _write('field/lib/field.dart', '''
+import 'package:sub/sub.dart';
+
+final Object sub = const Sub();
+''');
+    _compile(_moduleArgs('base'));
+    _compile(_moduleArgs('sub', deps: ['base']));
+    _compile(_moduleArgs('body', deps: ['base', 'sub']));
+    _compile(_moduleArgs('field', deps: ['base', 'sub']));
+    expect(_text('out/body.unused'), '');
+    expect(_text('out/field.unused'), '');
+  });
 }
 
 const _timingEnv = 'RULES_DART_WORKER_TIMING';

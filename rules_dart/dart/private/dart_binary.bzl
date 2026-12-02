@@ -10,6 +10,7 @@ load(
     "EXECUTABLE_DEFINES_SETTING",
     "EXTRA_DART_DEFINES_ATTR",
     "REFUSED_DART_LIBRARIES_ATTR",
+    "exec_tool_reset",
     "executable_defines_settings",
 )
 load(
@@ -530,6 +531,10 @@ _SHARED_BINARY_ATTRS = dict(
 
 dart_binary = rule(
     implementation = _dart_binary_impl,
+    # A binary in the exec configuration is a build tool: one for every
+    # flavour and test configuration that runs it, not one per set of the
+    # Dart settings the exec configuration inherits from the closure above.
+    cfg = exec_tool_reset,
     attrs = dict({
         "main": attr.label(
             doc = "The Dart entrypoint file containing a top-level `main()` function.",

@@ -664,11 +664,17 @@ def _pub_collect_tags(ctx):
     return package_tags, lock_tags, root_repos, plan_files, project_locks
 
 def _pub_extension_metadata(ctx, root_repos, recorded):
-    """Returns this evaluation's metadata: the root's direct deps plus the planning facts for the lockfile."""
+    """Returns this evaluation's metadata: the root's direct deps plus the planning facts for the lockfile.
+
+    Reproducible: every generated repo is a function of the watched inputs
+    and the facts, which the lockfile keeps in their own section, so it
+    need not store the generated repo specs too.
+    """
     return ctx.extension_metadata(
         root_module_direct_deps = [name for name, dev in root_repos.items() if not dev],
         root_module_direct_dev_deps = [name for name, dev in root_repos.items() if dev],
         facts = recorded,
+        reproducible = True,
     )
 
 def _pub_impl(ctx):
@@ -689,7 +695,7 @@ def _pub_impl(ctx):
     # Every package's dependency names decide the dependency cycles to merge
     # and each repository's own dependency labels. They come from the
     # lockfile facts when recorded, else from a checked-in plan a module ships
-    # with its lock, else from the server's listing JSON (no archive is
+    # with its lock, else from the server's version metadata JSON (no archive is
     # downloaded), else from the package's archive or git checkout; the
     # repositories check them against the real pubspecs.
     resolution = check_path_build_files(ctx, resolution)

@@ -16,7 +16,9 @@ load("//flutter/private:constants.bzl", _MACOS_MINIMUM_OS_VERSION = "MACOS_MINIM
 load("//flutter/private:flutter_apple_plugins_aggregator.bzl", _flutter_apple_plugins_aggregator = "flutter_apple_plugins_aggregator")
 load(
     "//flutter/private:flutter_macos_application.bzl",
+    "MACOS_KERNEL_BLOB_BUNDLE_DIR",
     _flutter_macos_framework_rule = "flutter_macos_framework",
+    _flutter_macos_kernel_blob_rule = "flutter_macos_kernel_blob",
     _flutter_macos_native_libs_rule = "flutter_macos_native_libs",
     _flutter_macos_privacy_manifests_rule = "flutter_macos_privacy_manifests",
 )
@@ -156,13 +158,28 @@ def _macos_build_frameworks(name, application, patching, backend, engine, intern
     )
 
     # 2. Assemble App.framework (versioned layout with AOT dylib + flutter_assets).
+    #    On rules_apple a debug build leaves the kernel out of the framework
+    #    zip and bundles it on its own (2b), so a Dart edit does not rebuild
+    #    the zip. The xtool bundle reads the kernel from the framework it
+    #    receives, so it keeps the base layout.
+    split_kernel = backend == "rules_apple"
     _flutter_macos_framework_rule(
         name = "__%s_app_framework" % name,
         application = application,
         minimum_os_version = patching.minimum_os_version,
         allow_non_macho = patching.allow_non_macho,
+        split_debug_kernel = split_kernel,
         tags = internal_tags,
     )
+
+    # 2b. The debug kernel the framework above leaves out; empty in a release
+    #     or profile build.
+    if split_kernel:
+        _flutter_macos_kernel_blob_rule(
+            name = "__%s_kernel_blob" % name,
+            application = application,
+            tags = internal_tags,
+        )
 
     # 3. Expose native plugin .dylib files for bundling.
     _flutter_macos_native_libs_rule(
@@ -593,12 +610,15 @@ def flutter_macos_app(
     #    or resolve/convert apple_bundle_version on xtool without Apple toolchains.
     version, invalid_version_error = _macos_resolve_version(name, backend, version, internal_tags, kwargs)
 
-    # 9. Assemble Flutter additional_contents.
+    # 9. Assemble Flutter additional_contents. The rules_apple backend
+    #    carries the debug kernel outside App.framework.zip (step 2b).
     flutter_contents = {
         "__%s_app_framework" % name: "Frameworks",
         "__%s_native_libs" % name: "Frameworks",
         "__%s_privacy_manifests" % name: "Resources",
     }
+    if backend == "rules_apple":
+        flutter_contents["__%s_kernel_blob" % name] = MACOS_KERNEL_BLOB_BUNDLE_DIR
     flutter_contents.update(additional_contents)
 
     # 10. Final bundle target — rules_apple (default) or explicit opt-in xtool.

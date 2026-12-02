@@ -11,6 +11,7 @@ compiled against `packages/flutter_tools` of the release's tag
 (`FlutterSdkInfo.assets_tool`), as rules_dart builds its module compiler.
 """
 
+load("@rules_dart//dart:utils.bzl", "native_defines_reset")
 load("//flutter/private:sdk_lines.bzl", "flutter_sdk_line")
 
 visibility(["//flutter/..."])
@@ -229,6 +230,12 @@ def _flutter_assets_tool_impl(ctx):
 
 flutter_assets_tool = rule(
     implementation = _flutter_assets_tool_impl,
+    # One asset tool per release, whatever `defines` and flavor the app above
+    # it sets: the exec configuration keeps those settings (unless
+    # `--incompatible_exclude_starlark_flags_from_exec_config`), and the tool
+    # reads none of them. `native_defines_reset` sets them back to their
+    # defaults.
+    cfg = native_defines_reset,
     doc = "Builds the asset tool of one Flutter release: an AOT snapshot of `flutter_assets_tool.dart`, compiled against the release's own `flutter_tools` by the `gen_kernel` and `gen_snapshot` of the Dart SDK it bundles. The release's engine repository declares it beside its `flutter_toolchain`.",
     attrs = {
         "sources": attr.label(

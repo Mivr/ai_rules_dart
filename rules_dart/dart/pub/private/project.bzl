@@ -3,28 +3,30 @@
 A project is a directory with a `pubspec.yaml` that a lock of the root module
 names: the lock's own directory, the members of the pub workspace its
 pubspec declares, and the lock's relative `path:` packages. One repository
-per project reads the pubspec through the pinned `yaml2json` and lists the
-project's files, and writes `project.bzl`:
+(`project_index_scan`) reads every project's pubspec through the pinned
+`yaml2json`, in one process, and writes the text of `index.bzl`: `PROJECTS`,
+each project's facts by Bazel package, as a struct:
 
 - `name` and `language_version`: the pubspec's `name`, and the
   `languageVersion` pub writes for it (its `environment: sdk:` lower bound);
-- `license`: `NOTICES`, else `LICENSE`, at the project's root;
-- `test_yaml`: `dart_test.yaml` at the project's root, which `package:test`
-  reads from the directory a test runs in;
-- `test_data`: every file under `test/` that is not Dart source, not hidden,
-  not under a `failures/` directory, and in the project's own Bazel package
-  (a directory holding a BUILD file is skipped), which a test reads by a
-  path relative to the project;
-- `test_configs`: the Dart files of one name a rule set wraps a test in (the
-  project root's and those under `test/`), when it asks for them;
-- `unlabelable`: the files under `test/` no label can name, made printable.
+- `license`: `NOTICES`, else `LICENSE`, at the project's root.
 
-Directory listings are read with `readdir`, so adding or removing a file
-fetches the repository again; `project.bzl` changes only when what it says
-does. `project_index` gathers every project's `project.bzl` by Bazel package.
+Only these: names and versions, never a directory listing. What a project's
+directory holds beyond them the macros glob in the package itself (the test
+tree: `project_test_tree` in `//dart/private:project_defaults.bzl`), so a
+fixture added or removed loads that package again and not every package that
+loads the index.
+
+The scan is fetched again whenever a file it read changes. The index the
+macros load (`project_index`) is another repository, which copies the scan's
+text: Bazel fetches it again only when that text changes, so a pubspec edit
+that changes no fact (a new dependency, say) loads no BUILD file again. A
+repository's files are new whenever it is fetched, and every package that
+loads one of them is loaded again, whatever the bytes.
+
 The `pub` extension declares `@dart_projects` for rules_dart's macros, and
-the `flutter` extension its own index, whose repositories add what only
-Flutter reads (`flutter_l10n_repo.bzl`).
+the `flutter` extension its own index, which adds what only Flutter reads
+(`flutter_l10n_repo.bzl`).
 """
 
 load("//dart/pub/private:language_version.bzl", "derive_language_version")
@@ -32,61 +34,6 @@ load("//dart/pub/private:pub_sources.bzl", "lock_dir_segments", "path_package_di
 load("//dart/pub/private:yaml2json.bzl", "yaml_to_json", "yaml_to_json_or_error")
 
 visibility(["//dart/..."])
-
-_BUILD_FILES = ("BUILD", "BUILD.bazel")
-
-# Directories under `test/` whose files are not fixtures: the stock golden
-# comparator writes its failure images to `failures/` next to the test.
-_NOT_FIXTURE_DIRS = ("failures",)
-
-# What a Bazel target name cannot hold, besides a character below a space and
-# DEL: `glob` returns such a file all the same, and the package then fails to
-# load ("invalid label"), every target of it.
-_NOT_IN_LABEL = (":", "\\", "\177")
-
-def _labelable(name):
-    return not [c for c in name.elems() if c < " " or c in _NOT_IN_LABEL]
-
-def _printable(name):
-    # As Bazel's own message spells a character a label cannot hold. A
-    # control character's `repr` (`\x01`) is not a Starlark escape.
-    return "".join(["<?>" if c < " " or c == "\177" else c for c in name.elems()])
-
-def _test_files(rctx, project_dir, config):
-    """The files under `test/` a test reads by default, the `config` files among the Dart ones, and the unlabelable ones."""
-    configs = []
-    if config:
-        top = project_dir.get_child(config)
-        rctx.watch(top)
-        if top.exists and not top.is_dir:
-            configs.append(config)
-    root = rctx.path(str(project_dir) + "/test")
-    rctx.watch(root)
-    if not root.exists or not root.is_dir:
-        return struct(test_data = [], test_configs = configs, unlabelable = [])
-    found = []
-    unlabelable = []
-    queue = [("test", root)]
-    for _ in range(1000000):
-        if not queue:
-            break
-        rel, directory = queue.pop()
-        if [b for b in _BUILD_FILES if directory.get_child(b).exists]:
-            continue
-        for entry in directory.readdir():
-            name = entry.basename
-            if name.startswith("."):
-                continue
-            if entry.is_dir:
-                if name not in _NOT_FIXTURE_DIRS:
-                    queue.append((rel + "/" + name, entry))
-            elif not _labelable(rel + "/" + name):
-                unlabelable.append(_printable(rel + "/" + name))
-            elif config and name == config:
-                configs.append(rel + "/" + name)
-            elif not name.endswith(".dart"):
-                found.append(rel + "/" + name)
-    return struct(test_data = sorted(found), test_configs = sorted(configs), unlabelable = sorted(unlabelable))
 
 def pubspec_language_version(spec):
     """The `languageVersion` pub writes for a project: its `environment: sdk:` lower bound.
@@ -104,21 +51,19 @@ def pubspec_language_version(spec):
     sdk = environment.get("sdk") if type(environment) == "dict" else None
     return derive_language_version(sdk if type(sdk) == "string" else "")
 
-def project_facts(rctx, project_dir, spec, test_config = None):
+def project_facts(rctx, project_dir, spec):
     """What a project says about itself, for `project_bzl`.
 
     Args:
       rctx: The repository context; the files read are watched.
       project_dir: The project's directory, a path.
       spec: The project's decoded `pubspec.yaml`, or None without one.
-      test_config: The name of the Dart file a rule set wraps a test in
-        (`flutter_test_config.dart`), listed as `test_configs`; None for none.
 
     Returns:
-      `struct(name, language_version, license, test_yaml, test_data, test_configs, unlabelable)`.
+      `struct(name, language_version, license)`.
     """
     if spec == None:
-        return struct(name = "", language_version = "", license = "", test_yaml = "", test_data = [], test_configs = [], unlabelable = [])
+        return struct(name = "", language_version = "", license = "")
     license = ""
     for name in ("NOTICES", "LICENSE"):
         path = project_dir.get_child(name)
@@ -126,84 +71,141 @@ def project_facts(rctx, project_dir, spec, test_config = None):
         if path.exists and not path.is_dir:
             license = name
             break
-    tests = _test_files(rctx, project_dir, test_config)
-    test_yaml = project_dir.get_child("dart_test.yaml")
-    rctx.watch(test_yaml)
     name = spec.get("name") if type(spec) == "dict" else None
     return struct(
         name = name if type(name) == "string" else "",
         language_version = pubspec_language_version(spec),
         license = license,
-        test_yaml = "dart_test.yaml" if test_yaml.exists and not test_yaml.is_dir else "",
-        test_data = tests.test_data,
-        test_configs = tests.test_configs,
-        unlabelable = tests.unlabelable,
     )
 
-def project_bzl(facts, extra = ""):
-    """The text of a project's `project.bzl`: `PROJECT`, a struct of `facts` and the `extra` fields.
+def project_struct(facts, extra = ""):
+    """A project's entry of `index.bzl`: a struct of `facts` and the `extra` fields, as Starlark text.
 
     Args:
       facts: The project's facts, as `project_facts` returns them.
       extra: More fields, each a line `    <name> = <value>,\\n`.
 
     Returns:
+      The text of a `struct(...)` expression.
+    """
+    fields = ["name", "language_version", "license"]
+    return "struct(\n%s%s)" % ("".join(["    %s = %r,\n" % (f, getattr(facts, f)) for f in fields]), extra)
+
+# How many characters of file names one `yaml2json` process takes on Windows,
+# whose command line is at most 32767 characters long; elsewhere one process
+# takes them all.
+_WINDOWS_ARGS = 24000
+
+def yaml_to_json_batches(rctx, paths, names):
+    """`yaml_to_json` over many files: one process, or on Windows as few as its command line allows.
+
+    Args:
+      rctx: The repository context.
+      paths: The files, as paths.
+      names: Names for diagnostics, one per path.
+
+    Returns:
+      One top-level mapping per path, in order.
+    """
+    if not rctx.os.name.lower().startswith("windows"):
+        return yaml_to_json(rctx, paths, names)
+    data = []
+    start = 0
+    for _ in range(len(paths)):
+        if start >= len(paths):
+            break
+        end = start
+        size = 0
+        for i in range(start, len(paths)):
+            size += len(str(paths[i])) + 3
+            if size > _WINDOWS_ARGS and i > start:
+                break
+            end = i + 1
+        data.extend(yaml_to_json(rctx, paths[start:end], names[start:end]))
+        start = end
+    return data
+
+def projects_facts(rctx, projects):
+    """Every project's facts and decoded pubspec, the pubspecs read in one `yaml2json` process.
+
+    Args:
+      rctx: The repository context; the files read are watched.
+      projects: The projects' directories, relative to the main repository's root.
+
+    Returns:
+      Each project's directory to `struct(dir, spec, facts)`: its path, its
+      decoded `pubspec.yaml` (None without one) and `project_facts`.
+    """
+    root = str(rctx.workspace_root)
+    dirs = {p: rctx.path(root + ("/" + p if p else "")) for p in projects}
+    pubspecs = {p: dirs[p].get_child("pubspec.yaml") for p in projects}
+    for p in projects:
+        rctx.watch(pubspecs[p])
+    present = [p for p in projects if pubspecs[p].exists]
+    decoded = yaml_to_json_batches(rctx, [pubspecs[p] for p in present], [(p + "/" if p else "") + "pubspec.yaml" for p in present])
+    specs = {present[i]: decoded[i] for i in range(len(present))}
+    return {
+        p: struct(dir = dirs[p], spec = specs.get(p), facts = project_facts(rctx, dirs[p], specs.get(p)))
+        for p in projects
+    }
+
+def index_bzl(entries, origin):
+    """The text of `index.bzl`: `PROJECTS`, each entry by Bazel package.
+
+    Args:
+      entries: Each project's directory (its Bazel package) to its `struct(...)` text.
+      origin: Who writes it, for the docstring.
+
+    Returns:
       The file's text.
     """
-    fields = ["name", "language_version", "license", "test_yaml", "test_data", "test_configs", "unlabelable"]
-    return "PROJECT = struct(\n%s%s)\n" % ("".join(["    %s = %r,\n" % (f, getattr(facts, f)) for f in fields]), extra)
+    lines = ['"""Each project of the main repository, by Bazel package (%s)."""' % origin, "", "PROJECTS = {"]
+    for package in sorted(entries):
+        lines.append("    %r: %s," % (package, entries[package].replace("\n", "\n    ")))
+    return "\n".join(lines + ["}", ""])
 
-# The BUILD file of a repository holding a `project.bzl`.
-PROJECT_BUILD = """\
-load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
-
-bzl_library(
-    name = "project",
-    srcs = ["project.bzl"],
-    visibility = ["//visibility:public"],
-)
-"""
-
-def _dart_project_repo_impl(rctx):
-    project_dir = rctx.path(str(rctx.workspace_root) + ("/" + rctx.attr.project if rctx.attr.project else ""))
-    pubspec = project_dir.get_child("pubspec.yaml")
-    rctx.watch(pubspec)
-    rctx.file("BUILD.bazel", PROJECT_BUILD)
-    spec = yaml_to_json(rctx, [pubspec], [(rctx.attr.project + "/" if rctx.attr.project else "") + "pubspec.yaml"])[0] if pubspec.exists else None
-    rctx.file("project.bzl", project_bzl(project_facts(rctx, project_dir, spec)))
-
-dart_project_repo = repository_rule(
-    implementation = _dart_project_repo_impl,
-    doc = "`project.bzl`: what one project of the main repository says about itself (see `project.bzl`).",
-    attrs = {"project": attr.string(doc = "The project's directory, relative to the main repository's root.")},
-)
-
-def _project_index_impl(rctx):
-    loads = []
-    entries = []
-    for i, package in enumerate(sorted(rctx.attr.projects)):
-        loads.append('load("@%s//:project.bzl", _p%d = "PROJECT")' % (rctx.attr.projects[package], i))
-        entries.append("    %r: _p%d," % (package, i))
-    rctx.file("index.bzl", "\n".join(
-        ['"""Each project of the main repository, by Bazel package (rules_dart\'s project.bzl)."""', ""] +
-        loads + ["", "PROJECTS = {"] + entries + ["}", ""],
-    ))
-    rctx.file("projects.json", json.encode(sorted(rctx.attr.projects)))
-    rctx.file("BUILD.bazel", """\
+# The BUILD file of a project index.
+INDEX_BUILD = """\
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 
 bzl_library(
     name = "index",
     srcs = ["index.bzl"],
     visibility = ["//visibility:public"],
-    deps = %r,
 )
-""" % ["@%s//:project" % r for r in sorted(rctx.attr.projects.values())])
+"""
+
+# The file of a scan that holds the text of `index.bzl`.
+SCAN_FILE = "index.bzl.txt"
+
+# The BUILD file of a scan.
+SCAN_BUILD = 'exports_files(["%s"])\n' % SCAN_FILE
+
+def _project_index_scan_impl(rctx):
+    facts = projects_facts(rctx, rctx.attr.projects)
+    rctx.file(SCAN_FILE, index_bzl({p: project_struct(facts[p].facts) for p in facts}, "rules_dart's project.bzl"))
+    rctx.file("BUILD.bazel", SCAN_BUILD)
+
+project_index_scan = repository_rule(
+    implementation = _project_index_scan_impl,
+    doc = "The text of a project index's `index.bzl`, from every project's pubspec (see `project.bzl`).",
+    attrs = {"projects": attr.string_list(doc = "The projects' directories, relative to the main repository's root: their Bazel packages.")},
+)
+
+def _project_index_impl(rctx):
+    # Read through a label, the scan's text is a recorded input: when the
+    # scan is fetched again and writes the same text, this repository is not.
+    rctx.file("index.bzl", rctx.read(rctx.attr.scan))
+    rctx.file("projects.json", json.encode(sorted(rctx.attr.projects)))
+    rctx.file("BUILD.bazel", INDEX_BUILD)
 
 project_index = repository_rule(
     implementation = _project_index_impl,
-    doc = "`index.bzl`: `PROJECTS`, every project's `PROJECT` by Bazel package; `projects.json`: their packages, for an extension to read.",
-    attrs = {"projects": attr.string_dict(doc = "Bazel package of the main repository to the repository holding its `project.bzl`.")},
+    doc = "`index.bzl`: `PROJECTS`, every project's facts by Bazel package, as its scan wrote them; `projects.json`: their packages, for an extension to read.",
+    attrs = {
+        "projects": attr.string_list(doc = "The projects' directories, relative to the main repository's root: their Bazel packages."),
+        "scan": attr.label(doc = "The scan's `index.bzl.txt`.", allow_single_file = True),
+    },
 )
 
 def _norm(path):
@@ -279,29 +281,14 @@ def project_dirs(module_ctx, locks):
             result[project] = struct(is_root = bool(found[project].is_root), locks = found[project].locks)
     return result
 
-def project_repo_name(prefix, project):
-    """The repository name of a project's `project.bzl`: `prefix` and the directory, `root` for the root.
-
-    Args:
-      prefix: The rule set's prefix (`dart_project_`).
-      project: The project's directory.
-
-    Returns:
-      The name.
-    """
-    return prefix + ("".join([c if c.isalnum() else "_" for c in project.elems()]) if project else "root")
-
 def register_dart_projects(module_ctx, locks):
-    """Declares a `dart_project_repo` per project of the root module's locks, and `@dart_projects`.
+    """Declares `@dart_projects`, the index of the projects of the root module's locks.
 
     Args:
       module_ctx: The `pub` extension's context.
       locks: `(Label, packages)` for each `from_lock` and `project` lock of
         the root module; a project two of them name is one entry.
     """
-    projects = project_dirs(module_ctx, locks)
-    names = {}
-    for project in projects:
-        names[project] = project_repo_name("dart_project_", project)
-        dart_project_repo(name = names[project], project = project)
-    project_index(name = "dart_projects", projects = names)
+    projects = sorted(project_dirs(module_ctx, locks))
+    project_index_scan(name = "dart_projects_scan", projects = projects)
+    project_index(name = "dart_projects", projects = projects, scan = "@dart_projects_scan//:" + SCAN_FILE)

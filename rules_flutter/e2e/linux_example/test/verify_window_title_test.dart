@@ -16,7 +16,8 @@ void main() {
   }
 
   final runner = File(
-    '$testSrcDir/$testWorkspace/app_bazel_runner/app_bazel_runner',
+    '$testSrcDir/$testWorkspace/app_bazel_runner/'
+    'app_bazel_runner/app_bazel_runner',
   );
   if (!runner.existsSync()) {
     stderr.writeln('Runner binary not found at ${runner.path}');

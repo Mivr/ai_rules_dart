@@ -146,7 +146,8 @@ def flutter_windows_app(
     Args:
         name: Target name (Bazel identifier).
         application: A flutter_application target (required).
-        app_name: Bundle/binary name (defaults to target name).
+        app_name: Bundle/binary name (defaults to target name). The bundle is
+            `<name>/<app_name>/` in the package's output directory.
         **kwargs: Passed through to flutter_windows_bundle.
     """
     tags = kwargs.pop("tags", [])

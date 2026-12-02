@@ -17,7 +17,8 @@ final class PinCheck {
   /**
    * `pincheck --out stamp --pin "<command>" --model <label> --input <path>=<sha256>=<file or empty> ...
    * [--plugin-list <file> --plugin "<name> <version>" ...]`: `--plugin-list` is the build's own list
-   * (`complete` or `partial`, then the plugins that have an Android side, a line each), `--plugin` the pin's.
+   * (`complete` or `partial`, then the plugins that have an Android side, a line each, and `~<name>` for
+   * each package of the lock the list does not cover), `--plugin` the pin's.
    */
   static int run(List<String> args, PrintStream err) throws Exception {
     AndroidTool.Args a = new AndroidTool.Args(args, List.of());
@@ -37,12 +38,16 @@ final class PinCheck {
       java.util.Map<String, String> pinned = new java.util.TreeMap<>();
       for (String p : a.all("--plugin")) pinned.put(p.split(" ", 2)[0], p.contains(" ") ? p.split(" ", 2)[1] : "");
       java.util.Map<String, String> now = new java.util.TreeMap<>();
+      // Packages of the lock the list does not cover (those only dev dependencies reach, which the
+      // app does not build): a pinned plugin among them is taken as it is.
+      java.util.Set<String> uncovered = new java.util.TreeSet<>();
       // The first line says whether the list is every plugin of the app's lock (`complete`) or only
       // those the app depends on (`partial`: the pin may hold more).
       List<String> lines = Files.readAllLines(Paths.get(a.one("--plugin-list")));
       boolean complete = !lines.isEmpty() && lines.get(0).equals("complete");
       for (String line : lines.subList(Math.min(1, lines.size()), lines.size())) {
-        if (!line.isBlank()) now.put(line.split(" ", 2)[0], line.contains(" ") ? line.split(" ", 2)[1] : "");
+        if (line.startsWith("~")) uncovered.add(line.substring(1).trim());
+        else if (!line.isBlank()) now.put(line.split(" ", 2)[0], line.contains(" ") ? line.split(" ", 2)[1] : "");
       }
       java.util.Set<String> names = new java.util.TreeSet<>(pinned.keySet());
       names.addAll(now.keySet());
@@ -52,7 +57,7 @@ final class PinCheck {
         if (was == null) {
           plugins.add(name + " " + is + " (not in the pin)");
         } else if (is == null) {
-          if (complete) plugins.add(name + " " + was + " (in the pin, no longer in pubspec.lock)");
+          if (complete && !uncovered.contains(name)) plugins.add(name + " " + was + " (in the pin, no longer in pubspec.lock)");
         } else if (!was.equals(is) && !was.isEmpty() && !is.isEmpty()) {
           // A package whose target states no version (one the workspace writes itself) is known by name.
           plugins.add(name + " " + is + " (the pin has " + was + ")");

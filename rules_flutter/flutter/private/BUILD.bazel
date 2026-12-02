@@ -456,7 +456,10 @@ bzl_library(
     name = "flutter_assets_tool",
     srcs = ["flutter_assets_tool.bzl"],
     visibility = ["//visibility:public"],
-    deps = [":sdk_lines"],
+    deps = [
+        ":sdk_lines",
+        "@rules_dart//dart:utils",
+    ],
 )
 
 bzl_library(
@@ -1113,8 +1116,6 @@ bzl_library(
     deps = [
         ":flutter_pub_apple_pods_hub",
         ":flutter_pub_lock_hub",
-        ":podfile_lock",
-        "@rules_dart//dart/pub:yaml",
     ],
 )
 

@@ -1298,6 +1298,33 @@ jobs:
         run: |
           bazel build //pkg:good_app || exit 1
           echo "OK: package: import of the dep source compiled"
+      # A syntax error in a dependency's own source fails that dependency's
+      # module, naming the error, before any module or entry that imports it
+      # compiles: never a dependent that "left it out". The edit is restored
+      # on exit.
+      - name: kernel_dep_shape — expect a syntax error in a dependency to fail the dependency's own module
+        working-directory: rules_dart/e2e/kernel_dep_shape
+        run: |
+          trap 'git checkout -- dep/lib/d.dart' EXIT
+          fail_with_output() {
+            echo "ERROR: $1; full output:"
+            printf '%s\n' "$out"
+            exit 1
+          }
+          sed -i "s/const String depValue = 'dep';/const String depValue = 'dep'/" dep/lib/d.dart
+          if grep -F -q "const String depValue = 'dep';" dep/lib/d.dart; then
+            echo "ERROR: the syntax-error edit did not apply"
+            exit 1
+          fi
+          if out=$(bazel build //pkg:good_app 2>&1); then
+            fail_with_output "build should have failed on the dependency's syntax error"
+          fi
+          printf '%s\n' "$out" | grep -F -q "Compiling Dart kernel module dep/dep.kmod failed" || fail_with_output "the dependency's own module failure not found"
+          printf '%s\n' "$out" | grep -F -q "dep/lib/d.dart:2:25: Error: Expected ';' after this." || fail_with_output "the syntax error not found"
+          if printf '%s\n' "$out" | grep -F -q "left it out"; then
+            fail_with_output "a dependent reported the dependency as left out"
+          fi
+          echo "OK: the syntax error failed the dependency's own module"
       # Strict layering: a target may import only the packages its own `deps`
       # provide. `//:user` imports a package only `//:mid` depends on, so the
       # default build fails naming the target, the file and the package; the

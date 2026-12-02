@@ -10,8 +10,9 @@ repository `module_compiler_repo.bzl` fetches), with that SDK's own
 by label, not through a toolchain, because the toolchain is what carries its
 output (`DartSdkInfo.module_compiler`). `dart_toolchain` takes it in the exec
 configuration, and the rule resets the Dart settings of the closure above it
-on its incoming edge (`module_compiler_reset`), so one SDK builds one module
-compiler whatever configuration the modules it compiles are in. The exec
+on its incoming edge (`tool_reset`, as every Dart tool rule does), so one SDK
+builds one module compiler whatever configuration the modules it compiles are
+in. The exec
 configuration alone does not do that: it keeps the Starlark settings of the
 configuration it comes from (unless
 `--incompatible_exclude_starlark_flags_from_exec_config`), and an executable's
@@ -21,7 +22,7 @@ and Bazel, which keys a persistent worker by its tool, ran a pool of workers
 for each.
 """
 
-load(":build_settings.bzl", "module_compiler_reset")
+load(":build_settings.bzl", "tool_reset")
 
 visibility(["//dart/..."])
 
@@ -183,7 +184,7 @@ dart_module_compiler = rule(
     # One module compiler, and one worker pool, per SDK: whatever `defines`
     # the executables above it set, and whether they are tests, it is built
     # without them.
-    cfg = module_compiler_reset,
+    cfg = tool_reset,
     doc = "Builds the module compiler of one Dart SDK: an AOT snapshot of `module_compiler.dart`, compiled against the SDK tag's own front end by the SDK's own `gen_kernel` and `gen_snapshot`. `declare_dart_sdk_toolchains` declares it beside the SDK's `dart_toolchain`.",
     attrs = {
         "sources": attr.label(

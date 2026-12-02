@@ -34,7 +34,9 @@ added or upgraded without a new pin. The pin holds the list (`android_plugins`: 
 `.flutter-plugins-dependencies` gives for Android, with the versions of
 `.dart_tool/package_graph.json`, both written by `flutter pub get`), and the build compares it with
 what the app's `pub_packages` say of the lock; an app that names no lock (`pub_packages` and no
-package of a `flutter.pub` hub in `deps`) is not compared.
+package of a `flutter.pub` hub in `deps`) is not compared. A plugin of a package only dev
+dependencies reach, which the default `pub_packages` (`@<hub>//packages:main`) leave out and the app
+does not build, is taken as the pin has it.
 
 `bazel run //:android_pin -- --check` fails when the file is not what Gradle gives now, without writing
 it (for CI). Two pins of the same inputs are the same bytes.
@@ -377,13 +379,15 @@ not debuggable, and a debuggable build is packaged from per-project dex files); 
 CMake or ndk-build. For the last, `flutter_android_app(native_built_elsewhere = [":jni"])` says that Bazel builds
 that library on the Dart side.
 
-A plugin project the model cannot express can be built by Gradle itself, as one cached action:
+A plugin project the model cannot express can be built by Gradle itself, as one action:
 `flutter_android_pin(gradle_fallback = [":the_plugin"])`, then pin again. The build prints which
 projects take this path. That one action is not hermetic: it runs the app's Gradle wrapper where the
 app's Android project is, offline, with the JDK, Android SDK, Gradle home and pub cache of the machine
-(pass them with `--action_env`), and needs `flutter pub get` done. Its result is cached under the
-project's sources, the app's Gradle files and the pin. Native libraries and bundled jars of such a
-project are not packaged yet.
+(pass them with `--action_env`), and needs `flutter pub get` done. It runs again when the project's
+sources, the app's Gradle files or the pin change. Since the machine's toolchain decides its result
+too, the result is never stored in a disk or remote cache (`no-cache`), where another machine or a
+later JDK could be served it. Native libraries and bundled jars of such a project are not packaged
+yet.
 
 ## Testing what was built
 

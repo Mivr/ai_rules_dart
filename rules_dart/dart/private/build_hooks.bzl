@@ -8,7 +8,8 @@ owns the package:
   * `DartHookCompile` compiles the hook to kernel with the exec SDK, the step
     the runner would otherwise repeat in every cold run. It depends only on
     the hook's Dart closure, so neither the target nor the C toolchain
-    reaches it.
+    reaches it, and names every library by a stable URI, so it is the same
+    on every machine.
   * `DartBuildHook` runs the hook through the runner (`hook_runner build`),
     offline, with no `HOME`, a `PATH` naming no tools, only the package's own
     files and its declared `hook_data`, and the C toolchain Bazel resolved for
@@ -25,6 +26,7 @@ actions; nor does a pubspec edit outside the package's own
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+load("//dart/private:common.bzl", "STABLE_SCHEME", "find_sdk_kernel_tools", "stable_entry_path")
 
 # rules_flutter loads this file. A package specification naming another
 # repository (`@rules_flutter//flutter/...`) is refused by Bazel 9.0.0, the
@@ -450,12 +452,22 @@ def declare_hooks(ctx, own_srcs, own_resources):
 def _compile_hook(ctx, launch, sdk, records, dart_closure, script, kernel, package_name):
     # One `--record` per package of the closure: an app's closure overflows a
     # command line, so the arguments always go through a params file.
+    #
+    # The runner compiles with `gen_kernel` under the stable scheme, as every
+    # other compile does (`gen_kernel_args`): the kernel then names each
+    # library by its repository path, not by the sandbox it was built in, so
+    # it is the same on every machine, output base and sandbox slot.
+    tools = find_sdk_kernel_tools(sdk)
     args = ctx.actions.args()
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
-    args.add("--dart", sdk.dart)
+    args.add("--dartaotruntime", tools.dartaotruntime)
+    args.add("--gen-kernel", tools.gen_kernel_snapshot)
+    args.add("--platform", tools.product_platform_dill)
+    args.add("--scheme", STABLE_SCHEME)
+    args.add("--bin-root", ctx.bin_dir.path)
     args.add_all(records, map_each = _record_arg, before_each = "--record")
-    args.add("--script", script)
+    args.add("--script", STABLE_SCHEME + ":///" + stable_entry_path(ctx, script.path))
     args.add("--out", kernel)
     ctx.actions.run(
         executable = launch.executable,

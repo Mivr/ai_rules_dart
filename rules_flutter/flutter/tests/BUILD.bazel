@@ -6,6 +6,7 @@ load(":action_inputs_test.bzl", "action_inputs_test_suite")
 load(":agent_uris_test.bzl", "agent_uris_test_suite")
 load(":analysis_closure_shape_test.bzl", "analysis_closure_shape_test_suite")
 load(":android_aar_test.bzl", "android_aar_test_suite")
+load(":android_gradle_aar_test.bzl", "android_gradle_aar_test_suite")
 load(":android_model_names_test.bzl", "android_model_names_test_suite")
 load(":aot_flags_test.bzl", "aot_flags_test_suite")
 load(":app_entrypoint_test.bzl", "app_entrypoint_test_suite")
@@ -76,6 +77,7 @@ load(":podspec_xcconfig_defines_test.bzl", "podspec_xcconfig_defines_test_suite"
 load(":profile_mode_test.bzl", "profile_mode_test_suite")
 load(":pub_lock_sdks_test.bzl", "pub_lock_sdks_test_suite")
 load(":pub_packages_default_test.bzl", "pub_packages_default_test_suite")
+load(":pub_packages_main_test.bzl", "pub_packages_main_test_suite")
 load(":registrant_twin_test.bzl", "registrant_twin_test_suite")
 load(":repo_metadata_test.bzl", "repo_metadata_test_suite")
 load(":scc_module_test.bzl", "scc_module_test_suite")
@@ -156,6 +158,8 @@ dart_test(
 action_inputs_test_suite(name = "action_inputs_test")
 
 android_aar_test_suite(name = "android_aar_test")
+
+android_gradle_aar_test_suite(name = "android_gradle_aar_test")
 
 android_model_names_test_suite(name = "android_model_names_test")
 
@@ -314,6 +318,8 @@ app_entrypoint_test_suite(name = "app_entrypoint_test")
 agent_uris_test_suite(name = "agent_uris_test")
 
 pub_packages_default_test_suite(name = "pub_packages_default_test")
+
+pub_packages_main_test_suite(name = "pub_packages_main_test")
 
 l10n_hub_test_suite(name = "l10n_hub_test")
 

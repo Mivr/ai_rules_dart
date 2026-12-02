@@ -1,3 +1,4 @@
+load(":project_index_test.bzl", "project_index_test_suite")
 load(":pub_plan_test.bzl", "pub_plan_test_suite")
 load(":pub_sources_test.bzl", "pub_sources_test_suite")
 load(":pub_workspace_test.bzl", "pub_workspace_test_suite")
@@ -42,6 +43,8 @@ exports_files(
     ],
     visibility = ["//dart:__subpackages__"],
 )
+
+project_index_test_suite(name = "project_index_test")
 
 pub_plan_test_suite(name = "pub_plan_test")
 

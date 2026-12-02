@@ -3,13 +3,19 @@
 `@dart_projects//:index.bzl` holds, for each project of the main repository
 that a `pub.from_lock` lock of the root module names (see
 `//dart/pub/private:project.bzl`), its pubspec's name and language version and
-the fixtures of its test tree. A target in that project's Bazel package gets
-them with nothing in the BUILD file, as under `dart test`: a library compiles
-with the pubspec's language version, a binary or a test is a member of the
-pubspec's package, and a test runs in the project's directory with the files
-under `test/` as `data`. What a target states wins. A package outside the
-index is left alone without reading the package (no `glob`, no
-`existing_rule`), so such a target can be declared from a symbolic macro.
+its licence file. A target in that project's Bazel package gets them with
+nothing in the BUILD file, as under `dart test`: a library compiles with the
+pubspec's language version, a binary or a test is a member of the pubspec's
+package, and a test runs in the project's directory with the files under
+`test/` as `data`. What a target states wins. A package outside the index is
+left alone without reading the package (no `glob`, no `existing_rule`), so
+such a target can be declared from a symbolic macro.
+
+The files of the test tree are not in the index: a test's macro globs them in
+its own package (`project_test_tree`), so adding or removing a fixture loads
+that package again and no other. A test of a project's package is therefore
+declared in its BUILD file or from a legacy macro: a symbolic macro cannot
+call `glob`.
 """
 
 visibility(["//dart/..."])
@@ -87,31 +93,84 @@ def add_project_files(kwargs, attr, files):
     else:
         kwargs[attr] = value + files
 
+# Directories under `test/` whose files are not fixtures: the stock golden
+# comparator writes its failure images to `failures/` next to the test.
+_NOT_FIXTURE_DIRS = ("failures",)
+
+# What a Bazel target name cannot hold, besides a character below a space and
+# DEL: `glob` returns such a file all the same, and the package then fails to
+# load ("invalid label"), every target of it.
+_NOT_IN_LABEL = (":", "\\", "\177")
+
+def _labelable(name):
+    return not [c for c in name.elems() if c < " " or c in _NOT_IN_LABEL]
+
+def _printable(name):
+    # As Bazel's own message spells a character a label cannot hold. A
+    # control character's `repr` (`\x01`) is not a Starlark escape.
+    return "".join(["<?>" if c < " " or c == "\177" else c for c in name.elems()])
+
 # A helper of the macros, not a macro of its own.
 # buildifier: disable=unnamed-macro
-def project_test_files(kwargs, project, rule_name):
+def project_test_tree(config = None):
+    """The files of the test tree of the package being evaluated, by `glob`.
+
+    What `dart test` and `flutter test` let a test read by a path relative to
+    its project: every file under `test/` that is not Dart source, not hidden,
+    not under a `failures/` directory, and in this Bazel package (a directory
+    with a BUILD file of its own is another package, which `glob` leaves
+    out). The glob is the package's own, so a fixture added or removed loads
+    this package again and no other.
+
+    Args:
+      config: The name of a Dart file a rule set wraps a test in
+        (`flutter_test_config.dart`): the one at the package's root and those
+        under `test/` are `test_configs`. None for none.
+
+    Returns:
+      `struct(test_data, test_configs, unlabelable)`: the fixtures, the
+      config files, and the files under `test/` no label can name, made
+      printable (they are in neither list).
+    """
+    hidden = ["test/**/.*", "test/**/.*/**"] + ["test/**/%s/**" % d for d in _NOT_FIXTURE_DIRS]
+    found = native.glob(["test/**"], exclude = hidden + ["test/**/*.dart"], allow_empty = True)
+    configs = []
+    if config:
+        configs = native.glob([config, "test/**/" + config], exclude = hidden, allow_empty = True)
+    return struct(
+        test_data = [f for f in found if _labelable(f)],
+        test_configs = [f for f in configs if _labelable(f)],
+        unlabelable = sorted([_printable(f) for f in found + configs if not _labelable(f)]),
+    )
+
+# A helper of the macros, not a macro of its own.
+# buildifier: disable=unnamed-macro
+def project_test_files(kwargs, project, rule_name, tree = None):
     """Adds the fixtures of the project's test tree to a test's `data`.
 
     A test reads its fixtures by a path relative to its project, as `dart
     test` and `flutter test` let it: every file under `test/` that is not
-    Dart source and not hidden, and is in the project's package, is `data`.
-    A fixture edit reruns every test of the package. A file whose name
-    cannot be a label (a `:`, a `\\` or a control character in it) cannot be
-    `data`: the tests of the package then fail at analysis, naming those
-    files, as one error.
+    Dart source and not hidden, and is in the project's package, is `data`
+    (`project_test_tree`). A fixture edit reruns every test of the package.
+    A file whose name cannot be a label (a `:`, a `\\` or a control
+    character in it) cannot be `data`: the tests of the package then fail at
+    analysis, naming those files, as one error.
 
     Args:
       kwargs: The target's arguments; changed in place.
       project: The package's index entry, or None.
       rule_name: The test rule's name (`dart_test`), for the target that reports unlabelable files.
+      tree: The package's `project_test_tree()`, when the caller has it already.
     """
     if project == None:
         return
-    add_project_files(kwargs, "data", project.test_data)
-    if project.unlabelable:
+    if tree == None:
+        tree = project_test_tree()
+    add_project_files(kwargs, "data", tree.test_data)
+    if tree.unlabelable:
         name = rule_name + "_unlabelable_fixtures"
         if not native.existing_rule(name):
-            _unlabelable_fixtures(name = name, files = project.unlabelable, visibility = ["//visibility:private"])
+            _unlabelable_fixtures(name = name, files = tree.unlabelable, visibility = ["//visibility:private"])
         add_project_files(kwargs, "data", [":" + name])
 
 # A helper of the macros, not a macro of its own.
@@ -131,8 +190,7 @@ def project_test_dir(kwargs, project):
         return
     if "pubspec" not in kwargs:
         kwargs["pubspec"] = "pubspec.yaml"
-    if project.test_yaml:
-        add_project_files(kwargs, "data", [project.test_yaml])
+    add_project_files(kwargs, "data", native.glob(["dart_test.yaml"], allow_empty = True))
 
 def _unlabelable_fixtures_impl(ctx):
     fail(("{n} file(s) under the project's test/ cannot be Bazel labels, so no test of " +

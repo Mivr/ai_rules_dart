@@ -24,7 +24,7 @@ It checks what the tool wrote against the declared names and fails, naming the
 difference, when they disagree.
 """
 
-load("@rules_dart//dart:project.bzl", "add_project_files", "project_test_files")
+load("@rules_dart//dart:project.bzl", "add_project_files", "project_test_files", "project_test_tree")
 load("//flutter/private:flutter_assets_tool.bzl", "flutter_assets_tool_of")
 load("//flutter/private:flutter_library.bzl", "flutter_library")
 
@@ -187,7 +187,7 @@ def project_test_data(kwargs, l10n):
 
     The fixtures are rules_dart's default (`project_test_files`): every file
     under `test/` that is not Dart source and not hidden, and is in the
-    project's package. Files outside `test/` that a test reads
+    project's package, globbed in the package itself. Files outside `test/` that a test reads
     (`lib/l10n/*.arb`, a platform manifest) are named in `data`.
 
     `flutter test` also wraps a test in the `flutter_test_config.dart` nearest
@@ -204,11 +204,15 @@ def project_test_data(kwargs, l10n):
     project = l10n.get(native.package_name())
     if project == None:
         return
-    project_test_files(kwargs, project, "flutter_test")
-    config = _nearest_test_config(kwargs.get("main"), project.test_configs)
+    tree = project_test_tree(_TEST_CONFIG)
+    project_test_files(kwargs, project, "flutter_test", tree)
+    config = _nearest_test_config(kwargs.get("main"), tree.test_configs)
     srcs = kwargs.get("srcs", [])
     if config and not (type(srcs) == "list" and [s for s in srcs if type(s) == "string" and s.rpartition(":")[2].rpartition("/")[2] == "flutter_test_config.dart"]):
         add_project_files(kwargs, "srcs", [config])
+
+# The file `flutter test` wraps the tests of its directory and below in.
+_TEST_CONFIG = "flutter_test_config.dart"
 
 def _nearest_test_config(main, configs):
     """The config of `configs` (package-relative paths) nearest `main`, or None."""

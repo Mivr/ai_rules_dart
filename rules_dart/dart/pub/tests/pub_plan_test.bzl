@@ -1,9 +1,10 @@
 """Tests for planning the pub graph from the hosted API and for per-repository attributes.
 
-Planning reads `GET <base>/api/packages/<name>` listings (here served by a
-stand-in context that answers downloads from a dict), picks the locked
-versions, checks the listing's hash against the lock's, and hands what the
-server cannot answer for to the archive fallback. The emitted repositories'
+Planning reads `GET <base>/api/packages/<name>/versions/<version>` documents,
+then for what those miss `GET <base>/api/packages/<name>` listings (here
+served by a stand-in context that answers downloads from a dict), picks the
+locked versions, checks the server's hash against the lock's, and hands what
+the server cannot answer for to the archive fallback. The emitted repositories'
 attributes depend only on each package's own entry: the last tests resolve
 locks that differ in one entry and compare every repository spec.
 """
@@ -19,8 +20,10 @@ load(
     "plan_fact_error",
     "plan_from_listing",
     "plan_from_listings",
+    "plan_from_version",
     "plan_pub_graph",
     "read_pub_plans",
+    "version_url",
 )
 load("//dart/tests:small_suite.bzl", "small_unittest_suite")
 
@@ -143,7 +146,52 @@ def _fallback_test_impl(ctx):
         asserts.equals(env, "application/vnd.pub.v2+json", request.headers.get("Accept"))
     return unittest.end(env)
 
+def _version_document_test_impl(ctx):
+    env = unittest.begin(ctx)
+    doc = dict(_version("1.1.0", deps = {"zeta": "any", "alpha": "any"}, sha = _SHA_A, archive_url = "https://cdn.example/pkg.tar.gz"), name = "pkg")
+    result = plan_from_version(doc, "pkg", "1.1.0", _SHA_A, _BASE)
+    asserts.equals(env, {"deps": ["alpha", "zeta"], "sdk": "^3.0.0", "archive_url": "https://cdn.example/pkg.tar.gz"}, result.plan)
+    asserts.equals(env, "https://pub.example/api/packages/pkg/versions/1.1.0", version_url(_BASE + "/", "pkg", "1.1.0"))
+
+    mismatch = plan_from_version(_version("1.1.0", sha = _SHA_B), "pkg", "1.1.0", _SHA_A, _BASE)
+    asserts.true(env, mismatch.error != None and _SHA_B in mismatch.error, "a document hash that contradicts the lock fails")
+    asserts.true(env, version_url(_BASE, "pkg", "1.1.0") in mismatch.error, "the failure names the document: %s" % mismatch.error)
+    for bad in [None, [], _version("1.0.0", sha = _SHA_A), {"version": "1.1.0", "pubspec": "text"}]:
+        r = plan_from_version(bad, "pkg", "1.1.0", _SHA_A, _BASE)
+        asserts.true(env, r.plan == None and r.error == None and r.fallback != None, "falls back for %r" % (bad,))
+
+    # Through the request loop: a version document answers without the
+    # listing; a server without the endpoint falls back to the listing,
+    # and one with neither to the archive.
+    fake = _fake_ctx({
+        version_url(_BASE, "documented", "1.0.0"): _version("1.0.0", deps = {"a": "any"}, sha = _SHA_A),
+        _BASE + "/api/packages/listed": _listing(_version("2.0.0", deps = {"b": "any"}, sha = _SHA_A)),
+    })
+    miss = {
+        "k_documented": _hosted("documented", "1.0.0"),
+        "k_listed": _hosted("listed", "2.0.0"),
+        "k_gone": _hosted("gone", "1.0.0"),
+    }
+    result = plan_from_listings(fake, miss)
+    asserts.equals(env, ["a"], result.plans["k_documented"]["deps"])
+    asserts.equals(env, ["b"], result.plans["k_listed"]["deps"])
+    asserts.equals(env, ["k_gone"], sorted(result.fallback.keys()))
+    asserts.equals(
+        env,
+        sorted([
+            version_url(_BASE, "documented", "1.0.0"),
+            version_url(_BASE, "gone", "1.0.0"),
+            version_url(_BASE, "listed", "2.0.0"),
+            _BASE + "/api/packages/gone",
+            _BASE + "/api/packages/listed",
+        ]),
+        sorted([r.url for r in fake.requests]),
+        "no listing is requested for a version its document answers",
+    )
+    return unittest.end(env)
+
 def _one_request_per_name_test_impl(ctx):
+    """A server without version documents: one listing request per name."""
     env = unittest.begin(ctx)
     listing_url = _BASE + "/api/packages/pkg"
     fake = _fake_ctx({
@@ -158,7 +206,12 @@ def _one_request_per_name_test_impl(ctx):
     ]
     recorded = {}
     plans = plan_pub_graph(fake, scopes, recorded)
-    asserts.equals(env, [listing_url], [r.url for r in fake.requests], "two locked versions of one name: one listing request")
+    asserts.equals(
+        env,
+        [version_url(_BASE, "pkg", "1.0.0"), version_url(_BASE, "pkg", "2.0.0"), listing_url],
+        [r.url for r in fake.requests],
+        "two locked versions of one name the version documents miss: one listing request",
+    )
     asserts.equals(env, ["a"], plans[0]["pkg"]["deps"])
     asserts.equals(env, ["b"], plans[1]["pkg"]["deps"])
     asserts.equals(env, 2, len(recorded), "one fact per package version")
@@ -198,11 +251,11 @@ def _shipped_plan_test_impl(ctx):
         "pkg": struct(version = "1.0.0", sha256 = _SHA_A, url = _BASE),
         "other": struct(version = "2.0.0", sha256 = _SHA_B, url = _BASE),
     }, git = {})]
-    fake = _fake_ctx({_BASE + "/api/packages/other": _listing(_version("2.0.0", sha = _SHA_B))})
+    fake = _fake_ctx({version_url(_BASE, "other", "2.0.0"): _version("2.0.0", sha = _SHA_B)})
     recorded = {}
     plans = plan_pub_graph(fake, scopes, recorded, shipped)
     asserts.equals(env, plan, plans[0]["pkg"], "the shipped plan answers")
-    asserts.equals(env, [_BASE + "/api/packages/other"], [r.url for r in fake.requests], "only the package the plan misses is requested")
+    asserts.equals(env, [version_url(_BASE, "other", "2.0.0")], [r.url for r in fake.requests], "only the package the plan misses is requested")
     asserts.equals(env, [hosted_plan_key("other", "2.0.0", _SHA_B, _BASE)], sorted(recorded.keys()), "a shipped plan is not recorded as a fact")
 
     asserts.equals(env, {}, read_pub_plans(fake, []), "no file, no plan")
@@ -380,6 +433,7 @@ _hash_mismatch_test = unittest.make(_hash_mismatch_test_impl)
 _no_hash_test = unittest.make(_no_hash_test_impl)
 _fallback_test = unittest.make(_fallback_test_impl)
 _one_request_per_name_test = unittest.make(_one_request_per_name_test_impl)
+_version_document_test = unittest.make(_version_document_test_impl)
 _fact_shape_test = unittest.make(_fact_shape_test_impl)
 _one_entry_one_repository_test = unittest.make(_one_entry_one_repository_test_impl)
 _own_attributes_test = unittest.make(_own_attributes_test_impl)
@@ -396,6 +450,7 @@ def pub_plan_test_suite(name):
         _no_hash_test,
         _fallback_test,
         _one_request_per_name_test,
+        _version_document_test,
         _fact_shape_test,
         _one_entry_one_repository_test,
         _own_attributes_test,

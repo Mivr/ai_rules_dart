@@ -32,7 +32,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
@@ -46,11 +45,6 @@ final class Apk {
   // The timestamp AGP's packager writes on every entry: 1981-01-01 01:01:02.
   private static final int DOS_TIME = (1 << 11) | (1 << 5) | 1;
   private static final int DOS_DATE = (1 << 9) | (1 << 5) | 1;
-
-  // Extensions the Android packager never compresses (aapt's list), used for assets.
-  private static final Set<String> NO_COMPRESS = Set.of(
-      "jpg", "jpeg", "png", "gif", "opus", "wav", "mp2", "mp3", "ogg", "aac", "mpg", "mpeg", "mid", "midi", "smf", "jet",
-      "rtttl", "imy", "xmf", "mp4", "m4a", "m4v", "3gp", "3gpp", "3g2", "3gpp2", "amr", "awb", "wma", "wmv", "webm", "mkv", "tflite");
 
   /** One entry of a zip file being read. */
   static final class Entry {
@@ -295,12 +289,6 @@ final class Apk {
     }
   }
 
-  private static String extension(String name) {
-    int dot = name.lastIndexOf('.');
-    int slash = name.lastIndexOf('/');
-    return dot > slash ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
-  }
-
   /** The ELF machine (`e_machine`) of each Android ABI's native libraries. */
   static final Map<String, Integer> ELF_MACHINE = Map.of("armeabi-v7a", 40, "arm64-v8a", 183, "x86", 3, "x86_64", 62);
 
@@ -434,7 +422,7 @@ final class Apk {
         for (Path f : files) {
           String entry = f.equals(path) ? name : name + "/" + path.relativize(f).toString().replace(File.separatorChar, '/');
           if (z.has(entry)) continue;
-          if (store || NO_COMPRESS.contains(extension(entry))) {
+          if (store || NoCompress.stored(entry)) {
             z.store(entry, f, 4);
           } else {
             z.add(entry, Files.readAllBytes(f), level, 4);

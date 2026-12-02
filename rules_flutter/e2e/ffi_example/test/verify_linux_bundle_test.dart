@@ -17,7 +17,7 @@ void main() {
     exit(1);
   }
 
-  final bundlePath = '$testSrcDir/$testWorkspace/ffi_linux';
+  final bundlePath = '$testSrcDir/$testWorkspace/ffi_linux/ffi_linux';
   final bundle = Directory(bundlePath);
   if (!bundle.existsSync()) {
     stderr.writeln('Bundle not found at $bundlePath');

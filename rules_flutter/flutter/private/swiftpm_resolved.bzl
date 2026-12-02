@@ -815,11 +815,20 @@ pub_spoke_plugin_native_deps_attr = attr.label(
 )
 
 pub_spoke_podfile_lock_attr = attr.label(
-    doc = "Label of the hub's `ios_podfile_lock` file. An Apple plugin " +
-          "spoke reads it in CocoaPods mode to learn its native pod " +
-          "dependencies. Unset (the default) means SwiftPM mode.",
+    doc = "Label of the hub's `ios_podfile_lock` file, named in messages and " +
+          "never read: set means CocoaPods mode, where the plugin's pods come " +
+          "from `ios_pods`. Unset (the default) means SwiftPM mode.",
     allow_single_file = True,
     default = None,
+)
+
+pub_spoke_ios_pods_attr = attr.string(
+    doc = "In CocoaPods mode, this plugin's own slice of `ios_podfile_lock`: " +
+          "JSON `{\"kept\": [pod], \"pods\": {pod: resolution}}`, the pods " +
+          "its lock entries depend on, each resolved as the hub resolves it. " +
+          "Empty when the lock lists no pod for the package. Only a change to " +
+          "this slice refetches the spoke, not every `Podfile.lock` edit.",
+    default = "",
 )
 
 def pub_spoke_swiftpm_rule_attrs(attrs):
@@ -833,13 +842,15 @@ def pub_spoke_swiftpm_rule_attrs(attrs):
 
     Returns:
         The same dict with `package_resolved`, `package_sha256`,
-        `ios_native_deps`, `plugin_native_deps` and `podfile_lock` added.
+        `ios_native_deps`, `plugin_native_deps`, `podfile_lock` and
+        `ios_pods` added.
     """
     attrs["package_resolved"] = pub_spoke_package_resolved_attr
     attrs["package_sha256"] = pub_spoke_package_sha256_attr
     attrs["ios_native_deps"] = pub_spoke_ios_native_deps_attr
     attrs["plugin_native_deps"] = pub_spoke_plugin_native_deps_attr
     attrs["podfile_lock"] = pub_spoke_podfile_lock_attr
+    attrs["ios_pods"] = pub_spoke_ios_pods_attr
     return attrs
 
 def pub_spoke_swiftpm_attrs(pub_tag, include_ios_native_deps = False, plugin_name = ""):

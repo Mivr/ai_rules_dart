@@ -127,12 +127,15 @@ def _make_mock_link_ctx(tree, path_value = "platform_assets", package_name = "pl
         case_insensitive_fs: Resolve lookups folding case.
 
     Returns:
-        struct(ctx, watched, linked, read_pubspec): the fake ctx, the
-        watched path strings, the symlinked (link name, resolved target)
-        pairs, and the pubspec reader to hand `link_path_package` (a
-        `pubspec.yaml` leaf holds the JSON `yaml_to_json` decodes it to).
+        struct(ctx, watched, listed, linked, read_pubspec): the fake ctx,
+        the watched path strings, the path strings whose listing a
+        `readdir` watched (every call without `watch = "no"`), the
+        symlinked (link name, resolved target) pairs, and the pubspec
+        reader to hand `link_path_package` (a `pubspec.yaml` leaf holds
+        the JSON `yaml_to_json` decodes it to).
     """
     watched = []
+    listed = []
     linked = []
     linked_names = {}
 
@@ -158,7 +161,9 @@ def _make_mock_link_ctx(tree, path_value = "platform_assets", package_name = "pl
             names = sorted(node.keys()) if is_dir else []
             kid_base = look
 
-        def _readdir():
+        def _readdir(watch = "auto"):
+            if watch != "no":
+                listed.append(full)
             return [_make_path(rel + "/" + c if rel else c, kid_base + "/" + c if kid_base != None and kid_base else c) for c in names]
 
         def _get_child(*segments):
@@ -211,6 +216,7 @@ def _make_mock_link_ctx(tree, path_value = "platform_assets", package_name = "pl
             read = _read,
         ),
         watched = watched,
+        listed = listed,
         linked = linked,
         read_pubspec = _read_pubspec,
     )
@@ -267,22 +273,27 @@ _SCOPED_LINKED = [
     "pubspec.yaml",
 ]
 
+# Linked files are not watched themselves (their directory listings are),
+# except the pubspec the generator parses.
 _SCOPED_WATCHED = [
     "/workspace/mypkg",
     "/workspace/mypkg/LICENSE",
     "/workspace/mypkg/NOTICES",
     "/workspace/mypkg/assets",
-    "/workspace/mypkg/assets/any.txt",
     "/workspace/mypkg/assets/dir",
     "/workspace/mypkg/assets/dir/BUILD.bazel",
-    "/workspace/mypkg/assets/dir/one.txt",
     "/workspace/mypkg/assets/icons",
-    "/workspace/mypkg/assets/other.txt",
     "/workspace/mypkg/hook/build.dart",
     "/workspace/mypkg/hook/link.dart",
     "/workspace/mypkg/lib",
-    "/workspace/mypkg/lib/mypkg.dart",
     "/workspace/mypkg/pubspec.yaml",
+]
+
+_SCOPED_LISTED = [
+    "/workspace/mypkg/assets",
+    "/workspace/mypkg/assets/dir",
+    "/workspace/mypkg/assets/icons",
+    "/workspace/mypkg/lib",
 ]
 
 def _link_scopes_to_the_pubspec_plan_test_impl(ctx):
@@ -299,6 +310,7 @@ def _link_scopes_to_the_pubspec_plan_test_impl(ctx):
     link_path_package(mock.ctx, mock.read_pubspec)
     asserts.equals(env, _SCOPED_LINKED, sorted([link.name for link in mock.linked]))
     asserts.equals(env, sorted(_SCOPED_WATCHED), sorted({w: True for w in mock.watched}))
+    asserts.equals(env, _SCOPED_LISTED, sorted({w: True for w in mock.listed}))
     for link in mock.linked:
         asserts.true(
             env,
@@ -319,6 +331,68 @@ _PLUGIN_PUBSPEC = {
         },
     },
 }
+
+def _body_edits_do_not_refetch_test_impl(ctx):
+    """Only the files the generator parses are content-watched.
+
+    Editing a Dart file, a native source or a declared file (`LICENSE`)
+    changes nothing the spoke generates: actions read it through its
+    symlink, so the spoke records only that it exists, through the listing
+    of its directory, and a body edit does not refetch the spoke. The
+    pubspec, the podspec and the `Package.swift` decide the generated
+    targets, so they stay watched; adding or removing any file still
+    changes a watched listing.
+    """
+    env = unittest.begin(ctx)
+    mock = _make_mock_link_ctx({
+        "bodypkg": {
+            "pubspec.yaml": json.encode({
+                "name": "bodypkg",
+                "flutter": {"plugin": {"platforms": {"ios": {"pluginClass": "BodyPlugin"}}}},
+            }),
+            "LICENSE": "license text",
+            "lib": {"bodypkg.dart": None, "src": {"impl.dart": None}},
+            "ios": {
+                "bodypkg.podspec": "Pod::Spec.new",
+                "bodypkg": {"Package.swift": "// swift-tools-version: 5.9"},
+                "Classes": {"BodyPlugin.m": None},
+            },
+        },
+    }, path_value = "bodypkg", package_name = "bodypkg")
+    link_path_package(mock.ctx, mock.read_pubspec)
+    asserts.equals(env, [
+        "LICENSE",
+        "ios/Classes/BodyPlugin.m",
+        "ios/bodypkg.podspec",
+        "ios/bodypkg/Package.swift",
+        "lib/bodypkg.dart",
+        "lib/src/impl.dart",
+        "pubspec.yaml",
+    ], sorted([link.name for link in mock.linked]))
+    for seen in [
+        "/workspace/bodypkg/pubspec.yaml",
+        "/workspace/bodypkg/ios/bodypkg.podspec",
+        "/workspace/bodypkg/ios/bodypkg/Package.swift",
+    ]:
+        asserts.true(env, seen in mock.watched, "{} must be watched, got {}".format(seen, sorted(mock.watched)))
+    for unseen in [
+        "/workspace/bodypkg/LICENSE",
+        "/workspace/bodypkg/lib/bodypkg.dart",
+        "/workspace/bodypkg/lib/src/impl.dart",
+        "/workspace/bodypkg/ios/Classes/BodyPlugin.m",
+    ]:
+        asserts.false(env, unseen in mock.watched, "{} must not be watched, got {}".format(unseen, sorted(mock.watched)))
+    for listing in [
+        "/workspace/bodypkg",
+        "/workspace/bodypkg/ios",
+        "/workspace/bodypkg/ios/Classes",
+        "/workspace/bodypkg/lib",
+        "/workspace/bodypkg/lib/src",
+    ]:
+        asserts.true(env, listing in mock.listed, "{} must be listed, got {}".format(listing, sorted(mock.listed)))
+    return unittest.end(env)
+
+body_edits_do_not_refetch_test = unittest.make(_body_edits_do_not_refetch_test_impl)
 
 def _plugin_platform_dir_is_mirrored_not_symlinked_test_impl(ctx):
     """A declared platform dir mirrors file by file; the write stays in-spoke.
@@ -960,6 +1034,23 @@ def _case_probe_needs_readdir_evidence_test_impl(ctx):
 
 case_probe_needs_readdir_evidence_test = unittest.make(_case_probe_needs_readdir_evidence_test_impl)
 
+def _case_probe_watches_no_listing_test_impl(ctx):
+    """The case probe reads its parent's listing without watching it.
+
+    A watched listing would refetch every path spoke, and re-evaluate the
+    `flutter` extension, whenever an entry appeared beside the package
+    (a sibling package, a scratch file, Finder's `.DS_Store`), and only
+    on a folding host, so the recorded inputs would differ by host.
+    """
+    env = unittest.begin(ctx)
+    folded = _make_mock_link_ctx({"pkgs": {"mypkg": {"lib": {}}}}, path_value = "pkgs/mypkg", package_name = "mypkg", case_insensitive_fs = True)
+    asserts.true(env, detect_case_insensitive_host(folded.ctx, ["pkgs", "mypkg"]))
+    asserts.equals(env, [], folded.listed)
+    asserts.equals(env, [], folded.watched)
+    return unittest.end(env)
+
+case_probe_watches_no_listing_test = unittest.make(_case_probe_watches_no_listing_test_impl)
+
 def _case_rule_folds_only_on_insensitive_hosts_test_impl(ctx):
     """Path comparisons fold case exactly on case-insensitive hosts.
 
@@ -1351,8 +1442,10 @@ def path_package_test_suite(name):
         name,
         absolute_lock_path_decides_test,
         ancestor_link_is_refused_test,
+        body_edits_do_not_refetch_test,
         case_folded_skip_applies_end_to_end_test,
         case_probe_needs_readdir_evidence_test,
+        case_probe_watches_no_listing_test,
         case_rule_folds_only_on_insensitive_hosts_test,
         cycle_refusal_names_the_link_test,
         dir_link_mirrors_not_symlinks_test,

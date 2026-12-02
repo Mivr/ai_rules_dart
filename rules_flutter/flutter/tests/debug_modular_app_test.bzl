@@ -18,6 +18,8 @@
   URI and reads no file of it, and its release build accepts the same targets;
 - `main` in a library the app reaches only through another, and a source other than `main` that the app and its
   library both list, still fail at analysis, naming both targets;
+- a `flutter_test` with a source its library lists too fails the same way, and so does one reaching two libraries
+  that list one file when neither depends on the other; when one depends on the other, the test analyses;
 - a package at two roots fails at analysis, naming the package, both roots and a target that brings in each: across
   two branches, each consistent alone, the program finds it; under one library that takes both halves, the library.
 """
@@ -308,6 +310,85 @@ def _main_in_lib_cases(name):
     )
     return [name + "_main_in_lib" + suffix for suffix in ["", "_flutter_test", "_release", "_indirect", "_shared_src"]]
 
+def _shared_src_test_impl(ctx):
+    """A `flutter_test` whose libraries list one file, one depending on the other, analyses and links once."""
+    env = analysistest.begin(ctx)
+    asserts.equals(env, 1, len(_mnemonics(env, "DartKernelLink")), "one DartKernelLink")
+    return analysistest.end(env)
+
+_shared_src_test = analysistest.make(_shared_src_test_impl, config_settings = _DBG)
+
+def _shared_src_cases(name):
+    """`flutter_test` targets with a source that two targets list, the check a clean closure answers without a walk.
+
+    A source the test lists and a library in a clean closure lists too fails, and so does one two libraries list
+    when neither depends on the other; one a library and its dependency both list is the dependency's.
+
+    Args:
+        name: The test_suite name.
+
+    Returns:
+        The test names.
+    """
+    test_api = "//flutter/tests/flutter_test_analyze_fixture/fake_test_api"
+    flutter_test(
+        name = "_shared_src_own_flutter_test",
+        package_name = "main_in_lib",
+        main = "lib/web_fixture_main.dart",
+        srcs = ["lib/language_version_main.dart"],
+        deps = [":_main_in_lib_lib", test_api],
+        tags = ["manual"],
+    )
+    for side in ["left", "right"]:
+        flutter_library(
+            name = "_shared_src_" + side,
+            package_name = "shared_src",
+            srcs = ["lib/web_cond_fixture_main.dart"],
+            deps = _DEPS + ([":_shared_src_left"] if side == "right" else []),
+            tags = ["manual"],
+        )
+        flutter_library(
+            name = "_shared_src_branch_" + side,
+            package_name = "shared_src",
+            srcs = ["lib/web_cond_fixture_main.dart"],
+            deps = _DEPS,
+            tags = ["manual"],
+        )
+    flutter_test(
+        name = "_shared_src_branches_flutter_test",
+        package_name = "shared_src",
+        main = "lib/web_fixture_main.dart",
+        deps = [":_shared_src_branch_left", ":_shared_src_branch_right", test_api],
+        tags = ["manual"],
+    )
+    flutter_test(
+        name = "_shared_src_chain_flutter_test",
+        package_name = "shared_src",
+        main = "lib/web_fixture_main.dart",
+        deps = [":_shared_src_right", test_api],
+        tags = ["manual"],
+    )
+    _main_in_lib_refused_test(
+        name = name + "_shared_src_own",
+        target_under_test = ":_shared_src_own_flutter_test",
+        messages = [
+            "source flutter/tests/lib/language_version_main.dart is listed by two targets",
+            ":_shared_src_own_flutter_test and ",
+            ":_main_in_lib_lib",
+        ],
+    )
+    _main_in_lib_refused_test(
+        name = name + "_shared_src_branches",
+        target_under_test = ":_shared_src_branches_flutter_test",
+        messages = [
+            "source flutter/tests/lib/web_cond_fixture_main.dart is listed by two libraries, ",
+            ":_shared_src_branch_left and ",
+            ":_shared_src_branch_right, and neither depends on the other",
+        ],
+    )
+    _shared_src_test(name = name + "_shared_src_chain", target_under_test = ":_shared_src_chain_flutter_test")
+    return [name + "_shared_src" + suffix for suffix in ["_own", "_branches", "_chain"]]
+
 _TWO_ROOTS = "//flutter/tests/two_roots_fixture"
 
 def _two_roots_cases(name):
@@ -416,7 +497,7 @@ def debug_modular_app_test_suite(name):
         target_under_test = ":_modular_app_widget_tracking",
         expected = ["-DGLOBAL=1", "--track-widget-creation"],
     )
-    tests = _shared_lib_cases(name) + _tracking_shared_cases(name) + _same_basename_cases(name) + _main_in_lib_cases(name) + _two_roots_cases(name) + [
+    tests = _shared_lib_cases(name) + _tracking_shared_cases(name) + _same_basename_cases(name) + _main_in_lib_cases(name) + _shared_src_cases(name) + _two_roots_cases(name) + [
         name + "_widget_tracking",
         name + "_plain_untracked",
         name + "_release_tracking",

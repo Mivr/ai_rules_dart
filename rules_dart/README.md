@@ -156,7 +156,10 @@ restated:
   so is `failures/`. A file whose name cannot be a label (a `:`, a `\` or a
   control character) fails the package's tests at analysis, naming it. A file
   outside `test/` that a test reads is named in `data`. Editing a fixture reruns
-  every test of the package.
+  every test of the package; adding or removing one loads that package again,
+  and no other. The macro globs `test/` in the package, so a `dart_test` of a
+  project's package is declared in its BUILD file or from a legacy macro: from
+  a symbolic macro, Bazel refuses the `glob`.
 - **`dart_test.yaml`.** The project's `dart_test.yaml` is in the test's
   `data`, and `package:test` reads it from the directory the test runs in, as
   under `dart test`: its tags, `skip`, `test_on` and presets apply. Its
@@ -646,10 +649,14 @@ Each setting, and what it saves:
   `bazel run`.
 - `--experimental_shrink_worker_pool` saves the memory idle persistent workers
   (analyzer, kernel, `build_runner`) hold.
-- `--incompatible_exclude_starlark_flags_from_exec_config` saves rebuilding the
-  build tools for each set of `defines`: an executable's `defines` are the
-  configuration of its `deps`, and without this flag the exec configuration
-  inherits them.
+- `--incompatible_exclude_starlark_flags_from_exec_config` saves rebuilding
+  other rule sets' build tools for each set of `defines`: an executable's
+  `defines` are the configuration of its `deps`, and without this flag the
+  exec configuration inherits them, so a `genrule` in a closure with
+  `defines` builds its `tools` once per set. rules_dart's and rules_flutter's
+  own tools (the module compiler, the kernel linker, the import check, the
+  SDK toolchain, and any `dart_binary` built as a tool) reset those settings
+  themselves and are built once without it.
 
 None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 

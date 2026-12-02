@@ -21,7 +21,11 @@ actions. The tests pin:
 - every module compile, whatever `defines` its executable sets and whether it
   is a test or a binary, runs one module compiler, built in one exec
   configuration: Bazel keys a persistent worker by its tool, so one compiler
-  is one worker pool for every flavour.
+  is one worker pool for every flavour;
+- no tool those executables' module compiles and links run (the kernel
+  linker, the import check) is built in an exec configuration that carries
+  the Dart settings of the closure above it (`-exec-ST-`): every `defines`
+  set and every test configuration runs the same tools, built once.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -39,14 +43,22 @@ _ModulesInfo = provider(
         "argv": "depset of (label, its `-D`s joined by spaces) for each library's module compile.",
         "compilers": "depset of the module compiler path each library's module compile runs.",
         "clean": "Whether every direct dependency's closure facts are clean, as `executable_package` reads them.",
+        "exec_st": "depset of the inputs of those actions built in an exec configuration that carries Starlark settings.",
     },
 )
+
+# The actions below an executable that run a Dart tool.
+_TOOL_MNEMONICS = ["DartKernel", "DartImportCheck", "DartKernelLink"]
 
 def _modules_aspect_impl(target, ctx):
     deps = getattr(ctx.rule.attr, "deps", [])
     kmods = []
     argv = []
     compilers = []
+    exec_st = []
+    for action in target.actions:
+        if action.mnemonic in _TOOL_MNEMONICS:
+            exec_st.extend([f.path for f in action.inputs.to_list() if "-exec-ST-" in f.path])
     if DartKernelInfo in target and target[DartKernelInfo].kmod != None:
         kmods.append(target[DartKernelInfo].kmod.path)
         for action in target.actions:
@@ -62,6 +74,7 @@ def _modules_aspect_impl(target, ctx):
         kmods = depset(kmods, transitive = [d[_ModulesInfo].kmods for d in deps if _ModulesInfo in d]),
         argv = depset(argv, transitive = [d[_ModulesInfo].argv for d in deps if _ModulesInfo in d]),
         compilers = depset(compilers, transitive = [d[_ModulesInfo].compilers for d in deps if _ModulesInfo in d]),
+        exec_st = depset(exec_st, transitive = [d[_ModulesInfo].exec_st for d in deps if _ModulesInfo in d]),
     )]
 
 _modules_aspect = aspect(
@@ -78,6 +91,7 @@ def _compare_impl(ctx):
             kmods = sorted(t[_ModulesInfo].kmods.to_list()),
             argv = t[_ModulesInfo].argv.to_list(),
             compilers = t[_ModulesInfo].compilers.to_list(),
+            exec_st = t[_ModulesInfo].exec_st.to_list(),
         )
         for t in ctx.attr.executables
     })]
@@ -123,6 +137,14 @@ def _shares_test_impl(ctx):
         "every executable must compile its modules with one module compiler, " +
         "built in one exec configuration (one worker pool), got %s" % compilers,
     )
+    for name in ["test_a", "test_b", "test_plain", "kernel_a", "kernel_plain"]:
+        asserts.equals(
+            env,
+            [],
+            sorted(e[name].exec_st)[:5],
+            "%s: its Dart actions must run tools built in the plain exec configuration, " % name +
+            "not one that carries the closure's Dart settings (one per flavour)",
+        )
     return analysistest.end(env)
 
 _shares_test = analysistest.make(_shares_test_impl)

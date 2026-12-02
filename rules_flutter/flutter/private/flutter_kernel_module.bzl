@@ -34,6 +34,7 @@ load(
     "no_kernel_module",
     "owned_package_records",
     "package_of_source",
+    "shared_source_scan_needed",
     _DART_MODULAR_KERNEL_ATTRS = "MODULAR_KERNEL_ATTRS",
 )
 load(
@@ -586,18 +587,19 @@ def _without_base_kmods(dep_closure, base_dill, base_keys, base_kmods):
     """`dep_closure` minus the modules a seeded base dill already holds (unchanged without one).
 
     A set difference, which a depset cannot express: the test (a terminal
-    rule) expands both once.
+    rule) expands both once. The difference is a `set`'s, which keeps the
+    closure's order and runs no Starlark loop over it.
     """
     if base_dill == None or base_keys == None:
         return dep_closure
 
     # lint-allow: depset-flatten terminal: the base dill's modules, subtracted once per test
-    base = {f: True for f in base_kmods.to_list()}
+    base = base_kmods.to_list()
     if not base:
         return dep_closure
 
     # lint-allow: depset-flatten terminal: the test links its closure minus the base, once
-    return depset([f for f in dep_closure.to_list() if f not in base], order = "postorder")
+    return depset(list(set(dep_closure.to_list()).difference(base)), order = "postorder")
 
 def _header_only_module_info(closures, base):
     """The provider list for a target with no own sources: dep closures only.
@@ -1119,12 +1121,14 @@ def flutter_module_tools(ctx, flutter_sdk_info, own_files, packages, what = None
     # records (and `synthesize_app_package`'s foreign-root check) already answer.
     split = len(closure.names) != len(closure.raw)
 
-    # lint-allow: depset-flatten terminal: the program checks once that no source has two owners
-    owned = depset(transitive = [k.owned for k in dep_kernels]).to_list()
+    # Expanded only when a source can have two owners, or a message names who owns a root.
+    owned = depset(transitive = [k.owned for k in dep_kernels])
 
     # A message names who brings each root in: the program for its own sources, else a library owning one under it.
     own_owned = [(str(ctx.label), f.short_path) for f in own_files]
-    find_owner = lambda root: _root_owner(own_owned, root) or _root_owner(owned, root)
+
+    # lint-allow: depset-flatten a failing program only: the message names a library owning a source under the root
+    find_owner = lambda root: _root_owner(own_owned, root) or _root_owner(owned.to_list(), root)
 
     # A dependency that compiles no module has said why (a two-roots conflict under it among the reasons), and
     # carries no owned sources to name the roots by: its reason stands alone.
@@ -1143,7 +1147,15 @@ def flutter_module_tools(ctx, flutter_sdk_info, own_files, packages, what = None
     main = own_files[0] if own_files else None
     entry_point = entry_point_library(main, ctx.attr.deps)
     own_paths = [f.short_path for f in own_files if entry_point == None or f != entry_point.file]
-    duplicate = None if _no_shared_source(own_paths, owned) else duplicated_source_owners(own_paths, owned, edges)
+    duplicate = None
+
+    # A clean closure answers from its owner keys that no source has two owners; only another closure, or an own
+    # source in a closure package's `lib/`, expands every source of the closure.
+    if shared_source_scan_needed([dep[DartInfo] if DartInfo in dep else None for dep in ctx.attr.deps], own_paths):
+        # lint-allow: depset-flatten terminal: a program whose closure is not clean checks once that no source has two owners
+        owned_list = owned.to_list()
+        if not _no_shared_source(own_paths, owned_list):
+            duplicate = duplicated_source_owners(own_paths, owned_list, edges)
     if duplicate != None:
         reasons.append(duplicated_source_message(duplicate, str(ctx.label), main))
     if reasons:

@@ -13,6 +13,9 @@ through that rule's `files`:
 - `packages.bzl`, which a Flutter SDK package's BUILD file loads to keep the
   dependencies the lock pins (an SDK package's own pubspec is read only when
   its spoke is fetched, so its names cannot be planned).
+- `packages/BUILD.bazel`, the lock's packages for an app's `pub_packages`:
+  `:main`, those the project's regular dependencies reach (the default), and
+  `:packages`, every one, dev dependencies too.
 """
 
 load("@rules_dart//dart/pub:pub_plan.bzl", "package_graph_json")
@@ -161,23 +164,85 @@ def hub_package_finder(ctx):
 
     return find
 
-def hub_lock_packages_build_content(packages):
-    """Renders the hub's `packages/BUILD.bazel`: every package of the lock as one target.
+# The kinds of a lock entry (`dependency:`) that are not a root of the
+# project's regular dependencies. An entry of another kind (`direct main`,
+# `direct overridden`, or none at all) is one.
+_NOT_MAIN_ROOTS = ("direct dev", "transitive")
 
-    An app's `pub_packages` (by default the hub its `deps` come from) names
-    it, so the package config its asset bundle reads lists every package
-    `pub get` would list, dev dependencies too, as the licences in `NOTICES`
-    need, and the bundle reads the lock's package graph beside it.
+def hub_main_packages(names, kinds, planned, roots = []):
+    """The packages of the lock that the project's regular (non-dev) dependencies reach.
+
+    pub marks each package of a lock `direct main`, `direct dev`, `direct
+    overridden` or `transitive`, for the lock's own pubspec only: the
+    dependencies of the members of its pub workspace are `transitive` and come
+    in as `roots`. From every root, the planned dependencies (each package's
+    regular dependencies, as pub resolved them) are followed. What is left is
+    reached only from dev dependencies.
+
+    Args:
+        names: The hub's package names.
+        kinds: Each package's `dependency:` in the lock; one not listed is a root.
+        planned: Each package's planned dependency names; a package not
+          listed (a Flutter SDK one) is a leaf here.
+        roots: More roots: the regular dependencies of the workspace's members.
+
+    Returns:
+        The names, sorted.
+    """
+    known = {name: True for name in names}
+    order = []
+    seen = {}
+    for name in [n for n in names if kinds.get(n, "") not in _NOT_MAIN_ROOTS] + list(roots):
+        if name in known and name not in seen:
+            seen[name] = True
+            order.append(name)
+    i = 0
+    for _ in range(len(names) + 1):
+        if i >= len(order):
+            break
+        for dep in planned.get(order[i], []):
+            if dep in known and dep not in seen:
+                seen[dep] = True
+                order.append(dep)
+        i += 1
+    return sorted(order)
+
+def hub_lock_packages_build_content(packages, main = None):
+    """Renders the hub's `packages/BUILD.bazel`: the lock's packages, as an app's `pub_packages`.
+
+    `:main` holds the packages the project's regular dependencies reach
+    (`hub_main_packages`), and names the others as left out: an app's
+    `pub_packages` is it by default, so building an app fetches and analyses
+    no dev-only package. `:packages` holds every package of the lock, as `pub
+    get` lists them in the package config, for an app that wants its dev
+    dependencies' licences in `NOTICES` too. Both read the lock's package graph
+    beside them.
 
     Args:
         packages: The hub's package names.
+        main: The names `:main` holds; None for every package.
 
     Returns:
         The BUILD file text.
     """
-    deps = "".join(['        "//:%s",\n' % name for name in sorted(packages)])
+    main = sorted(packages) if main == None else sorted(main)
+    in_main = {name: True for name in main}
+    left_out = [name for name in sorted(packages) if name not in in_main]
+
+    def deps(names):
+        return "".join(['        "//:%s",\n' % name for name in names])
+
     return """\
 load("@rules_flutter//flutter:defs.bzl", "flutter_pub_packages")
+
+flutter_pub_packages(
+    name = "main",
+    package_graph = "package_graph.json",
+    deps = [
+{main}    ],
+    left_out = {left_out},
+    visibility = ["//visibility:public"],
+)
 
 flutter_pub_packages(
     name = "packages",
@@ -186,7 +251,7 @@ flutter_pub_packages(
 {deps}    ],
     visibility = ["//visibility:public"],
 )
-""".format(deps = deps)
+""".format(main = deps(main), deps = deps(sorted(packages)), left_out = repr(left_out))
 
 def hub_package_graph(versions, planned):
     """The lock's package graph, for the hub's `packages/package_graph.json`.
@@ -204,7 +269,7 @@ def hub_package_graph(versions, planned):
     """
     return package_graph_json(versions, {name: planned.get(name, []) for name in versions})
 
-def flutter_pub_hub_files(hub_name, packages, merged_members, swift_package_sha256, ios_native_deps, package_graph = None):
+def flutter_pub_hub_files(hub_name, packages, merged_members, swift_package_sha256, ios_native_deps, package_graph = None, main_packages = None):
     """Every file a Flutter hub adds to rules_dart's hub (`pub_lock_hub(files = ...)`).
 
     Args:
@@ -214,12 +279,13 @@ def flutter_pub_hub_files(hub_name, packages, merged_members, swift_package_sha2
         swift_package_sha256: The tag's SwiftPM checksum table.
         ios_native_deps: The rendered `ios_native_deps.json`.
         package_graph: The rendered `packages/package_graph.json` (`hub_package_graph`).
+        main_packages: The packages `:main` holds (`hub_main_packages`); None for every one.
 
     Returns:
         Dict of hub-relative path to content.
     """
     return {
-        "packages/BUILD.bazel": hub_lock_packages_build_content(packages),
+        "packages/BUILD.bazel": hub_lock_packages_build_content(packages, main_packages),
         "packages/package_graph.json": package_graph or hub_package_graph({}, {}),
         "ios_native_deps.json": ios_native_deps,
         "packages.bzl": hub_packages_bzl_content(hub_name, packages),

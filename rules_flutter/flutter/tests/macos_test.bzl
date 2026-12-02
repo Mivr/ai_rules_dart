@@ -3,7 +3,7 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("@rules_apple//apple:providers.bzl", "AppleBundleInfo")
+load("@rules_apple//apple:providers.bzl", "AppleBinaryInfo", "AppleBundleInfo")
 load("@rules_apple//apple:versioning.bzl", "apple_bundle_version")
 load("@rules_dart//dart:defs.bzl", "dart_test")
 load(
@@ -12,12 +12,13 @@ load(
     "flutter_macos_app",
     "flutter_macos_engine",
     "flutter_macos_framework_gen",
+    "flutter_macos_kernel_blob_gen",
     "flutter_macos_registrant_gen",
     "flutter_macos_runner_lib_gen",
 )
 load("//flutter:providers.bzl", "FlutterApplicationInfo", "FlutterDarwinFrameworkInfo")
 load("//flutter/private:common.bzl", "HOST_COMPATIBLE")
-load("//flutter/private:flutter_macos_application.bzl", "flutter_macos_framework", "flutter_macos_native_libs")
+load("//flutter/private:flutter_macos_application.bzl", "MACOS_KERNEL_BLOB_BUNDLE_DIR", "flutter_macos_framework", "flutter_macos_native_libs")
 load("//flutter/private:flutter_xtool_bundle.bzl", "flutter_darwin_xcframework_import", "flutter_xtool_macos_bundle")
 load("//flutter/private:validation.bzl", "is_valid_bundle_id", "minimum_os_version_is_below")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
@@ -1327,13 +1328,16 @@ def _macos_macro_surface_test_impl(ctx):
     asserts.equals(env, ctx.attr.expected_rules, ctx.attr.observed_rules)
     asserts.equals(env, [], ctx.attr.unexpected_xtool_targets)
     asserts.equals(env, ctx.attr.expected_app_deps, ctx.attr.observed_app_deps)
+    asserts.equals(env, ctx.attr.expected_app_contents, ctx.attr.observed_app_contents)
     return unittest.end(env)
 
 _macos_macro_surface_test = unittest.make(
     _macos_macro_surface_test_impl,
     attrs = {
+        "expected_app_contents": attr.string_dict(),
         "expected_app_deps": attr.string_list(mandatory = True),
         "expected_rules": attr.string_dict(mandatory = True),
+        "observed_app_contents": attr.string_dict(),
         "observed_app_deps": attr.string_list(mandatory = True),
         "observed_rules": attr.string_dict(mandatory = True),
         "unexpected_xtool_targets": attr.string_list(mandatory = True),
@@ -1413,6 +1417,7 @@ def _apple_surface_tests(name):
         plugin_name: "swift_library",
         "__" + app_name + "_registrant": "flutter_macos_registrant",
         "__" + app_name + "_app_framework": "flutter_macos_framework",
+        "__" + app_name + "_kernel_blob": "flutter_macos_kernel_blob",
         "__" + app_name + "_native_libs": "flutter_macos_native_libs",
         "__" + app_name + "_privacy_manifests": "flutter_macos_privacy_manifests",
         "__" + app_name + "_engine": "apple_dynamic_framework_import",
@@ -1434,6 +1439,16 @@ def _apple_surface_tests(name):
     expected_app_deps = sorted([
         ":__" + app_name + "_runner",
     ])
+    observed_app_contents = {
+        str(k).split(":")[-1]: v
+        for k, v in app_rule.get("additional_contents", {}).items()
+    }
+    expected_app_contents = {
+        "__" + app_name + "_app_framework": "Frameworks",
+        "__" + app_name + "_kernel_blob": MACOS_KERNEL_BLOB_BUNDLE_DIR,
+        "__" + app_name + "_native_libs": "Frameworks",
+        "__" + app_name + "_privacy_manifests": "Resources",
+    }
 
     surface_test_name = name + "_macos_macro_surface_test"
     _macos_macro_surface_test(
@@ -1443,6 +1458,8 @@ def _apple_surface_tests(name):
         unexpected_xtool_targets = unexpected_xtool,
         expected_app_deps = expected_app_deps,
         observed_app_deps = observed_app_deps,
+        expected_app_contents = expected_app_contents,
+        observed_app_contents = observed_app_contents,
     )
 
     fg_bundle_info_test_name = name + "_default_fg_bundle_info_test"
@@ -1463,6 +1480,142 @@ def _apple_surface_tests(name):
         app_fw_bundle_info_test_name,
     ]
 
+# -- Debug kernel split (flutter_macos_kernel_blob) ---------------------------
+
+def _framework_kernel_arg_test_impl(ctx):
+    """The framework assembly takes the kernel only when it is not split."""
+    env = analysistest.begin(ctx)
+    actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "FlutterMacOSFramework"]
+    asserts.equals(env, 1, len(actions))
+    if len(actions) != 1:
+        return analysistest.end(env)
+    argv = actions[0].argv
+    inputs = [f.basename for f in actions[0].inputs.to_list()]
+    if ctx.attr.expect_kernel:
+        asserts.true(env, "--kernel-blob" in argv, "expected --kernel-blob in %s" % argv)
+        asserts.true(env, "app.dill" in inputs, "expected the kernel among the inputs: %s" % inputs)
+    else:
+        asserts.false(
+            env,
+            "--kernel-blob" in argv,
+            "a split framework must leave the kernel out of App.framework.zip, so a Dart " +
+            "edit does not rebuild it; argv: %s" % argv,
+        )
+        asserts.false(
+            env,
+            "app.dill" in inputs,
+            "a split framework must not take the kernel as an input: %s" % inputs,
+        )
+    return analysistest.end(env)
+
+_framework_kernel_arg_test = analysistest.make(
+    _framework_kernel_arg_test_impl,
+    attrs = {"expect_kernel": attr.bool(mandatory = True)},
+)
+
+def _kernel_blob_test_impl(ctx):
+    """flutter_macos_kernel_blob hands rules_apple the kernel as a single file."""
+    env = analysistest.begin(ctx)
+    tut = analysistest.target_under_test(env)
+    files = tut[DefaultInfo].files.to_list()
+    if not ctx.attr.expect_blob:
+        asserts.equals(env, [], [f.short_path for f in files])
+        asserts.false(env, AppleBinaryInfo in tut, "a release build must add nothing to the bundle")
+        return analysistest.end(env)
+    asserts.equals(env, ["kernel_blob.bin"], [f.basename for f in files])
+
+    # Under the target's own directory, so two apps in one package do not
+    # declare the same output.
+    asserts.true(
+        env,
+        files[0].short_path.endswith("/%s/kernel_blob.bin" % tut.label.name),
+        "expected the blob under the target's directory, got %s" % files[0].short_path,
+    )
+
+    # AppleBinaryInfo is what makes `additional_contents` place the file at
+    # `<destination>/kernel_blob.bin` instead of under its package directory.
+    asserts.true(env, AppleBinaryInfo in tut, "expected AppleBinaryInfo for additional_contents")
+    asserts.equals(env, files[0], tut[AppleBinaryInfo].binary)
+
+    # A symlink, not a copy: a Dart edit costs no extra pass over the kernel.
+    actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "Symlink"]
+    asserts.equals(env, 1, len(actions))
+    if actions:
+        asserts.equals(env, ["app.dill"], [f.basename for f in actions[0].inputs.to_list()])
+    return analysistest.end(env)
+
+_kernel_blob_test = analysistest.make(
+    _kernel_blob_test_impl,
+    attrs = {"expect_blob": attr.bool(mandatory = True)},
+)
+
+def _split_kernel_tests(name):
+    """The debug kernel travels outside App.framework.zip on rules_apple.
+
+    Args:
+        name: The suite name; fixtures derive from it.
+
+    Returns:
+        The test names.
+    """
+    debug_app = name + "_fake_debug_app"
+    release_app = name + "_fake_release_macho_app"
+
+    flutter_macos_framework_gen(
+        name = name + "_split_debug_framework",
+        application = debug_app,
+        split_debug_kernel = True,
+    )
+    flutter_macos_kernel_blob_gen(
+        name = name + "_debug_kernel_blob",
+        application = debug_app,
+    )
+    flutter_macos_kernel_blob_gen(
+        name = name + "_release_kernel_blob",
+        application = release_app,
+    )
+
+    # The macro on the default backend splits the kernel out of the zip.
+    flutter_macos_app(
+        name = name + "_debug_macos_app",
+        application = ":" + debug_app,
+        bundle_id = "com.example.debug.macos",
+        srcs = [
+            "@rules_flutter//flutter/private/runners/macos:AppDelegate.swift",
+            "@rules_flutter//flutter/private/runners/macos:MainFlutterWindow.swift",
+        ],
+        info_plist = "@rules_flutter//flutter/private/runners/macos:Info.plist",
+        menu_xib = "@rules_flutter//flutter/private/runners/macos:MainMenu.xib",
+        entitlements = ":" + name + "_sample_macos_entitlements",
+        tags = ["manual"],
+    )
+
+    tests = {
+        name + "_unsplit_framework_takes_kernel": (":" + name + "_fake_debug_app_framework", True),
+        name + "_split_framework_leaves_kernel_out": (":" + name + "_split_debug_framework", False),
+        name + "_macos_app_framework_leaves_kernel_out": (":__" + name + "_debug_macos_app_app_framework", False),
+    }
+    for test_name, (target, expect_kernel) in tests.items():
+        _framework_kernel_arg_test(
+            name = test_name,
+            target_under_test = target,
+            expect_kernel = expect_kernel,
+        )
+    _kernel_blob_test(
+        name = name + "_debug_kernel_blob_test",
+        target_under_test = ":" + name + "_debug_kernel_blob",
+        expect_blob = True,
+    )
+    _kernel_blob_test(
+        name = name + "_release_kernel_blob_test",
+        target_under_test = ":" + name + "_release_kernel_blob",
+        expect_blob = False,
+    )
+    return list(tests.keys()) + [
+        name + "_debug_kernel_blob_test",
+        name + "_release_kernel_blob_test",
+    ]
+
 def macos_test_suite(name):
     small_unittest_suite(name + "_bundle_id", _t0_test, _t1_test, _t2_test)
     small_unittest_suite(name + "_minimum_os_version", _t3_test)
@@ -1471,7 +1624,8 @@ def macos_test_suite(name):
         tests = [
             ":" + t
             for t in [name + "_bundle_id", name + "_minimum_os_version"] +
-                     _bundling_tests(name)
+                     _bundling_tests(name) +
+                     _split_kernel_tests(name)
         ],
     )
 

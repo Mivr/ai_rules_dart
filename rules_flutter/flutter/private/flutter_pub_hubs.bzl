@@ -1,23 +1,24 @@
 """Which repositories are `flutter.pub` hubs, so an app finds its lock's packages.
 
-An app whose `deps` name packages of a `flutter.pub` hub bundles with every
-package of that hub's lock in the package config, as `pub get` writes it, so
-its `NOTICES` holds every package's licence, dev dependencies' too. The app's
-rule reads `@flutter_pub_hubs//:hubs.bzl` (`PUB_HUBS`: each hub's canonical
-repository name to a `packages` target) in a computed default of its `deps`
-(`hub_packages_of` in `flutter_bundle.bzl`); `pub_packages` overrides it.
+An app whose `deps` name packages of a `flutter.pub` hub bundles with the
+packages of that hub's lock that its regular dependencies reach in the package
+config, so its `NOTICES` holds their licences. The app's rule reads
+`@flutter_pub_hubs//:hubs.bzl` (`PUB_HUBS`: each hub's canonical repository
+name to its `packages:main` target) in a computed default of its `deps`
+(`hub_packages_of` in `flutter_bundle.bzl`); `pub_packages` overrides it, and
+`@<hub>//packages` names every package of the lock, dev dependencies too.
 
 Hubs that read the same lock (an iOS plugin mode's twin, say) hold the same
 Dart packages and differ only in their plugins' native parts, which neither
-the package config nor `NOTICES` reads; each maps to the `packages` target of
-the first hub declared with that lock, so a twin never fetches its own
+the package config nor `NOTICES` reads; each maps to the `packages:main` target
+of the first hub declared with that lock, so a twin never fetches its own
 plugins' repositories for a bundle.
 
 The default follows the project first. `PUB_HUBS_BY_PACKAGE` maps each
 package of the main repository that holds the lock of a root-module hub to
-that hub's `packages`. The app, test and web macros look up their own package
-and then each enclosing one (a pub workspace member under its root's lock),
-and set `pub_packages` from the nearest (`project_pub_packages` in
+that hub's `packages:main`. The app, test and web macros look up their own
+package and then each enclosing one (a pub workspace member under its root's
+lock), and set `pub_packages` from the nearest (`project_pub_packages` in
 `flutter_bundle.bzl`). Only when no package on the way holds a lock does the
 first dependency's hub apply. Hubs of one lock in one package (twins) give
 the first declared. A package holding the locks of two different files maps
@@ -29,16 +30,16 @@ visibility(["//flutter/..."])
 
 def _flutter_pub_hubs_impl(rctx):
     entries = [
-        '    Label("@{hub}//packages").repo_name: Label("@{lock_hub}//packages"),'.format(hub = hub, lock_hub = lock_hub)
+        '    Label("@{hub}//packages").repo_name: Label("@{lock_hub}//packages:main"),'.format(hub = hub, lock_hub = lock_hub)
         for hub, lock_hub in sorted(rctx.attr.hubs.items())
     ]
     by_package = [
-        "    %r: %s," % (package, 'Label("@%s//packages")' % hub if hub else "None")
+        "    %r: %s," % (package, 'Label("@%s//packages:main")' % hub if hub else "None")
         for package, hub in sorted(rctx.attr.by_package.items())
     ]
     rctx.file("hubs.bzl", "\n".join([
-        '"""Each `flutter.pub` hub\'s canonical repository name, to its `packages` target;',
-        "each package of the main repository holding a hub's lock, to that hub's `packages`",
+        '"""Each `flutter.pub` hub\'s canonical repository name, to its `packages:main` target;',
+        "each package of the main repository holding a hub's lock, to that hub's `packages:main`",
         '(None: the locks of two different files)."""',
         "",
         "PUB_HUBS = {",

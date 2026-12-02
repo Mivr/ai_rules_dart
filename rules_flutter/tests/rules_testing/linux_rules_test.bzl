@@ -201,6 +201,40 @@ def _linux_app_test(name):
         config_settings = _LINUX_CONFIG,
     )
 
+def _linux_apps_share_app_name_test_impl(env, targets):
+    # Each bundle under its own target's directory: on a shared `app_name`
+    # the two paths differ only there.
+    for target in [targets.dev, targets.prod]:
+        files = target[DefaultInfo].files.to_list()
+        env.expect.that_collection([f.short_path for f in files]).contains_exactly([
+            "%s/%s/Shared" % (target.label.package, target.label.name),
+        ])
+
+def _linux_apps_share_app_name_test(name):
+    # Two flavours of one app in one package, shipping the same binary name.
+    # Each bundle sits under its target's directory, so they do not collide.
+    fake_application(
+        name = name + "_app",
+        debug = False,
+        tags = ["manual"],
+    )
+    for flavor in ["dev", "prod"]:
+        flutter_linux_app(
+            name = "%s_%s" % (name, flavor),
+            application = name + "_app",
+            app_name = "Shared",
+            tags = ["manual"],
+        )
+    analysis_test(
+        name = name,
+        impl = _linux_apps_share_app_name_test_impl,
+        targets = {
+            "dev": name + "_dev",
+            "prod": name + "_prod",
+        },
+        config_settings = _LINUX_CONFIG,
+    )
+
 def linux_rules_test_suite(name):
     """Direct analysis tests for Linux rules.
 
@@ -216,5 +250,6 @@ def linux_rules_test_suite(name):
             _linux_registrant_gen_test,
             _linux_bundle_test,
             _linux_app_test,
+            _linux_apps_share_app_name_test,
         ],
     )

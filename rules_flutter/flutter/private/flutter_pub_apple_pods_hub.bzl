@@ -74,8 +74,15 @@ def pod_resolution_to_dict(res):
         "version": res.version,
     }
 
-def _pod_resolution_from_dict(d):
-    """Convert a validated JSON dict into a pod resolution struct."""
+def pod_resolution_from_dict(d):
+    """Convert a validated JSON dict into a pod resolution struct.
+
+    Args:
+        d: A dict from `pod_resolution_to_dict`.
+
+    Returns:
+        The resolution struct.
+    """
     kind = d.get("kind", "")
     reason = d.get("reason", "")
     return struct(
@@ -209,7 +216,7 @@ def _parse_ios_pods(data, label, hub_name):
                 ),
                 ios_pods = {},
             )
-        ios_pods[pod_name] = _pod_resolution_from_dict(raw_entry)
+        ios_pods[pod_name] = pod_resolution_from_dict(raw_entry)
     return struct(ok = True, error = "", ios_pods = ios_pods)
 
 def read_ios_pod_native_deps(content, label, hub_name):

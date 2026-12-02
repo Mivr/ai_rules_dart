@@ -31,7 +31,9 @@ common --experimental_shrink_worker_pool
 # Keep Starlark settings out of the exec configuration. A test, binary or
 # Flutter app with its own `defines` sets them as configuration on its `deps`
 # edge, so its modules compile once per set of defines and stay modular.
-# Without this flag the exec configuration inherits those settings too, and
-# each new set of defines rebuilds every build tool (the kernel compiler, the
-# analyzer, code generators) as well.
+# Without this flag the exec configuration inherits those settings too. Every
+# Dart tool (the module compiler, the kernel linker, a `dart_binary` code
+# generator) resets them and is built once either way; the flag does the same
+# for other rule sets' tools, such as a `genrule`'s, in a closure with
+# `defines`.
 common --incompatible_exclude_starlark_flags_from_exec_config

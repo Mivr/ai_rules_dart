@@ -513,7 +513,21 @@ class _Runner {
     final dir = Directory(p.join('.dart_tool', 'build_resolvers'))
       ..createSync(recursive: true);
     final target = p.join(dir.path, 'sdk.sum');
-    File(summary).copySync(target);
+    // A worker that serves a second summary (another configuration's)
+    // replaces the first. The bytes are written rather than copied: a copy
+    // keeps the Bazel output's read-only mode, which Windows then refuses
+    // to delete or overwrite.
+    final previous = File(target);
+    if (previous.existsSync()) {
+      try {
+        previous.deleteSync();
+      } on FileSystemException {
+        // A read-only copy an older runner left: Windows renames it.
+        final stamp = DateTime.now().microsecondsSinceEpoch;
+        previous.renameSync('$target.$pid.$stamp.old');
+      }
+    }
+    File(target).writeAsBytesSync(File(summary).readAsBytesSync());
     final config = await loadPackageConfigUri(
       Uri.parse(buildProcessState.packageConfigUri),
     );

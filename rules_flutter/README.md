@@ -193,7 +193,7 @@ Three attributes deserve a note:
 - `package_name` must match the `name:` field in `pubspec.yaml`. Hot reload and code generation both rely on it.
 - `pubspec_srcs` lists the files `pubspec.yaml` names: its assets, fonts and shaders. The pubspec says what the bundle holds, as it does for `flutter build`, including the Material icon font when it sets `uses-material-design: true`. See [Assets](#assets).
 - `NOTICES` holds the project's own licence as stock's does: for an app, web app or test in a project's package whose `pubspec` is that package's `pubspec.yaml`, the project's `NOTICES` or `LICENSE` file (the tool's `LicenseCollector` looks for them in that order) is staged with the files the pubspec names.
-- The package config the bundle reads is the one `pub get` writes: every package of the project's lock: the `flutter.pub` hub whose lock is in the target's package or the nearest enclosing one, or else the hub the first of `deps` from one comes from, so `NOTICES` holds the dev dependencies' licences too, as stock's does. `pub_packages` (`@<hub>//packages`) overrides it. An app with no package from a hub gets the packages of `deps`; then a regular dependency the pubspec names that `deps` do not reach fails the build, naming the target and the package to add to `deps`.
+- The package config the bundle reads holds the packages of the project's lock that its regular dependencies reach (`@<hub>//packages:main`): the `flutter.pub` hub whose lock is in the target's package or the nearest enclosing one, or else the hub the first of `deps` from one comes from. Dev dependencies are left out unless `deps` reach them, so building an app fetches and analyses no dev-only package, and `NOTICES` holds no dev-only package's licence. `pub_packages` overrides it: `@<hub>//packages` is every package of the lock, as `pub get` writes the package config, for a `NOTICES` with the dev dependencies' licences too, as stock's. An app with no package from a hub gets the packages of `deps`; then a regular dependency the pubspec names that `deps` do not reach fails the build, naming the target and the package to add to `deps`.
 
 Build it, or run it with hot reload:
 
@@ -242,7 +242,7 @@ flutter_application(
 )
 ```
 
-`flutter.pub` plans the lock with rules_dart's pub planner, the one `pub.from_lock` uses: the first evaluation asks each hosted package's server for its listing (`<url>/api/packages/<name>`, what `dart pub get` reads; the archive only when the server has no listing), records the dependency names it learns as lockfile facts, and later evaluations make no request. Each package gets its own repository, which fetches only its own archive and checks its pubspec against the planned names, so adding or removing a package refetches no other package. A module that ships a lock to its users can ship its plan with it, `flutter.pub(plan = ...)`, written by `bazel run @rules_dart//dart/pub/plan -- write --lock <pubspec.lock> --out <plan.json>`: its users then plan it with no request at all.
+`flutter.pub` plans the lock with rules_dart's pub planner, the one `pub.from_lock` uses: the first evaluation asks each hosted package's server for the locked version's metadata (`<url>/api/packages/<name>/versions/<version>`; the full listing `<url>/api/packages/<name>`, what `dart pub get` reads, when the server does not serve that; the archive only when it has neither), records the dependency names it learns as lockfile facts, and later evaluations make no request. Each package gets its own repository, which fetches only its own archive and checks its pubspec against the planned names, so adding or removing a package refetches no other package. A module that ships a lock to its users can ship its plan with it, `flutter.pub(plan = ...)`, written by `bazel run @rules_dart//dart/pub/plan -- write --lock <pubspec.lock> --out <plan.json>`: its users then plan it with no request at all.
 
 Plugins need no special treatment. A pub package that is a Flutter plugin arrives as a plugin target, and the platform macros register it and build its native code. On Android a plugin's Kotlin and Java are not built from the pub repositories: the app's Android side comes from its pinned Gradle model, which holds each plugin's own Gradle project and the registrant the Flutter tool wrote, so the app has the plugins of its `pubspec.yaml`, as a stock build does.
 
@@ -588,6 +588,24 @@ macos_application(
     infoplists = [":my_info_plist"],
     resources = [":my_menu_xib"],
     deps = [":my_runner"],
+)
+```
+
+`flutter_macos_framework_gen` keeps the debug kernel inside `App.framework.zip`, so every Dart
+edit rebuilds the zip. `flutter_macos_app` leaves it out and bundles it on its own. To do the
+same, pass `split_debug_kernel = True` and add a `flutter_macos_kernel_blob_gen` target:
+
+```starlark
+flutter_macos_framework_gen(name = "my_framework", application = ":my_app", split_debug_kernel = True)
+flutter_macos_kernel_blob_gen(name = "my_kernel_blob", application = ":my_app")
+
+macos_application(
+    # ...
+    additional_contents = {
+        ":my_framework": "Frameworks",
+        ":my_kernel_blob": "Frameworks/App.framework/Versions/A/Resources/flutter_assets",
+        ":my_native_libs": "Frameworks",
+    },
 )
 ```
 
@@ -1189,11 +1207,11 @@ flutter_linux_app(
 | `gtk_app_id` | GTK application id. Defaults to `"com.example.flutter"`. A `linux/runner/` from `flutter create` gets it as `APPLICATION_ID`. |
 | `window_title` | Window title. Defaults to `app_name`, then the target name. A `linux/runner/` from `flutter create` sets its own title and ignores this. |
 
-The output directory:
+The output directory is `bazel-bin/<package>/<name>/<app_name>/`, here `my_app_linux/my_app_linux/`. The directory named after the target lets several flavours in one package share an `app_name`.
 
 ```
-my_app/
-  my_app                     GTK runner executable
+my_app_linux/
+  my_app_linux               GTK runner executable
   lib/
     libapp.so                AOT-compiled Dart
     libflutter_linux_gtk.so  Flutter engine
@@ -1258,11 +1276,11 @@ flutter_windows_app(
 | `application` | A `flutter_application` target. Required. |
 | `app_name` | Binary name. Defaults to the target name. |
 
-The output directory:
+The output directory is `bazel-bin/<package>/<name>/<app_name>/`, here `my_app_windows/my_app_windows/`. The directory named after the target lets several flavours in one package share an `app_name`.
 
 ```
-my_app/
-  my_app.exe             Win32 runner executable
+my_app_windows/
+  my_app_windows.exe     Win32 runner executable
   flutter_windows.dll    Flutter engine
   app.so                 AOT-compiled Dart, as ELF
   data/
@@ -1529,7 +1547,7 @@ flutter_application(
 | `deps` | `dart_library` or `flutter_library` targets. |
 | `pubspec` | The app's `pubspec.yaml`, which says what the asset bundle holds. Its directory is the project directory. Defaults to the package's `pubspec.yaml`. See [Assets](docs/assets.md). |
 | `pubspec_srcs` | The files the pubspec names: assets, fonts, shaders, and `l10n.yaml` with the files it names. A named file that is not listed fails the build, naming it. |
-| `pub_packages` | Every package of the lock, `@<hub>//packages` (a `flutter_pub_packages` target), for the package config the bundle reads, as `pub get` writes it. By default the `packages` of the `flutter.pub` hub whose lock is in the target's package, or else in the nearest enclosing package (a pub workspace member), or else of the hub the first of `deps` from one belongs to. Hubs declared with the same `lock` (an iOS plugin mode's twin) give the first one's; a package holding two different locks leaves it to the first dependency. |
+| `pub_packages` | Packages of the lock (a `flutter_pub_packages` target) for the package config the bundle reads: `@<hub>//packages:main`, those the project's regular dependencies reach, or `@<hub>//packages`, every one, dev dependencies too, as `pub get` writes it. By default the `packages:main` of the `flutter.pub` hub whose lock is in the target's package, or else in the nearest enclosing package (a pub workspace member), or else of the hub the first of `deps` from one belongs to. Hubs declared with the same `lock` (an iOS plugin mode's twin) give the first one's; a package holding two different locks leaves it to the first dependency. |
 | `asset_transformers` | The executables run for the pubspec's asset `transformers`, each mapped to the package name the pubspec gives: `{":binary": "package"}`. |
 | `build_name`, `build_number` | `--build-name` and `--build-number`; by default the pubspec's `version`. They reach `version.json`. |
 | `flavor` | The application flavor, e.g. `"dev"` or `"prod"`. Sets `FLUTTER_APP_FLAVOR` and bundles the pubspec's assets for that flavor, as `flutter build --flavor` does. Default `""` (no flavor). |
@@ -1576,7 +1594,7 @@ The flavor is set by the `flavor` attribute only: declaring `FLUTTER_APP_FLAVOR`
 
 **Defines from the command line.** The repeatable flag `--@rules_flutter//flutter:extra_dart_defines=KEY=VALUE` adds a define to every Dart compile: native kernel, `flutter_test`, dart2wasm, and dart2js. Each occurrence of the flag is one define, so values may contain commas. When a key is set both by the flag and by the `defines` attribute, the flag wins. Reserved defines (`dart.vm.*`, `dart.library.*`, `dart.tool.*`, `flutter.*`) are set by the build and SDK and cannot be passed. In the dev loop, pass `--dart-define` to `flutter_dev run` as to `flutter run`; for the build Bazel makes, add `--bazel-arg=--@rules_flutter//flutter:extra_dart_defines=KEY=VALUE` too.
 
-**Defines are configuration in a debug build.** A debug build compiles Dart as kernel modules, one per library, so an edit recompiles one module. An application's `defines`, its flavor and its `dart_defines` are the configuration of its `deps`: every dependency module compiles with them, and so does the app's own entry module. Applications with equal settings share every module; an application with another set compiles its closure once more (cached like any other build). The same holds for `flutter_test` and `flutter_kernel_target` with `defines`. Native code (a plugin's `native_deps`, its platform libraries, code and native assets) keeps one configuration whatever the defines. Add `common --incompatible_exclude_starlark_flags_from_exec_config` to your `.bazelrc` (rules_dart's `dart/consumer.bazelrc` carries it) so a new set of defines does not rebuild the build tools too. A define value may hold a comma: a module takes it whole.
+**Defines are configuration in a debug build.** A debug build compiles Dart as kernel modules, one per library, so an edit recompiles one module. An application's `defines`, its flavor and its `dart_defines` are the configuration of its `deps`: every dependency module compiles with them, and so does the app's own entry module. Applications with equal settings share every module; an application with another set compiles its closure once more (cached like any other build). The same holds for `flutter_test` and `flutter_kernel_target` with `defines`. Native code (a plugin's `native_deps`, its platform libraries, code and native assets) keeps one configuration whatever the defines. The build tools (the module compiler, the kernel linker, the asset tool, any `dart_binary` built as a tool) are built once whatever the defines. Other rule sets' tools in the closure, such as a `genrule`'s, are built once per set of defines unless your `.bazelrc` has `common --incompatible_exclude_starlark_flags_from_exec_config` (rules_dart's `dart/consumer.bazelrc` carries it). A define value may hold a comma: a module takes it whole.
 
 **Defines files and `dart_defines`.** A `dart_defines` target holds Dart environment defines from `.json` and `.env` files (`srcs`), files of already-spelled `-Dname=value` lines (`flagfiles`) and `KEY=VALUE` strings (`values`, which win over the files). It parses them once per configuration, and the compile reads its output, so the values never appear on the command line or in `bazel aquery`. Applications that name the same `dart_defines` target share their debug modules:
 
@@ -1650,7 +1668,7 @@ Bazel's test protocol applies, as it does to `dart_test`:
 
 `flutter test` runs a test in the project's directory with the whole project readable, so a test opens `File('test/fixtures/user.json')` or compares against `goldens/x.png` by a path relative to it. Under Bazel a test sees only its inputs, which is what makes a cached pass mean something, so:
 
-- **Files under `test/` are `data` by default.** For a `flutter_test` in the Bazel package of a project the `flutter` extension knows (the directory of a `flutter.pub` lock, a member of its pub workspace, or one of its `path:` packages), every file under the project's `test/` that is not Dart source and not hidden, and is in that package, is `data` of the test with nothing in the BUILD file: JSON fixtures, goldens, text files. A directory of `test/` holding a BUILD file is a package of its own and is left out, and so are `failures/` directories (where stock writes golden diffs). The cost: every test of the package depends on every fixture, so editing one fixture reruns all of the package's tests; adding or removing a file under `test/` refetches the project's index repository, and a BUILD file is loaded again only when the list of fixtures changes.
+- **Files under `test/` are `data` by default.** For a `flutter_test` in the Bazel package of a project the `flutter` extension knows (the directory of a `flutter.pub` lock, a member of its pub workspace, or one of its `path:` packages), every file under the project's `test/` that is not Dart source and not hidden, and is in that package, is `data` of the test with nothing in the BUILD file: JSON fixtures, goldens, text files. A directory of `test/` holding a BUILD file is a package of its own and is left out, and so are `failures/` directories (where stock writes golden diffs). The cost: every test of the package depends on every fixture, so editing one fixture reruns all of the package's tests; adding or removing a file under `test/` loads that package's BUILD file again, and no other.
 - **Other project files go in `data`.** A test that reads the Android manifest, an `.arb` file or anything else outside `test/` names it:
 
   ```starlark
@@ -1805,7 +1823,7 @@ The bundle id defaults to `com.example.<package path>.<name>.<label hash>` — t
 | `srcs` | Integration test Dart source files. If `main` is omitted and `srcs` has one file, that file is used as `main`. |
 | `app_srcs` | Application Dart source files compiled alongside the integration test. |
 | `deps` | `dart_library`, `flutter_library`, or `flutter_plugin` targets (`@deps//:flutter`, `@deps//:flutter_test`, `@deps//:integration_test`, or application libraries and plugins). |
-| `pubspec`, `pubspec_srcs`, `pub_packages` | The app's `pubspec.yaml`, the files it names, and every package of the lock, as on `flutter_application`; `pubspec` is not defaulted here. See [Assets](docs/assets.md). |
+| `pubspec`, `pubspec_srcs`, `pub_packages` | The app's `pubspec.yaml`, the files it names, and the packages of the lock, as on `flutter_application`; `pubspec` is not defaulted here. See [Assets](docs/assets.md). |
 | `flavor` | Application flavor (`"dev"`, `"prod"`, etc.). Sets `FLUTTER_APP_FLAVOR` and bundles the pubspec's assets for that flavor. Defaults to `""` (no flavor). |
 | `package_name` | Dart package name matching `pubspec.yaml`. |
 | `compiler` | Web compiler (`"dart2js"` or `"dart2wasm"`). Defaults to `"dart2js"`. |
@@ -1962,7 +1980,7 @@ These are what `flutter_application` is made of. Most apps never need them.
 |---|---|
 | `flutter_kernel_target` | Compiles Dart to a kernel `.dill` with Flutter's patched platform kernel. |
 | `flutter_aot_target` | Compiles Dart to an AOT shared library (`.so` on Linux and Android, `.dylib` on macOS) with `gen_snapshot`. |
-| `flutter_pub_packages` | Every package of a pub lock, for an app's `pub_packages`. A Flutter hub declares one as `@<hub>//packages`. |
+| `flutter_pub_packages` | Packages of a pub lock, for an app's `pub_packages`. A Flutter hub declares `@<hub>//packages:main`, those its regular dependencies reach, and `@<hub>//packages`, every one. |
 | `flutter_native_library` | Pairs a native library with the files its bindings are generated from (`binding_contract`). |
 | `flutter_data_asset` | Declares a Dart data asset, from `@rules_flutter//flutter:native_assets.bzl`; it is bundled at `flutter_assets/packages/<package>/<name>`. Code assets are rules_dart's `dart_code_asset`, or a package's build hook. |
 
@@ -2098,7 +2116,7 @@ A few things to know:
 - **`l10n.yaml`, not `generate: true` alone.** As for stock builds, a project with `generate: true` and no `l10n.yaml` gets nothing generated; `flutter gen-l10n` run by hand is the only thing that uses the command-line defaults then.
 - **A project of a lock.** Only the directory of a `flutter.pub` lock, the members of its workspace and its `path:` packages are read. A package with an `l10n.yaml` elsewhere gets nothing generated, and its imports of the generated files fail to compile. A `path:` package's `l10n.yaml` is read only when its pubspec sets `generate: true`; the tool does not generate for a dependency otherwise.
 - **Which targets.** In that package, a `flutter_library`, `flutter_application` or `flutter_web_app` gets the generated library when its `srcs` or `main` is under `lib/`, or when its `srcs` is a `select()` (or `glob(...) + select(...)`), which a macro cannot read. A copy the stock tool wrote into the source tree is dropped only from a plain list `srcs`; with a `select()`, exclude it in your `glob`. The generated library imports `flutter`, `flutter_localizations` and `intl` from the hub the target's `deps` come from; when several hubs read the lock (iOS plugin-mode twins), each hub a target of the package uses gets its own library, and a target whose `deps` name no hub takes the first hub declared.
-- **Macros.** `flutter_library` and `flutter_test` are legacy macros over the rules of the same name, so `bazel query` reports the kinds `flutter_library` and `flutter_test`. Their attributes are the rules' (tables below). Calling them from your own legacy macro works. In a package with localizations, calling them from a symbolic macro fails with Bazel's "existing_rule() can only be used while evaluating a BUILD file, a legacy macro, or a rule finalizer". Declare those targets in the BUILD file or from a legacy macro. Packages without localizations are not affected.
+- **Macros.** `flutter_library` and `flutter_test` are legacy macros over the rules of the same name, so `bazel query` reports the kinds `flutter_library` and `flutter_test`. Their attributes are the rules' (tables below). Calling them from your own legacy macro works. In a package with localizations, calling them from a symbolic macro fails with Bazel's "existing_rule() can only be used while evaluating a BUILD file, a legacy macro, or a rule finalizer", and so does calling `flutter_test` from one in a project's package, which globs the project's `test/` ("glob() can only be used while evaluating a BUILD file or a legacy macro"). Declare those targets in the BUILD file or from a legacy macro. Other packages are not affected.
 - **One package.** `arb-dir` and `output-dir` must be inside the project's own Bazel package (no `BUILD` file in between), as gen-l10n reads and writes there.
 - **Formatting.** With `format: true` (the default) the files are formatted with the `formatter:` options of the project's own `analysis_options.yaml`, as stock does; `formatter:` options that only an `include:`d file sets are not applied.
 
