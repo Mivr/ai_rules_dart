@@ -13,6 +13,7 @@ load(
     "resolve_binary_pod_stub",
     "resolve_pod",
     "resolve_swiftpm_pod_stub",
+    "spoke_ios_pods",
 )
 load("//flutter/private:flutter_pub_apple_pods_hub.bzl", "read_ios_pod_native_deps")
 load("//flutter/private:podfile_lock.bzl", "read_podfile_lock")
@@ -121,6 +122,19 @@ def _make_hub_json(lock_data, lock_label, packages, pod_deps = None, pod_ignore 
         "version": 1,
     })
 
+def _spoke_slice(lock_data, lock_label, packages, package, pod_deps = None, pod_ignore = None):
+    """The `ios_pods` attribute the extension gives `package`'s spoke for a lock fixture."""
+    parsed = read_podfile_lock(lock_data, lock_label)
+    precomputed = precompute_hub_apple_pods(
+        "deps",
+        packages,
+        parsed,
+        lock_label,
+        pod_deps if pod_deps != None else {},
+        pod_ignore if pod_ignore != None else [],
+    )
+    return spoke_ios_pods(parsed, precomputed).get(package, "")
+
 def _mock_dir_entries(dirs_dict, dir_path):
     """Build mock `readdir()` entries for `dir_path`."""
     entries = []
@@ -171,11 +185,14 @@ def _make_mock_spoke_ctx(
         ios_native_deps = "//:ios_native_deps.json",
         hub_name = "deps",
         plugin_native_deps = None,
-        dirs = None):
+        dirs = None,
+        ios_pods = ""):
     """Create a mock repository context for Apple plugin spoke unit tests.
 
-    `files` maps each path to its text, or a YAML file (the Podfile.lock) to
-    the mapping `yaml_to_json` decodes it to.
+    `files` maps each path to its text, or a YAML file to the mapping
+    `yaml_to_json` decodes it to. `ios_pods` is the spoke's own
+    `Podfile.lock` slice (`_spoke_slice`); the lock itself is never among
+    `files`, so a spoke that read it would fail the test.
     """
     dirs_dict = dirs if dirs != None else {}
     return struct(
@@ -187,6 +204,7 @@ def _make_mock_spoke_ctx(
             package_sha256 = None,
             plugin_native_deps = plugin_native_deps,
             podfile_lock = podfile_lock,
+            ios_pods = ios_pods,
             pubspec_lock = None,
         ),
         path = _make_mock_path_fn(files, dirs_dict),
@@ -267,8 +285,9 @@ def _step3_subspec_self_edges_test_impl(ctx):
     )
     hub_json = _make_hub_json(lock_self, "//:self.lock", ["my_plugin"], {"ExternalPod": "//ext:target"})
     mock_ctx = _make_mock_spoke_ctx(
-        {"//:self.lock": lock_self, "//:ios_native_deps.json": hub_json},
+        {"//:ios_native_deps.json": hub_json},
         podfile_lock = "//:self.lock",
+        ios_pods = _spoke_slice(lock_self, "//:self.lock", ["my_plugin"], "my_plugin", {"ExternalPod": "//ext:target"}),
     )
     res = detect_apple_cocoapods_deps(mock_ctx, "my_plugin", struct(macos_srcs = [], ios_srcs = ["ios/Classes"]), None)
     asserts.equals(env, ["//ext:target"], res.ios)
@@ -339,8 +358,9 @@ def _deduplication_and_rendering_test_impl(ctx):
     pod_deps = {"DepFirst": "//z_first:lib", "DepA": "//shared:umbrella", "DepB": "//shared:umbrella"}
     hub_json = _make_hub_json(lock_dedup, "//:dedup.lock", ["sample_plugin"], pod_deps)
     mock_ctx = _make_mock_spoke_ctx(
-        {"//:dedup.lock": lock_dedup, "//:ios_native_deps.json": hub_json},
+        {"//:ios_native_deps.json": hub_json},
         podfile_lock = "//:dedup.lock",
+        ios_pods = _spoke_slice(lock_dedup, "//:dedup.lock", ["sample_plugin"], "sample_plugin", pod_deps),
     )
     res = detect_apple_cocoapods_deps(mock_ctx, "sample_plugin", _IOS_ONLY_SRCS, None)
     asserts.equals(env, ["//z_first:lib", "//shared:umbrella"], res.ios)
@@ -367,7 +387,9 @@ def _exact_error_messages_wording_test_impl(ctx):
     )
     asserts.equals(env, expected_m9, format_message_9("firebase_auth", "//app/ios:Podfile.lock"))
 
-    mock_m9 = _make_mock_spoke_ctx({"//app/ios:Podfile.lock": _FIXTURE_LOCK}, podfile_lock = "//app/ios:Podfile.lock")
+    m9_slice = _spoke_slice(_FIXTURE_LOCK, "//app/ios:Podfile.lock", ["firebase_auth"], "firebase_auth")
+    asserts.equals(env, "", m9_slice)
+    mock_m9 = _make_mock_spoke_ctx({}, podfile_lock = "//app/ios:Podfile.lock", ios_pods = m9_slice)
     errs_m9 = []
     detect_apple_cocoapods_deps(mock_m9, "firebase_auth", _IOS_ONLY_SRCS, None, fail_fn = errs_m9.append)
     asserts.equals(env, [expected_m9], errs_m9)
@@ -408,8 +430,9 @@ def _spoke_message_11_refusal_test_impl(ctx):
     )
     hub_json = _make_hub_json(lock_bad, "//app/ios:Podfile.lock", ["flutter_sound"])
     mock_bad = _make_mock_spoke_ctx(
-        {"//app/ios:Podfile.lock": lock_bad, "//:ios_native_deps.json": hub_json},
+        {"//:ios_native_deps.json": hub_json},
         podfile_lock = "//app/ios:Podfile.lock",
+        ios_pods = _spoke_slice(lock_bad, "//app/ios:Podfile.lock", ["flutter_sound"], "flutter_sound"),
     )
     errors = []
     detect_apple_cocoapods_deps(mock_bad, "flutter_sound", _IOS_ONLY_SRCS, None, fail_fn = errors.append)
@@ -435,7 +458,6 @@ def _flutterfire_manifest_cocoapods_mode_test_impl(ctx):
     hub_json = _make_hub_json(lock_fb, "//app/ios:Podfile.lock", ["firebase_auth"], pod_deps)
     local_src = "ios/firebase_auth/Sources/firebase_auth_local/local.m"
     files_fb = {
-        "//app/ios:Podfile.lock": lock_fb,
         "//:ios_native_deps.json": hub_json,
         "ios/firebase_auth/Package.swift": _FLUTTERFIRE_MANIFEST,
         local_src: "// objc\n",
@@ -444,6 +466,7 @@ def _flutterfire_manifest_cocoapods_mode_test_impl(ctx):
         files_fb,
         podfile_lock = "//app/ios:Podfile.lock",
         dirs = {"ios/firebase_auth/Sources/firebase_auth_local": [local_src]},
+        ios_pods = _spoke_slice(lock_fb, "//app/ios:Podfile.lock", ["firebase_auth"], "firebase_auth", pod_deps),
     )
     apple = struct(macos_srcs = [], ios_srcs = ["ios/firebase_auth/Sources/firebase_auth"])
     initial_build = _make_plugin_build("firebase_auth", "Sources/firebase_auth/dummy.m")
@@ -467,7 +490,6 @@ def _mixed_mode_fallback_test_impl(ctx):
         product_deps = {"sample-sdk:SampleKit": "//third_party:sample_kit"},
     )
     mock_ios = _make_mock_spoke_ctx({
-        "//:Podfile.lock": _FIXTURE_LOCK,
         "//:ios_native_deps.json": hub_json,
         "ios/spm_plugin/Package.swift": _MIXED_MANIFEST,
     })
@@ -479,7 +501,6 @@ def _mixed_mode_fallback_test_impl(ctx):
     asserts.equals(env, ["//third_party:sample_kit"], res_ios.ios)
 
     mock_darwin = _make_mock_spoke_ctx({
-        "//:Podfile.lock": _FIXTURE_LOCK,
         "//:ios_native_deps.json": hub_json,
         "darwin/spm_plugin/Package.swift": _MIXED_MANIFEST,
     })
@@ -503,9 +524,10 @@ def _pod7_precedence_and_laziness_test_impl(ctx):
     asserts.equals(env, [], res_dart.macos)
     asserts.equals(env, [], res_dart.ios)
 
-    mock_engine_only = _make_mock_spoke_ctx({"//:Podfile.lock": _FIXTURE_LOCK})
+    ppf_slice = _spoke_slice(_FIXTURE_LOCK, "//:Podfile.lock", ["path_provider_foundation"], "path_provider_foundation")
+    asserts.equals(env, [], json.decode(ppf_slice)["kept"])
     res_engine = detect_apple_swiftpm_deps(
-        mock_engine_only,
+        _make_mock_spoke_ctx({}, ios_pods = ppf_slice),
         "path_provider_foundation",
         struct(macos_srcs = ["darwin/Classes"], ios_srcs = ["darwin/Classes"]),
     )
@@ -513,7 +535,7 @@ def _pod7_precedence_and_laziness_test_impl(ctx):
     asserts.equals(env, [], res_engine.ios)
 
     res_macos_only = detect_apple_swiftpm_deps(
-        mock_engine_only,
+        _make_mock_spoke_ctx({}),
         "macos_only_plugin",
         struct(macos_srcs = ["macos/Classes"], ios_srcs = []),
     )
@@ -535,7 +557,16 @@ def _unreferenced_unresolved_pod_laziness_test_impl(ctx):
     cocoa_read = read_ios_pod_native_deps(hub_json, "//:ios_native_deps.json", "deps")
     asserts.equals(env, "unresolved", cocoa_read.ios_pods["unmapped_pod"].kind)
 
-    mock_url = _make_mock_spoke_ctx({"//:Podfile.lock": _FIXTURE_LOCK, "//:ios_native_deps.json": hub_json})
+    mock_url = _make_mock_spoke_ctx(
+        {"//:ios_native_deps.json": hub_json},
+        ios_pods = _spoke_slice(
+            _FIXTURE_LOCK,
+            "//:Podfile.lock",
+            ["path_provider_foundation", "url_launcher_ios"],
+            "url_launcher_ios",
+            pod_deps = {"url_launcher_platform_interface": "//third_party:url_interface"},
+        ),
+    )
     res_url = detect_apple_swiftpm_deps(mock_url, "url_launcher_ios", _IOS_ONLY_SRCS)
     asserts.equals(env, ["//third_party:url_interface"], res_url.ios)
     return unittest.end(env)
@@ -618,6 +649,42 @@ def _golden_resolution_test_impl(ctx):
 
 _golden_resolution_test = unittest.make(_golden_resolution_test_impl)
 
+def _slices_isolate_plugins_test_impl(ctx):
+    """Each plugin spoke gets only its own `Podfile.lock` slice.
+
+    Bumping a pod another plugin depends on, an unrelated pod, or the
+    `COCOAPODS` version leaves a plugin's slice unchanged, so its spoke
+    keeps its marker; bumping a pod it depends on changes its slice only.
+    """
+    env = unittest.begin(ctx)
+    packages = ["path_provider_foundation", "url_launcher_ios"]
+    bumped_pods = []
+    for item in _FIXTURE_LOCK["PODS"]:
+        if item == "url_launcher_platform_interface (1.0.0)":
+            item = "url_launcher_platform_interface (1.1.0)"
+        elif item == "unmapped_pod (2.0.0)":
+            item = "unmapped_pod (2.1.0)"
+        bumped_pods.append(item)
+    bumped = dict(_FIXTURE_LOCK, PODS = bumped_pods, COCOAPODS = "1.15.0")
+
+    ppf = _spoke_slice(_FIXTURE_LOCK, "//:Podfile.lock", packages, "path_provider_foundation")
+    asserts.equals(env, ppf, _spoke_slice(bumped, "//:Podfile.lock", packages, "path_provider_foundation"))
+
+    url_before = json.decode(_spoke_slice(_FIXTURE_LOCK, "//:Podfile.lock", packages, "url_launcher_ios"))
+    url_after = json.decode(_spoke_slice(bumped, "//:Podfile.lock", packages, "url_launcher_ios"))
+    asserts.equals(env, ["url_launcher_platform_interface"], url_after["kept"])
+    asserts.equals(env, "1.0.0", url_before["pods"]["url_launcher_platform_interface"]["version"])
+    asserts.equals(env, "1.1.0", url_after["pods"]["url_launcher_platform_interface"]["version"])
+    asserts.equals(env, ["url_launcher_platform_interface"], sorted(url_after["pods"].keys()))
+
+    parsed = read_podfile_lock(_FIXTURE_LOCK, "//:Podfile.lock")
+    precomputed = precompute_hub_apple_pods("deps", packages, parsed, "//:Podfile.lock", {}, [])
+    asserts.equals(env, packages, sorted(spoke_ios_pods(parsed, precomputed).keys()))
+    asserts.equals(env, {}, spoke_ios_pods(None, {}))
+    return unittest.end(env)
+
+_slices_isolate_plugins_test = unittest.make(_slices_isolate_plugins_test_impl)
+
 def flutter_pub_apple_pods_test_suite(name):
     """Test suite for CocoaPods dependency resolution in rules_flutter."""
     small_unittest_suite(
@@ -637,5 +704,6 @@ def flutter_pub_apple_pods_test_suite(name):
         _unreferenced_unresolved_pod_laziness_test,
         _hub_precomputation_and_reader_test,
         _golden_resolution_test,
+        _slices_isolate_plugins_test,
     )
     native.test_suite(name = name, tests = [":" + name + "_unit"])

@@ -1116,8 +1116,6 @@ bzl_library(
     deps = [
         ":flutter_pub_apple_pods_hub",
         ":flutter_pub_lock_hub",
-        ":podfile_lock",
-        "@rules_dart//dart/pub:yaml",
     ],
 )
 

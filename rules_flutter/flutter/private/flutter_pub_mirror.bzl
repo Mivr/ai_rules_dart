@@ -123,7 +123,12 @@ def detect_case_insensitive_host(ctx, segments):
             parent = ctx.workspace_root.get_child(*segments[:i])
         else:
             parent = ctx.workspace_root
-        for child in parent.readdir():
+
+        # Unwatched: whether the host folds case does not change when an
+        # entry is added beside the package, and a watched listing would
+        # refetch (and re-evaluate the extension) on every such sibling,
+        # `.DS_Store` included, on a folding host only.
+        for child in parent.readdir(watch = "no"):
             if child.basename == flipped_seg:
                 return False
         return True
@@ -345,16 +350,40 @@ def _spoke_entry_parts(package_name, entry_path):
              "\" which names no file or directory.")
     return parts
 
-def _link_new_symlink(ctx, node, repo_rel, linked, dest_prefix = ""):
+def spoke_generator_reads(name):
+    """Whether the spoke generator parses a linked file with this basename.
+
+    The pubspec decides the link plan and the generated targets, and an
+    Apple plugin's podspecs and `Package.swift` decide its native
+    dependencies, so editing one must refetch the spoke: these are the only
+    linked files whose content is watched. Every other linked file reaches
+    actions through its symlink, so the spoke needs only its existence,
+    which the listing of the directory holding it records.
+
+    Args:
+        name: The file's basename.
+
+    Returns:
+        True for `pubspec.yaml`, `Package.swift` and `*.podspec`.
+    """
+    return name == "pubspec.yaml" or name == "Package.swift" or name.endswith(".podspec")
+
+def _link_new_symlink(ctx, node, repo_rel, linked, dest_prefix = "", watch_content = False):
     """Symlink one file unless an earlier entry already linked it.
 
     Overlapping declarations (a shader inside a declared asset dir, a file
     inside its own declared dir) reach the same spoke path twice; the
     second link would fail with "File exists". The first link already
-    watches the source, so skipping repeats loses nothing. Directories
-    never reach here: they mirror file by file, and a directory passed in
-    fails the fetch rather than becoming one directory symlink (whose
-    writes would land in the user's tree).
+    recorded what the fetch depends on, so skipping repeats loses nothing.
+    Directories never reach here: they mirror file by file, and a directory
+    passed in fails the fetch rather than becoming one directory symlink
+    (whose writes would land in the user's tree).
+
+    `watch_content` watches the source itself: for a file the generator
+    reads, and for a replicated source symlink, whose target can change
+    without changing any directory listing. Every other caller already
+    watches the listing that holds the file, so editing the file's body
+    does not refetch the spoke.
     """
     target = (dest_prefix + "/" + repo_rel) if dest_prefix else repo_rel
     if target in linked:
@@ -364,7 +393,8 @@ def _link_new_symlink(ctx, node, repo_rel, linked, dest_prefix = ""):
              target + "\"; directories mirror file by file so generated " +
              "files land in the spoke, never in the user's source tree.")
     ctx.symlink(node, target)
-    ctx.watch(node)
+    if watch_content:
+        ctx.watch(node)
     linked[target] = True
 
 def _workspace_target_node(ctx, scope, target_realpath, link_rel):
@@ -430,7 +460,7 @@ def _mirror_link_child(ctx, child, child_rel, child_real, scope, seen, tree_root
         if child.basename in _PATH_SPOKE_SKIP_FILES:
             ctx.watch(child)
             return ""
-        _link_new_symlink(ctx, child, child_rel, scope.linked, _scope_dest_prefix(scope))
+        _link_new_symlink(ctx, child, child_rel, scope.linked, _scope_dest_prefix(scope), watch_content = True)
         return ""
     if link_target_is_cycle(seen, child_real, scope.case_insensitive):
         return cycle_refusal(scope.package_name, child_rel, child_real)
@@ -533,7 +563,14 @@ def mirror_tree_bounded(ctx, stack, scope, bound):
             if name in _PATH_SPOKE_SKIP_FILES:
                 ctx.watch(child)
                 continue
-            _link_new_symlink(ctx, child, child_rel, scope.linked, _scope_dest_prefix(scope))
+            _link_new_symlink(
+                ctx,
+                child,
+                child_rel,
+                scope.linked,
+                _scope_dest_prefix(scope),
+                watch_content = spoke_generator_reads(name),
+            )
     if stack:
         return struct(leftover = True, error = "")
     return struct(leftover = False, error = "")
@@ -615,10 +652,15 @@ def _watch_scoped_entry(ctx, src, entry_path, scope):
 
     The declared path is watched before testing whether it exists, so
     creating it later refetches the spoke instead of leaving its files
-    silently missing. Returns None when the entry is missing (a
-    declared-but-absent path is not an error); otherwise returns
-    (node, repo_rel, node_real), the workspace-side node, its
-    package-relative repo path, and its canonical real path.
+    silently missing. A regular file the generator does not read (an asset,
+    `LICENSE`, a hook script) records only its existence, through the
+    listing of the directory that holds it, so editing it does not refetch
+    the spoke; a missing entry, a directory, a symlink, and a file the
+    generator reads (`spoke_generator_reads`) are watched themselves.
+    Returns None when the entry is missing (a declared-but-absent path is
+    not an error); otherwise returns (node, repo_rel, node_real), the
+    workspace-side node, its package-relative repo path, and its canonical
+    real path.
 
     Args:
         ctx: The path-package spoke's repository context.
@@ -628,11 +670,18 @@ def _watch_scoped_entry(ctx, src, entry_path, scope):
     """
     parts = _spoke_entry_parts(scope.package_name, entry_path)
     node = src.get_child(*parts)
-    ctx.watch(node)
-    if not node.exists:
-        return None
+    exists = node.exists
     repo_rel = "/".join(parts)
-    return (node, repo_rel, str(node.realpath))
+    node_real = str(node.realpath) if exists else ""
+    in_place = exists and paths_match(node_real, scope.package_realpath + "/" + repo_rel, scope.case_insensitive)
+    if in_place and not node.is_dir and not spoke_generator_reads(parts[-1]):
+        parent = src.get_child(*parts[:-1]) if len(parts) > 1 else src
+        parent.readdir()
+    else:
+        ctx.watch(node)
+    if not exists:
+        return None
+    return (node, repo_rel, node_real)
 
 def _link_scoped_dir_entry(ctx, src, entry_path, scope, apply_skip = True):
     """Link one declared directory entry (asset, shader, or platform dir).

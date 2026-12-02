@@ -194,6 +194,7 @@ def _member_spoke_ctx(ctx, name):
             package_sha256 = ctx.attr.package_sha256,
             ios_native_deps = ctx.attr.ios_native_deps,
             podfile_lock = ctx.attr.podfile_lock,
+            ios_pods = ctx.attr.ios_pods.get(name, ""),
             pubspec_lock = ctx.attr.pubspec_lock,
         ),
     )
@@ -458,7 +459,12 @@ flutter_pub_scc_package = repository_rule(
         "podfile_lock": attr.label(
             allow_single_file = True,
             default = None,
-            doc = "CocoaPods Podfile.lock label.",
+            doc = "CocoaPods Podfile.lock label, named in messages and never read: set means CocoaPods mode.",
+        ),
+        "ios_pods": attr.string_dict(
+            default = {},
+            doc = "In CocoaPods mode, each member plugin's own slice of the Podfile.lock " +
+                  "(`spoke_ios_pods`), keyed by member. A member the lock lists no pod for has no entry.",
         ),
         "pubspec_lock": attr.label(
             allow_single_file = True,

@@ -1,13 +1,18 @@
-"""Plans the pub package graph from the hosted API's listing JSON.
+"""Plans the pub package graph from the hosted API's version metadata.
 
 The `pub` extension needs every package's dependency names before it
 generates a repository: they decide the dependency cycles to merge and each
 repository's own dependency labels. A hosted server answers that without the
-archive: `GET <base>/api/packages/<name>` (what `dart pub` itself reads)
-lists every version of the package with its pubspec, its `archive_url` and,
-usually, its `archive_sha256`. The extension starts one non-blocking request
-per distinct package name of the evaluation, decodes each listing once and
-picks the locked versions; no archive is downloaded while planning.
+archive: `GET <base>/api/packages/<name>/versions/<version>` describes one
+version, with its pubspec, its `archive_url` and, usually, its
+`archive_sha256`, in a kilobyte or two. The extension starts one
+non-blocking request per locked package version of the evaluation; no
+archive is downloaded while planning. A server that does not serve that
+endpoint (the hosted repository spec marks it deprecated) gets the listing
+`GET <base>/api/packages/<name>`, which `dart pub` itself reads: every
+version of the package, each with its pubspec, one request per distinct
+name. The listing of a popular package runs to hundreds of kilobytes, so
+it is only the second choice.
 
 What one package version plans to is recorded as an extension fact, so a
 re-evaluation that finds it issues no request. The key carries the package
@@ -23,9 +28,9 @@ plans: the spoke that fetches the package compares its real `pubspec.yaml`
 with the planned names (`pub_scc_verify.bzl`) and fails on a difference, so
 the listing's metadata is checked against the archive it describes.
 
-Fallback: a package the server cannot answer for (no listing, the version
-missing from it, a listing that is not JSON) is planned from its archive, as
-before: downloaded in parallel with the other fallbacks, scanned, extracted,
+Fallback: a package the server cannot answer for (no version document and
+no listing, the version missing from the listing, a body that is not JSON)
+is planned from its archive, as before: downloaded in parallel with the other fallbacks, scanned, extracted,
 and its `pubspec.yaml` converted with the other pubspecs in one `yaml2json` call.
 Git packages have no API: they are cloned and read the same way.
 """
@@ -87,6 +92,19 @@ def listing_url(base_url, name):
       The listing URL.
     """
     return "%s/api/packages/%s" % (base_url.rstrip("/"), name)
+
+def version_url(base_url, name, version):
+    """The hosted API document of one package version: its pubspec and archive.
+
+    Args:
+      base_url: The server, from the lock entry's `description.url`.
+      name: The package name.
+      version: The locked version.
+
+    Returns:
+      The version document URL.
+    """
+    return "%s/api/packages/%s/versions/%s" % (base_url.rstrip("/"), name, version)
 
 def fallback_archive_url(base_url, name, version):
     """The archive URL used when the server's listing gives none.
@@ -163,6 +181,51 @@ def listing_sha256_error(name, version, lock_sha256, listing_sha256, url):
         "to refresh the lock, or check the server."
     ) % (name, version, lock_sha256, url, listing_sha256)
 
+def _plan_from_entry(entry, name, version, sha256, base_url, url):
+    """Plans one version from its API entry: a listing's `versions` item or a version document."""
+    pubspec = entry.get("pubspec")
+    if type(pubspec) != "dict":
+        return struct(plan = None, fallback = "no pubspec for version %s" % version, error = None)
+    listed_sha = entry.get("archive_sha256")
+    if listed_sha != None and str(listed_sha).lower() != sha256:
+        return struct(
+            plan = None,
+            fallback = None,
+            error = listing_sha256_error(name, version, sha256, str(listed_sha), url),
+        )
+    archive_url = entry.get("archive_url")
+    if type(archive_url) != "string" or archive_url == "":
+        archive_url = fallback_archive_url(base_url, name, version)
+    return struct(
+        plan = {
+            "deps": sorted(pubspec_deps(pubspec)),
+            "sdk": pubspec_sdk_constraint(pubspec),
+            "archive_url": archive_url,
+        },
+        fallback = None,
+        error = None,
+    )
+
+def plan_from_version(document, name, version, sha256, base_url):
+    """Plans one locked package version from its decoded version document.
+
+    Args:
+      document: The decoded `GET <base>/api/packages/<name>/versions/<version>`
+        document, or None when there is none (the request failed or the body
+        was not JSON).
+      name: The package name.
+      version: The locked version.
+      sha256: The lock's archive sha256.
+      base_url: The server, from the lock entry's `description.url`.
+
+    Returns:
+      `struct(plan, fallback, error)`, as `plan_from_listing` returns it.
+      A document for another version, or with no pubspec, falls back.
+    """
+    if type(document) != "dict" or document.get("version") != version:
+        return struct(plan = None, fallback = "no usable version document", error = None)
+    return _plan_from_entry(document, name, version, sha256, base_url, version_url(base_url, name, version))
+
 def plan_from_listing(listing, name, version, sha256, base_url):
     """Plans one locked package version from its decoded listing.
 
@@ -191,28 +254,7 @@ def plan_from_listing(listing, name, version, sha256, base_url):
             break
     if entry == None:
         return struct(plan = None, fallback = "version %s not listed" % version, error = None)
-    pubspec = entry.get("pubspec")
-    if type(pubspec) != "dict":
-        return struct(plan = None, fallback = "listing entry has no pubspec", error = None)
-    listed_sha = entry.get("archive_sha256")
-    if listed_sha != None and str(listed_sha).lower() != sha256:
-        return struct(
-            plan = None,
-            fallback = None,
-            error = listing_sha256_error(name, version, sha256, str(listed_sha), listing_url(base_url, name)),
-        )
-    archive_url = entry.get("archive_url")
-    if type(archive_url) != "string" or archive_url == "":
-        archive_url = fallback_archive_url(base_url, name, version)
-    return struct(
-        plan = {
-            "deps": sorted(pubspec_deps(pubspec)),
-            "sdk": pubspec_sdk_constraint(pubspec),
-            "archive_url": archive_url,
-        },
-        fallback = None,
-        error = None,
-    )
+    return _plan_from_entry(entry, name, version, sha256, base_url, listing_url(base_url, name))
 
 def collect_plan_keys(scopes):
     """Collects the distinct package versions every scope needs planned.
@@ -258,12 +300,54 @@ def _check_pins(hosted_miss, git_miss, rule):
         if err:
             fail(err)
 
-def plan_from_listings(ctx, hosted_miss):
-    """Plans hosted packages from the server's listings, one request per name.
+def _plan_from_versions(ctx, hosted_miss):
+    """Plans hosted packages from their version documents, one request per locked version.
 
-    Starts every listing request before waiting on any, so the requests run
-    in parallel (Bazel's `--http_max_parallel_downloads`, 8 by default),
-    then decodes one listing at a time and keeps only the locked versions.
+    Args:
+      ctx: The module extension context.
+      hosted_miss: Fact key to `struct(name, pkg)` for the hosted packages
+        no fact covers.
+
+    Returns:
+      `struct(plans, unanswered)`: fact keys to plans, and the keys whose
+      document was missing or unusable, to their package.
+    """
+    pending = []
+    for i, key in enumerate(sorted(hosted_miss.keys())):
+        e = hosted_miss[key]
+        url = version_url(e.pkg.url, e.name, e.pkg.version)
+        output = "%s/version_%d.json" % (_SCRATCH, i)
+
+        # Metadata, not a package, like the listing below.
+        # lint-allow: download-unpinned the API version document has no published hash; plans are verified against the pinned archive
+        token = ctx.download(url = url, output = output, headers = _API_HEADERS, allow_fail = True, block = False)
+        pending.append(struct(key = key, output = output, token = token))
+    plans = {}
+    unanswered = {}
+    for p in pending:
+        document = None
+        if p.token.wait().success:
+            document = json.decode(ctx.read(p.output, watch = "no"), default = None)
+        e = hosted_miss[p.key]
+        result = plan_from_version(document, e.name, e.pkg.version, e.pkg.sha256, e.pkg.url)
+        if result.error:
+            fail(result.error)
+        if result.plan == None:
+            unanswered[p.key] = e
+        else:
+            plans[p.key] = result.plan
+    return struct(plans = plans, unanswered = unanswered)
+
+def plan_from_listings(ctx, hosted_miss):
+    """Plans hosted packages from the server's API, without downloading an archive.
+
+    First one version document per locked version
+    (`<base>/api/packages/<name>/versions/<version>`); then, for the
+    versions a server did not answer that way, one full listing per name
+    (`<base>/api/packages/<name>`). Each round starts every request before
+    waiting on any, so the requests run in parallel (Bazel's
+    `--http_max_parallel_downloads`, 8 by default), then decodes one
+    document at a time.
 
     Args:
       ctx: The module extension context.
@@ -275,6 +359,14 @@ def plan_from_listings(ctx, hosted_miss):
       `fallback` maps the keys the server could not answer for to their
       package, to plan from the archive.
     """
+    versions = _plan_from_versions(ctx, hosted_miss)
+    listed = _plan_from_full_listings(ctx, versions.unanswered)
+    plans = dict(versions.plans)
+    plans.update(listed.plans)
+    return struct(plans = plans, fallback = listed.fallback)
+
+def _plan_from_full_listings(ctx, hosted_miss):
+    """Plans hosted packages from the server's listings, one request per name. Returns `struct(plans, fallback)`."""
     by_listing = {}
     for key in sorted(hosted_miss.keys()):
         e = hosted_miss[key]

@@ -28,21 +28,26 @@ on the decoded data.
 Before it generates a repository, the `pub` extension learns every locked
 package's dependency names: they decide which dependency cycles merge and
 which labels each package's `dart_library` depends on. For a hosted package
-it reads the server's listing, `GET <url>/api/packages/<name>` with
+it reads the server's document for the locked version,
+`GET <url>/api/packages/<name>/versions/<version>` with
 `Accept: application/vnd.pub.v2+json` (`<url>` is the lock entry's
-`description.url`), the document `dart pub` itself reads. One request per
-distinct package name, all in parallel; no archive is downloaded while
-planning. Bazel runs at most `--http_max_parallel_downloads` (default 8) at a
-time; a very large lock plans faster with a higher value in `.bazelrc`.
+`description.url`): a kilobyte or two with the version's pubspec and archive.
+One request per locked version, all in parallel; no archive is downloaded
+while planning. A server that does not serve that endpoint gets the listing
+`GET <url>/api/packages/<name>` instead, the document `dart pub` itself reads,
+which holds every version of the package (hundreds of kilobytes for a popular
+one): one request per distinct package name. Bazel runs at most
+`--http_max_parallel_downloads` (default 8) at a time; a very large lock plans
+faster with a higher value in `.bazelrc`.
 
 - The archive a build fetches is pinned by the lock's `sha256`, as always,
-  and fetched from the listing's `archive_url`. A listing whose
+  and fetched from the server's `archive_url`. A document whose
   `archive_sha256` differs from the lock's fails the evaluation naming both
   values; a server that lists no `archive_sha256` still works.
 - Every package repository compares its real `pubspec.yaml` with the names
   planning used and fails its fetch, naming the package, when they differ.
-- A package the server cannot answer for (no listing, the locked version not
-  listed, a body that is not JSON) is planned from its archive instead, and a
+- A package the server cannot answer for (no version document and no
+  listing, the locked version not listed, a body that is not JSON) is planned from its archive instead, and a
   `git` package from its checkout.
 - What each package version planned to is recorded as an extension fact in
   `MODULE.bazel.lock`, keyed by name, version, `sha256` and server, so a

@@ -23,6 +23,7 @@ load(
     "//flutter/private:flutter_pub_apple_pods.bzl",
     "detect_apple_cocoapods_deps",
     "precompute_hub_apple_pods",
+    "spoke_ios_pods",
 )
 load("//flutter/private:flutter_pub_cycle_breaks.bzl", "apply_cycle_breaks")
 load("//flutter/private:flutter_pub_package.bzl", "spoke_dep_labels")
@@ -44,7 +45,7 @@ load(
     "flutter_pub_scc_member_target",
 )
 load("//flutter/private:podfile_lock.bzl", "read_podfile_lock")
-load("//flutter/tests:fake_yaml2json.bzl", "FAKE_YAML2JSON_OS", "fake_yaml2json_execute", "fake_yaml2json_watch")
+load("//flutter/tests:fake_yaml2json.bzl", "fake_yaml2json_execute", "fake_yaml2json_watch")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
 
 visibility(["//flutter/tests/..."])
@@ -135,8 +136,10 @@ def _check_cocoapods_scc_routing(env, scc_targets):
         "swift_package_product_deps": {},
         "version": 1,
     })
+
+    # No `Podfile.lock` among the files: the member reads only its own
+    # slice, passed as an attribute.
     files = {
-        "//:Podfile.lock": podfile_text,
         "//:ios_native_deps.json": hub_json,
         "//:pub_packages.json": json.encode({"packages": ["cycle_a", "cycle_b"], "scc_targets": scc_targets}),
     }
@@ -144,14 +147,12 @@ def _check_cocoapods_scc_routing(env, scc_targets):
         attr = struct(
             hub_name = "hub",
             podfile_lock = "//:Podfile.lock",
+            ios_pods = spoke_ios_pods(parsed, precomputed)["cycle_a"],
             ios_native_deps = "//:ios_native_deps.json",
             hub_packages = "//:pub_packages.json",
         ),
         read = lambda p: files[str(p)],
-        path = lambda p: str(p) if str(p) == "//:Podfile.lock" else struct(exists = True),
-        execute = fake_yaml2json_execute({"//:Podfile.lock": podfile_text}),
-        os = FAKE_YAML2JSON_OS,
-        watch = fake_yaml2json_watch,
+        path = lambda _p: struct(exists = True),
     )
     pod_deps = detect_apple_cocoapods_deps(
         pod_ctx,
