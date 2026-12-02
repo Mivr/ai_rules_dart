@@ -5,7 +5,7 @@ another rule set (rules_flutter's `flutter.pub`) runs the same three:
 
 1. `plan_pub_graph(ctx, scopes, recorded, shipped)` learns every hosted and
    git package's dependency names: from the lockfile facts, then from
-   checked-in plans (`read_pub_plans`), then from the server's listing JSON,
+   checked-in plans (`read_pub_plans`), then from the server's API JSON,
    then from the archive. `scopes` is a list of
    `struct(hosted = {name: struct(version, sha256, url)}, git = {name:
    struct(version, url, resolved_ref, path)})`; `recorded` receives the facts

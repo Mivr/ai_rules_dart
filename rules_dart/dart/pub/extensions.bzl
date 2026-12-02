@@ -695,7 +695,7 @@ def _pub_impl(ctx):
     # Every package's dependency names decide the dependency cycles to merge
     # and each repository's own dependency labels. They come from the
     # lockfile facts when recorded, else from a checked-in plan a module ships
-    # with its lock, else from the server's listing JSON (no archive is
+    # with its lock, else from the server's version metadata JSON (no archive is
     # downloaded), else from the package's archive or git checkout; the
     # repositories check them against the real pubspecs.
     resolution = check_path_build_files(ctx, resolution)
