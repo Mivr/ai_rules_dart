@@ -99,10 +99,11 @@ def link_check_args(ctx, label, srcs, stamp):
       stamp: The stamp File the tool writes when the closure is clean.
 
     Returns:
-      An `Args` with a multiline param file.
+      An `Args` with a multiline param file, used always: the closure's
+      sources overflow a command line.
     """
     args = ctx.actions.args()
-    args.use_param_file("@%s")
+    args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
     args.add("--label", label)
     args.add_all(srcs, before_each = "--src", map_each = _dart_source)

@@ -18,13 +18,18 @@
 // Usage:
 //   link_check --label <label> [--src <file-or-dir>]... --output <stamp>
 //
-// The tool reads `expandSource` from `import_check.dart` through `srcs`, so the
-// relative import reaches it with no package edge.
+// Bazel passes the arguments as one `@<params>` file, one argument per line:
+// the closure's sources would overflow a command line.
+//
+// The tool reads `expandSource` from `import_check.dart`, and the params-file
+// expansion from the shared worker protocol, through `srcs`, so the relative
+// imports reach them with no package edge.
 
 import 'dart:convert';
 import 'dart:io';
 
 import 'import_check.dart' show expandSource;
+import 'lib/worker_protocol.dart' show expandParamFiles;
 
 const _tool = 'link_check';
 
@@ -243,12 +248,16 @@ List<String> checkSources(LinkCheckArgs args) {
   return lines.toList();
 }
 
+/// Runs the check over [argv], whose `@<params>` arguments are expanded.
 int run(List<String> argv) {
   final LinkCheckArgs args;
   try {
-    args = parseArgs(argv);
+    args = parseArgs(expandParamFiles(argv));
   } on FormatException catch (e) {
     stderr.writeln('$_tool: ${e.message}');
+    return 64;
+  } on FileSystemException catch (e) {
+    stderr.writeln('$_tool: cannot read ${e.path}: ${e.message}');
     return 64;
   }
   final List<String> lines = checkSources(args);
