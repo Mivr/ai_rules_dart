@@ -12,9 +12,9 @@ load("//flutter/private:flutter_bundle.bzl", "hub_packages_of_deps", "hub_packag
 
 visibility(["//flutter/tests/..."])
 
-_ROOT = Label("@@root_hub//packages")
-_APP = Label("@@app_hub//packages")
-_WORKSPACE = Label("@@workspace_hub//packages")
+_ROOT = Label("@@root_hub//packages:main")
+_APP = Label("@@app_hub//packages:main")
+_WORKSPACE = Label("@@workspace_hub//packages:main")
 
 _BY_PACKAGE = {
     "": _ROOT,
