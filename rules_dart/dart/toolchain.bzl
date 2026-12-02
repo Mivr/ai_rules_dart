@@ -1,6 +1,7 @@
 """This module implements the Dart SDK toolchain rule."""
 
 load("//dart:providers.bzl", "DartCompileInfo")
+load("//dart/private:build_settings.bzl", "tool_reset")
 load(
     "//dart/private:module_compiler.bzl",
     _dart_module_compiler = "dart_module_compiler",
@@ -284,6 +285,10 @@ def _dart_toolchain_impl(ctx):
 
 dart_toolchain = rule(
     implementation = _dart_toolchain_impl,
+    # The toolchain is configured where it is used, so every executable's
+    # `defines`, and a test's `dart.vm.product`, would patch the SDK's
+    # snapshots once more: it reads none of the settings, so it resets them.
+    cfg = tool_reset,
     attrs = {
         "dart": attr.label(
             doc = "The `dart` executable from the SDK's `bin/` directory.",

@@ -456,7 +456,10 @@ bzl_library(
     name = "flutter_assets_tool",
     srcs = ["flutter_assets_tool.bzl"],
     visibility = ["//visibility:public"],
-    deps = [":sdk_lines"],
+    deps = [
+        ":sdk_lines",
+        "@rules_dart//dart:utils",
+    ],
 )
 
 bzl_library(

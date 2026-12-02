@@ -646,10 +646,14 @@ Each setting, and what it saves:
   `bazel run`.
 - `--experimental_shrink_worker_pool` saves the memory idle persistent workers
   (analyzer, kernel, `build_runner`) hold.
-- `--incompatible_exclude_starlark_flags_from_exec_config` saves rebuilding the
-  build tools for each set of `defines`: an executable's `defines` are the
-  configuration of its `deps`, and without this flag the exec configuration
-  inherits them.
+- `--incompatible_exclude_starlark_flags_from_exec_config` saves rebuilding
+  other rule sets' build tools for each set of `defines`: an executable's
+  `defines` are the configuration of its `deps`, and without this flag the
+  exec configuration inherits them, so a `genrule` in a closure with
+  `defines` builds its `tools` once per set. rules_dart's and rules_flutter's
+  own tools (the module compiler, the kernel linker, the import check, the
+  SDK toolchain, and any `dart_binary` built as a tool) reset those settings
+  themselves and are built once without it.
 
 None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 

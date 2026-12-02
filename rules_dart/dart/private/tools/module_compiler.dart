@@ -855,6 +855,29 @@ class Compiler {
         }
       }
 
+      final needed = <Uri?>{
+        for (final Library library in result.neededDillLibraries!)
+          fromDill[library.importUri],
+        // The module that defines the entry point is needed whatever the
+        // front end read of it: the program's `main` is there.
+        if (linkedMain != null) fromDill[linkedMain.importUri],
+      };
+      // A constant of the module's own holds the values its class's const
+      // constructor gave it, down its whole chain of super classes and
+      // mixins: field initializers, initializer lists, defaults. The front
+      // end marks a dependency needed when a constant reads one of its
+      // static constants, not when it runs one of its constructors, so an
+      // edit to a super class's const constructor in a module no other use
+      // reaches would leave this module's constants stale. Read before the
+      // write, which strips the libraries to their outline: a constant in a
+      // body or in a non-const initializer is gone after it.
+      if (leftOut.isEmpty &&
+          r.inputModules.any((dir) => !needed.contains(outlineOf[dir]))) {
+        for (final Library library in _constantClassLibraries(own)) {
+          needed.add(fromDill[library.importUri]);
+        }
+      }
+
       await compiler.context.runInContext((_) async {
         _makeStable(component, compiled);
         if (!r.entry) component.setMainMethodAndMode(null, true);
@@ -877,25 +900,6 @@ class Compiler {
         _writeUnused(r, const []);
         timing?.lap('write');
         return 0;
-      }
-      final needed = <Uri?>{
-        for (final Library library in result.neededDillLibraries!)
-          fromDill[library.importUri],
-        // The module that defines the entry point is needed whatever the
-        // front end read of it: the program's `main` is there.
-        if (linkedMain != null) fromDill[linkedMain.importUri],
-      };
-      // A constant of the module's own holds the values its class's const
-      // constructor gave it, down its whole chain of super classes and
-      // mixins: field initializers, initializer lists, defaults. The front
-      // end marks a dependency needed when a constant reads one of its
-      // static constants, not when it runs one of its constructors, so an
-      // edit to a super class's const constructor in a module no other use
-      // reaches would leave this module's constants stale.
-      if (r.inputModules.any((dir) => !needed.contains(outlineOf[dir]))) {
-        for (final Library library in _constantClassLibraries(own)) {
-          needed.add(fromDill[library.importUri]);
-        }
       }
       _writeUnused(r, [
         for (final String dir in r.inputModules)
