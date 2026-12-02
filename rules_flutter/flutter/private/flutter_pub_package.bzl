@@ -32,7 +32,7 @@ load("@rules_dart//dart/pub:pub_scc.bzl", "spoke_planned_deps_error")
 load("@rules_dart//dart/pub:yaml.bzl", "pubspec_deps", "pubspec_environment_error", "pubspec_sdk_constraint", "yaml_to_json")
 load("//flutter/private:flutter_pub_plugin_defines.bzl", "check_plugin_defines", "plugin_defines_attr")
 load("//flutter/private:flutter_pub_plugin_deps.bzl", "check_plugin_native_deps")
-load("//flutter/private:flutter_pubspec.bzl", "parse_flutter_plugin_block", "pubspec_file_roots")
+load("//flutter/private:flutter_pubspec.bzl", "parse_flutter_plugin_block", "plugin_platforms_json", "pubspec_file_roots")
 load(
     ":flutter_pub_apple.bzl",
     _detect_apple_plugin_sources = "detect_apple_plugin_sources",
@@ -873,17 +873,13 @@ def _build_plugin_spoke_content(ctx, pubspec, dep_labels, assets):
     package_name = ctx.attr.package_name
     apple = _detect_apple_plugin_sources(ctx, package_name, pubspec.plugin_block)
     desktop = _detect_desktop_plugin_sources(ctx, package_name, pubspec.plugin_block)
-    platforms_payload = dict(pubspec.plugin_block.platforms)
-    if pubspec.plugin_block.implements:
-        platforms_payload["__implements__"] = pubspec.plugin_block.implements
-    plugin_platforms_json = json.encode(platforms_payload)
     build_content = make_flutter_plugin_build_content(
         name = package_name,
         deps = dep_labels,
         language_version = pubspec.language_version,
         version = ctx.attr.version,
         hooks = _hooks_block(ctx),
-        plugin_platforms_json = plugin_platforms_json,
+        plugin_platforms_json = plugin_platforms_json(pubspec.plugin_block),
         apple_macos_srcs_dirs = apple.macos_srcs,
         apple_ios_srcs_dirs = apple.ios_srcs,
         apple_macos_include_dirs = apple.macos_includes,
