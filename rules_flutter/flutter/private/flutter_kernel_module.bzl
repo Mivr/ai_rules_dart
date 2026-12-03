@@ -18,10 +18,13 @@ load(
     "EXECUTABLE_DEFINES_ATTRS",
     "KERNEL_MODULE_ATTRS",
     "MODULAR_KERNEL_TOOLCHAINS",
+    "add_library_digest_args",
     "add_module_source_args",
     "add_package_records",
     "collect_native_assets",
     "collect_packages",
+    "declare_library_digests",
+    "dep_library_digests",
     "derive_lib_root",
     "duplicated_source_message",
     "duplicated_source_owners",
@@ -337,7 +340,8 @@ def _kernel_module_source_args(args, module, excluded, unused_inputs_list, optio
     Args:
         args: The module compiler args object to append to.
         module: struct with the per-module data: `sources`, `dep_kmods`,
-            `output`, `koutline` and `extra_inputs`.
+            `output`, `koutline`, `extra_inputs` and, optionally,
+            `dep_library_digests` and `library_digests`.
         excluded: The sidecar File listing the sources left out (`--excluded-output`).
         unused_inputs_list: The unused-inputs list File, or None.
         options: struct with the compile options (`droppable`).
@@ -351,6 +355,11 @@ def _kernel_module_source_args(args, module, excluded, unused_inputs_list, optio
     args.add("--excluded-output", excluded)
     if unused_inputs_list != None:
         args.add("--unused-inputs-list", unused_inputs_list)
+    add_library_digest_args(
+        args,
+        _dep_digests(module, unused_inputs_list),
+        getattr(module, "library_digests", None),
+    )
     if not options.droppable:
         args.add("--no-drop")
     if getattr(options, "native_assets", None) != None:
@@ -358,10 +367,15 @@ def _kernel_module_source_args(args, module, excluded, unused_inputs_list, optio
     if module.extra_inputs:
         args.add_all(module.extra_inputs, before_each = "--input-source")
 
+def _dep_digests(module, unused_inputs_list):
+    """The dependency library digests the compile reads: only one that writes an unused-inputs list names them."""
+    return getattr(module, "dep_library_digests", ()) if unused_inputs_list != None else ()
+
 def _optional_kernel_outputs(module, unused_inputs_list):
-    """The unused-inputs list and the outline, for those the module declares."""
+    """The unused-inputs list, the outline and the library digests, for those the module declares."""
     outputs = [unused_inputs_list] if unused_inputs_list != None else []
-    return outputs + ([module.koutline] if module.koutline != None else [])
+    library_digests = getattr(module, "library_digests", None)
+    return outputs + ([module.koutline] if module.koutline != None else []) + (library_digests.files if library_digests != None else [])
 
 def flutter_kernel_module_action(ctx, tools, module, options):
     """Compiles one Flutter kernel module, reading its sources in place.
@@ -377,8 +391,13 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         `dep_kmods` (the outline directories of the modules it compiles
         against (`--input-kmod`)), `output` (the module output: a `.kmod`
         directory for libraries, entries otherwise), `koutline` (optional
-        outline output receiving `--output-outline`) and `extra_inputs`
-        (optional additional input files, e.g. entry sources).
+        outline output receiving `--output-outline`), `extra_inputs`
+        (optional additional input files, e.g. entry sources),
+        `library_digests` (optional `declare_library_digests` struct: the
+        digest of each of its libraries, written beside `koutline`) and
+        `dep_library_digests` (optional `dep_library_digests` of its direct
+        dependencies: with an unused-inputs list, the compile reads them and
+        the list names the digest of each library of theirs it did not use).
       options: struct with the compile options: `defines` (the `-D`
         declarations of the compile), `define_file` (optional File of `-D`
         lines read before `defines`), `droppable` (whether the module may
@@ -457,7 +476,8 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048", args],
         inputs = depset(
             direct = direct_inputs,
-            transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []),
+            transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []) +
+                         [digests.inputs for digests in _dep_digests(module, unused_inputs_list)],
         ),
         tools = [tools.dartaotruntime, tools.module_compiler],
         outputs = [module.output, excluded] + config_outputs + _optional_kernel_outputs(module, unused_inputs_list),
@@ -686,12 +706,17 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
         spec: struct with the target's module inputs: `target_name`,
             `sources` (the target's own `struct(uri, file)` sources),
             `records` (the package records), `dep_outline_closure`
-            `upstream_excluded` and `frontend_flags`.
+            `upstream_excluded`, `frontend_flags` and `dep_library_digests`.
         twin: Whether to compile the registrant twin: same inputs, distinct outputs, one more define.
+
+    Returns:
+        `(kmod, koutline, excluded, library_digests)`. The twin, which no
+        dependant compiles against, writes no library digests.
     """
     stem = spec.target_name + (".flutter_registrant" if twin else ".flutter")
     kmod = ctx.actions.declare_directory(stem + ".kmod")
     koutline = ctx.actions.declare_directory(stem + ".koutline")
+    library_digests = None if twin else declare_library_digests(ctx, stem, koutline, [s.file for s in spec.sources])
     env = module_dart_env(ctx)
     excluded = flutter_kernel_module_action(
         ctx = ctx,
@@ -704,6 +729,8 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
             koutline = koutline,
             extra_inputs = None,
             closure_excluded = spec.upstream_excluded,
+            library_digests = library_digests,
+            dep_library_digests = spec.dep_library_digests,
         ),
         options = _flutter_module_options(
             env,
@@ -713,7 +740,7 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
             [_TWIN_DEFINE] if twin else [],
         ),
     )
-    return kmod, koutline, excluded
+    return kmod, koutline, excluded, library_digests
 
 def _link_flutter_test_base(ctx, target_name, package_name, kmod, dep_closure, base_dill, base_keys, base_kmods):
     """Seed the `flutter_test` base dill from the debug modules; returns the base triple."""
@@ -779,7 +806,7 @@ def _compile_target_kernels(ctx, tools, flutter_sdk_info, target_name, package_n
         job: struct with the target's module inputs: `lib_root`, `own_srcs`, `own_records`, `records`,
             `dep_closure`, `dep_outline_closure`, `upstream_excluded`,
             `cross_pkg_srcs`, `owned`, `edges`, `base_dill`, `base_keys`,
-            `base_kmods`, `twins` and `frontend_flags`.
+            `base_kmods`, `twins`, `frontend_flags` and `dep_library_digests`.
     """
     if not package_name:
         # A merged cycle names no one package: each source is named by the member package whose `lib/` holds it.
@@ -797,8 +824,9 @@ def _compile_target_kernels(ctx, tools, flutter_sdk_info, target_name, package_n
         dep_outline_closure = job.dep_outline_closure,
         upstream_excluded = job.upstream_excluded,
         frontend_flags = job.frontend_flags,
+        dep_library_digests = job.dep_library_digests,
     )
-    kmod, koutline, excluded = _compile_main_kmod(
+    kmod, koutline, excluded, library_digests = _compile_main_kmod(
         ctx = ctx,
         tools = tools,
         flutter_sdk_info = flutter_sdk_info,
@@ -806,7 +834,7 @@ def _compile_target_kernels(ctx, tools, flutter_sdk_info, target_name, package_n
     )
     twin = None
     if package_name == "flutter":
-        twin_kmod, twin_koutline, twin_excluded = _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, True)
+        twin_kmod, twin_koutline, twin_excluded, _ = _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, True)
         twin = struct(
             plain = kmod,
             kmod = twin_kmod,
@@ -830,6 +858,7 @@ def _compile_target_kernels(ctx, tools, flutter_sdk_info, target_name, package_n
             kernel_info = DartKernelInfo(
                 kmod = kmod,
                 koutline = koutline,
+                library_digests = library_digests,
                 transitive_kmods = depset(order = "postorder", direct = [kmod], transitive = [job.dep_closure]),
                 transitive_koutlines = depset(order = "postorder", direct = [koutline], transitive = [job.dep_outline_closure]),
                 modular = True,
@@ -947,6 +976,7 @@ def _flutter_kernel_module_aspect_impl(target, ctx):
             base_kmods = base_kmods,
             twins = dep.twins,
             frontend_flags = [TRACK_WIDGET_CREATION_FLAG] if tracked else [],
+            dep_library_digests = dep_library_digests(dep.dep_kernels),
         ),
     )
 

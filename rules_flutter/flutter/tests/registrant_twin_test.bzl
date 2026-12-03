@@ -48,6 +48,20 @@ def _input_paths(action):
     """The action's input paths, the twin's output stem mapped to the plain one."""
     return [f.path.replace(".flutter_registrant.", ".flutter.") for f in action.inputs.to_list()]
 
+def _without_own_digests(argv):
+    """`argv` without the flags that name the module's own library digests, which only the plain module writes."""
+    out = []
+    skip = False
+    for a in argv:
+        if skip:
+            skip = False
+            continue
+        if a in ["--output-library-digests", "--name-shards", "--library-digest"]:
+            skip = True
+            continue
+        out.append(a)
+    return out
+
 def _twin_impl(ctx):
     """The SDK flutter package has a twin with the define; the plain module is unchanged."""
     env = analysistest.begin(ctx)
@@ -60,7 +74,9 @@ def _twin_impl(ctx):
         defines = [a for a in twin.argv if a.endswith(_DEFINE + _URI)]
         asserts.equals(env, 1, len(defines), "the twin carries the define once")
         rest = [a.replace(".flutter_registrant.", ".flutter.") for a in twin.argv if _DEFINE not in a]
-        asserts.equals(env, plain.argv, rest, "the twin differs from the plain module by the define and outputs")
+        asserts.true(env, "--output-library-digests" in plain.argv, "the plain module writes its library digests, which its dependants read")
+        asserts.false(env, "--output-library-digests" in twin.argv, "the twin, which no module compiles against, writes none")
+        asserts.equals(env, _without_own_digests(plain.argv), rest, "the twin differs from the plain module by the define and outputs")
         asserts.equals(env, _input_paths(plain), _input_paths(twin), "the twin reads the plain module's inputs")
         names = [f.basename for f in twin.outputs.to_list()]
         asserts.true(env, not any([n.startswith("flutter.flutter.") for n in names]), "distinct outputs: %r" % names)

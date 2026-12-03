@@ -42,3 +42,24 @@ dart_binary(
     main = "bin/use_good.dart",
     deps = [":good_lib"],
 )
+
+# Must follow every edit to what it uses of `//api`, a module of several
+# libraries of which it uses some: `Base` through the constant `sub`, and
+# `folded`. See the library-digest steps in `e2e.yaml`.
+dart_library(
+    name = "uses_api",
+    package_name = "pkg",
+    srcs = ["lib/uses_api.dart"],
+    deps = ["//api"],
+)
+
+dart_binary(
+    name = "api_app",
+    compile_mode = "kernel",
+    launcher = True,
+    main = "bin/use_api.dart",
+    deps = [
+        ":uses_api",
+        "//api",
+    ],
+)

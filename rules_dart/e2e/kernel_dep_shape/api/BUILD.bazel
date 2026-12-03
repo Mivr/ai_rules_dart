@@ -1,0 +1,17 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# One module of several libraries: `//pkg:uses_api` needs some of them and
+# not others. Its unused-inputs list then names this module and the digest of
+# each library it did not use, so an edit that must reach it still does (see
+# the library-digest steps in `e2e.yaml`).
+dart_library(
+    name = "api",
+    package_name = "api",
+    srcs = [
+        "lib/base.dart",
+        "lib/other.dart",
+        "lib/sub.dart",
+        "lib/values.dart",
+    ],
+    visibility = ["//visibility:public"],
+)

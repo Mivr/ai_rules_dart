@@ -7,11 +7,17 @@ the compile when only inputs it did not use changed. The fixture
 (`flutter/tests/unused_inputs_fixture`) packs every dependency shape the list
 must keep into one closure: `:a` adopts `:b`'s `part of` file, re-exports
 `:c`, and folds a constant from `:d`.
+
+Each library module also writes the digest of each of its libraries' outline
+(`DartKernelInfo.library_digests`), and a dependant reads its direct
+dependencies' digests, so its list can name the digest of each library it did
+not use: an edit to the outline of a library no dependant uses reruns no
+dependant.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//flutter/private:app_entrypoint.bzl", "APP_SCHEME")
-load("//flutter/private:flutter_kernel_module.bzl", "flutter_kernel_module_action")
+load("//flutter/private:flutter_kernel_module.bzl", "FlutterKernelModuleInfo", "flutter_kernel_module_action", "flutter_kernel_module_aspect")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
 
 visibility(["//flutter/tests/..."])
@@ -112,6 +118,8 @@ def _compile(added, runs, **kw):
         closure_excluded = None,
         droppable = True,
         unused_inputs = False,
+        library_digests = None,
+        dep_library_digests = (),
     )
     kwargs.update(kw)
     module = struct(
@@ -125,6 +133,8 @@ def _compile(added, runs, **kw):
         koutline = kwargs["koutline"],
         extra_inputs = kwargs["extra_inputs"],
         closure_excluded = kwargs["closure_excluded"],
+        library_digests = kwargs["library_digests"],
+        dep_library_digests = kwargs["dep_library_digests"],
     )
     options = struct(
         defines = [],
@@ -277,7 +287,128 @@ def _roots_in_place_test_impl(ctx):
     asserts.equals(env, ["bazel-out/k8-fastbuild/bin", "."], roots, "a generated file's root comes before the exec root")
     return unittest.end(env)
 
+def _fake_digests(name, keys):
+    shards = 16
+    files = [
+        _fake_file("bazel-out/bin/fake/%s.flutter.klib/%s" % (name, k))
+        for k in [".libraries", ".extensions"] + [".names/%d" % i for i in range(shards)] + keys
+    ]
+    return struct(
+        koutline = _fake_file("bazel-out/bin/fake/%s.flutter.koutline" % name),
+        root = "bazel-out/bin/fake/%s.flutter.klib" % name,
+        keys = keys,
+        shards = shards,
+        files = files,
+        inputs = depset(files),
+    )
+
+def _digest_wiring_test_impl(ctx):
+    """The action forwards the module's own digests and, with an unused-inputs list, its dependencies'."""
+    env = unittest.begin(ctx)
+    own = _fake_digests("manual_target", ["flutter/tests/unused_inputs_fixture/a/lib/adopt.dart"])
+    dep = _fake_digests("b", ["flutter/tests/unused_inputs_fixture/b/lib/other.dart"])
+    for unused_inputs in [True, False]:
+        added = []
+        runs = []
+        _compile(
+            added,
+            runs,
+            koutline = _fake_file("manual_target.flutter.koutline"),
+            unused_inputs = unused_inputs,
+            library_digests = own,
+            dep_library_digests = [dep],
+        )
+        outputs = [f.path for f in runs[0]["outputs"]]
+        for f in own.files:
+            asserts.true(env, f.path in outputs, "the module's digest %s is an output" % f.path)
+        pairs = [a for a in added if type(a) == "tuple"]
+        asserts.true(env, ("--output-library-digests", own.root) in pairs, "names where its digests go: %s" % pairs)
+        batches = [a.values for a in added if type(a) == "struct" and a.before_each == "--library-digest"]
+        asserts.equals(env, [own.keys], batches, "names the key of each digest it writes")
+        asserts.true(env, ("--name-shards", "16") in pairs, "names how many name shards it writes: %s" % pairs)
+        inputs = [f.path for f in runs[0]["inputs"].to_list()]
+        flat = [a for a in added if type(a) == "string"]
+        reads = "--input-library-digests" in flat
+        if unused_inputs:
+            i = flat.index("--input-library-digests") if reads else 0
+            asserts.equals(env, ["--input-library-digests", dep.koutline.path, dep.root], flat[i:i + 3], "names the dependency's outline and digests")
+            for f in dep.files:
+                asserts.true(env, f.path in inputs, "the dependency's digest %s is an input" % f.path)
+        else:
+            asserts.false(env, reads, "with no unused-inputs list, no dependency digest is named")
+            asserts.false(env, dep.files[0].path in inputs, "with no unused-inputs list, no dependency digest is an input")
+    return unittest.end(env)
+
+_DBG = {
+    "//command_line_option:compilation_mode": "dbg",
+    str(Label("//flutter:profile")): False,
+}
+
+_ActionsInfo = provider(
+    doc = "The actions registered for the target by the kernel module aspect.",
+    fields = ["actions"],
+)
+
+def _inspect_impl(target, _ctx):
+    return [_ActionsInfo(actions = target.actions)]
+
+_inspect_aspect = aspect(
+    implementation = _inspect_impl,
+    requires = [flutter_kernel_module_aspect],
+    doc = "Exposes the actions of the target, the kernel module aspect's among them.",
+)
+
+def _library_digests_test_impl(ctx):
+    """The aspect's module of `:a` writes its library digests and reads those of `:b`, `:c` and `:d`."""
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    compiles = [
+        a
+        for a in target[_ActionsInfo].actions
+        if a.mnemonic == "DartKernel" and [f for f in a.outputs.to_list() if f.basename == "a.flutter.kmod"]
+    ]
+    asserts.equals(env, 1, len(compiles), "the aspect compiles one module of :a")
+    key = "flutter/tests/unused_inputs_fixture/a/lib/adopt.dart"
+    digests = target[FlutterKernelModuleInfo].kernel_info.library_digests
+    asserts.true(env, digests != None, "the module's DartKernelInfo carries its library digests")
+    if not compiles or digests == None:
+        return analysistest.end(env)
+    action = compiles[0]
+    argv = action.argv
+    asserts.equals(env, [key], digests.keys)
+    asserts.true(env, digests.root.endswith("/a.flutter.klib"), digests.root)
+    asserts.equals(env, digests.koutline.basename, "a.flutter.koutline")
+    outputs = [f.path for f in action.outputs.to_list()]
+    for f in digests.files:
+        asserts.true(env, f.path in outputs, "%s is an output of the compile" % f.path)
+    asserts.true(env, digests.root + "/" + key in outputs, "the digest of adopt.dart is an output: %s" % outputs)
+    i = argv.index("--output-library-digests") if "--output-library-digests" in argv else -1
+    asserts.true(env, i >= 0 and argv[i + 1] == digests.root, "names where its digests go: %s" % argv)
+    asserts.equals(env, [key], [argv[j + 1] for j in range(len(argv) - 1) if argv[j] == "--library-digest"])
+    named = [(argv[j + 1].split("/")[-1], argv[j + 2].split("/")[-1]) for j in range(len(argv) - 2) if argv[j] == "--input-library-digests"]
+    asserts.equals(
+        env,
+        sorted([(d + ".flutter.koutline", d + ".flutter.klib") for d in ["b", "c", "d"]]),
+        sorted(named),
+        "names each direct dependency's outline with its digests",
+    )
+    inputs = [f.short_path for f in action.inputs.to_list()]
+    for path in [
+        "flutter/tests/unused_inputs_fixture/b/b.flutter.klib/.libraries",
+        "flutter/tests/unused_inputs_fixture/b/b.flutter.klib/flutter/tests/unused_inputs_fixture/b/lib/other.dart",
+        "flutter/tests/unused_inputs_fixture/d/d.flutter.klib/flutter/tests/unused_inputs_fixture/d/lib/consts.dart",
+    ]:
+        asserts.true(env, path in inputs, "the compile reads %s" % path)
+    return analysistest.end(env)
+
+_library_digests_test = analysistest.make(
+    _library_digests_test_impl,
+    config_settings = _DBG,
+    extra_target_under_test_aspects = [_inspect_aspect],
+)
+
 _library_unused_inputs_test = unittest.make(_library_unused_inputs_test_impl)
+_digest_wiring_test = unittest.make(_digest_wiring_test_impl)
 _entry_extra_inputs_test = unittest.make(_entry_extra_inputs_test_impl)
 _declared_sources_test = unittest.make(_declared_sources_test_impl)
 _default_no_list_test = unittest.make(_default_no_list_test_impl)
@@ -296,8 +427,13 @@ def unused_inputs_test_suite(name):
         _declared_sources_test,
         _default_no_list_test,
         _roots_in_place_test,
+        _digest_wiring_test,
     )
     _entry_unused_inputs_test(
         name = name + "_entry",
         target_under_test = "//flutter/tests/unused_inputs_fixture:fixture_test",
+    )
+    _library_digests_test(
+        name = name + "_library_digests",
+        target_under_test = "//flutter/tests/unused_inputs_fixture/a",
     )

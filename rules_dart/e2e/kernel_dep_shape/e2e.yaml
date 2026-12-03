@@ -32,6 +32,42 @@ commands:
         - "reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
   - name: the package shape of the same edges compiles
     run: bazel build //pkg:good_app
+  # `//pkg:uses_api` uses some libraries of `//api` and not others: its
+  # unused-inputs list names `//api`'s outline and the digest of each library
+  # it did not use. Each edit to a library it uses must still rerun it, or
+  # the program keeps the old constant.
+  - name: a program over a module of several libraries
+    run: bazel run //pkg:api_app
+    expect:
+      output_contains:
+        - "api 42 8"
+  - name: an edit to a super class's const constructor reaches the constant
+    run: bazel run //pkg:api_app
+    replace_in_files:
+      - path: api/lib/base.dart
+        from: "final int value = 42;"
+        to: "final int value = 43;"
+    expect:
+      output_contains:
+        - "api 43 8"
+  - name: an edit to a folded constant reaches the constant
+    run: bazel run //pkg:api_app
+    replace_in_files:
+      - path: api/lib/values.dart
+        from: "const int folded = 7;"
+        to: "const int folded = 9;"
+    expect:
+      output_contains:
+        - "api 43 10"
+  - name: an edit to a library no dependant uses keeps the program
+    run: bazel run //pkg:api_app
+    replace_in_files:
+      - path: api/lib/other.dart
+        from: "int other() => 1;"
+        to: "int other() => 1;\n\n/// Added.\nint another() => 2;"
+    expect:
+      output_contains:
+        - "api 43 10"
   # A syntax error in a dependency's own source fails that dependency's
   # module, naming the error, before any module or entry that imports it
   # compiles. Last: the edit stays for the commands after it.

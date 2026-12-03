@@ -22,9 +22,20 @@
 //    under `sources/`; and an `index.json` naming both.
 //  * the sidecar (`--excluded-output`): each source the module left out, and
 //    why.
+//  * the library digests (`--output-library-digests`, one file per source):
+//    each library's digest changes when its outline does, and only then;
+//    beside them, the names each library exports, in shards by a hash of
+//    the name (`--name-shards`), and the extensions the module exports.
 //  * the unused-inputs list (`--unused-inputs-list`): each dependency module
 //    whose outline the front end did not need, and each extra source it did
-//    not read. Bazel does not rerun the action when only those change.
+//    not read. Bazel does not rerun the action when only those change. A
+//    dependency whose library digests are inputs (`--input-library-digests`)
+//    is named whenever the compile needed it, with the digest of each
+//    library it did not use and each name shard none of the names its own
+//    code looks up falls in: an edit to the outline of one library reruns
+//    only the dependants that use that library, and a name added to a
+//    library only those that look a name of its shard up, through a barrel
+//    or not.
 //
 // Which libraries a module leaves out is decided on the front end's result,
 // not by scanning directives. A library module leaves out a library of its own
@@ -97,6 +108,7 @@ import 'lib/layering_message.dart';
 import 'lib/worker_protocol.dart';
 import 'lib/worker_serve.dart';
 import 'lib/worker_timing.dart';
+import 'library_names.dart';
 import 'module_outline.dart';
 import 'package_config.dart' show materializePackageConfig;
 
@@ -147,6 +159,14 @@ class Request {
           excluded = value(++i);
         case '--unused-inputs-list':
           unusedInputs = value(++i);
+        case '--output-library-digests':
+          libraryDigests = posixPath(value(++i));
+        case '--library-digest':
+          libraryDigestKeys.add(posixPath(value(++i)));
+        case '--name-shards':
+          nameShards = int.parse(value(++i));
+        case '--input-library-digests':
+          inputLibraryDigests[value(++i)] = posixPath(value(++i));
         case '--no-drop':
           entry = true;
         case '--native-assets':
@@ -181,6 +201,18 @@ class Request {
     if (platform == null || packages == null || output == null) {
       throw const FormatException(
         '--dart-sdk-summary, --packages-file and --output are required.',
+      );
+    }
+    if (libraryDigests != null && outline == null) {
+      throw const FormatException(
+        '--output-library-digests digests the outline: it needs '
+        '--output-outline.',
+      );
+    }
+    if (libraryDigests != null && nameShards < 1) {
+      throw const FormatException(
+        '--output-library-digests writes the exported names in shards: it '
+        'needs --name-shards, at least 1.',
       );
     }
     if (roots.isEmpty) roots.add(Uri.base);
@@ -257,6 +289,34 @@ class Request {
   String? outline;
   String? excluded;
   String? unusedInputs;
+
+  /// The directory the module writes its library digests under
+  /// (`--output-library-digests`): one file per key of
+  /// [libraryDigestKeys], at `<directory>/<key>`, and the list of them all,
+  /// `<directory>/.libraries`, the directory with `/` between its segments
+  /// ([posixPath]). A library's digest changes when its outline
+  /// does, and only then, so a dependant that needs only some of the
+  /// module's libraries reruns only when one of those changes.
+  String? libraryDigests;
+
+  /// The key of each source file of the module (`--library-digest`), with
+  /// `/` between its segments ([posixPath]).
+  final List<String> libraryDigestKeys = [];
+
+  /// How many shards the module writes its exported names in
+  /// (`--name-shards`), at `<directory>/.names/<i>`: each name a library of
+  /// the module exports, with what it names, in the shard of the name's
+  /// hash (`nameShard`). A dependant reruns for a name added to or removed
+  /// from a library it does not use only when the name's shard holds a
+  /// name its own code looks up.
+  int nameShards = 0;
+
+  /// The dependency modules whose library digests are inputs of the compile
+  /// (`--input-library-digests <outline directory> <digest directory>`):
+  /// the unused-inputs list then names the outline directory and the digest
+  /// of each library of it the compile did not need, in place of the whole
+  /// module only when it needed none of them.
+  final Map<String, String> inputLibraryDigests = {};
 
   /// The native-assets mapping an entry embeds, as `frontend_server
   /// --native-assets` embeds it in a whole program.
@@ -855,12 +915,15 @@ class Compiler {
         }
       }
 
-      final needed = <Uri?>{
-        for (final Library library in result.neededDillLibraries!)
-          fromDill[library.importUri],
+      final neededLibraries = <Library>{
+        ...result.neededDillLibraries!,
         // The module that defines the entry point is needed whatever the
         // front end read of it: the program's `main` is there.
-        if (linkedMain != null) fromDill[linkedMain.importUri],
+        if (linkedMain != null) linkedMain,
+      };
+      final needed = <Uri?>{
+        for (final Library library in neededLibraries)
+          fromDill[library.importUri],
       };
       // A constant of the module's own holds the values its class's const
       // constructor gave it, down its whole chain of super classes and
@@ -871,11 +934,68 @@ class Compiler {
       // reaches would leave this module's constants stale. Read before the
       // write, which strips the libraries to their outline: a constant in a
       // body or in a non-const initializer is gone after it.
+      //
+      // The same walk collects what the module's own code names, bodies
+      // included. With the names the module's own code looks up in scope
+      // (`lookedUpNames`), it decides which library of a dependency whose
+      // digests are inputs the module used (see [_usedOfDigests]); the
+      // front end's own record is no guide there, as it holds every library
+      // a barrel the module imports exports.
+      final Map<String, _Listed> listed = {
+        for (final MapEntry(key: String dir, value: String root)
+            in r.inputLibraryDigests.entries)
+          if (r.inputModules.contains(dir)) dir: _libraryList(root),
+      };
+      var named = const <Library>{};
+      var constantClasses = const <Library>{};
       if (leftOut.isEmpty &&
-          r.inputModules.any((dir) => !needed.contains(outlineOf[dir]))) {
-        for (final Library library in _constantClassLibraries(own)) {
+          (listed.isNotEmpty ||
+              r.inputModules.any((dir) => !needed.contains(outlineOf[dir])))) {
+        final _ConstantClasses uses = _constantClasses(own);
+        for (final Library library in uses.libraries) {
           needed.add(fromDill[library.importUri]);
+          neededLibraries.add(library);
         }
+        named = uses.named;
+        constantClasses = uses.libraries;
+      }
+      Set<String>? lookedUp;
+      final exportsFrom = <String>{};
+      if (leftOut.isEmpty && listed.isNotEmpty) {
+        final dirOf = <Uri, String>{
+          for (final MapEntry(key: String dir, value: Uri dill)
+              in outlineOf.entries)
+            dill: dir,
+        };
+        final names = <String>{};
+        var complete = true;
+        for (final Library library in own) {
+          final Set<String>? found = lookedUpNames(
+            library,
+            _filesOf(library),
+            (file) => switch (component.uriToSource[file]?.source) {
+              final Uint8List text when text.isNotEmpty => text,
+              _ => null,
+            },
+          );
+          if (found == null) {
+            complete = false;
+            break;
+          }
+          names.addAll(found);
+          // A library that re-exports a dependency's library exports each
+          // name it gains: the whole of that module's names counts.
+          for (final LibraryDependency dependency in library.dependencies) {
+            if (!dependency.isExport) continue;
+            final Uri target = dependency.targetLibrary.importUri;
+            if (dirOf[fromDill[target]] case final String dir) {
+              exportsFrom.add(dir);
+            }
+          }
+        }
+        // A source with no text (none should be) leaves every dependency's
+        // outline governing.
+        if (complete) lookedUp = names;
       }
 
       await compiler.context.runInContext((_) async {
@@ -901,11 +1021,29 @@ class Compiler {
         timing?.lap('write');
         return 0;
       }
+      final Map<String, _Used> used = switch (lookedUp) {
+        final Set<String> names => _usedOfDigests(
+          r,
+          {...named, ...constantClasses, if (linkedMain != null) linkedMain},
+          names,
+          exportsFrom,
+          listed,
+          fromDill,
+          outlineOf,
+          state,
+        ),
+        null => const {},
+      };
       _writeUnused(r, [
         for (final String dir in r.inputModules)
-          if (!needed.contains(outlineOf[dir]) &&
-              !(stagedOf[dir] ?? const []).any(files.read.contains))
+          ..._unusedOfModule(
             dir,
+            r.inputLibraryDigests[dir],
+            listed[dir],
+            needed: needed.contains(outlineOf[dir]),
+            readStaged: (stagedOf[dir] ?? const []).any(files.read.contains),
+            used: used[dir],
+          ),
         if (r.entry)
           for (final String path in r.inputSources.toSet())
             if (!r.ownSourceFiles.contains(path) &&
@@ -983,14 +1121,252 @@ class Compiler {
     }
   }
 
+  /// What the unused-inputs list names of the dependency module [dir]:
+  ///
+  ///  * the module, and each of its library digests and name shards, when
+  ///    the compile [needed] none of its libraries and read none of its
+  ///    staged sources;
+  ///  * when its library digests are inputs and the compile needed some of
+  ///    its libraries, the module, the digest of every library [used] does
+  ///    not name, and every name shard it does not name: Bazel then reruns
+  ///    the compile only when the outline of a library it used changes, a
+  ///    name it looks up is added or removed, an extension the module
+  ///    exports changes (`.extensions`), or the module gains or loses a
+  ///    source (`.libraries`);
+  ///  * the library digests and name shards only, when [used] is not known,
+  ///    or names a library with no digest of its own, or the compile read a
+  ///    staged source: the module itself then stands for all of them;
+  ///  * nothing, when it has no library digests and the compile needed it.
+  ///
+  /// [root] is where the module's digests are, and [listed] its
+  /// `.libraries`, when they are inputs.
+  List<String> _unusedOfModule(
+    String dir,
+    String? root,
+    _Listed? listed, {
+    required bool needed,
+    required bool readStaged,
+    required _Used? used,
+  }) {
+    final Iterable<String> keys = listed?.kinds.keys ?? const [];
+    final int shards = listed?.shards ?? 0;
+    List<String> digests(bool Function(String key) unused) => [
+      for (final String key in keys)
+        if (unused(key)) '$root/$key',
+    ];
+    List<String> names(bool Function(int shard) unused) => [
+      for (var i = 0; i < shards; i++)
+        if (unused(i)) '$root/$_namesDir/$i',
+    ];
+    if (!needed && !readStaged) {
+      return [
+        dir,
+        ...digests((_) => true),
+        if (root != null) ...[
+          '$root/.libraries',
+          ...names((_) => true),
+          '$root/$_extensionsFile',
+        ],
+      ];
+    }
+    if (root == null) return const [];
+    final Set<String>? usedKeys = readStaged ? null : used?.keys;
+    if (usedKeys == null ||
+        shards == 0 ||
+        !usedKeys.every(listed!.kinds.containsKey)) {
+      return [
+        ...digests((_) => true),
+        '$root/.libraries',
+        ...names((_) => true),
+        '$root/$_extensionsFile',
+      ];
+    }
+    final Set<int>? usedShards = used!.shards;
+    return [
+      dir,
+      ...digests((key) => !usedKeys.contains(key)),
+      if (usedShards != null) ...names((i) => !usedShards.contains(i)),
+    ];
+  }
+
+  /// What a module's `.libraries` lists: the number of its name shards,
+  /// and each source file's key with what the file is (a library, a part,
+  /// left out, or none).
+  _Listed _libraryList(String root) {
+    var shards = 0;
+    final kinds = <String, String>{};
+    for (final String line in File('$root/.libraries').readAsLinesSync()) {
+      final int tab = line.indexOf('\t');
+      if (tab <= 0) continue;
+      final String key = line.substring(0, tab);
+      if (key == _shardsLine) {
+        shards = int.tryParse(line.substring(tab + 1)) ?? 0;
+      } else {
+        kinds[key] = line.substring(tab + 1);
+      }
+    }
+    return (kinds: kinds, shards: shards);
+  }
+
+  /// For each dependency module whose library digests are inputs, the key of
+  /// each of its libraries the module used, and the shard of each name it
+  /// looks up (null when it re-exports one of the module's libraries, and
+  /// so every name counts); the keys are null when that is not known.
+  ///
+  /// A library is used when the module's own code names it ([uses], bodies
+  /// included, with the libraries of its constants' classes), when it
+  /// declares a name the module looks up ([lookedUp]: a constant the module
+  /// read from it is folded into the module's own, and names nothing), or
+  /// when the outline of a used library names it: a library the module used
+  /// names in its outline what a dependant learns of other libraries
+  /// through it (a type, a super class, a redirection, a constant), and a
+  /// module, compiled as one, kept each of those up to date. What a library
+  /// re-exports is not used through it: an importer that uses a declaration
+  /// a barrel re-exports names the declaration itself, and the names the
+  /// barrel exports are in the name shards.
+  Map<String, _Used> _usedOfDigests(
+    Request r,
+    Set<Library> uses,
+    Set<String> lookedUp,
+    Set<String> exportsFrom,
+    Map<String, _Listed> listed,
+    Map<Uri, Uri> fromDill,
+    Map<String, Uri> outlineOf,
+    fe.InitializedCompilerState state,
+  ) {
+    final dirOf = <Uri, String>{
+      for (final MapEntry(key: String dir, value: Uri dill)
+          in outlineOf.entries)
+        dill: dir,
+    };
+    Library? libraryOf(Uri uri) {
+      final Uri? dill = fromDill[uri];
+      if (dill == null) return null;
+      final Component? component = state.workerInputCache?[dill]?.component;
+      if (component == null) return null;
+      return (_byImportUri[component] ??= {
+        for (final Library library in component.libraries)
+          library.importUri: library,
+      })[uri];
+    }
+
+    final resolved = <Library>{...uses};
+    for (final String dir in listed.keys) {
+      final Component? component =
+          state.workerInputCache?[outlineOf[dir]]?.component;
+      if (component == null) continue;
+      final Map<String, List<Library>> byName = _declaredByName[component] ??=
+          _declaredIn(component);
+      for (final String name in lookedUp) {
+        resolved.addAll(byName[name] ?? const []);
+      }
+    }
+    final Set<Library>? reached = _outlineClosure(resolved, libraryOf);
+    final out = <String, _Used>{
+      for (final MapEntry(key: String dir, value: _Listed list)
+          in listed.entries)
+        if (outlineOf.containsKey(dir))
+          dir: (
+            keys: reached == null ? null : <String>{},
+            shards: exportsFrom.contains(dir) || list.shards == 0
+                ? null
+                : {
+                    for (final String name in lookedUp)
+                      nameShard(name, list.shards),
+                  },
+          ),
+    };
+    if (reached == null) return out;
+    for (final Library library in {...resolved, ...reached}) {
+      final String? dir = dirOf[fromDill[library.importUri]];
+      if (dir == null) continue;
+      // The key the module that compiled the library gave it, under its
+      // own multi-root scheme.
+      final Uri file = library.fileUri;
+      out[dir]?.keys?.add(
+        file.isScheme('file') ? '$file' : file.path.replaceFirst('/', ''),
+      );
+    }
+    return out;
+  }
+
+  /// Each name a library of [component] declares at its top level, with
+  /// the libraries that declare it.
+  Map<String, List<Library>> _declaredIn(Component component) {
+    final out = <String, List<Library>>{};
+    for (final Library library in component.libraries) {
+      for (final String name in declaredNames(library)) {
+        (out[name] ??= []).add(library);
+      }
+    }
+    return out;
+  }
+
+  /// [_declaredIn] of each loaded outline, made once.
+  final Expando<Map<String, List<Library>>> _declaredByName = Expando();
+
+  /// The dependency libraries of [uses], and every library their outlines
+  /// name, through the outlines of those in turn ([libraryOf] finds a
+  /// library by its URI in the outlines of this compile). Null when an
+  /// outline names a node no input defines.
+  Set<Library>? _outlineClosure(
+    Set<Library> uses,
+    Library? Function(Uri) libraryOf,
+  ) {
+    final reached = <Library>{};
+    final pending = <Library>[];
+    void reach(Library? library) {
+      if (library != null && reached.add(library)) pending.add(library);
+    }
+
+    for (final Library library in uses) {
+      reach(libraryOf(library.importUri));
+    }
+    while (pending.isNotEmpty) {
+      final Library library = pending.removeLast();
+      final Set<Uri>? names = _outlineNames[library] ??= _namedBy(library);
+      if (names == null) return null;
+      for (final Uri uri in names) {
+        reach(libraryOf(uri));
+      }
+    }
+    return reached;
+  }
+
+  /// The URIs of the libraries each loaded outline library names. An outline
+  /// the front end keeps between requests is walked once; the URIs, not the
+  /// libraries, stay, as a newer outline of a library it names replaces
+  /// that library.
+  final Expando<Set<Uri>> _outlineNames = Expando();
+
+  /// Each loaded outline's libraries, by import URI.
+  final Expando<Map<Uri, Library>> _byImportUri = Expando();
+
+  /// The URIs of the libraries [library] names: what its declarations refer
+  /// to. Null when a reference is bound to no node.
+  Set<Uri>? _namedBy(Library library) {
+    final visitor = _NamedLibraries();
+    try {
+      visitor.collect(library);
+    } on Object {
+      return null;
+    }
+    return {
+      for (final Library named in visitor.libraries)
+        if (named != library && !named.importUri.isScheme('dart'))
+          named.importUri,
+    };
+  }
+
   /// The library of the class of each instance constant in [own], and of
-  /// every class in that class's chain of super classes and mixins.
-  Set<Library> _constantClassLibraries(List<Library> own) {
+  /// every class in that class's chain of super classes and mixins; and the
+  /// libraries [own] names.
+  _ConstantClasses _constantClasses(List<Library> own) {
     final visitor = _ConstantClasses();
     for (final Library library in own) {
       library.accept(visitor);
     }
-    return visitor.libraries;
+    return visitor;
   }
 
   /// The libraries of a library module that cannot stay, each with the
@@ -1432,6 +1808,7 @@ class Compiler {
     if (own.isNotEmpty) {
       File('$outline/$_outlineDill').writeAsBytesSync(bytes.takeBytes());
     }
+    await _writeLibraryDigests(r, component, own, whole, leftOut, ownFiles);
     File('$outline/index.json').writeAsStringSync(
       '${json.convert({
         'version': 2,
@@ -1443,12 +1820,151 @@ class Compiler {
   }
 }
 
+/// Writes the module's library digests (see [Request.libraryDigests]), from
+/// [own] stripped to its outline; [whole] keeps offsets and line starts, as
+/// the outline does.
+///
+/// The digest of a library is the SHA-256 of its outline written by itself,
+/// without the declarations it re-exports, so it changes when the library's
+/// outline does: a signature, a constant, a const constructor, a directive.
+/// A part file, a file the module leaves out and a file that is neither
+/// have a line of text instead, and `.libraries` names each file with what
+/// it is, after a first line with the number of name shards.
+///
+/// What each library exports by name is in the name shards instead
+/// (`.names/<i>`, see [Request.nameShards]): a name added to a barrel's
+/// library changes the shard of that name, not the barrel's digest. Each
+/// extension the module exports is in `.extensions`, which every dependant
+/// reads: an extension applies to code that does not name it.
+Future<void> _writeLibraryDigests(
+  Request r,
+  Component component,
+  List<Library> own,
+  Set<Library> whole,
+  Map<Uri, _LeftOut> leftOut,
+  List<Uri> ownFiles,
+) async {
+  final String? root = r.libraryDigests;
+  if (root == null) return;
+  final content = <String, String>{};
+  final kind = <String, String>{};
+  _withTextless(component, ownFiles, () {
+    for (final Library library in own) {
+      final String key = _key(library.fileUri, r);
+      final exports = List.of(library.additionalExports);
+      library.additionalExports.clear();
+      final Uint8List bytes;
+      try {
+        bytes = _serializeGroup(component, [
+          library,
+        ], whole: whole.contains(library));
+      } finally {
+        library.additionalExports.addAll(exports);
+      }
+      content[key] = '${_hex(sha256Of(bytes))}\n';
+      kind[key] = 'library';
+      for (final LibraryPart part in library.parts) {
+        final String partKey = _key(library.fileUri.resolve(part.partUri), r);
+        content[partKey] = 'part of $key\n';
+        kind[partKey] = 'part';
+      }
+    }
+  });
+  for (final _LeftOut library in leftOut.values) {
+    for (final Uri file in library.files) {
+      final String key = _key(file, r);
+      content[key] = 'left out: ${library.reason}\n';
+      kind[key] = 'left out';
+    }
+  }
+  final keys = r.libraryDigestKeys.toSet().toList()..sort();
+  final files = <String, String>{
+    for (final String key in keys) '$root/$key': content[key] ?? 'none\n',
+    '$root/.libraries':
+        '$_shardsLine\t${r.nameShards}\n'
+        '${keys.map((key) => '$key\t${kind[key] ?? 'none'}\n').join()}',
+  };
+  final shards = List.generate(r.nameShards, (_) => <String>{});
+  final extensions = <String>{};
+  for (final Library library in own) {
+    final String exporter = _key(library.fileUri, r);
+    for (final ExportedName entry in exportedNames(library)) {
+      shards[nameShard(entry.name, r.nameShards)].add(
+        '${entry.name}\t${entry.kind}\t${entry.declaring}\t$exporter',
+      );
+    }
+    extensions.addAll(exportedExtensions(library));
+  }
+  for (var i = 0; i < r.nameShards; i++) {
+    files['$root/$_namesDir/$i'] = _lines(shards[i]);
+  }
+  files['$root/$_extensionsFile'] = _lines(extensions);
+  await _writeFiles(files);
+}
+
+/// Writes each of [files], a path to its text: each directory created once,
+/// and [_concurrentWrites] files at a time, as a module writes one file per
+/// source and one per name shard.
+Future<void> _writeFiles(Map<String, String> files) async {
+  for (final String dir in {
+    for (final String path in files.keys) File(path).parent.path,
+  }) {
+    Directory(dir).createSync(recursive: true);
+  }
+  final List<MapEntry<String, String>> entries = files.entries.toList();
+  for (var i = 0; i < entries.length; i += _concurrentWrites) {
+    await Future.wait([
+      for (final MapEntry(key: String path, value: String text)
+          in entries.skip(i).take(_concurrentWrites))
+        File(path).writeAsString(text),
+    ]);
+  }
+}
+
+/// How many files [_writeFiles] writes at a time.
+const _concurrentWrites = 32;
+
+/// The first line of `.libraries`: the number of name shards.
+const _shardsLine = '.shards';
+
+/// Where a module's name shards are, below its digests.
+const _namesDir = '.names';
+
+/// The extensions a module exports, below its digests.
+const _extensionsFile = '.extensions';
+
+String _lines(Set<String> lines) =>
+    (lines.toList()..sort()).map((line) => '$line\n').join();
+
+String _hex(List<int> bytes) =>
+    bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
 /// Collects, over the trees it visits, the library of the class of each
 /// instance constant, nested ones included, and of every class in that
-/// class's chain of super classes and mixins.
+/// class's chain of super classes and mixins ([libraries]); and, as
+/// [_NamedLibraries] does, the library of every node they refer to
+/// ([named]).
 class _ConstantClasses extends RecursiveVisitor {
   final Set<Library> libraries = {};
+  final Set<Library> named = {};
   final Set<Constant> _seen = Set.identity();
+
+  @override
+  void defaultMemberReference(Member node) => named.add(node.enclosingLibrary);
+
+  @override
+  void visitClassReference(Class node) => named.add(node.enclosingLibrary);
+
+  @override
+  void visitTypedefReference(Typedef node) => named.add(node.enclosingLibrary);
+
+  @override
+  void visitExtensionReference(Extension node) =>
+      named.add(node.enclosingLibrary);
+
+  @override
+  void visitExtensionTypeDeclarationReference(ExtensionTypeDeclaration node) =>
+      named.add(node.enclosingLibrary);
 
   @override
   void defaultConstantReference(Constant constant) {
@@ -1467,6 +1983,40 @@ class _ConstantClasses extends RecursiveVisitor {
       }
     }
     constant.visitChildren(this);
+  }
+}
+
+/// Collects the library of every node the trees it visits refer to, the
+/// classes and members of constants included. What a library re-exports it
+/// does not refer to: the names it exports are in the name shards.
+class _NamedLibraries extends RecursiveVisitor {
+  final Set<Library> libraries = {};
+  final Set<Constant> _seen = Set.identity();
+
+  void collect(Library library) => library.visitChildren(this);
+
+  @override
+  void defaultMemberReference(Member node) =>
+      libraries.add(node.enclosingLibrary);
+
+  @override
+  void visitClassReference(Class node) => libraries.add(node.enclosingLibrary);
+
+  @override
+  void visitTypedefReference(Typedef node) =>
+      libraries.add(node.enclosingLibrary);
+
+  @override
+  void visitExtensionReference(Extension node) =>
+      libraries.add(node.enclosingLibrary);
+
+  @override
+  void visitExtensionTypeDeclarationReference(ExtensionTypeDeclaration node) =>
+      libraries.add(node.enclosingLibrary);
+
+  @override
+  void defaultConstantReference(Constant constant) {
+    if (_seen.add(constant)) constant.visitChildren(this);
   }
 }
 
@@ -1530,6 +2080,13 @@ void _keepOneOutlinePerLibrary(
 
 /// The path of a multi-root [file] below its root: the key a module index
 /// names a library by.
+/// [path] with `/` between its segments, as Bazel writes an exec path on
+/// every host: a library digest's key, and each path of one in `.libraries`
+/// and in the unused-inputs list, is compared with a key made from a
+/// library's URI (see [_key]) and with the path Bazel declared, never with
+/// a host path.
+String posixPath(String path) => path.replaceAll(r'\', '/');
+
 String _key(Uri file, Request r) =>
     file.isScheme(r.scheme) ? file.path.substring(1) : '$file';
 
@@ -1810,13 +2367,23 @@ void _withTextless(
 /// The kernel is written from a component that holds only [libraries] and
 /// shares [component]'s names, source table and metadata, so writing it
 /// costs what they hold, not what the whole component holds. Each library's
-/// parent is then that component: the caller sets it back.
-Uint8List _serializeGroup(Component component, List<Library> libraries) {
+/// parent is then that component: the caller sets it back, unless [whole]
+/// is given.
+///
+/// With [whole] false it is written as the outline writes a library that
+/// keeps neither offsets nor sources, and without the component's problems,
+/// as a library's digest is: an outline library's own problems are already
+/// gone. The libraries are the component's again after.
+Uint8List _serializeGroup(
+  Component component,
+  List<Library> libraries, {
+  bool? whole,
+}) {
   final sub = Component(
     nameRoot: component.root,
     libraries: libraries,
     uriToSource: component.uriToSource,
-  )..problemsAsJson = component.problemsAsJson;
+  )..problemsAsJson = whole == null ? component.problemsAsJson : null;
   // Metadata the front end attached to the component itself is written
   // with the component's own node.
   final moved = <MetadataRepository<dynamic>>[];
@@ -1830,10 +2397,19 @@ Uint8List _serializeGroup(Component component, List<Library> libraries) {
   }
   final sink = _Bytes();
   try {
-    BinaryPrinter(sink).writeComponentFile(sub);
+    BinaryPrinter(
+      sink,
+      includeSources: whole ?? true,
+      includeOffsets: whole ?? true,
+    ).writeComponentFile(sub);
   } finally {
     for (final MetadataRepository<dynamic> repository in moved) {
       repository.mapping.remove(sub);
+    }
+    if (whole != null) {
+      for (final Library library in libraries) {
+        library.parent = component;
+      }
     }
   }
   return sink.builder.takeBytes();
@@ -1907,3 +2483,12 @@ Future<void> main(List<String> argv) async {
   await stderr.flush();
   exit(code);
 }
+
+/// A dependency module's `.libraries`: what each source file is, by key,
+/// and how many name shards the module wrote.
+typedef _Listed = ({Map<String, String> kinds, int shards});
+
+/// What a module used of a dependency module whose library digests are
+/// inputs: the key of each library (null when not known) and the shard of
+/// each name it looks up (null when every shard counts).
+typedef _Used = ({Set<String>? keys, Set<int>? shards});

@@ -666,6 +666,7 @@ filegroup(
         "lib/worker_protocol.dart",
         "lib/worker_serve.dart",
         "lib/worker_timing.dart",
+        "library_names.dart",
         "module_compiler.dart",
         "module_outline.dart",
         "package_config.dart",
