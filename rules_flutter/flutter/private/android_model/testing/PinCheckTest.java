@@ -31,6 +31,12 @@ public final class PinCheckTest {
   }
 
   private static Result check(List<String> pinned, List<String> list, List<String> inputs) throws Exception {
+    return check(pinned, null, list, inputs);
+  }
+
+  /** `pinPackages`: the pin's `lock_packages`, or null for a pin written before it recorded them. */
+  private static Result check(List<String> pinned, List<String> pinPackages, List<String> list, List<String> inputs)
+      throws Exception {
     Path run = Files.createDirectories(dir.resolve("run" + runs++));
     Path out = run.resolve("stamp");
     List<String> args = new ArrayList<>(List.of("--out", out.toString(), "--pin", PIN, "--model", "//:android_model.json"));
@@ -40,6 +46,10 @@ public final class PinCheckTest {
       Files.write(file, list);
       args.addAll(List.of("--plugin-list", file.toString()));
       for (String p : pinned) args.addAll(List.of("--plugin", p));
+      if (pinPackages != null) {
+        args.add("--pin-records-packages");
+        for (String p : pinPackages) args.addAll(List.of("--pin-package", p));
+      }
     }
     ByteArrayOutputStream buf = new ByteArrayOutputStream();
     int code = PinCheck.run(args, new PrintStream(buf, true, StandardCharsets.UTF_8));
@@ -134,6 +144,43 @@ public final class PinCheckTest {
         "a plugin whose target declares no Android side, at another version",
         check(pin, List.of("complete", "camera_android 0.10.9", "=camera_android 0.10.9", "=url_launcher_android 6.3.36")),
         "  url_launcher_android 6.3.36 (the pin has 6.3.35)");
+
+    // The reverse: a Bazel target declares an Android side (an overlay adds one) that Gradle did not
+    // see. With the lock's packages in the pin, the check tells it from a pin that predates the plugin.
+    List<String> pinPackages = List.of("camera_android 0.10.9", "meta 1.15.0", "sqlite3 2.4.0", "url_launcher_android 6.3.35");
+    List<String> overlaid = List.of(
+        "complete",
+        "camera_android 0.10.9",
+        "sqlite3 2.4.0",
+        "url_launcher_android 6.3.35",
+        "=camera_android 0.10.9",
+        "=meta 1.15.0",
+        "=sqlite3 2.4.0",
+        "=url_launcher_android 6.3.35");
+    Result adds = check(pin, pinPackages, overlaid, List.of());
+    fails(
+        "an overlay that adds an Android side Gradle did not see",
+        adds,
+        "has no Android side for plugins whose Bazel targets declare one:",
+        "  sqlite3 2.4.0",
+        "take `android` out of its",
+        "  " + PIN);
+    expect("that plugin is not called stale", !adds.err.contains("is stale") && !adds.err.contains("not in the pin"), adds.err);
+    fails(
+        "a plugin at a version the pin did not see",
+        check(pin, pinPackages, List.of("complete", "camera_android 0.10.9", "sqlite3 2.5.0", "url_launcher_android 6.3.35", "=sqlite3 2.5.0"), List.of()),
+        "  sqlite3 2.5.0 (not in the pin)",
+        "Pin again and commit the result:");
+    fails(
+        "a plugin whose package the pin did not see",
+        check(pin, pinPackages, List.of("complete", "camera_android 0.10.9", "path_provider_android 2.2.0", "url_launcher_android 6.3.35"), List.of()),
+        "  path_provider_android 2.2.0 (not in the pin)");
+    fails(
+        "a pin written before it recorded the lock's packages",
+        check(pin, null, overlaid, List.of()),
+        "  sqlite3 2.4.0 (not in the pin)",
+        "Pin again and commit the result:");
+    passes("the build's plugins are the pin's, with the lock's packages recorded", check(pin, pinPackages, lock, List.of()));
 
     passes("an app that names no lock", check(pin, null));
     if (failures > 0) System.exit(1);

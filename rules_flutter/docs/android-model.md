@@ -40,9 +40,15 @@ does not build, is taken as the pin has it. A plugin the pin has and the lock ho
 version, but whose Bazel target declares no Android side (an overlay that writes the package as a
 `dart_library`, or a `flutter_plugin` without `android`), fails the build too, saying so: Gradle reads
 the package's pubspec, so pinning again keeps it; give the overlay the pubspec's `android` platform.
+The reverse, a Bazel target that declares an Android side the package's pubspec does not have (an
+overlay that adds `android`), fails saying so as well: Gradle builds no Android project for it, so take
+`android` out of the overlay. The build tells it from a plugin the pin predates by the pin's
+`lock_packages`, every package of the lock with the version Gradle saw; a pin written before the pin
+recorded them says "not in the pin" instead, and pinning once more records them.
 
 `bazel run //:android_pin -- --check` fails when the file is not what Gradle gives now, without writing
-it (for CI). Two pins of the same inputs are the same bytes.
+it (for CI). It leaves `lock_packages` out of the comparison, so a package that is Dart only can change,
+and a pin written before the list existed stays current. Two pins of the same inputs are the same bytes.
 
 `MODULE.bazel`:
 

@@ -838,6 +838,10 @@ def rdfWriteModel(Object g, Object app, Map rdfVariants) {
     model.android_plugins = (rdfTry({ new groovy.json.JsonSlurper().parse(pluginsFile).plugins.android }) ?: [])
         .findAll { sdkRoot == null || !new File(it.path.toString()).absolutePath.startsWith(sdkRoot) }
         .collect { "${it.name} ${versions[it.name] ?: ''}".toString() }.unique().sort()
+    // Every package of the lock, with its version: a build tells by it a package Gradle saw at this
+    // version with no Android side (one whose overlay gives it one, which pinning again cannot add)
+    // from one the pin predates. Not compared by `--check`: a Dart-only change needs no new pin.
+    model.lock_packages = versions.collect { k, v -> "${k} ${v ?: ''}".toString() }.sort()
   }
 
   // AGP's own tools, so that Bazel runs the same D8, manifest merger, aapt2 and signer as the stock
