@@ -44,15 +44,23 @@ there. Its own options:
    `flutter attach ...`. On the web, `flutter run -d chrome` compiles and serves the sources
    itself; Bazel's web output is not used.
 
+   The stock tool gets the app's own defines as `--dart-define`s: its `defines`, its
+   `dart_defines` and `//flutter:extra_dart_defines`, as Bazel compiled the app with them. So a
+   hot restart, a reload and a web session see the same environment as the app Bazel built. A
+   `--dart-define` on the command line overrides the app's define of the same key and adds new
+   ones. The flavor is not passed: `FLUTTER_APP_FLAVOR` is the stock tool's own (`--flavor`).
+   With `--dart-define-from-file` the app's defines are not passed, since they would override
+   the file's; put them in the file.
+
    In debug mode the stock compiler starts from the kernel Bazel built
    (`--initialize-from-dill=.dart_tool/flutter_dev/seed.dill`), so its first compile is
    incremental instead of the whole program again. The seed is that kernel with the stock tool's
    file URIs and the text of every file older than the build; the stock compiler recompiles the
-   files that changed since. It is only used when the stock tool would compile the same: the
-   app's `defines` and `dart_defines` passed again as `--dart-define` (the tool prints which ones
-   are missing), widget tracking as the rule has it, and no `--dart-define-from-file`,
+   files that changed since. It is only used when the stock tool would compile the same: no
+   `--dart-define` that changes a define of the app's or adds one, no `--flavor` other than the
+   app's, widget tracking as the rule has it, and no `--dart-define-from-file`,
    `--extra-front-end-options` or `--enable-experiment`. Otherwise the stock tool compiles
-   everything, as it would without `flutter_dev`.
+   everything, as it would without `flutter_dev`, and the tool prints why.
 5. Once the app has started, ask the stock tool for one hot restart. The app starts with the
    kernel Bazel compiled, whose library URIs no file on disk matches, so breakpoints cannot bind
    to it; after the restart it runs the stock tool's own compile, and breakpoints bind from the

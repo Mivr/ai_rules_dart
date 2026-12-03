@@ -69,27 +69,24 @@ void main() {
       );
     });
 
-    test('a define missing, extra or different, with what to pass', () {
-      expect(
-        mismatch(<String>[]),
-        allOf(
-          contains('(API_URL, APP_ENV)'),
-          contains(
-            'pass --dart-define=API_URL=https://dev.example.com --dart-define=APP_ENV=dev',
-          ),
-        ),
-      );
+    test('a define missing, extra or different', () {
+      expect(mismatch(<String>[]), contains('(API_URL, APP_ENV)'));
       expect(
         mismatch(<String>[for (final d in same) '-D$d', '-DEXTRA=1']),
-        allOf(contains('(EXTRA)'), isNot(contains('pass'))),
+        contains('(EXTRA)'),
+      );
+      // The last define of a key wins, as in the stock tool.
+      expect(
+        mismatch(<String>[for (final d in same) '-D$d', '-DAPP_ENV=prod']),
+        contains('(APP_ENV)'),
       );
       expect(
-        mismatch(<String>['-DAPP_ENV=prod', '-D${same[1]}']),
-        contains('pass --dart-define=APP_ENV=dev'),
+        mismatch(<String>['-DAPP_ENV=prod', for (final d in same) '-D$d']),
+        isNull,
       );
       expect(
         mismatch(<String>[for (final d in same) '-D$d', '--flavor', 'prod']),
-        allOf(contains('(FLUTTER_APP_FLAVOR)'), isNot(contains('pass'))),
+        contains('(FLUTTER_APP_FLAVOR)'),
       );
     });
 
@@ -121,22 +118,6 @@ void main() {
         contains('--enable-experiment'),
       );
     });
-  });
-
-  test('SeedKernel.environment: the file, then the defines', () {
-    final Directory tmp = Directory.systemTemp.createTempSync('seed_test');
-    addTearDown(() => tmp.deleteSync(recursive: true));
-    final file = File('${tmp.path}/app.dart_defines')
-      ..writeAsStringSync('-DA=1\n-DB=2=3\n\n-DC=x\n');
-    expect(
-      SeedKernel(
-        path: 'k',
-        trackWidgetCreation: true,
-        defines: <String>['C=y', 'D='],
-        definesFile: file.path,
-      ).environment(),
-      <String, String>{'A': '1', 'B': '2=3', 'C': 'y', 'D': ''},
-    );
   });
 
   test(
@@ -244,12 +225,7 @@ void main() {
       File(path)
         ..createSync(recursive: true)
         ..writeAsBytesSync(writeComponent(Component(sources: sources)));
-      return SeedKernel(
-        path: path,
-        trackWidgetCreation: true,
-        defines: const <String>[],
-        definesFile: null,
-      );
+      return SeedKernel(path: path, trackWidgetCreation: true);
     }
 
     ({String path, Object? stats}) write(SeedKernel k) => writeSeed(

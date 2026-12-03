@@ -11,24 +11,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_dev/src/defines.dart';
 import 'package:flutter_dev/src/kernel_seed.dart';
-
-/// The defines the stock tool sets itself, whatever its command line says (`--flavor`, the pubspec's
-/// version, `flutter --version`, `flutter config`), and refuses in `--dart-define`. The libraries of
-/// `package:flutter` that read them keep the values the Bazel build gave them, as in the app Bazel
-/// installed; a library the stock tool recompiles sees its own.
-const Set<String> stockToolDefines = <String>{
-  'FLUTTER_APP_FLAVOR',
-  'FLUTTER_BUILD_NAME',
-  'FLUTTER_BUILD_NUMBER',
-  'FLUTTER_VERSION',
-  'FLUTTER_CHANNEL',
-  'FLUTTER_GIT_URL',
-  'FLUTTER_FRAMEWORK_REVISION',
-  'FLUTTER_ENGINE_REVISION',
-  'FLUTTER_DART_VERSION',
-  'FLUTTER_ENABLED_FEATURE_FLAGS',
-};
 
 /// The library whose constant names the plugin registrant (`-Dflutter.dart_plugin_registrant`):
 /// the Bazel kernel's names Bazel's registrant, so the stock tool always recompiles it.
@@ -37,98 +21,38 @@ const String registrantLookupLibrary =
 
 /// The debug kernel of an application, as the `flutter_dev_files` aspect describes it.
 class SeedKernel {
-  /// A kernel at [path] (absolute), compiled with [defines] after the lines of [definesFile].
-  new({
-    required this.path,
-    required this.trackWidgetCreation,
-    required this.defines,
-    required this.definesFile,
-  });
+  /// A kernel at [path] (absolute).
+  new({required this.path, required this.trackWidgetCreation});
 
   /// The kernel file.
   final String path;
 
   /// Whether it was compiled with `--track-widget-creation`.
   final bool trackWidgetCreation;
-
-  /// Its `KEY=VALUE` defines.
-  final List<String> defines;
-
-  /// Its `dart_defines` file (absolute), one `-DKEY=VALUE` per line, or null.
-  final String? definesFile;
-
-  /// The environment it compiled with: the file's lines, then [defines] (the last one wins).
-  Map<String, String> environment() {
-    final env = <String, String>{};
-    final String? file = definesFile;
-    if (file != null) {
-      for (final String line in File(file).readAsLinesSync()) {
-        final String l = line.trim();
-        if (l.startsWith('-D')) _put(env, l.substring(2));
-      }
-    }
-    for (final String d in defines) {
-      _put(env, d);
-    }
-    return env;
-  }
-}
-
-void _put(Map<String, String> env, String define) {
-  final int eq = define.indexOf('=');
-  if (eq <= 0) return;
-  env[define.substring(0, eq)] = define.substring(eq + 1);
 }
 
 /// Why the stock tool, run with [args], would not compile the libraries of a kernel as they are,
 /// or null when it would: the kernel was compiled with [trackWidgetCreation] and [environment]
-/// (`SeedKernel.environment`).
+/// (`AppDefines.environment`). The defines the stock tool sets itself ([stockToolDefines]) keep
+/// the kernel's values: the libraries of `package:flutter` that read them keep the values the
+/// Bazel build gave them, as in the app Bazel installed. An explicit `--flavor` is compared.
 String? seedMismatch(
   List<String> args, {
   required bool trackWidgetCreation,
   required Map<String, String> environment,
 }) {
-  final stock = <String, String>{};
-  bool? track;
-  for (var i = 0; i < args.length; i++) {
-    final String a = args[i];
-    final String? next = i + 1 < args.length ? args[i + 1] : null;
-    // The value of option [name] at [a], given as `name=value` or as the next argument.
-    String? valueOf(String name) => a == name
-        ? next
-        : a.startsWith('$name=')
-        ? a.substring(name.length + 1)
-        : null;
-
-    if (a == '--track-widget-creation') track = true;
-    if (a == '--no-track-widget-creation') track = false;
-    if (a.startsWith('--dart-define-from-file')) {
-      return 'it reads defines from a file (--dart-define-from-file)';
-    }
-    if (a.startsWith('--extra-front-end-options') ||
-        a.startsWith('--enable-experiment')) {
-      return 'it compiles with front-end options of its own (${a.split('=').first})';
-    }
-    final String? define = a == '-D'
-        ? next
-        : a.startsWith('-D')
-        ? a.substring(2)
-        : valueOf('--dart-define') ?? valueOf('--dart-defines');
-    final String? flavor = valueOf('--flavor');
-    if (define != null) {
-      _put(stock, define);
-    } else if (flavor != null) {
-      stock['FLUTTER_APP_FLAVOR'] = flavor;
-    } else {
-      continue;
-    }
-    if (a == '-D' ||
-        a == '--dart-define' ||
-        a == '--dart-defines' ||
-        a == '--flavor') {
-      i++;
-    }
+  final given = StockArgs.parse(args);
+  if (given.definesFromFile) {
+    return 'it reads defines from a file (--dart-define-from-file)';
   }
+  if (given.frontEndOption case final String option) {
+    return 'it compiles with front-end options of its own ($option)';
+  }
+  final stock = <String, String>{
+    ...given.defines,
+    if (given.flavor case final String flavor) 'FLUTTER_APP_FLAVOR': flavor,
+  };
+  final bool? track = given.trackWidgetCreation;
   if ((track ?? true) != trackWidgetCreation) {
     return trackWidgetCreation
         ? 'Bazel compiled the app with widget tracking and the stock tool runs without it'
@@ -142,13 +66,7 @@ String? seedMismatch(
   }
   if (differ.isEmpty) return null;
   differ.sort();
-  final String want = <String>[
-    for (final k in differ)
-      if (environment.containsKey(k) && !stockToolDefines.contains(k))
-        '--dart-define=$k=${environment[k]}',
-  ].join(' ');
-  return 'its defines differ from the ones Bazel compiled the app with (${differ.join(', ')})'
-      '${want.isEmpty ? '' : "; pass $want to start from Bazel's kernel"}';
+  return 'its defines differ from the ones Bazel compiled the app with (${differ.join(', ')})';
 }
 
 /// Maps the `org-dartlang-app:///` URIs of a Bazel kernel to the URIs the stock tool compiles
