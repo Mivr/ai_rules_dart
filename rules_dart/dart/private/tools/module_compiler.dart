@@ -2124,9 +2124,19 @@ class Compiler {
             )
         ? previous
         : null;
-    final bool sameProblems =
+    final _Written? same =
         before != null &&
-        _sameObjects(before.problems, component.problemsAsJson);
+            _sameObjects(before.problems, component.problemsAsJson)
+        ? before
+        : null;
+    // The kernels and the outline the last write wrote, read once here and
+    // never through a `bool` that promotes `before`: the AOT compiler hoisted
+    // such a read (`sameProblems ? before.groups[...] : null`) out of the
+    // loop below and above its test, so a module with no last write loaded a
+    // field of `null`, a stray word, into a stack slot the GC visits as an
+    // object; the x64 VM's scavenger crashed on it.
+    final Map<Library, _Kept> keptGroups = same?.groups ?? const {};
+    final _Outline? keptOutline = same?.outline;
     List<String> importsOf(Set<Library> group) => {
       for (final Library library in group)
         for (final LibraryDependency dependency in library.dependencies)
@@ -2181,7 +2191,7 @@ class Compiler {
           for (final (int i, List<Library> group) in groups.indexed) {
             final List<Library> sorted = group.toList()
               ..sort((a, b) => position[a]!.compareTo(position[b]!));
-            _Kept? kept = sameProblems ? before.groups[sorted.first] : null;
+            _Kept? kept = keptGroups[sorted.first];
             if (kept == null ||
                 !kept.fits(sorted, reused, component.uriToSource)) {
               final List<_SourceEntry>? seen = written == null ? null : [];
@@ -2286,7 +2296,7 @@ class Compiler {
         for (final Library library in component.libraries)
           if (ownSet.contains(library)) library,
       ];
-      final _Outline? last = sameProblems ? before.outline : null;
+      final _Outline? last = keptOutline;
       Uint8List? bytes;
       if (digests != null && last != null && last.fits(order, digests, whole)) {
         bytes = last.bytes;
