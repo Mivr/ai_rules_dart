@@ -674,6 +674,17 @@ Both run as persistent workers that keep state between requests:
   `--worker_extra_flag=DartKernel=--evict-others-above-mb=N`, or none with
   `0`. `--worker_extra_flag=DartKernel=--max-rss-mb=N` is a hard budget: over
   it the worker drops the state in use too, so the next request starts over.
+- A library module of 256 sources or more is compiled on a state of its own,
+  which the worker keeps for the module's next request: that request
+  compiles again only the sources whose digests changed and the libraries
+  that import them, directly or not (an edit inside a block body leaves even
+  those), and writes the same bytes as a compile from scratch. Every input
+  but the module's own sources must be as it was (the dependency outlines,
+  the SDK, the options and the list of sources), or the module starts over.
+  The worker keeps one such module; `--evict-others-above-mb` leaves it,
+  `--max-rss-mb` drops it. Set another size with
+  `--worker_extra_flag=DartKernel=--keep-module-min-sources=N`, or keep none
+  with `0`.
 - `kernel_link` keeps the `index.json`, base keys and `.dill` files it read,
   within 1024 MB: enough for an app of about 60k files, whose kernels come to
   about 850 MB. Set another budget with
@@ -711,6 +722,12 @@ kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms ind
   `retry` (an internal front-end error), or `reset` (the front end started
   over: the platform or an option changed). `loaded` counts the dependency
   outlines it read again, of `outlines`.
+- A module the worker keeps says `state=module-kept`, with the sources that
+  `changed` and the libraries it `reused`, or `state=module-fresh` with a
+  `reason`: `module-new`, `module-inputs` (an input other than its own
+  sources changed), `module-evicted` (another kept module came since),
+  `max-rss`, `retry`, or `reused-wrong` (the front end reused a library whose
+  source changed, and the module was compiled again from scratch).
 - `kernel_link` counts the inputs its caches served (`hits`), the ones it read
   from disk (`reads`), and of those the ones whose cached copy changed
   (`stale`); `evicted` entries went to stay within the budget, and

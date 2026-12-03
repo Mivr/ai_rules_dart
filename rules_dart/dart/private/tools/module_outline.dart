@@ -26,13 +26,36 @@ bool canBeMixedIn(Class cls) =>
     cls.isMixinClass ||
     cls.enclosingLibrary.languageVersion.major < 3;
 
-/// Strips [library] in place.
-void stripToOutline(Library library) {
+/// Strips [library] in place, and returns what puts it back as it was.
+///
+/// A worker that keeps a module's compiled libraries for its next request
+/// (see `module_compiler.dart`) writes the outline from them and then
+/// restores them: the next compile reuses each library whose sources did not
+/// change, bodies included.
+void Function() stripToOutline(Library library) {
+  final undo = <void Function()>[];
+  final List<String>? problems = library.problemsAsJson;
   library.problemsAsJson = null;
-  for (final Field field in library.fields) {
-    if (!field.isConst) field.initializer = null;
+  undo.add(() => library.problemsAsJson = problems);
+  void dropInitializer(Field field) {
+    final Expression? initializer = field.initializer;
+    if (initializer == null) return;
+    field.initializer = null;
+    undo.add(() => field.initializer = initializer);
   }
-  library.procedures.forEach(_stripProcedure);
+
+  void stripProcedure(Procedure procedure) {
+    if (procedure.isConst) return;
+    final Statement? body = procedure.function.body;
+    if (body == null) return;
+    procedure.function.body = null;
+    undo.add(() => procedure.function.body = body);
+  }
+
+  for (final Field field in library.fields) {
+    if (!field.isConst) dropInitializer(field);
+  }
+  library.procedures.forEach(stripProcedure);
   for (final Class cls in library.classes) {
     if (canBeMixedIn(cls)) continue;
     final bool hasConstConstructor = cls.constructors.any((c) => c.isConst);
@@ -40,20 +63,32 @@ void stripToOutline(Library library) {
       final bool keep =
           field.isConst ||
           (hasConstConstructor && field.isFinal && !field.isStatic);
-      if (!keep) field.initializer = null;
+      if (!keep) dropInitializer(field);
     }
     for (final Constructor constructor in cls.constructors) {
-      constructor.function.body = null;
-      if (!constructor.isConst) constructor.initializers.clear();
+      final FunctionNode function = constructor.function;
+      final Statement? body = function.body;
+      if (body != null) {
+        function.body = null;
+        undo.add(() => function.body = body);
+      }
+      if (!constructor.isConst && constructor.initializers.isNotEmpty) {
+        final List<Initializer> initializers = List.of(
+          constructor.initializers,
+        );
+        constructor.initializers.clear();
+        undo.add(() => constructor.initializers.addAll(initializers));
+      }
     }
-    cls.procedures.forEach(_stripProcedure);
+    cls.procedures.forEach(stripProcedure);
   }
   for (final ExtensionTypeDeclaration declaration
       in library.extensionTypeDeclarations) {
-    declaration.procedures.forEach(_stripProcedure);
+    declaration.procedures.forEach(stripProcedure);
   }
-}
-
-void _stripProcedure(Procedure procedure) {
-  if (!procedure.isConst) procedure.function.body = null;
+  return () {
+    for (final void Function() step in undo.reversed) {
+      step();
+    }
+  };
 }

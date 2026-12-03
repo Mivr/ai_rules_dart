@@ -963,6 +963,9 @@ def _rdf_pin_check_impl(ctx):
     if ctx.attr.check_plugins and ctx.files.plugin_list:
         args.add("--plugin-list", ctx.files.plugin_list[0])
         args.add_all(ctx.attr.plugins, before_each = "--plugin")
+        if ctx.attr.records_packages:
+            args.add("--pin-records-packages")
+            args.add_all(ctx.attr.packages, before_each = "--pin-package")
     _tool(ctx, args, ctx.files.srcs + ctx.files.plugin_list, [out], "RdfPinCheck", "Checking that %s is current" % ctx.attr.model)
     return [DefaultInfo(files = depset([out]))]
 
@@ -976,6 +979,8 @@ rdf_pin_check = rule(
         "pin_command": attr.string(mandatory = True),
         "plugin_list": attr.label(allow_files = True, doc = "The build's own list, one `<name> <version>` a line (the application's `android_plugins` output group); nothing when the app names no lock."),
         "plugins": attr.string_list(doc = "`<name> <version>` of the plugins with an Android side that the pin was written for."),
+        "packages": attr.string_list(doc = "`<name> <version>` of every package of the lock the pin was written for (its `lock_packages`)."),
+        "records_packages": attr.bool(doc = "Whether the pin records `packages` (a pin written before it did has none)."),
         "srcs": attr.label_list(allow_files = True),
         "tool": attr.label(executable = True, cfg = "exec", mandatory = True),
     },

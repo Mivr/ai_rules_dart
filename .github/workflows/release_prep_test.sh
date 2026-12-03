@@ -106,8 +106,10 @@ chmod +x "$work/bin/bazel"
 # release asset of rules_dart. Like the real one with --write-out it prints the
 # HTTP status. $FAKE_TEST_DIR/curl.fail makes every call answer 500;
 # curl.refuse holds "<count> <status>": the first <count> calls answer <status>
-# (with a rate-limit header when it is 403), then the files are served. What it
-# reads on standard input (`--config -`) is kept in curl.stdin, with the URL.
+# (with a rate-limit header when it is 403, one whose reset has passed, or the
+# headers in curl.refuse.headers when there are), then the files are served.
+# What it reads on standard input (`--config -`) is kept in curl.stdin, with the
+# URL.
 cat >"$work/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 set -o errexit -o nounset -o pipefail
@@ -127,7 +129,11 @@ case " $* " in
   *" --config - "*) { echo "URL $url"; cat; } >>"$dir/curl.stdin" ;;
 esac
 answer() {
-  [ -n "$hdr" ] && [ "$1" = 403 ] && printf 'HTTP/2 403\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1790000000\r\n\r\n' >"$hdr"
+  if [ -n "$hdr" ] && [ -f "$dir/curl.refuse.headers" ]; then
+    { printf 'HTTP/2 %s\r\n' "$1"; sed 's/$/\r/' "$dir/curl.refuse.headers"; printf '\r\n'; } >"$hdr"
+  elif [ -n "$hdr" ] && [ "$1" = 403 ]; then
+    printf 'HTTP/2 403\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1790000000\r\n\r\n' >"$hdr"
+  fi
   [ -n "$out" ] && echo "refused" >"$out"
   printf '%s' "$1"
   exit 0
@@ -157,6 +163,14 @@ cat "$src" >"$out"
 printf 200
 FAKE
 chmod +x "$work/bin/curl"
+
+# sleep, which only records how long it was asked to sleep: a wait for
+# GitHub's rate limit is checked, not taken.
+cat >"$work/bin/sleep" <<'FAKE'
+#!/usr/bin/env bash
+echo "$1" >>"$FAKE_TEST_DIR/sleep.calls"
+FAKE
+chmod +x "$work/bin/sleep"
 
 # git, except that `fetch` can be made to fail.
 cat >"$work/bin/git" <<FAKE
@@ -443,6 +457,70 @@ want_stderr "rate limit for this address is used up (resets at epoch 1790000000)
 want_stderr "release_prep: request to GitHub releases API failed"
 [ "$(grep -c 'per_page=100&page=1' "$D/curl.calls")" = 4 ] || fail "page 1 was not asked for four times"
 want_no_cliff
+finish_case
+
+# A rate limit that resets within the bound is waited for (until the reset,
+# plus 10 s), once, and not tried again after seconds.
+start_case rate_limit_waits_for_the_reset
+echo '[]' >"$D/releases.json"
+echo "1 403" >"$D/curl.refuse"
+printf 'x-ratelimit-limit: 60\nX-RateLimit-Remaining: 0\nx-ratelimit-reset: %s\n' "$(($(date +%s) + 120))" >"$D/curl.refuse.headers"
+run_prep rules_dart-v0.29.0
+want_exit 0
+[ "$(grep -c 'per_page=100&page=1' "$D/curl.calls")" = 2 ] || fail "page 1 was not asked for twice"
+waits="$( (grep -v '^0$' "$D/sleep.calls" 2>/dev/null || true) | tr '\n' ' ')"
+[[ "$waits" =~ ^(12[0-9]|130)\ $ ]] || fail "slept '$waits', want one wait of 120 to 130 s"
+want_stderr "answered 403: GitHub's API rate limit for this address is used up; waiting"
+want_stderr "s for its reset, then trying again"
+grep -qF "trying again" "$D/stderr" && grep -qF "attempt 1 of 4" "$D/stderr" && fail "the rate limit was tried again after seconds"
+finish_case
+
+# A secondary rate limit says how long in retry-after, on a 429.
+start_case rate_limit_retry_after
+echo '[]' >"$D/releases.json"
+echo "1 429" >"$D/curl.refuse"
+printf 'retry-after: 30\n' >"$D/curl.refuse.headers"
+run_prep rules_dart-v0.29.0
+want_exit 0
+[ "$( (grep -v '^0$' "$D/sleep.calls" 2>/dev/null || true) | tr '\n' ' ')" = "40 " ] || fail "slept $(tr '\n' ' ' <"$D/sleep.calls" 2>/dev/null), want 40"
+want_stderr "answered 429: GitHub's API rate limit for this address is used up; waiting 40 s for its reset"
+finish_case
+
+# A reset beyond the bound stops the release at once, saying why.
+start_case rate_limit_beyond_the_bound
+echo "99 403" >"$D/curl.refuse"
+printf 'x-ratelimit-remaining: 0\nx-ratelimit-reset: %s\n' "$(($(date +%s) + 3600))" >"$D/curl.refuse.headers"
+run_prep rules_dart-v0.29.0
+want_exit 1
+[ "$(grep -c 'per_page=100&page=1' "$D/curl.calls")" = 1 ] || fail "page 1 was asked for more than once"
+[ -z "$(grep -v '^0$' "$D/sleep.calls" 2>/dev/null || true)" ] || fail "slept $(tr '\n' ' ' <"$D/sleep.calls")"
+want_stderr "more than the 900 s this script waits"
+want_stderr "release_prep: request to GitHub releases API failed"
+want_no_cliff
+finish_case
+
+# The bound is RELEASE_PREP_RATE_LIMIT_MAX_WAIT; a limit used up again after
+# the wait stops the release.
+start_case rate_limit_used_up_again
+echo "99 403" >"$D/curl.refuse"
+printf 'x-ratelimit-remaining: 0\nx-ratelimit-reset: %s\n' "$(($(date +%s) + 1200))" >"$D/curl.refuse.headers"
+run_prep rules_dart-v0.29.0 RELEASE_PREP_RATE_LIMIT_MAX_WAIT=1300
+want_exit 1
+[ "$(grep -c 'per_page=100&page=1' "$D/curl.calls")" = 2 ] || fail "page 1 was not asked for twice"
+want_stderr "waiting"
+want_stderr "the rate limit is used up again after the wait"
+want_stderr "after 1 attempt(s)"
+finish_case
+
+# A 403 that names no rate limit is tried again after seconds, as before.
+start_case forbidden_without_rate_limit_retries
+echo '[]' >"$D/releases.json"
+echo "1 403" >"$D/curl.refuse"
+printf 'content-type: application/json\n' >"$D/curl.refuse.headers"
+run_prep rules_dart-v0.29.0
+want_exit 0
+want_stderr "attempt 1 of 4, trying again"
+grep -qF "for its reset" "$D/stderr" && fail "waited for a rate limit that was not named"
 finish_case
 
 # A 404 is not tried again.

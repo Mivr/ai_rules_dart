@@ -1020,6 +1020,8 @@ def android_model_app(
         name = name + "_pin_check",
         check_plugins = "android_plugins" in model,
         plugins = model.get("android_plugins") or [],
+        packages = model.get("lock_packages") or [],
+        records_packages = "lock_packages" in model,
         plugin_list = plugin_list,
         inputs = model["inputs"],
         # The Gradle files of the workspace's library projects are read where the hub links them.
