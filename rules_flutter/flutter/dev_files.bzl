@@ -15,12 +15,13 @@ existing dep edges in the configuration they already have.
 `flutter_dev_files` fills three groups, with only what the stock tool and the
 IDE read:
 
-- `flutter_stock_dev`: per application, its package config and a JSON file
-  naming that config, the package, the Flutter version of the toolchain, and
-  for a debug application its kernel and the defines it compiled with.
-  Nothing else of the application, so a web session builds no kernel.
-- `flutter_stock_dev_seed`: a debug application's kernel and its `dart_defines`
-  file. `flutter_dev` rewrites the kernel's file URIs to the stock tool's and
+- `flutter_stock_dev`: per application, its package config, its
+  `dart_defines` file, and a JSON file naming them, the package, the Flutter
+  version of the toolchain, the defines the application compiled with (which
+  `flutter_dev` passes to the stock tool as `--dart-define`s), and for a debug
+  application its kernel. Nothing else of the application, so a web session
+  builds no kernel.
+- `flutter_stock_dev_seed`: a debug application's kernel. `flutter_dev` rewrites the kernel's file URIs to the stock tool's and
   starts the stock compiler from it (`--initialize-from-dill`), so the stock
   tool's first compile is incremental instead of the whole program again. The
   app the stock tool installs holds the same kernel, so the group adds no
@@ -74,9 +75,10 @@ FlutterStockDevInfo = provider(
 def _stock_dev_record(ctx, app, env):
     """The fields of the JSON `flutter_dev` reads for one application.
 
-    `kernel`, `trackWidgetCreation`, `defines` and `definesFile` describe the debug kernel, for the
-    stock compiler to start from: the file, whether it tracks widget creation, and the environment
-    it compiled with (the `-D`s, after the `dart_defines` file's lines). None outside debug.
+    `defines` and `definesFile` are the environment the application compiled with (the `-D`s,
+    after the `dart_defines` file's lines), which `flutter_dev` passes to the stock tool.
+    `kernel` and `trackWidgetCreation` describe the debug kernel, for the stock compiler to start
+    from: the file, and whether it tracks widget creation. None outside debug.
     """
     toolchain = ctx.toolchains[_FLUTTER_TOOLCHAIN]
     sdk = getattr(toolchain, "flutter_sdk_info", None) if toolchain else None
@@ -88,28 +90,29 @@ def _stock_dev_record(ctx, app, env):
         "packageConfig": app.package_config.path,
         "kernel": None,
         "trackWidgetCreation": None,
-        "defines": None,
-        "definesFile": None,
+        "defines": list(env.defines),
+        "definesFile": env.flagfile.path if env.flagfile else None,
     }
-    if env != None:
+    if _seeded(app):
         record["kernel"] = app.kernel_dill.path
         record["trackWidgetCreation"] = bool(getattr(ctx.rule.attr, "track_widget_creation", False))
-        record["defines"] = list(env.defines)
-        record["definesFile"] = env.flagfile.path if env.flagfile else None
     return record
+
+def _seeded(app):
+    return app.is_debug and app.kernel_dill != None
 
 def _stock_dev_info(target, ctx):
     """Writes the JSON `flutter_dev` reads for one application; returns the groups' files."""
     app = target[FlutterApplicationInfo]
 
-    # The environment of the debug kernel: the application's own (its attributes, as its entry
-    # module compiles with them).
-    env = entry_dart_env(struct(attr = ctx.rule.attr)) if app.is_debug and app.kernel_dill != None else None
+    # The application's environment (its attributes, as its entry module compiles with them).
+    env = entry_dart_env(struct(attr = ctx.rule.attr))
     record = _stock_dev_record(ctx, app, env)
     info = ctx.actions.declare_file(ctx.label.name + ".flutter_stock_dev.json")
     ctx.actions.write(info, json.encode(record))
-    seed = [app.kernel_dill] + ([env.flagfile] if env.flagfile else []) if env != None else []
-    return struct(stock = [info, app.package_config], seed = seed, record = record)
+    stock = [info, app.package_config] + ([env.flagfile] if env.flagfile else [])
+    seed = [app.kernel_dill] if _seeded(app) else []
+    return struct(stock = stock, seed = seed, record = record)
 
 def _flutter_dev_files_aspect_impl(target, ctx):
     stock = []

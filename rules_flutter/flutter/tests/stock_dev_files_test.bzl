@@ -1,10 +1,11 @@
 """Analysis tests: the `flutter_dev_files` aspect's groups for `flutter_dev`.
 
-- `flutter_stock_dev` holds the application's package config and the JSON that names it, and
-  nothing else of the application (no kernel), so a web session builds no kernel;
-- `flutter_stock_dev_seed` holds a debug application's kernel and its `dart_defines` file, which
-  `flutter_dev` starts the stock compiler from, and the JSON names them with the kernel's
-  environment and widget tracking; a release application has none;
+- `flutter_stock_dev` holds the application's package config, its `dart_defines` file and the
+  JSON that names them with the defines the application compiled with, in every mode, and nothing
+  else of the application (no kernel), so a web session builds no kernel;
+- `flutter_stock_dev_seed` holds a debug application's kernel, which `flutter_dev` starts the
+  stock compiler from, and the JSON names it with its widget tracking; a release application has
+  none;
 - `flutter_stock_dev_generated` holds a generated Dart source the application lists in `srcs`,
   with the JSON that maps it to its generator, and no source file;
 - the group the old dev tool reads still holds the application's whole `DefaultInfo`.
@@ -39,7 +40,11 @@ def _groups_impl(ctx):
     target = analysistest.target_under_test(env)
     asserts.equals(
         env,
-        ["_stock_dev_app.flutter_stock_dev.json", "_stock_dev_app.package_config.json"],
+        [
+            "_stock_dev_app.flutter_stock_dev.json",
+            "_stock_dev_app.package_config.json",
+            "_stock_dev_defines.dart_defines",
+        ],
         _basenames(target, "flutter_stock_dev"),
     )
     asserts.equals(
@@ -51,17 +56,22 @@ def _groups_impl(ctx):
     asserts.false(env, generated[0].is_source, "only generated sources are linked")
     asserts.equals(env, "flutter/tests/lib/stock_dev_generated.dart", generated[0].short_path)
 
-    # The seed: the kernel the app bundles, and the defines file it compiled with.
+    # The seed: the kernel the app bundles.
     seed = target[OutputGroupInfo].flutter_stock_dev_seed.to_list()
-    asserts.equals(env, ["_stock_dev_app.dill", "_stock_dev_defines.dart_defines"], sorted([f.basename for f in seed]))
+    asserts.equals(env, ["_stock_dev_app.dill"], [f.basename for f in seed])
     record = target[FlutterStockDevInfo].record
-    kernel = [f for f in seed if f.extension == "dill"][0]
-    asserts.equals(env, kernel.path, record["kernel"])
-    asserts.equals(env, [f for f in seed if f.extension != "dill"][0].path, record["definesFile"])
+    asserts.equals(env, seed[0].path, record["kernel"])
+    _assert_defines(env, target)
     asserts.true(env, record["debug"])
     asserts.true(env, record["trackWidgetCreation"])
-    asserts.equals(env, ["APP_ENV=dev", "FLUTTER_APP_FLAVOR=dev"], record["defines"])
     return analysistest.end(env)
+
+def _assert_defines(env, target):
+    """The JSON names the application's environment: its defines, then its defines file."""
+    record = target[FlutterStockDevInfo].record
+    asserts.equals(env, ["APP_ENV=dev", "FLUTTER_APP_FLAVOR=dev"], record["defines"])
+    files = [f for f in target[OutputGroupInfo].flutter_stock_dev.to_list() if f.extension == "dart_defines"]
+    asserts.equals(env, [record["definesFile"]], [f.path for f in files])
 
 _groups_test = analysistest.make(_groups_impl, config_settings = _DBG)
 
@@ -72,7 +82,7 @@ def _release_impl(ctx):
     record = target[FlutterStockDevInfo].record
     asserts.false(env, record["debug"])
     asserts.equals(env, None, record["kernel"])
-    asserts.equals(env, None, record["defines"])
+    _assert_defines(env, target)
     return analysistest.end(env)
 
 _release_test = analysistest.make(_release_impl, config_settings = _OPT)
