@@ -2297,27 +2297,21 @@ Future<void> _writeLibraryDigests(
   await _writeFiles(files);
 }
 
-/// Writes each of [files], a path to its text: each directory created once,
-/// and [_concurrentWrites] files at a time, as a module writes one file per
-/// source and one per name shard.
+/// Writes each of [files], a path to its text, each directory created once:
+/// a module writes one file per source and one per name shard. The files are
+/// written one after another, synchronously: creating a file is most of what
+/// writing a small one costs, and synchronous writes do not wait on the event
+/// loop as `dart:io`'s asynchronous ones do.
 Future<void> _writeFiles(Map<String, String> files) async {
   for (final String dir in {
     for (final String path in files.keys) File(path).parent.path,
   }) {
     Directory(dir).createSync(recursive: true);
   }
-  final List<MapEntry<String, String>> entries = files.entries.toList();
-  for (var i = 0; i < entries.length; i += _concurrentWrites) {
-    await Future.wait([
-      for (final MapEntry(key: String path, value: String text)
-          in entries.skip(i).take(_concurrentWrites))
-        File(path).writeAsString(text),
-    ]);
+  for (final MapEntry(key: String path, value: String text) in files.entries) {
+    File(path).writeAsStringSync(text);
   }
 }
-
-/// How many files [_writeFiles] writes at a time.
-const _concurrentWrites = 32;
 
 /// The first line of `.libraries`: the number of name shards.
 const _shardsLine = '.shards';
