@@ -36,8 +36,8 @@ bool _contains(List<int> haystack, String needle) {
 
 void main() {
   var failed = false;
-  final String pairs = Platform.environment['PAIRS'] ?? '';
-  for (final String pair in pairs.split(' ').where((p) => p.isNotEmpty)) {
+  final pairs = Platform.environment['PAIRS'] ?? '';
+  for (final pair in pairs.split(' ').where((p) => p.isNotEmpty)) {
     final [String shared, String unshared] = pair.split('=');
     final List<int> a = File(_runfile(shared)).readAsBytesSync();
     final List<int> b = File(_runfile(unshared)).readAsBytesSync();
