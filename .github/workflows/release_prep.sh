@@ -149,7 +149,7 @@ EOF
 # (`retry-after`, or `x-ratelimit-remaining: 0` with `x-ratelimit-reset`) is
 # not tried again after seconds, which cannot help: the script waits until
 # then, plus 10 s for the clocks, and tries again, once per request, when that
-# is at most 15 minutes away (RELEASE_PREP_RATE_LIMIT_MAX_WAIT, in seconds),
+# is at most an hour away (RELEASE_PREP_RATE_LIMIT_MAX_WAIT, in seconds),
 # and says so in the log. A later reset stops the release at once.
 fetch() {
   # Before the token is read: a trace shows every assignment.
@@ -161,7 +161,7 @@ fetch() {
   esac
   local url="$1" out="$2" token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
   local attempts="${RELEASE_PREP_FETCH_ATTEMPTS:-4}" delay="${RELEASE_PREP_FETCH_DELAY:-5}"
-  local max_wait="${RELEASE_PREP_RATE_LIMIT_MAX_WAIT:-900}"
+  local max_wait="${RELEASE_PREP_RATE_LIMIT_MAX_WAIT:-3660}"
   local hdr="$TMP/fetch.headers" n=1 code rc use_token=0 waited=0 pause
   case "$url" in
     "https://api.github.com/repos/${REPO}/"* | "https://github.com/${REPO}/releases/download/"*)
