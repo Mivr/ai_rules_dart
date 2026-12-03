@@ -160,13 +160,13 @@ class Request {
         case '--unused-inputs-list':
           unusedInputs = value(++i);
         case '--output-library-digests':
-          libraryDigests = value(++i);
+          libraryDigests = posixPath(value(++i));
         case '--library-digest':
-          libraryDigestKeys.add(value(++i));
+          libraryDigestKeys.add(posixPath(value(++i)));
         case '--name-shards':
           nameShards = int.parse(value(++i));
         case '--input-library-digests':
-          inputLibraryDigests[value(++i)] = value(++i);
+          inputLibraryDigests[value(++i)] = posixPath(value(++i));
         case '--no-drop':
           entry = true;
         case '--native-assets':
@@ -293,12 +293,14 @@ class Request {
   /// The directory the module writes its library digests under
   /// (`--output-library-digests`): one file per key of
   /// [libraryDigestKeys], at `<directory>/<key>`, and the list of them all,
-  /// `<directory>/.libraries`. A library's digest changes when its outline
+  /// `<directory>/.libraries`, the directory with `/` between its segments
+  /// ([posixPath]). A library's digest changes when its outline
   /// does, and only then, so a dependant that needs only some of the
   /// module's libraries reruns only when one of those changes.
   String? libraryDigests;
 
-  /// The key of each source file of the module (`--library-digest`).
+  /// The key of each source file of the module (`--library-digest`), with
+  /// `/` between its segments ([posixPath]).
   final List<String> libraryDigestKeys = [];
 
   /// How many shards the module writes its exported names in
@@ -2078,6 +2080,13 @@ void _keepOneOutlinePerLibrary(
 
 /// The path of a multi-root [file] below its root: the key a module index
 /// names a library by.
+/// [path] with `/` between its segments, as Bazel writes an exec path on
+/// every host: a library digest's key, and each path of one in `.libraries`
+/// and in the unused-inputs list, is compared with a key made from a
+/// library's URI (see [_key]) and with the path Bazel declared, never with
+/// a host path.
+String posixPath(String path) => path.replaceAll(r'\', '/');
+
 String _key(Uri file, Request r) =>
     file.isScheme(r.scheme) ? file.path.substring(1) : '$file';
 

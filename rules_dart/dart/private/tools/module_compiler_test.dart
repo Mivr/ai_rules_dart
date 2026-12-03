@@ -34,6 +34,13 @@ String _lines(ProcessResult result) =>
 
 String _text(String path) => File('${_ws.path}/$path').readAsStringSync();
 
+/// [entity]'s path below the workspace's directory [dir] (the workspace when
+/// null), with `/` between its segments: a listing names what it finds with
+/// the host's separator, a request and a list name it with `/`.
+String _relative(FileSystemEntity entity, String? dir) => entity.path
+    .substring('${_ws.path}/${dir == null ? '' : '$dir/'}'.length)
+    .replaceAll(r'\', '/');
+
 List<String> _dills(String dir) => [
   for (final FileSystemEntity entity in Directory(
     '${_ws.path}/$dir',
@@ -57,8 +64,7 @@ List<String> _moduleArgs(
     for (final FileSystemEntity entity in Directory(
       '${_ws.path}/$name/lib',
     ).listSync(recursive: true))
-      if (entity.path.endsWith('.dart'))
-        entity.path.substring('${_ws.path}/$name/lib/'.length),
+      if (entity.path.endsWith('.dart')) _relative(entity, '$name/lib'),
   ]..sort();
   return [
     ..._common('$out/$name.package_config.json', [name, ...deps]),
@@ -104,7 +110,7 @@ List<String> _digestArgs(
   ).listSync(recursive: true))
     if (entity.path.endsWith('.dart')) ...[
       '--library-digest',
-      entity.path.substring('${_ws.path}/'.length),
+      _relative(entity, null),
     ],
   for (final String dep in digestDeps) ...[
     '--input-library-digests',
@@ -154,9 +160,7 @@ Map<String, List<int>> _tree(String dir) => {
   for (final FileSystemEntity entity in Directory(
     '${_ws.path}/$dir',
   ).listSync(recursive: true))
-    if (entity is File)
-      entity.path.substring('${_ws.path}/$dir/'.length): entity
-          .readAsBytesSync(),
+    if (entity is File) _relative(entity, dir): entity.readAsBytesSync(),
 };
 
 /// Whether Bazel reruns [user], compiled with the digests of `core` into
@@ -1895,6 +1899,52 @@ Object useC() => makeB();
         _text('out/core.klib/core/lib/b.dart'),
         matches(r'^[0-9a-f]{64}\n$'),
       );
+    });
+
+    // Bazel names every path with `/`, on every host; a key given with
+    // Windows' `\` is the same key, and the module writes and lists it,
+    // and a dependant names its digest, with `/`.
+    test('name each digest with `/` between segments, whatever the request '
+        'used', () {
+      // The request with Windows' separator in each digest path it names.
+      List<String> windows(List<String> args) {
+        const flags = {'--library-digest', '--output-library-digests'};
+        final List<String> out = List.of(args);
+        for (var i = 1; i < out.length; i++) {
+          if (flags.contains(out[i - 1]) ||
+              (i > 1 && out[i - 2] == '--input-library-digests')) {
+            out[i] = out[i].replaceAll('/', r'\');
+          }
+        }
+        return out;
+      }
+
+      _compile(windows(_digestArgs('core')));
+      expect(
+        _text('out/core.klib/.libraries'),
+        '.shards\t64\n'
+        'core/lib/a.dart\tlibrary\n'
+        'core/lib/a_part.dart\tpart\n'
+        'core/lib/b.dart\tlibrary\n'
+        'core/lib/c.dart\tlibrary\n'
+        'core/lib/core.dart\tlibrary\n',
+      );
+      expect(
+        _text('out/core.klib/core/lib/b.dart'),
+        matches(r'^[0-9a-f]{64}\n$'),
+      );
+      _compile(
+        windows(_digestArgs('direct', deps: ['core'], digestDeps: ['core'])),
+      );
+      final Set<String> unused = _unused('direct');
+      expect(unused, contains('out/core.koutline'));
+      expect(unused.where((line) => line.contains(r'\')), isEmpty);
+      expect(_unusedKeys('direct'), {
+        'core/lib/a_part.dart',
+        'core/lib/b.dart',
+        'core/lib/c.dart',
+        'core/lib/core.dart',
+      });
     });
 
     test('write each exported name in the shard of its hash, with what it '
