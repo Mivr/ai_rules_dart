@@ -17,7 +17,7 @@ what a Mac does; compiling, linking and launching need macOS.
 module(name = "rules_flutter_ios_lock_refusals")
 
 bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
-bazel_dep(name = "ai_rules_dart", version = "0.37.0", repo_name = "rules_dart")
+bazel_dep(name = "ai_rules_dart", version = "0.38.0", repo_name = "rules_dart")
 bazel_dep(name = "apple_support", version = "2.9.1")
 bazel_dep(name = "rules_apple", version = "5.2.0")
 bazel_dep(name = "rules_cc", version = "0.2.26")
