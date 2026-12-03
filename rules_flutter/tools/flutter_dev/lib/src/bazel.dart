@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_dev/src/build_events.dart';
+import 'package:flutter_dev/src/defines.dart';
 import 'package:flutter_dev/src/options.dart';
 import 'package:flutter_dev/src/repo_name.dart';
 import 'package:flutter_dev/src/seed.dart';
@@ -169,6 +170,7 @@ class AppInfo {
     required this.flutterVersion,
     required this.packageConfig,
     this.kernel,
+    this.defines,
   });
 
   /// Reads the one application description among [outputs] of [target].
@@ -197,6 +199,7 @@ class AppInfo {
       File(outputs.absolute(path)).readAsStringSync(),
     ) as Map<String, Object?>;
     final kernel = json['kernel'] as String?;
+    final defines = json['defines'] as List<Object?>?;
     final definesFile = json['definesFile'] as String?;
     return AppInfo(
       label: normalizeLabel(json['label']! as String),
@@ -208,9 +211,12 @@ class AppInfo {
           : SeedKernel(
               path: outputs.absolute(kernel),
               trackWidgetCreation: json['trackWidgetCreation'] == true,
+            ),
+      defines: defines == null && definesFile == null
+          ? null
+          : AppDefines(
               defines: <String>[
-                for (final Object? d
-                    in (json['defines'] as List<Object?>?) ?? const <Object?>[])
+                for (final Object? d in defines ?? const <Object?>[])
                   d! as String,
               ],
               definesFile: definesFile == null
@@ -234,6 +240,9 @@ class AppInfo {
 
   /// Its debug kernel; null outside a debug build.
   final SeedKernel? kernel;
+
+  /// The defines it compiled with; null from rules that do not name them.
+  final AppDefines? defines;
 }
 
 /// A generated Dart source the app compiles.

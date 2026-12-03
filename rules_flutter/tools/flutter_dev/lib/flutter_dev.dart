@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter_dev/src/bazel.dart';
 import 'package:flutter_dev/src/build_events.dart';
+import 'package:flutter_dev/src/defines.dart';
 import 'package:flutter_dev/src/ide.dart';
 import 'package:flutter_dev/src/kernel_seed.dart';
 import 'package:flutter_dev/src/options.dart';
@@ -211,10 +212,17 @@ Future<int> _session(
     return _ide(options, self, projectDir, target, tool);
   }
 
-  // 3. Hand over, the stock compiler starting from the kernel Bazel built when it can.
+  // 3. Hand over: with the app's own defines, the stock compiler starting from the kernel Bazel
+  // built when it can.
+  final Map<String, String>? appEnvironment = _environment(app);
+  final List<String> defines = appEnvironment == null
+      ? const <String>[]
+      : _defineArgs(appEnvironment, options);
   final String? seed = _seed(
     options,
     app,
+    <String>[...defines, ...options.commandArgs],
+    appEnvironment,
     bazelConfig,
     config,
     projectDir,
@@ -248,7 +256,9 @@ Future<int> _session(
     final f = File(pidFile);
     if (f.existsSync()) f.deleteSync();
   }
-  args.addAll(options.commandArgs);
+  args
+    ..addAll(defines)
+    ..addAll(options.commandArgs);
   return await (options.machine
       ? runMachine(
           tool.executable,
@@ -269,12 +279,39 @@ Future<int> _session(
         ));
 }
 
+/// The environment [app] compiled with (`AppDefines.environment`), or null when it cannot be read.
+Map<String, String>? _environment(AppInfo app) {
+  try {
+    return app.defines?.environment() ?? const <String, String>{};
+  } on FileSystemException catch (e) {
+    stderr.writeln(
+      "flutter_dev: the stock tool does not get the app's defines: $e.",
+    );
+    return null;
+  }
+}
+
+/// The `--dart-define`s that give the stock tool the app's [environment] (`appDefineArgs`).
+List<String> _defineArgs(Map<String, String> environment, Options options) {
+  final given = StockArgs.parse(options.commandArgs);
+  if (given.definesFromFile &&
+      environment.keys.any((String k) => !stockToolDefines.contains(k))) {
+    stderr.writeln(
+      "flutter_dev: with --dart-define-from-file the stock tool does not get the app's own "
+      'defines; put them in that file, or pass them as --dart-define.',
+    );
+  }
+  return appDefineArgs(environment, given);
+}
+
 /// The seed of the stock compiler (`--initialize-from-dill`), written from the debug kernel of
 /// [app]; null when there is none to start from, or the stock tool would not compile the kernel's
 /// libraries as they are (it then compiles the whole program, and the reason is printed).
 String? _seed(
   Options options,
   AppInfo app,
+  List<String> stockArgs,
+  Map<String, String>? environment,
   Map<String, Object?> bazelConfig,
   Map<String, Object?> stockConfig,
   String projectDir,
@@ -282,6 +319,7 @@ String? _seed(
 ) {
   final SeedKernel? kernel = app.kernel;
   if (kernel == null ||
+      environment == null ||
       options.web ||
       options.mode != Mode.debug ||
       options.hasOption('--initialize-from-dill')) {
@@ -289,9 +327,9 @@ String? _seed(
   }
   try {
     final String? mismatch = seedMismatch(
-      options.commandArgs,
+      stockArgs,
       trackWidgetCreation: kernel.trackWidgetCreation,
-      environment: kernel.environment(),
+      environment: environment,
     );
     if (mismatch != null) {
       stderr.writeln(

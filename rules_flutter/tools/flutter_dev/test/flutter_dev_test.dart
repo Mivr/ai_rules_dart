@@ -19,6 +19,10 @@ late String sdk;
 
 String get _log => '${tmp.path}/log';
 
+/// The `--dart-define`s that give the stock tool the fixture app's defines.
+const String _appDefines =
+    '--dart-define=API_URL=https://dev.example.com --dart-define=APP_ENV=dev';
+
 void _write(String path, String content, {bool executable = false}) {
   File(path)
     ..createSync(recursive: true)
@@ -99,9 +103,14 @@ void main() {
         'packageConfig': '$st/app_flutter.package_config.json',
         'kernel': '$st/app_flutter.dill',
         'trackWidgetCreation': true,
-        'defines': <String>['APP_ENV=dev'],
-        'definesFile': null,
+        // The app's defines: its own and its flavor's, after its `dart_defines` file.
+        'defines': <String>['APP_ENV=dev', 'FLUTTER_APP_FLAVOR=dev'],
+        'definesFile': '$st/app_flutter.dart_defines',
       }),
+    );
+    _write(
+      '$execRoot/$st/app_flutter.dart_defines',
+      '-DAPI_URL=https://dev.example.com\n-DAPP_ENV=overridden\n',
     );
     // The debug kernel: a component of the app's main library, which the seed gets the text of.
     File('$execRoot/$st/app_flutter.dill').writeAsBytesSync(
@@ -157,6 +166,7 @@ void main() {
       ('//:app', 'flutter_stock_dev'): <String>[
         '$st/app_flutter.flutter_stock_dev.json',
         '$st/app_flutter.package_config.json',
+        '$st/app_flutter.dart_defines',
       ],
       ('//:app', 'flutter_stock_dev_seed'): <String>['$st/app_flutter.dill'],
       ('//:app', 'flutter_stock_dev_generated'): <String>[
@@ -226,7 +236,6 @@ esac
         '--bazel-target=//:app',
         '-d',
         'emulator-5584',
-        '--dart-define=APP_ENV=dev',
       ],
       self: '${tmp.path}/flutter_dev',
       environment: env(),
@@ -262,7 +271,7 @@ esac
       lines[2],
       'flutter run --no-pub --use-application-binary $execRoot/bazel-out/k8-dbg/bin/app.apk '
       '--initialize-from-dill=$ws/.dart_tool/flutter_dev/seed.dill '
-      '--machine -d emulator-5584 --dart-define=APP_ENV=dev',
+      '$_appDefines --machine -d emulator-5584',
     );
     // The stock compiler starts from Bazel's kernel, with the stock tool's URI and the text.
     final Component seed = readComponent(
@@ -377,7 +386,7 @@ esac
     );
     expect(
       lines.firstWhere((String l) => l.startsWith('flutter ')),
-      'flutter run --no-pub --machine -d chrome',
+      'flutter run --no-pub $_appDefines --machine -d chrome',
     );
     expect(
       lines.where((String l) => l.startsWith('request ')),
@@ -390,45 +399,107 @@ esac
     );
   });
 
-  test(
-    'no seed when the defines differ, or the command line names its own',
-    () async {
-      Future<String> flutterLine(List<String> args) async {
-        if (File(_log).existsSync()) File(_log).deleteSync();
-        await flutterDev(
-          <String>['run', '--machine', '--bazel-target=//:app', ...args],
-          self: '${tmp.path}/flutter_dev',
-          environment: env(),
-          input: Stream<List<int>>.value(utf8.encode('{}\n')),
-          output: File('${tmp.path}/stdout').openWrite(),
-        );
-        return log().firstWhere((String l) => l.startsWith('flutter '));
-      }
+  group("the app's defines", () {
+    Future<String> flutterLine(List<String> args) async {
+      if (File(_log).existsSync()) File(_log).deleteSync();
+      await flutterDev(
+        <String>[...args, '--bazel-target=//:app', '--bazel-no-restart'],
+        self: '${tmp.path}/flutter_dev',
+        environment: env(),
+        input: Stream<List<int>>.value(utf8.encode('{}\n')),
+        output: File('${tmp.path}/stdout').openWrite(),
+      );
+      return log().firstWhere((String l) => l.startsWith('flutter '));
+    }
 
+    const seed = '--initialize-from-dill=';
+
+    test('no flags: the stock tool gets them, but not the flavor, and starts from the seed', () async {
+      final String line = await flutterLine(<String>['run', '--machine']);
       expect(
-        await flutterLine(<String>[]),
-        isNot(contains('--initialize-from-dill')),
-      );
-      expect(
-        await flutterLine(<String>['--dart-define=APP_ENV=prod']),
-        isNot(contains('--initialize-from-dill')),
-      );
-      expect(
-        await flutterLine(<String>[
-          '-DAPP_ENV=dev',
-          '--initialize-from-dill=mine.dill',
-        ]),
-        allOf(
-          isNot(contains('flutter_dev/seed.dill')),
-          contains('--initialize-from-dill=mine.dill'),
+        line,
+        contains(
+          '$seed$ws/.dart_tool/flutter_dev/seed.dill $_appDefines --machine',
         ),
       );
+      // The flavor's define is the stock tool's own (from --flavor); the seed keeps Bazel's.
+      expect(line, isNot(contains('FLUTTER_APP_FLAVOR')));
+      expect(line, isNot(contains('--flavor')));
+    });
+
+    test("a user's define overrides the app's and adds to them, and there is no seed", () async {
       expect(
-        await flutterLine(<String>['-DAPP_ENV=dev', '--profile']),
-        isNot(contains('--initialize-from-dill')),
+        await flutterLine(<String>[
+          'run',
+          '--machine',
+          '--dart-define=APP_ENV=prod',
+          '-DEXTRA=1',
+        ]),
+        allOf(
+          endsWith(
+            '--dart-define=API_URL=https://dev.example.com --machine --dart-define=APP_ENV=prod -DEXTRA=1',
+          ),
+          isNot(contains(seed)),
+        ),
       );
-    },
-  );
+    });
+
+    test("a user's --flavor goes to the stock tool; another flavor than Bazel's has no seed", () async {
+      expect(
+        await flutterLine(<String>['run', '--machine', '--flavor', 'dev']),
+        allOf(contains(seed), endsWith('$_appDefines --machine --flavor dev')),
+      );
+      expect(
+        await flutterLine(<String>['run', '--machine', '--flavor', 'prod']),
+        allOf(
+          isNot(contains(seed)),
+          endsWith('$_appDefines --machine --flavor prod'),
+        ),
+      );
+    });
+
+    test('attach gets them too, and starts from the seed', () async {
+      expect(
+        await flutterLine(<String>['attach', '--machine']),
+        'flutter attach $seed$ws/.dart_tool/flutter_dev/seed.dill $_appDefines --machine',
+      );
+    });
+
+    test("none with a defines file of the user's, and no seed", () async {
+      expect(
+        await flutterLine(<String>[
+          'run',
+          '--machine',
+          '--dart-define-from-file=env.json',
+        ]),
+        allOf(isNot(contains('--dart-define=')), isNot(contains(seed))),
+      );
+    });
+
+    test(
+      'a command line that names its own seed, or another mode, gets no seed',
+      () async {
+        expect(
+          await flutterLine(<String>[
+            'run',
+            '--machine',
+            '--initialize-from-dill=mine.dill',
+          ]),
+          allOf(
+            isNot(contains('flutter_dev/seed.dill')),
+            endsWith('$_appDefines --machine --initialize-from-dill=mine.dill'),
+          ),
+        );
+        expect(
+          await flutterLine(<String>['run', '--machine', '--profile']),
+          allOf(
+            isNot(contains(seed)),
+            endsWith('$_appDefines --machine --profile'),
+          ),
+        );
+      },
+    );
+  });
 
   test(
     "a failed build stops with Bazel's exit code, before the stock tool",
