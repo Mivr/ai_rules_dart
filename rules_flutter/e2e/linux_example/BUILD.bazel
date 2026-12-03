@@ -174,15 +174,18 @@ flutter_library(
     package_name = "linux_example",
     srcs = glob(["lib/**/*.dart"]),
     deps = [
+        "//defines_echo",
         "//defines_env",
         "@deps//:flutter",
     ],
 )
 
 # =============================================================================
-# Debug apps with defines: the defines, the defines file and the flavor are
-# the configuration of the app's `deps`, so every dependency module compiles
-# with them and the app stays modular.
+# Debug apps with defines: the app's dependency modules compile once without
+# the defines, the defines file and the flavor, shared by every app here, and
+# each app fixes them up for its own environment (a module whose compile read
+# a key it sets compiles again, every other is copied), so the app stays
+# modular.
 # =============================================================================
 
 flutter_application(
@@ -196,6 +199,7 @@ flutter_application(
     pub_packages = "@deps//packages",
     tags = ["manual"],
     deps = [
+        "//defines_echo",
         "//defines_env",
         "@deps//:flutter",
     ],
@@ -214,12 +218,13 @@ flutter_application(
     pub_packages = "@deps//packages",
     tags = ["manual"],
     deps = [
+        "//defines_echo",
         "//defines_env",
         "@deps//:flutter",
     ],
 )
 
-# Other settings: its own copy of every module.
+# Other settings: the same shared modules, fixed up for its own environment.
 flutter_application(
     name = "app_defines_prod",
     package_name = "linux_example",
@@ -230,6 +235,7 @@ flutter_application(
     pub_packages = "@deps//packages",
     tags = ["manual"],
     deps = [
+        "//defines_echo",
         "//defines_env",
         "@deps//:flutter",
     ],
@@ -248,6 +254,7 @@ flutter_application(
     pub_packages = "@deps//packages",
     tags = ["manual"],
     deps = [
+        "//defines_echo",
         "//defines_env",
         "@deps//:flutter",
     ],
@@ -264,6 +271,62 @@ debug_kernel(
     name = "app_defines_prod_kernel",
     app = ":app_defines_prod",
     tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+debug_kernel(
+    name = "app_defines_files_kernel",
+    app = ":app_defines_files",
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# The same apps with every module compiled per flavour, as before the
+# flavours shared them.
+[
+    debug_kernel(
+        name = app + "_unshared_kernel",
+        app = ":" + app,
+        share_flavour_modules = False,
+        tags = ["manual"],
+        target_compatible_with = ["@platforms//os:linux"],
+    )
+    for app in [
+        "app_defines_dev",
+        "app_defines_prod",
+        "app_defines_files",
+    ]
+]
+
+# A debug app's flavours share its modules, each fixed up for the flavour: the
+# linked kernel of each app is byte for byte the one it links when every
+# module compiles with the app's environment. `//defines_env` reads a define,
+# a defines file value, the flavor and `bool.hasEnvironment`;
+# `//defines_echo` folds two of those constants into its own.
+dart_test(
+    name = "shared_flavour_modules_test",
+    size = "small",
+    data = [
+        ":app_defines_dev_kernel",
+        ":app_defines_dev_unshared_kernel",
+        ":app_defines_files_kernel",
+        ":app_defines_files_unshared_kernel",
+        ":app_defines_prod_kernel",
+        ":app_defines_prod_unshared_kernel",
+    ],
+    env = {
+        "PAIRS": " ".join([
+            "$(rlocationpath :%s_kernel)=$(rlocationpath :%s_unshared_kernel)" % (app, app)
+            for app in [
+                "app_defines_dev",
+                "app_defines_prod",
+                "app_defines_files",
+            ]
+        ]),
+        "APP_DEV_DILL": "$(rlocationpath :app_defines_dev_kernel)",
+        "APP_PROD_DILL": "$(rlocationpath :app_defines_prod_kernel)",
+    },
+    main = "test/shared_flavour_modules_test.dart",
     target_compatible_with = ["@platforms//os:linux"],
 )
 

@@ -22,3 +22,6 @@ const String defcfgFlavor = String.fromEnvironment(
 
 /// All three.
 const String defcfgSummary = '$defcfgFoo/$defcfgFile/$defcfgFlavor';
+
+/// Whether the executable's defines file defines `DEFCFG_NUM`.
+const bool defcfgHasNum = bool.hasEnvironment('DEFCFG_NUM');

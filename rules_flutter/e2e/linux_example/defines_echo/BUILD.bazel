@@ -1,0 +1,12 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A dependency whose constant folds `//defines_env`'s environment constants:
+# it reads no define itself, and compiles to what the environment of
+# `//defines_env` gives.
+dart_library(
+    name = "defines_echo",
+    package_name = "defines_echo",
+    srcs = ["lib/defines_echo.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["//defines_env"],
+)

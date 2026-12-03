@@ -293,20 +293,55 @@ def _module_platform(settings):
     neutral["//command_line_option:cpu"] = settings[_HOST_CPU]
     return neutral
 
+_SHARE = str(Label("//flutter:share_flavour_modules"))
+
 def _app_modules_impl(settings, attr):
     if str(settings[_MODE]) != "dbg":
         return executable_defines_settings() | _platform_unchanged(settings)
+    if settings[_SHARE]:
+        return executable_defines_settings() | _module_platform(settings)
     return _target_settings(attr) | _module_platform(settings)
 
-# `flutter_application.module_deps`: the edge its debug modules compile on. In a debug build the app's defines,
-# flavor and `dart_defines` are the configuration of the closure, so every module compiles with them, and an
-# Apple app's platform is replaced by the host platform, so the iOS, iOS simulator and macOS apps of one flavour
-# share every module. In profile and release no module compiles, and the edge keeps the configuration of `deps`.
+# `flutter_application.module_deps`: the edge its debug modules compile on. In a debug build the modules compile
+# without the app's defines, flavor and `dart_defines`, so every flavour shares them, and the app fixes each up
+# for its own (`flavour_module_kernels`); with `//flutter:share_flavour_modules` false they are the configuration
+# of the closure, and every module compiles with them. An Apple app's platform is replaced by the host platform,
+# so the iOS, iOS simulator and macOS apps share every module. In profile and release no module compiles, and the
+# edge keeps the configuration of `deps`.
 app_modules_transition = transition(
     implementation = _app_modules_impl,
-    inputs = [_MODE, _PLATFORMS, _HOST_PLATFORM, _HOST_CPU] + _APPLE_PLATFORM_OPTIONS.keys(),
+    inputs = [_MODE, _PLATFORMS, _HOST_PLATFORM, _HOST_CPU, _SHARE] + _APPLE_PLATFORM_OPTIONS.keys(),
     outputs = _SETTINGS + [_PLATFORMS] + _APPLE_PLATFORM_OPTIONS.keys(),
 )
+
+SHARE_FLAVOUR_MODULES_ATTRS = {
+    "_share_flavour_modules": attr.label(
+        doc = "The //flutter:share_flavour_modules build setting: whether `module_deps` compiles without the app's environment.",
+        default = Label("//flutter:share_flavour_modules"),
+        providers = [BuildSettingInfo],
+    ),
+}
+
+def fixes_up_flavour(ctx):
+    """Whether an application fixes its shared debug modules up for its environment (`flavour_module_kernels`).
+
+    Its `module_deps` compile without its defines, flavor and `dart_defines` (`app_modules_transition`); an
+    application that has any fixes the modules up, one with none uses them as they are.
+
+    Args:
+        ctx: The rule context.
+
+    Returns:
+        A bool.
+    """
+    if not hasattr(ctx.attr, "module_deps") or not hasattr(ctx.attr, "_share_flavour_modules"):
+        return False
+    if not ctx.attr._share_flavour_modules[BuildSettingInfo].value:
+        return False
+    dart_defines = getattr(ctx.attr, "dart_defines", None)
+    if type(dart_defines) == "list":
+        dart_defines = dart_defines[0] if dart_defines else None
+    return bool(own_dart_env(ctx.attr.defines, effective_flavor(ctx) or "")) or dart_defines != None
 
 def _no_defines_impl(_settings, _attr):
     return executable_defines_settings()
