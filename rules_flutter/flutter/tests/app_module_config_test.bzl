@@ -12,9 +12,10 @@ build:
   same modules;
 - every flavour configures `deps` once (one plugin and one native target),
   while native code keeps each app's own platform;
-- two flavours still compile their own modules: the environment is the
-  modules' configuration, because a library's constants read it (see
-  `flutter_defines_files.bzl`);
+- two flavours compile the same modules, without their environment (each
+  app fixes them up for its own, see `flavour_module_kernels`), and, with
+  `//flutter:share_flavour_modules` false, their own: the environment is then
+  the modules' configuration;
 
 and in an optimized build, where no module compiles, that `module_deps` is
 configured as `deps` is, so the app's closure is configured once.
@@ -153,7 +154,10 @@ def _debug_test_impl(ctx):
 
     prod = b["_app_module_config_prod_macos"]
     asserts.equals(env, len(mac.kmods), len(prod.kmods), "another flavour compiles the closure's modules once")
-    asserts.equals(env, [], [k for k in prod.kmods if k in mac.kmods], "another flavour's environment is another module configuration")
+    if ctx.attr.shared:
+        asserts.equals(env, mac.kmods, prod.kmods, "every flavour shares the modules")
+    else:
+        asserts.equals(env, [], [k for k in prod.kmods if k in mac.kmods], "another flavour's environment is another module configuration")
     for label in [plugin, native]:
         asserts.equals(env, mac.deps_dirs[label], prod.deps_dirs[label], "every flavour must configure %s on `deps` once" % label)
     asserts.equals(
@@ -167,7 +171,17 @@ def _debug_test_impl(ctx):
 
 _debug_test = analysistest.make(
     _debug_test_impl,
+    attrs = {"shared": attr.bool(default = True)},
     config_settings = {"//command_line_option:compilation_mode": "dbg"},
+)
+
+_unshared_debug_test = analysistest.make(
+    _debug_test_impl,
+    attrs = {"shared": attr.bool(default = False)},
+    config_settings = {
+        "//command_line_option:compilation_mode": "dbg",
+        str(Label("//flutter:share_flavour_modules")): False,
+    },
 )
 
 def _opt_test_impl(ctx):
@@ -217,5 +231,10 @@ def app_module_config_test_suite(name):
             builds.append(":" + build)
     _compare(name = "_app_module_config_compare", builds = builds, tags = ["manual"])
     _debug_test(name = name + "_debug_shares_modules", target_under_test = ":_app_module_config_compare")
+    _unshared_debug_test(name = name + "_debug_unshared", target_under_test = ":_app_module_config_compare")
     _opt_test(name = name + "_opt_one_closure", target_under_test = ":_app_module_config_compare")
-    native.test_suite(name = name, tests = [":" + name + "_debug_shares_modules", ":" + name + "_opt_one_closure"])
+    native.test_suite(name = name, tests = [
+        ":" + name + "_debug_shares_modules",
+        ":" + name + "_debug_unshared",
+        ":" + name + "_opt_one_closure",
+    ])

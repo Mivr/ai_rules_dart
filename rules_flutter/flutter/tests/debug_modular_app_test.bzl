@@ -2,8 +2,12 @@
 
 - a debug app that is plain, tracks widget creation or sits over the registrant twin closure: `DartKernel`
   modules, one `DartKernelLink`, no `FlutterKernelCompile`;
-- a define, a global define, a define file and a flavor (alone or beside tracking) stay modular: they are the
-  configuration of the app's `module_deps`, and the entry compile carries them too;
+- a define, a define file and a flavor (alone or beside tracking) stay modular: the app's `module_deps` compile
+  without them, shared by every flavour, and the app fixes each module up for its environment (one `DartKernel`
+  action per module, `--fixup-of`, carrying the environment), links the fixed-up modules, and its entry compile
+  carries the environment too; an app with none fixes nothing up; with `//flutter:share_flavour_modules` false
+  the environment is the configuration of `module_deps` again, and the app registers its entry alone;
+- a global define stays modular: every module and the entry compile with it;
 - a native asset (alone or beside tracking, and in a `flutter_test`) stays modular: the entry module embeds
   the native-assets mapping (`--native-assets`);
 - `track_widget_creation` is on by default, as in stock `flutter`: a debug app that does not set it tracks, and its
@@ -33,6 +37,7 @@ load(":kernel_target_modular_test.bzl", "assert_kernel_target_dbg_modular")
 visibility(["//flutter/tests/..."])
 
 _DBG = {"//command_line_option:compilation_mode": "dbg", str(Label("//flutter:profile")): False}
+_DBG_UNSHARED = _DBG | {str(Label("//flutter:share_flavour_modules")): False}
 _DBG_GLOBAL_DEFINE = _DBG | {str(Label("//flutter:extra_dart_defines")): ["GLOBAL=1"]}
 _OPT = {"//command_line_option:compilation_mode": "opt", str(Label("//flutter:profile")): False}
 
@@ -51,11 +56,24 @@ def _mnemonics(env, mnemonic):
     """The target's actions with this mnemonic."""
     return [a for a in analysistest.target_actions(env) if a.mnemonic == mnemonic]
 
+def _entry(env):
+    """The target's entry module action(s)."""
+    return [
+        a
+        for a in _mnemonics(env, "DartKernel")
+        if any([f.basename.endswith(".flutter_entry.kmod") for f in a.outputs.to_list()])
+    ]
+
+def _fixups(env):
+    """The target's per-flavour fix-ups of its shared modules."""
+    return [a for a in _mnemonics(env, "DartKernel") if "--fixup-of" in a.argv]
+
 def _modular_impl(ctx):
-    """A plain debug app: modules and one link, no whole-program compile."""
+    """A plain debug app: modules and one link, no whole-program compile, and no fix-up (it has no environment)."""
     env = analysistest.begin(ctx)
     asserts.equals(env, [], _mnemonics(env, "FlutterKernelCompile"), "no FlutterKernelCompile")
     assert_kernel_target_dbg_modular(env)
+    asserts.equals(env, [], _fixups(env), "an app with no environment uses its shared modules as they are")
     return analysistest.end(env)
 
 def _link_modules(env):
@@ -73,8 +91,8 @@ def _tracking_modular_impl(ctx):
     env = analysistest.begin(ctx)
     asserts.equals(env, [], _mnemonics(env, "FlutterKernelCompile"), "no FlutterKernelCompile")
     assert_kernel_target_dbg_modular(env)
-    entry = _mnemonics(env, "DartKernel")
-    asserts.equals(env, 1, len(entry), "the entry is the target's own module action")
+    entry = _entry(env)
+    asserts.equals(env, 1, len(entry), "one entry module")
     for action in entry:
         asserts.true(env, "--track-widget-creation" in action.argv, "the entry tracks: %s" % action.argv)
     modules = [m for m in _link_modules(env) if ".flutter_entry.kmod" not in m]
@@ -96,15 +114,34 @@ def _plain_untracked_impl(ctx):
     return analysistest.end(env)
 
 def _modular_env_impl(ctx):
-    """A debug app with an environment is modular, and its entry compile carries that environment."""
+    """A debug app with an environment is modular, and its entry compile carries that environment.
+
+    With `fixups`, the app fixes each shared module up: each fix-up carries the environment and records none,
+    and the link takes the fixed-up modules only. Without, the entry is the app's only module action.
+    """
     env = analysistest.begin(ctx)
     asserts.equals(env, [], _mnemonics(env, "FlutterKernelCompile"), "no FlutterKernelCompile")
     assert_kernel_target_dbg_modular(env)
-    entry = _mnemonics(env, "DartKernel")
-    asserts.equals(env, 1, len(entry), "the entry is the target's own module action")
-    for action in entry:
+    entry = _entry(env)
+    asserts.equals(env, 1, len(entry), "one entry module")
+    fixups = _fixups(env)
+    actions = entry + fixups
+    if ctx.attr.fixups:
+        asserts.true(env, len(fixups) > 1, "a fix-up per shared module")
+        asserts.equals(env, len(_mnemonics(env, "DartKernel")), len(actions), "every other module action is a fix-up")
+        name = analysistest.target_under_test(env).label.name
+        modules = [m for m in _link_modules(env) if ".flutter_entry.kmod" not in m]
+        for module in modules:
+            asserts.true(env, "/%s.flavour/" % name in module, "the link takes the fixed-up module: %s" % module)
+        for action in fixups:
+            asserts.false(env, "--output-env-record" in action.argv, "a fix-up records no environment")
+            asserts.true(env, "--fixup-marker" in action.argv, "a fix-up says what it did")
+    else:
+        asserts.equals(env, [], fixups, "no fix-up")
+        asserts.equals(env, 1, len(_mnemonics(env, "DartKernel")), "the entry is the target's own module action")
+    for action in actions:
         for want in ctx.attr.expected:
-            asserts.true(env, want in action.argv, "the entry carries %s: %s" % (want, action.argv))
+            asserts.true(env, want in action.argv, "%s carries %s: %s" % (action.outputs.to_list()[0].short_path, want, action.argv))
     return analysistest.end(env)
 
 def _native_asset_impl(ctx):
@@ -144,10 +181,19 @@ _tracking_modular_test = analysistest.make(_tracking_modular_impl, config_settin
 _plain_untracked_test = analysistest.make(_plain_untracked_impl, config_settings = _DBG)
 _modular_test = analysistest.make(_modular_impl, config_settings = _DBG)
 _native_asset_test = analysistest.make(_native_asset_impl, attrs = {"app": attr.bool(default = True)}, config_settings = _DBG)
-_env_test = analysistest.make(_modular_env_impl, attrs = {"expected": attr.string_list()}, config_settings = _DBG)
+_env_test = analysistest.make(
+    _modular_env_impl,
+    attrs = {"expected": attr.string_list(), "fixups": attr.bool(default = True)},
+    config_settings = _DBG,
+)
+_unshared_env_test = analysistest.make(
+    _modular_env_impl,
+    attrs = {"expected": attr.string_list(), "fixups": attr.bool(default = False)},
+    config_settings = _DBG_UNSHARED,
+)
 _global_define_test = analysistest.make(
     _modular_env_impl,
-    attrs = {"expected": attr.string_list()},
+    attrs = {"expected": attr.string_list(), "fixups": attr.bool(default = False)},
     config_settings = _DBG_GLOBAL_DEFINE,
 )
 _release_test = analysistest.make(_whole_program_impl, config_settings = _OPT)
@@ -520,7 +566,8 @@ def debug_modular_app_test_suite(name):
     }
     for variant, expected in environments.items():
         _env_test(name = "%s_%s" % (name, variant), target_under_test = ":_modular_app_" + variant, expected = expected)
-        tests.append("%s_%s" % (name, variant))
+        _unshared_env_test(name = "%s_%s_unshared" % (name, variant), target_under_test = ":_modular_app_" + variant, expected = expected)
+        tests += ["%s_%s" % (name, variant), "%s_%s_unshared" % (name, variant)]
     for variant in ["native_asset", "tracking_native_asset"]:
         _native_asset_test(name = "%s_%s" % (name, variant), target_under_test = ":_modular_app_" + variant)
         tests.append("%s_%s" % (name, variant))

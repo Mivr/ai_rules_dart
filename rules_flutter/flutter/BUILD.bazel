@@ -61,6 +61,18 @@ config_setting(
     visibility = ["//visibility:public"],
 )
 
+# A debug application's modules: compiled once without the app's defines,
+# flavor and `dart_defines`, shared by every flavour, and fixed up per flavour
+# (a module the flavour's environment changes compiles again, every other is
+# copied). False compiles every module per flavour:
+#
+#   bazel build //app --@rules_flutter//flutter:share_flavour_modules=false
+bool_flag(
+    name = "share_flavour_modules",
+    build_setting_default = True,
+    visibility = ["//visibility:public"],
+)
+
 # Extra Dart environment defines folded into every Dart compile after any
 # target-level `defines`. Repeatable:
 #   bazel build //app --@rules_flutter//flutter:extra_dart_defines=FOO=bar
