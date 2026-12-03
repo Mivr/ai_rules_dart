@@ -865,6 +865,21 @@ def _kmod_declare_outputs(ctx, output, packages, scheme, unused_inputs):
         unused_inputs_list = None
     return package_config, excluded, unused_inputs_list
 
+def _name_shards(sources):
+    """How many shards a module of `sources` source files writes its exported names in.
+
+    The smallest power of two at least `sources`, from 16 to 4096: a name the
+    module adds reruns a dependant only when the name's shard holds a name the
+    dependant looks up, so more shards rerun fewer dependants, and each is a
+    file of the module and an input of each dependant.
+    """
+    shards = 16
+    for _ in range(8):
+        if shards >= sources or shards >= 4096:
+            break
+        shards *= 2
+    return shards
+
 def declare_library_digests(ctx, name, koutline, srcs):
     """Declares the library digests a module compile writes beside its outline.
 
@@ -872,7 +887,11 @@ def declare_library_digests(ctx, name, koutline, srcs):
     path below its root, as the module compiler names it, and
     `<name>.klib/.libraries`, which lists them. A library's digest changes when
     its outline does, and only then: a dependant that writes an unused-inputs
-    list reruns only when a library it uses changes.
+    list reruns only when a library it uses changes. Beside them, the names
+    the module's libraries export, in `<name>.klib/.names/<i>` by a hash of
+    the name, and the extensions they export, `<name>.klib/.extensions`: a
+    name added to a library a dependant does not use reruns the dependant only
+    when it looks a name of that shard up.
 
     Args:
       ctx: The rule context.
@@ -882,8 +901,9 @@ def declare_library_digests(ctx, name, koutline, srcs):
         analysis cannot name) declares none.
 
     Returns:
-      A `struct(koutline, root, keys, files)` for `kernel_module_outputs` and
-      `DartKernelInfo.library_digests`, or None.
+      A `struct(koutline, root, keys, shards, files, inputs)` for
+      `kernel_module_outputs` and `DartKernelInfo.library_digests`, or None.
+      `files` is a list and `inputs` a depset of the same files.
     """
     keys = {}
     for f in srcs:
@@ -893,12 +913,19 @@ def declare_library_digests(ctx, name, koutline, srcs):
     if not keys:
         return None
     keys = sorted(keys)
+    shards = _name_shards(len(keys))
     libraries = ctx.actions.declare_file(name + ".klib/.libraries")
+    files = [libraries, ctx.actions.declare_file(name + ".klib/.extensions")] + [
+        ctx.actions.declare_file("%s.klib/.names/%d" % (name, i))
+        for i in range(shards)
+    ] + [ctx.actions.declare_file("%s.klib/%s" % (name, key)) for key in keys]
     return struct(
         koutline = koutline,
         root = libraries.dirname,
         keys = keys,
-        files = [libraries] + [ctx.actions.declare_file("%s.klib/%s" % (name, key)) for key in keys],
+        shards = shards,
+        files = files,
+        inputs = depset(files),
     )
 
 def dep_library_digests(dep_kernels):
@@ -918,9 +945,10 @@ def add_library_digest_args(args, dep_digests, library_digests):
     Args:
       args: The request `Args`.
       dep_digests: The `dep_library_digests` of the compile's direct
-        dependencies, whose files are its inputs. Only for a compile that
-        writes an unused-inputs list: the list names the digest of each
-        library of theirs it did not use.
+        dependencies, whose files (`inputs`) are its inputs. Only for a
+        compile that writes an unused-inputs list: the list names the digest
+        of each library of theirs it did not use, and each name shard none of
+        its lookups falls in.
       library_digests: The `declare_library_digests` struct of the module's own
         digests, which are its outputs, or None.
     """
@@ -930,6 +958,7 @@ def add_library_digest_args(args, dep_digests, library_digests):
         args.add(digests.root)
     if library_digests != None:
         args.add("--output-library-digests", library_digests.root)
+        args.add("--name-shards", str(library_digests.shards))
         args.add_all(library_digests.keys, before_each = "--library-digest")
 
 def _kmod_args(ctx, args, request):
@@ -1064,9 +1093,10 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
     ))
 
     direct_inputs = [platform] + [s.file for s in inputs.sources if s.file != None]
-    if unused_inputs_list != None:
-        for digests in getattr(inputs, "dep_library_digests", ()):
-            direct_inputs.extend(digests.files)
+    dep_digest_inputs = [
+        digests.inputs
+        for digests in getattr(inputs, "dep_library_digests", ())
+    ] if unused_inputs_list != None else []
     library_digests = getattr(outputs, "library_digests", None)
     if options.define_file != None:
         direct_inputs.append(options.define_file)
@@ -1089,7 +1119,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB, args],
         inputs = depset(
             direct = direct_inputs,
-            transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []),
+            transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []) + dep_digest_inputs,
         ),
         tools = [tools.dartaotruntime, tools.module_compiler],
         outputs = [outputs.output, excluded] + [f for f in [

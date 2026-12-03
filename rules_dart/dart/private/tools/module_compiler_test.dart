@@ -84,17 +84,21 @@ List<String> _moduleArgs(
 }
 
 /// [_moduleArgs], writing the module's library digests to `<out>/<name>.klib`
-/// (one per file below `<name>/lib`, keyed as the rules key it), with the
-/// digests of [digestDeps] as inputs.
+/// (one per file below `<name>/lib`, keyed as the rules key it, and its
+/// exported names in [shards] shards), with the digests of [digestDeps] as
+/// inputs.
 List<String> _digestArgs(
   String name, {
   List<String> deps = const [],
   List<String> digestDeps = const [],
   String out = 'out',
+  int shards = 64,
 }) => [
   ..._moduleArgs(name, deps: deps, out: out),
   '--output-library-digests',
   '$out/$name.klib',
+  '--name-shards',
+  '$shards',
   for (final FileSystemEntity entity in Directory(
     '${_ws.path}/$name/lib',
   ).listSync(recursive: true))
@@ -108,6 +112,126 @@ List<String> _digestArgs(
     '$out/$dep.klib',
   ],
 ];
+
+/// The lines of the unused-inputs list `<out>/<name>.unused`.
+Set<String> _unused(String name, {String out = 'out'}) =>
+    _text('$out/$name.unused').split('\n').where((l) => l.isNotEmpty).toSet();
+
+/// The keys of the library digests [_unused] names, of any module.
+Set<String> _unusedKeys(String name) => {
+  for (final String line in _unused(name))
+    if (RegExp(r'^out/[^/]+\.klib/(.*)$').firstMatch(line)?[1]
+        case final String key when !key.startsWith('.'))
+      key,
+};
+
+/// The name shards of `core` that [_unused] names.
+Set<int> _unusedShards(String name) => {
+  for (final String line in _unused(name))
+    if (line.startsWith('out/core.klib/.names/'))
+      int.parse(line.substring('out/core.klib/.names/'.length)),
+};
+
+/// The shard a module writes [name] in, among [shards]: FNV-1a of its bytes.
+int _shardOf(String name, int shards) {
+  var hash = 0x811c9dc5;
+  for (final int byte in utf8.encode(name)) {
+    hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
+  }
+  return hash % shards;
+}
+
+void _edit(String path, String from, String to) {
+  final String before = _text(path);
+  expect(before, contains(from), reason: path);
+  _write(path, before.replaceFirst(from, to));
+}
+
+void _append(String path, String text) => _write(path, '${_text(path)}\n$text');
+
+/// The files below [dir], relative to it, each with its bytes.
+Map<String, List<int>> _tree(String dir) => {
+  for (final FileSystemEntity entity in Directory(
+    '${_ws.path}/$dir',
+  ).listSync(recursive: true))
+    if (entity is File)
+      entity.path.substring('${_ws.path}/$dir/'.length): entity
+          .readAsBytesSync(),
+};
+
+/// Whether Bazel reruns [user], compiled with the digests of `core` into
+/// `out`, after [edit] to `core`'s sources: `core` (into `edited`) and
+/// [deps]'s other modules (into both) are compiled, and an input of [user]
+/// changed that its unused-inputs list does not name.
+///
+/// An outline is one input, a tree; each file below `core.klib` is one.
+bool _rerunsAfter(
+  String user,
+  void Function() edit, {
+  List<String> deps = const ['core'],
+}) {
+  for (final String dep in deps.where((dep) => dep != 'core')) {
+    _compile(_moduleArgs(dep));
+    _compile(_moduleArgs(dep, out: 'edited'));
+  }
+  _compile(_digestArgs('core'));
+  _compile(_digestArgs(user, deps: deps, digestDeps: ['core']));
+  edit();
+  _compile(_digestArgs('core', out: 'edited'));
+  final Set<String> unused = _unused(user);
+  final changed = <String>{
+    for (final String dep in deps)
+      if (!_sameTree('out/$dep.koutline', 'edited/$dep.koutline'))
+        'out/$dep.koutline',
+  };
+  final Map<String, List<int>> before = _tree('out/core.klib');
+  final Map<String, List<int>> after = _tree('edited/core.klib');
+  for (final String file in {...before.keys, ...after.keys}) {
+    final List<int>? a = before[file];
+    final List<int>? b = after[file];
+    if (a == null || b == null) {
+      // A new or deleted file changes the action's inputs themselves.
+      return true;
+    }
+    if (!_sameBytes(a, b)) changed.add('out/core.klib/$file');
+  }
+  return changed.difference(unused).isNotEmpty;
+}
+
+bool _sameTree(String a, String b) {
+  final Map<String, List<int>> left = _tree(a);
+  final Map<String, List<int>> right = _tree(b);
+  return left.length == right.length &&
+      left.entries.every(
+        (entry) =>
+            right[entry.key] != null &&
+            _sameBytes(entry.value, right[entry.key]!),
+      );
+}
+
+bool _sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// What compiling a dependant again, against the outlines in `edited`, gives.
+enum _Recompiled { same, changed, fails }
+
+/// Compiles [user] into `edited`, against `edited`'s outlines of [deps], and
+/// compares its kernel and outline with those in `out`.
+_Recompiled _recompile(String user, {List<String> deps = const ['core']}) {
+  final ProcessResult result = _run(
+    _digestArgs(user, deps: deps, digestDeps: ['core'], out: 'edited'),
+  );
+  if (result.exitCode != 0) return _Recompiled.fails;
+  return _sameTree('out/$user.kmod', 'edited/$user.kmod') &&
+          _sameTree('out/$user.koutline', 'edited/$user.koutline')
+      ? _Recompiled.same
+      : _Recompiled.changed;
+}
 
 /// The request that compiles the entry [main] against the outlines of [deps].
 List<String> _entryArgs(
@@ -1756,6 +1880,7 @@ Object useC() => makeB();
       _compile(_digestArgs('core'));
       expect(
         _text('out/core.klib/.libraries'),
+        '.shards\t64\n'
         'core/lib/a.dart\tlibrary\n'
         'core/lib/a_part.dart\tpart\n'
         'core/lib/b.dart\tlibrary\n'
@@ -1770,6 +1895,30 @@ Object useC() => makeB();
         _text('out/core.klib/core/lib/b.dart'),
         matches(r'^[0-9a-f]{64}\n$'),
       );
+    });
+
+    test('write each exported name in the shard of its hash, with what it '
+        'names and the library that exports it', () {
+      _compile(_digestArgs('core'));
+      final List<String> all = [
+        for (var i = 0; i < 64; i++)
+          ..._text('out/core.klib/.names/$i').split('\n'),
+      ]..removeWhere((line) => line.isEmpty);
+      expect(
+        all.where((line) => line.startsWith('makeB\t')),
+        unorderedEquals([
+          'makeB\tfunction\tpackage:core/c.dart\tcore/lib/c.dart',
+          'makeB\tfunction\tpackage:core/c.dart\tcore/lib/core.dart',
+        ]),
+      );
+      expect(
+        all.where((line) => line.startsWith('k\t')),
+        unorderedEquals([
+          'k\tconst\tpackage:core/a.dart\tcore/lib/a.dart',
+          'k\tconst\tpackage:core/a.dart\tcore/lib/core.dart',
+        ]),
+      );
+      expect(_text('out/core.klib/.extensions'), '');
     });
 
     test('change for an edit to the outline of their library only', () {
@@ -1803,9 +1952,9 @@ Object useC() => makeB();
         'a body edit in a part': {},
         'a new getter': {'b.dart'},
         'a changed const value': {'a.dart'},
-        // The part's own digest names its library; the library's changes,
-        // and so does the barrel's, which exports one name more.
-        'a new function in a part': {'a.dart', 'core.dart'},
+        // The part's own digest names its library; the library's changes.
+        // The barrel's does not: what it exports is in the name shards.
+        'a new function in a part': {'a.dart'},
       };
       final Map<String, String> original = {
         for (final String file in ['a.dart', 'a_part.dart', 'b.dart'])
@@ -1836,6 +1985,18 @@ Object useC() => makeB();
           _text('edited/core.klib/.libraries'),
           _text('out/core.klib/.libraries'),
         );
+        // A new name changes its shard, and only that one.
+        final changed = <int>{
+          for (var i = 0; i < 64; i++)
+            if (_text('edited/core.klib/.names/$i') !=
+                _text('out/core.klib/.names/$i'))
+              i,
+        };
+        expect(
+          changed,
+          name == 'a new function in a part' ? hasLength(1) : isEmpty,
+          reason: name,
+        );
       }
     });
 
@@ -1843,14 +2004,25 @@ Object useC() => makeB();
         'the digest of each library it did not use', () {
       _compile(_digestArgs('core'));
       _compile(_digestArgs('direct', deps: ['core'], digestDeps: ['core']));
-      expect(
-        _text('out/direct.unused'),
-        'out/core.koutline\n'
-        'out/core.klib/core/lib/a_part.dart\n'
-        'out/core.klib/core/lib/b.dart\n'
-        'out/core.klib/core/lib/c.dart\n'
-        'out/core.klib/core/lib/core.dart\n',
-      );
+      final Set<String> unused = _unused('direct');
+      expect(unused, contains('out/core.koutline'));
+      expect(_unusedKeys('direct'), {
+        'core/lib/a_part.dart',
+        'core/lib/b.dart',
+        'core/lib/c.dart',
+        'core/lib/core.dart',
+      });
+      expect(unused, isNot(contains('out/core.klib/.libraries')));
+      expect(unused, isNot(contains('out/core.klib/.extensions')));
+      // The shards of the names it looks up are used; the others are not.
+      final Set<int> looked = {
+        for (final String name in ['import', 'int', 'A', 'k'])
+          _shardOf(name, 64),
+      };
+      expect(_unusedShards('direct'), {
+        for (var i = 0; i < 64; i++)
+          if (!looked.contains(i)) i,
+      });
       // Without the digests as inputs, the module stands for them all.
       _compile(
         _moduleArgs(
@@ -1868,33 +2040,29 @@ Object useC() => makeB();
       () {
         _compile(_digestArgs('core'));
         _compile(_digestArgs('reach', deps: ['core'], digestDeps: ['core']));
-        expect(
-          _text('out/reach.unused'),
-          'out/core.koutline\n'
-          'out/core.klib/core/lib/a.dart\n'
-          'out/core.klib/core/lib/a_part.dart\n'
-          'out/core.klib/core/lib/core.dart\n',
-        );
+        expect(_unused('reach'), contains('out/core.koutline'));
+        expect(_unusedKeys('reach'), {
+          'core/lib/a.dart',
+          'core/lib/a_part.dart',
+          'core/lib/core.dart',
+        });
       },
     );
 
     // The front end marks every library a barrel exports as needed when it
-    // builds the scope of the barrel's importer, whatever the importer uses:
-    // an importer of a barrel needs the outline of every library behind it.
-    // The module's outline then governs, as it does without digests.
-    test('keep the outline of a module a barrel the dependant imports '
-        'exports every library of', () {
+    // builds the scope of the barrel's importer, whatever the importer uses.
+    // The importer uses what it names and looks up, as any other does.
+    test('keep only the digest of the library a dependant uses through a '
+        'barrel', () {
       _compile(_digestArgs('core'));
       _compile(_digestArgs('barrel', deps: ['core'], digestDeps: ['core']));
-      expect(
-        _text('out/barrel.unused'),
-        'out/core.klib/core/lib/a.dart\n'
-        'out/core.klib/core/lib/a_part.dart\n'
-        'out/core.klib/core/lib/b.dart\n'
-        'out/core.klib/core/lib/c.dart\n'
-        'out/core.klib/core/lib/core.dart\n'
-        'out/core.klib/.libraries\n',
-      );
+      expect(_unused('barrel'), contains('out/core.koutline'));
+      expect(_unusedKeys('barrel'), {
+        'core/lib/a_part.dart',
+        'core/lib/b.dart',
+        'core/lib/c.dart',
+        'core/lib/core.dart',
+      });
     });
 
     test('keep the digest of the library whose super class const '
@@ -1920,11 +2088,10 @@ Object sub() => const Sub();
 ''');
       _compile(_digestArgs('core'));
       _compile(_digestArgs('user', deps: ['core'], digestDeps: ['core']));
-      final List<String> unused = _text('out/user.unused').split('\n');
-      expect(unused, contains('out/core.koutline'));
-      expect(unused, isNot(contains('out/core.klib/core/lib/base.dart')));
-      expect(unused, isNot(contains('out/core.klib/core/lib/sub.dart')));
-      expect(unused, contains('out/core.klib/core/lib/b.dart'));
+      expect(_unused('user'), contains('out/core.koutline'));
+      expect(_unusedKeys('user'), isNot(contains('core/lib/base.dart')));
+      expect(_unusedKeys('user'), isNot(contains('core/lib/sub.dart')));
+      expect(_unusedKeys('user'), contains('core/lib/b.dart'));
       // And that digest follows the field initializer.
       final String before = _text('out/core.klib/core/lib/base.dart');
       _write(
@@ -1939,10 +2106,7 @@ Object sub() => const Sub();
         'use is byte-identical', () {
       _compile(_digestArgs('core'));
       _compile(_digestArgs('direct', deps: ['core'], digestDeps: ['core']));
-      expect(
-        _text('out/direct.unused'),
-        contains('out/core.klib/core/lib/b.dart\n'),
-      );
+      expect(_unusedKeys('direct'), contains('core/lib/b.dart'));
       _write(
         'core/lib/b.dart',
         _text('core/lib/b.dart')
@@ -1957,24 +2121,7 @@ Object sub() => const Sub();
         _text('edited/core.klib/core/lib/a.dart'),
         _text('out/core.klib/core/lib/a.dart'),
       );
-      _compile(
-        _digestArgs(
-          'direct',
-          deps: ['core'],
-          digestDeps: ['core'],
-          out: 'edited',
-        ),
-      );
-      for (final String dill in _dills('out/direct.kmod')) {
-        expect(
-          _read('edited/direct.kmod/$dill'),
-          _read('out/direct.kmod/$dill'),
-        );
-      }
-      expect(
-        _read('edited/direct.koutline/outline.dill'),
-        _read('out/direct.koutline/outline.dill'),
-      );
+      expect(_recompile('direct'), _Recompiled.same);
     });
 
     test('a worker reaches what an edited library names, through a library '
@@ -2010,15 +2157,13 @@ Object useLink() => makeB();
       await compile(_digestArgs('core'));
       await compile(_moduleArgs('link', deps: ['core']));
       await compile(userArgs());
-      expect(
-        _text('out/user.unused'),
-        'out/core.koutline\n'
-        'out/core.klib/core/lib/a.dart\n'
-        'out/core.klib/core/lib/a_part.dart\n'
-        'out/core.klib/core/lib/c.dart\n'
-        'out/core.klib/core/lib/core.dart\n'
-        'out/core.klib/core/lib/e.dart\n',
-      );
+      expect(_unused('user'), contains('out/core.koutline'));
+      expect(_unusedKeys('user'), {
+        'core/lib/a.dart',
+        'core/lib/a_part.dart',
+        'core/lib/core.dart',
+        'core/lib/e.dart',
+      });
       _write('core/lib/b.dart', '''
 import 'e.dart';
 
@@ -2028,15 +2173,257 @@ class B {
 ''');
       await compile(_digestArgs('core'));
       await compile(userArgs());
-      expect(
-        _text('out/user.unused'),
-        'out/core.koutline\n'
-        'out/core.klib/core/lib/a.dart\n'
-        'out/core.klib/core/lib/a_part.dart\n'
-        'out/core.klib/core/lib/c.dart\n'
-        'out/core.klib/core/lib/core.dart\n',
-      );
+      expect(_unusedKeys('user'), {
+        'core/lib/a.dart',
+        'core/lib/a_part.dart',
+        'core/lib/core.dart',
+      });
       expect(await worker.close(), 0);
+    });
+
+    // Each edit below changes what the dependant compiles to, or makes it
+    // fail: Bazel must rerun it. The dependant imports `core`'s barrel and
+    // reaches the edited library only through it, or not at all.
+    group('rerun a dependant for', () {
+      void expectRerun(
+        String user,
+        void Function() edit, {
+        required _Recompiled expected,
+        List<String> deps = const ['core'],
+      }) {
+        expect(
+          _rerunsAfter(user, edit, deps: deps),
+          isTrue,
+          reason: 'Bazel would skip $user',
+        );
+        expect(_recompile(user, deps: deps), expected);
+      }
+
+      test('a changed signature of a function it calls', () {
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+Object useC() => makeB().two;
+''');
+        expectRerun(
+          'user',
+          () => _edit('core/lib/b.dart', 'int get two', 'num get two'),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test('a changed constant it folds', () {
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+const int twice = k * 2;
+
+int useK() => twice;
+''');
+        expectRerun(
+          'user',
+          () => _edit('core/lib/a.dart', 'k = 1', 'k = 2'),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test("an edit to a super class's const constructor a constant of it "
+          'ran', () {
+        _write('core/lib/base.dart', '''
+class Base {
+  const Base();
+
+  final int value = 42;
+}
+''');
+        _write('core/lib/sub.dart', '''
+import 'base.dart';
+
+class Sub extends Base {
+  const Sub();
+}
+''');
+        _edit('core/lib/core.dart', "export 'c.dart';", '''
+export 'c.dart';
+export 'sub.dart';''');
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+const Object sub = Sub();
+''');
+        expectRerun(
+          'user',
+          () => _edit('core/lib/base.dart', '42', '43'),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test('a new name that conflicts with one it imports from elsewhere', () {
+        _write('other/lib/other.dart', 'int foo() => 1;\n');
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+import 'package:other/other.dart';
+
+int useFoo() => foo();
+''');
+        expectRerun(
+          'user',
+          () => _append('core/lib/b.dart', 'int foo() => 2;\n'),
+          deps: ['core', 'other'],
+          expected: _Recompiled.fails,
+        );
+      });
+
+      test('a new name that conflicts through an import prefix it shares, '
+          'with a name it declares itself', () {
+        _write('other/lib/other.dart', 'int foo() => 1;\n');
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart' as p;
+import 'package:other/other.dart' as p;
+
+int foo() => 0;
+
+int useFoo() => p.foo();
+''');
+        expectRerun(
+          'user',
+          () => _append('core/lib/b.dart', 'int foo() => 2;\n'),
+          deps: ['core', 'other'],
+          expected: _Recompiled.fails,
+        );
+      });
+
+      test('a new name that shadows a dart:core one it uses', () {
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+bool same() => identical(1, 1);
+''');
+        expectRerun(
+          'user',
+          () => _append(
+            'core/lib/b.dart',
+            'bool identical(Object? a, Object? b) => false;\n',
+          ),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test('a new name that an unqualified use of an inherited member now '
+          'finds', () {
+        _edit('core/lib/b.dart', 'int get two => 2;', '''
+int get two => 2;
+
+  int get size => 1;''');
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+class MyB extends B {
+  int twice() => size * 2;
+}
+''');
+        expectRerun(
+          'user',
+          () => _append('core/lib/c.dart', 'int size = 7;\n'),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test('a new extension more specific than the one it uses', () {
+        _append('core/lib/a.dart', '''
+extension OnObject on Object {
+  int tag() => 1;
+}
+''');
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+int useTag() => 'x'.tag();
+''');
+        expectRerun(
+          'user',
+          () => _append('core/lib/b.dart', '''
+extension OnString on String {
+  int tag() => 2;
+}
+'''),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test('an edit to an extension it does not use that makes it apply', () {
+        _append('core/lib/a.dart', '''
+extension OnObject on Object {
+  int tag() => 1;
+}
+''');
+        _append('core/lib/b.dart', '''
+extension OnInt on int {
+  int tag() => 2;
+}
+''');
+        _write('user/lib/user.dart', '''
+import 'package:core/core.dart';
+
+int useTag() => 'x'.tag();
+''');
+        expectRerun(
+          'user',
+          () => _edit('core/lib/b.dart', 'on int', 'on String'),
+          expected: _Recompiled.changed,
+        );
+      });
+
+      test('a new name in a library it re-exports', () {
+        _write('user/lib/user.dart', '''
+export 'package:core/core.dart';
+
+int own() => 1;
+''');
+        expectRerun(
+          'user',
+          () => _append('core/lib/b.dart', 'int added() => 1;\n'),
+          expected: _Recompiled.changed,
+        );
+      });
+    });
+
+    // The edits a barrel's importer that uses `a.dart` alone need not see.
+    group('skip a dependant that reaches the edited library only through a '
+        'barrel, for', () {
+      void expectSkip(void Function() edit) {
+        expect(
+          _rerunsAfter('barrel', edit),
+          isFalse,
+          reason: 'Bazel would rerun barrel',
+        );
+        expect(_recompile('barrel'), _Recompiled.same);
+      }
+
+      test('a body edit', () {
+        expectSkip(() => _edit('core/lib/b.dart', '=> 2;', '=> 3;'));
+      });
+
+      test('a getter added to a class', () {
+        expectSkip(
+          () => _edit(
+            'core/lib/b.dart',
+            'int get two',
+            'int get three => 3;\n  int get two',
+          ),
+        );
+      });
+
+      test('a new top-level function', () {
+        // `addedFunction`'s shard holds none of the names `barrel` looks
+        // up, as the expectation below checks.
+        expect({
+          for (final String name in ['import', 'int', 'A']) _shardOf(name, 64),
+        }, isNot(contains(_shardOf('addedFunction', 64))));
+        expectSkip(
+          () => _append('core/lib/b.dart', 'int addedFunction() => 1;\n'),
+        );
+      });
     });
   });
 }
