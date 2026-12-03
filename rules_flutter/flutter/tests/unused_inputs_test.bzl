@@ -288,12 +288,18 @@ def _roots_in_place_test_impl(ctx):
     return unittest.end(env)
 
 def _fake_digests(name, keys):
-    files = [_fake_file("bazel-out/bin/fake/%s.flutter.klib/%s" % (name, k)) for k in [".libraries"] + keys]
+    shards = 16
+    files = [
+        _fake_file("bazel-out/bin/fake/%s.flutter.klib/%s" % (name, k))
+        for k in [".libraries", ".extensions"] + [".names/%d" % i for i in range(shards)] + keys
+    ]
     return struct(
         koutline = _fake_file("bazel-out/bin/fake/%s.flutter.koutline" % name),
         root = "bazel-out/bin/fake/%s.flutter.klib" % name,
         keys = keys,
+        shards = shards,
         files = files,
+        inputs = depset(files),
     )
 
 def _digest_wiring_test_impl(ctx):
@@ -319,6 +325,7 @@ def _digest_wiring_test_impl(ctx):
         asserts.true(env, ("--output-library-digests", own.root) in pairs, "names where its digests go: %s" % pairs)
         batches = [a.values for a in added if type(a) == "struct" and a.before_each == "--library-digest"]
         asserts.equals(env, [own.keys], batches, "names the key of each digest it writes")
+        asserts.true(env, ("--name-shards", "16") in pairs, "names how many name shards it writes: %s" % pairs)
         inputs = [f.path for f in runs[0]["inputs"].to_list()]
         flat = [a for a in added if type(a) == "string"]
         reads = "--input-library-digests" in flat

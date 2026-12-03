@@ -459,7 +459,7 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         f
         for f in [getattr(options, "define_file", None), getattr(options, "native_assets", None)]
         if f != None
-    ] + [f for digests in _dep_digests(module, unused_inputs_list) for f in digests.files]
+    ]
 
     # A config written at analysis is an input; one the compiler writes from `--record` is an output.
     if records == None:
@@ -476,7 +476,8 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048", args],
         inputs = depset(
             direct = direct_inputs,
-            transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []),
+            transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []) +
+                         [digests.inputs for digests in _dep_digests(module, unused_inputs_list)],
         ),
         tools = [tools.dartaotruntime, tools.module_compiler],
         outputs = [module.output, excluded] + config_outputs + _optional_kernel_outputs(module, unused_inputs_list),

@@ -56,7 +56,7 @@ def _without_own_digests(argv):
         if skip:
             skip = False
             continue
-        if a in ["--output-library-digests", "--library-digest"]:
+        if a in ["--output-library-digests", "--name-shards", "--library-digest"]:
             skip = True
             continue
         out.append(a)
