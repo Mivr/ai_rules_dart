@@ -1055,7 +1055,13 @@ def _library_digests_test_impl(ctx):
         asserts.true(env, pkg + "/parent_lib.klib/" + dep in inputs, "the module action reads parent_lib.klib/" + dep)
     return analysistest.end(env)
 
-_library_digests_test = analysistest.make(_library_digests_test_impl)
+# Isolated: the module action's unused-inputs list names the parent's digests
+# when the module needs none of the parent, and once a build in the same
+# server has run the action, Bazel prunes them from its inputs.
+_library_digests_test = analysistest.make(
+    _library_digests_test_impl,
+    config_settings = pruned_inputs_settings(),
+)
 
 def _assert_vm_product(env, action, expected, what):
     """Asserts `action` passes `-Ddart.vm.product=<expected>` and not its opposite."""
