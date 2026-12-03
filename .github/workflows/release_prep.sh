@@ -143,9 +143,14 @@ EOF
 # release assets (curl drops the header when a redirect leaves the host), in a
 # curl config read from standard input: it is on no command line, and `set -x`
 # is switched off around it. The release job of bazel-contrib's reusable
-# workflow sets neither variable, so there the calls are anonymous (60 an hour
-# per address): when GitHub refuses with its rate limit, a retry within
-# minutes cannot help and the message says so.
+# workflow sets neither variable, and has no input or secret that could: there
+# the calls are anonymous (60 an hour per address, which a shared runner's
+# address shares). A 403 or 429 whose headers say when GitHub answers again
+# (`retry-after`, or `x-ratelimit-remaining: 0` with `x-ratelimit-reset`) is
+# not tried again after seconds, which cannot help: the script waits until
+# then, plus 10 s for the clocks, and tries again, once per request, when that
+# is at most 15 minutes away (RELEASE_PREP_RATE_LIMIT_MAX_WAIT, in seconds),
+# and says so in the log. A later reset stops the release at once.
 fetch() {
   # Before the token is read: a trace shows every assignment.
   local traced=0
@@ -156,7 +161,8 @@ fetch() {
   esac
   local url="$1" out="$2" token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
   local attempts="${RELEASE_PREP_FETCH_ATTEMPTS:-4}" delay="${RELEASE_PREP_FETCH_DELAY:-5}"
-  local hdr="$TMP/fetch.headers" n=1 code rc use_token=0
+  local max_wait="${RELEASE_PREP_RATE_LIMIT_MAX_WAIT:-900}"
+  local hdr="$TMP/fetch.headers" n=1 code rc use_token=0 waited=0 pause
   case "$url" in
     "https://api.github.com/repos/${REPO}/"* | "https://github.com/${REPO}/releases/download/"*)
       [[ -n "$token" ]] && use_token=1 ;;
@@ -178,6 +184,20 @@ fetch() {
     fi
     rm -f "$out"
     if [[ "$rc" == 0 && "$code" =~ ^(400|401|404|405|410|422)$ ]]; then break; fi
+    if [[ "$rc" == 0 && "$code" =~ ^(403|429)$ ]] && pause="$(rate_limit_wait "$hdr")"; then
+      if [[ "$waited" == 1 ]]; then
+        echo "release_prep: ${url} answered ${code}: the rate limit is used up again after the wait" >&2
+        break
+      fi
+      if [[ "$pause" -gt "$max_wait" ]]; then
+        echo "release_prep: ${url} answered ${code}: GitHub's API rate limit for this address is used up, and waiting for its reset would take ${pause} s, more than the ${max_wait} s this script waits" >&2
+        break
+      fi
+      echo "release_prep: ${url} answered ${code}: GitHub's API rate limit for this address is used up; waiting ${pause} s for its reset, then trying again" >&2
+      sleep "$pause"
+      waited=1
+      continue
+    fi
     if [[ "$n" -ge "$attempts" ]]; then break; fi
     echo "release_prep: ${url} answered ${code} (curl exit ${rc}); attempt ${n} of ${attempts}, trying again" >&2
     sleep $((delay * 3 ** (n - 1)))
@@ -189,6 +209,31 @@ fetch() {
   fi
   [[ "$traced" == 1 ]] && set -x
   return 1
+}
+
+# The value of the last header <name> (lower case) in the headers curl dumped
+# to <file>: with --location, the last answer's.
+header_of() {
+  awk -v name="$2" 'tolower($0) ~ "^" name ":" { sub(/^[^:]*:[ \t]*/, ""); sub(/\r$/, ""); v = $0 } END { print v }' "$1"
+}
+
+# The seconds until GitHub's API answers this address again, plus 10 s, from
+# the headers of a refusal: `retry-after` (a secondary rate limit), or
+# `x-ratelimit-reset` (an epoch) when `x-ratelimit-remaining` is 0. Fails when
+# the headers say neither, or name a reset that has passed.
+rate_limit_wait() {
+  local after reset now
+  after="$(header_of "$1" retry-after)"
+  if [[ "$after" =~ ^[0-9]+$ ]]; then
+    echo $((10#$after + 10))
+    return 0
+  fi
+  [[ "$(header_of "$1" x-ratelimit-remaining)" == 0 ]] || return 1
+  reset="$(header_of "$1" x-ratelimit-reset)"
+  [[ "$reset" =~ ^[0-9]+$ ]] || return 1
+  now="$(date +%s)"
+  [[ "$reset" -gt "$now" ]] || return 1
+  echo $((reset - now + 10))
 }
 
 snippet_flutter() {
