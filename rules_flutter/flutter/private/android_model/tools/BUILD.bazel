@@ -11,6 +11,7 @@ exports_files([
     "GradleAar.java",
     "HostPaths.java",
     "NoCompress.java",
+    "Pin.java",
     "PinCheck.java",
     "Release.java",
     "Resources.java",

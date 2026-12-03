@@ -52,3 +52,16 @@ java_test(
     main_class = "rules_flutter.android.PinCheckTest",
     use_testrunner = False,
 )
+
+# What `android_pin --check` compares: the pin file without the lock's packages; checked on every host.
+java_test(
+    name = "pin_test",
+    size = "small",
+    srcs = [
+        "PinTest.java",
+        "//flutter/private/android_model/tools:Pin.java",
+    ],
+    javacopts = ["-XepDisableAllChecks"],
+    main_class = "rules_flutter.android.PinTest",
+    use_testrunner = False,
+)

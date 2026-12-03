@@ -22,6 +22,17 @@ public final class Pin {
     System.exit(1);
   }
 
+  /**
+   * The pin file without its `lock_packages`, the lock's packages and versions: `--check` leaves them
+   * out, since a change to a package that is Dart only needs no new pin (the build reads the list only
+   * to say why a plugin differs from the pin). A pin written before the list existed compares equal to
+   * one with it.
+   */
+  static String withoutLockPackages(String json) {
+    String inner = json.replaceFirst("(?m)^    \"lock_packages\": \\[[^\\]]*\\],\n", "");
+    return inner.equals(json) ? json.replaceFirst(",\n    \"lock_packages\": \\[[^\\]]*\\]\n", "\n") : inner;
+  }
+
   public static void main(String[] args) throws Exception {
     String app = ".";
     String out = "android_model.json";
@@ -94,7 +105,8 @@ public final class Pin {
       die("Gradle failed (exit " + rc + "); the pin file was not changed");
     }
     if (check) {
-      boolean same = Files.isRegularFile(target) && Files.mismatch(tmp, target) == -1;
+      boolean same = Files.isRegularFile(target)
+          && withoutLockPackages(Files.readString(tmp)).equals(withoutLockPackages(Files.readString(target)));
       Files.delete(tmp);
       if (!same) die(target + " is not what Gradle gives now; run the pin target without --check and commit the result");
       System.out.println("android_pin: " + target + " is current");

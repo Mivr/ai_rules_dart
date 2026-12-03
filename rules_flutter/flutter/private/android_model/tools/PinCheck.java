@@ -3,7 +3,9 @@
 // Android side, with their versions. A build whose files or plugins differ fails here, with the
 // command that pins again. The lock's other packages can change without a new pin. A plugin the pin
 // has and the lock holds at the same version, but whose Bazel target declares no Android side (an
-// overlay that leaves it out), fails with what fixes it: pinning again cannot.
+// overlay that leaves it out), fails with what fixes it: pinning again cannot. So does the reverse: a
+// plugin whose Bazel target declares an Android side that Gradle did not see, the lock holding the
+// package at the same version when the pin was written (`lock_packages`).
 package rules_flutter.android;
 
 import java.io.PrintStream;
@@ -21,10 +23,12 @@ final class PinCheck {
    * [--plugin-list <file> --plugin "<name> <version>" ...]`: `--plugin-list` is the build's own list
    * (`complete` or `partial`, then the plugins that have an Android side, a line each, `=<name>
    * <version>` for each package of the lock the list covers, and `~<name>` for each it does not),
-   * `--plugin` the pin's.
+   * `--plugin` the pin's. `--pin-records-packages` says the pin records every package of the lock it
+   * was written for (`lock_packages`), each given as `--pin-package "<name> <version>"`; a pin written
+   * before it did records none.
    */
   static int run(List<String> args, PrintStream err) throws Exception {
-    ToolArgs a = new ToolArgs(args, List.of());
+    ToolArgs a = new ToolArgs(args, List.of("--pin-records-packages"));
     List<String> changed = new ArrayList<>();
     for (String spec : a.all("--input")) {
       String[] p = spec.split("=", 3);
@@ -40,6 +44,13 @@ final class PinCheck {
     // Plugins of the pin whose package the lock holds at the pinned version but whose Bazel target
     // declares no Android side: pinning again cannot change what Gradle reads from the pubspec.
     List<String> unseen = new ArrayList<>();
+    // Plugins whose Bazel target declares an Android side that Gradle did not see when it wrote the pin,
+    // although the lock held the package at this version then: its pubspec has none (an overlay adds
+    // one), so pinning again cannot add it.
+    List<String> added = new ArrayList<>();
+    java.util.Map<String, String> pinPackages = new java.util.TreeMap<>();
+    for (String p : a.all("--pin-package")) pinPackages.put(p.split(" ", 2)[0], p.contains(" ") ? p.split(" ", 2)[1] : "");
+    boolean recorded = a.has("--pin-records-packages");
     if (a.has("--plugin-list")) {
       java.util.Map<String, String> pinned = new java.util.TreeMap<>();
       for (String p : a.all("--plugin")) pinned.put(p.split(" ", 2)[0], p.contains(" ") ? p.split(" ", 2)[1] : "");
@@ -65,7 +76,10 @@ final class PinCheck {
         String was = pinned.get(name);
         String is = now.get(name);
         if (was == null) {
-          plugins.add(name + " " + is + " (not in the pin)");
+          String pinnedAt = pinPackages.get(name);
+          boolean sameVersion = pinnedAt != null && (pinnedAt.equals(is) || pinnedAt.isEmpty() || is.isEmpty());
+          if (recorded && sameVersion) added.add(name + " " + is);
+          else plugins.add(name + " " + is + " (not in the pin)");
         } else if (is == null) {
           String locked = held.get(name);
           if (uncovered.contains(name)) continue;
@@ -89,8 +103,18 @@ final class PinCheck {
       err.println("replaces a package's BUILD file, give its flutter_plugin the pubspec's `android` platform;");
       err.println("if the package's own pubspec no longer has one, pin again:");
       err.println("  " + a.one("--pin"));
-      if (changed.isEmpty() && plugins.isEmpty()) return 1;
     }
+    if (!added.isEmpty()) {
+      err.println(a.one("--model") + " has no Android side for plugins whose Bazel targets declare one:");
+      for (String p : added) err.println("  " + p);
+      err.println("Gradle saw each at this version with no Android side in its pubspec, so pinning again");
+      err.println("does not add one. If an overlay replaces a package's BUILD file, take `android` out of its");
+      err.println("flutter_plugin's platforms; if the package's own pubspec now has one (a path package edited");
+      err.println("at the same version), pin again:");
+      err.println("  " + a.one("--pin"));
+    }
+    // Pinning again fixes neither of those: say so without asking for it.
+    if (changed.isEmpty() && plugins.isEmpty() && !(unseen.isEmpty() && added.isEmpty())) return 1;
     if (!changed.isEmpty() || !plugins.isEmpty()) {
       if (!changed.isEmpty()) {
         err.println(a.one("--model") + " is stale: it was written by Gradle for other contents of");
