@@ -1189,6 +1189,318 @@ void main(List<String> args) {
     });
   });
 
+  group('a worker that keeps a module', () {
+    // `kbig` has enough sources for the worker to keep it (the flag sets the
+    // bar at 4); `kdep`, its dependency, has too few, and compiles on the
+    // shared state.
+    const keep = '--keep-module-min-sources=4';
+
+    setUp(() {
+      _write('kdep/lib/kdep.dart', '''
+export 'src/shape.dart';
+
+const int depConst = 1;
+
+int depFn(int x) {
+  return x + 1;
+}
+''');
+      _write('kdep/lib/src/shape.dart', '''
+class Shape {
+  const Shape() : tag = 'shape';
+
+  final String tag;
+}
+
+class Square extends Shape {
+  const Square();
+}
+''');
+      _write('kbig/lib/kbig.dart', '''
+export 'src/f0.dart';
+export 'src/f1.dart';
+export 'src/f2.dart';
+export 'src/f3.dart';
+export 'src/mixin.dart';
+export 'src/use_se.dart';
+export 'src/uses_mixin.dart';
+''');
+      for (var i = 0; i < 4; i++) {
+        final calls = i > 0 ? 'fn${i - 1}(x) + api${i - 1}() + ' : '';
+        _write('kbig/lib/src/f$i.dart', '''
+import 'package:kdep/kdep.dart';
+${i > 0 ? "import 'f${i - 1}.dart';" : ''}
+${i == 2 ? "part 'p2.dart';" : ''}
+
+class C$i extends Square {
+  const C$i();
+
+  int m(int x) {
+    final list = <int>[for (var i = 0; i < x; i++) i * $i];
+    return list.fold(depConst, (a, b) => a + b);
+  }
+}
+
+const k$i = C$i();
+
+int fn$i(int x) {
+  return ${calls}depFn(x) + k$i.tag.length;
+}
+
+int api$i() => $i;
+''');
+      }
+      _write('kbig/lib/src/p2.dart', '''
+part of 'f2.dart';
+
+int inPart() {
+  return 7;
+}
+''');
+      // A chain of const constructors over three libraries, used by a
+      // fourth: an edit to the first changes the fourth's constant.
+      _write('kbig/lib/src/sb.dart', '''
+class SB {
+  const SB() : v = 1;
+
+  final int v;
+}
+''');
+      _write('kbig/lib/src/sd.dart', '''
+import 'sb.dart';
+
+class SD extends SB {
+  const SD();
+}
+''');
+      _write('kbig/lib/src/se.dart', '''
+import 'sd.dart';
+
+class SE extends SD {
+  const SE();
+}
+''');
+      _write('kbig/lib/src/use_se.dart', '''
+import 'se.dart';
+
+const se = SE();
+
+int useSe() {
+  return se.v;
+}
+''');
+      _write('kbig/lib/src/mixin.dart', '''
+mixin M {
+  int mm() {
+    return 1;
+  }
+}
+''');
+      _write('kbig/lib/src/uses_mixin.dart', '''
+import 'mixin.dart';
+
+class UsesM with M {}
+''');
+      _compile(_digestArgs('kdep'));
+    });
+
+    /// The request for `kbig` into [out], against `out`'s `kdep`.
+    List<String> big(String out, [List<String> extra = const []]) => [
+      ..._moduleArgs(
+        'kbig',
+        deps: ['kdep'],
+        out: out,
+        inputs: {'kdep': 'out/kdep.koutline'},
+        extra: extra,
+      ),
+      '--output-library-digests',
+      '$out/kbig.klib',
+      '--name-shards',
+      '8',
+      for (final FileSystemEntity entity in Directory(
+        '${_ws.path}/kbig/lib',
+      ).listSync(recursive: true))
+        if (entity.path.endsWith('.dart')) ...[
+          '--library-digest',
+          entity.path.substring('${_ws.path}/'.length),
+        ],
+      '--input-library-digests',
+      'out/kdep.koutline',
+      'out/kdep.klib',
+    ];
+
+    /// The timing lines of `kbig`'s requests into `kept` in [worker]'s log.
+    List<String> bigLines(_Worker worker) => [
+      for (final String line in const LineSplitter().convert(worker.log))
+        if (line.startsWith('module_compiler: timing kept/kbig.kmod ')) line,
+    ];
+
+    test('compiles only what an edit changed, and writes what a compile from '
+        'a fresh state writes, byte for byte', () async {
+      final _Worker worker = await _Worker.start(
+        flags: ['--worker-timing', keep],
+      );
+      final expected = <Matcher>[];
+
+      /// Compiles `kbig` by itself into `cold` and in the worker into
+      /// `kept`, and compares every output; the worker's timing line for it
+      /// must match [line]. With [between], the worker compiles `kdep` (on
+      /// its shared state) first.
+      Future<void> step(
+        String name,
+        Matcher line, {
+        bool between = false,
+      }) async {
+        if (between) {
+          final ({int exitCode, String output}) other = await worker.request(
+            _moduleArgs('kdep', out: 'between'),
+          );
+          expect(other.exitCode, 0, reason: '$name: ${other.output}');
+        }
+        _compile(big('cold'));
+        final ({int exitCode, String output}) result = await worker.request(
+          big('kept'),
+        );
+        expect(result.exitCode, 0, reason: '$name: ${result.output}');
+        for (final tree in ['kbig.kmod', 'kbig.koutline', 'kbig.klib']) {
+          expect(
+            _sameTree('cold/$tree', 'kept/$tree'),
+            isTrue,
+            reason: '$name: $tree',
+          );
+        }
+        for (final file in ['kbig.unused', 'kbig.excluded']) {
+          expect(_text('kept/$file'), _text('cold/$file'), reason: name);
+        }
+        expected.add(line);
+      }
+
+      // Eleven libraries: the barrel, f0 to f3, the const chain's four and
+      // the mixin's two; the part is f2's.
+      Matcher kept(int changed, int reused) => matches(
+        RegExp(' state=module-kept .*changed=$changed .*reused=$reused '),
+      );
+      final Matcher inputs = matches(
+        RegExp(
+          ' state=module-fresh .* reason=module-inputs: an input other than '
+          "the module's own sources changed ",
+        ),
+      );
+
+      await step(
+        'first',
+        matches(RegExp(' state=module-fresh .* reason=module-new: ')),
+      );
+      // A body: that library alone, with another module's request between.
+      _edit('kbig/lib/src/f3.dart', 'i * 3]', 'i * 33]');
+      await step('body', kept(1, 10), between: true);
+      // An outline other libraries of the module use: those, and what
+      // imports them, are compiled again.
+      _edit('kbig/lib/src/f1.dart', 'int api1() => 1;', 'int api1() => 11;');
+      await step('outline', kept(1, 7));
+      // A part file.
+      _edit('kbig/lib/src/p2.dart', 'return 7;', 'return 77;');
+      await step('part', kept(1, 10));
+      // The first constructor of a const chain: the constant at its end.
+      _edit('kbig/lib/src/sb.dart', 'v = 1', 'v = 2');
+      await step('const', kept(1, 6));
+      // A mixin's body: the class that mixes it in, and the barrel, too.
+      _edit('kbig/lib/src/mixin.dart', 'return 1;', 'return 11;');
+      await step('mixin', kept(1, 8));
+      // A file added, then deleted: the module starts over.
+      _write(
+        'kbig/lib/src/added.dart',
+        "import 'f0.dart';\n\nint added() => fn0(1);\n",
+      );
+      await step('added', inputs);
+      File('${_ws.path}/kbig/lib/src/added.dart').deleteSync();
+      await step('deleted', inputs);
+      // A dependency's outline: the const its super class gives.
+      _edit('kdep/lib/src/shape.dart', "tag = 'shape'", "tag = 'square'");
+      _compile(_digestArgs('kdep'));
+      await step('dependency', inputs);
+      _edit('kbig/lib/src/f0.dart', 'i * 0]', 'i * 10]');
+      await step('again', kept(1, 10), between: true);
+      expect(await worker.close(), 0);
+      expect(bigLines(worker), expected);
+    });
+
+    test('starts over after a request that fails, which fails as by '
+        'itself', () async {
+      final _Worker worker = await _Worker.start(
+        flags: ['--worker-timing', keep],
+      );
+      expect((await worker.request(big('kept'))).exitCode, 0);
+      _edit('kbig/lib/src/f2.dart', 'i * 2]', 'i * nope]');
+      final ProcessResult cold = _run(big('cold'));
+      final ({int exitCode, String output}) failed = await worker.request(
+        big('kept'),
+      );
+      expect(cold.exitCode, isNot(0));
+      expect(failed.exitCode, cold.exitCode);
+      expect(failed.output, contains('nope'));
+      _edit('kbig/lib/src/f2.dart', 'i * nope]', 'i * 2]');
+      _compile(big('cold'));
+      expect((await worker.request(big('kept'))).exitCode, 0);
+      expect(_sameTree('cold/kbig.kmod', 'kept/kbig.kmod'), isTrue);
+      expect(await worker.close(), 0);
+      expect(bigLines(worker), [
+        matches(' state=module-fresh '),
+        matches(RegExp(' state=module-kept .* exit=1 ')),
+        matches(RegExp(' state=module-fresh .* exit=0 .* reason=module-new: ')),
+      ]);
+    });
+
+    test('outlives --evict-others-above-mb, and not --max-rss-mb', () async {
+      final _Worker soft = await _Worker.start(
+        flags: ['--worker-timing', keep, '--evict-others-above-mb=100'],
+      );
+      final _Worker hard = await _Worker.start(
+        flags: ['--worker-timing', keep, '--max-rss-mb=100'],
+      );
+      for (final worker in [soft, hard]) {
+        for (final List<String> args in [
+          big('kept', ['--rss-mb-for-test', '50']),
+          // Another module, after which the worker holds too much.
+          _moduleArgs(
+            'kdep',
+            out: 'between',
+            extra: ['--rss-mb-for-test', '150'],
+          ),
+          big('kept', ['--rss-mb-for-test', '50']),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            args,
+          );
+          expect(result.exitCode, 0, reason: result.output);
+        }
+        expect(await worker.close(), 0);
+      }
+      expect(bigLines(soft), [
+        matches(' state=module-fresh '),
+        matches(' state=module-kept '),
+      ]);
+      expect(bigLines(hard), [
+        matches(' state=module-fresh '),
+        matches(
+          RegExp(
+            ' state=module-fresh .* reason=max-rss: the worker held 150 MB '
+            r'after a request, over --max-rss-mb=100$',
+          ),
+        ),
+      ]);
+    });
+
+    test('keeps no module with --keep-module-min-sources=0', () async {
+      final _Worker worker = await _Worker.start(
+        flags: ['--worker-timing', '--keep-module-min-sources=0'],
+      );
+      expect((await worker.request(big('kept'))).exitCode, 0);
+      expect(await worker.close(), 0);
+      expect(bigLines(worker), [matches(' state=fresh ')]);
+    });
+  });
+
   group('a library the target cannot compile', () {
     setUp(() {
       _write('leaf/lib/web.dart', '''
