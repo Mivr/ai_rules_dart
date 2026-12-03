@@ -1806,7 +1806,7 @@ class Compiler {
     if (own.isNotEmpty) {
       File('$outline/$_outlineDill').writeAsBytesSync(bytes.takeBytes());
     }
-    _writeLibraryDigests(r, component, own, whole, leftOut, ownFiles);
+    await _writeLibraryDigests(r, component, own, whole, leftOut, ownFiles);
     File('$outline/index.json').writeAsStringSync(
       '${json.convert({
         'version': 2,
@@ -1834,14 +1834,14 @@ class Compiler {
 /// library changes the shard of that name, not the barrel's digest. Each
 /// extension the module exports is in `.extensions`, which every dependant
 /// reads: an extension applies to code that does not name it.
-void _writeLibraryDigests(
+Future<void> _writeLibraryDigests(
   Request r,
   Component component,
   List<Library> own,
   Set<Library> whole,
   Map<Uri, _LeftOut> leftOut,
   List<Uri> ownFiles,
-) {
+) async {
   final String? root = r.libraryDigests;
   if (root == null) return;
   final content = <String, String>{};
@@ -1876,16 +1876,12 @@ void _writeLibraryDigests(
     }
   }
   final keys = r.libraryDigestKeys.toSet().toList()..sort();
-  for (final String key in keys) {
-    File('$root/$key')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(content[key] ?? 'none\n');
-  }
-  Directory(root).createSync(recursive: true);
-  File('$root/.libraries').writeAsStringSync(
-    '${_shardsLine}\t${r.nameShards}\n'
-    '${keys.map((key) => '$key\t${kind[key] ?? 'none'}\n').join()}',
-  );
+  final files = <String, String>{
+    for (final String key in keys) '$root/$key': content[key] ?? 'none\n',
+    '$root/.libraries':
+        '$_shardsLine\t${r.nameShards}\n'
+        '${keys.map((key) => '$key\t${kind[key] ?? 'none'}\n').join()}',
+  };
   final shards = List.generate(r.nameShards, (_) => <String>{});
   final extensions = <String>{};
   for (final Library library in own) {
@@ -1897,12 +1893,34 @@ void _writeLibraryDigests(
     }
     extensions.addAll(exportedExtensions(library));
   }
-  Directory('$root/$_namesDir').createSync(recursive: true);
   for (var i = 0; i < r.nameShards; i++) {
-    File('$root/$_namesDir/$i').writeAsStringSync(_lines(shards[i]));
+    files['$root/$_namesDir/$i'] = _lines(shards[i]);
   }
-  File('$root/$_extensionsFile').writeAsStringSync(_lines(extensions));
+  files['$root/$_extensionsFile'] = _lines(extensions);
+  await _writeFiles(files);
 }
+
+/// Writes each of [files], a path to its text: each directory created once,
+/// and [_concurrentWrites] files at a time, as a module writes one file per
+/// source and one per name shard.
+Future<void> _writeFiles(Map<String, String> files) async {
+  for (final String dir in {
+    for (final String path in files.keys) File(path).parent.path,
+  }) {
+    Directory(dir).createSync(recursive: true);
+  }
+  final List<MapEntry<String, String>> entries = files.entries.toList();
+  for (var i = 0; i < entries.length; i += _concurrentWrites) {
+    await Future.wait([
+      for (final MapEntry(key: String path, value: String text)
+          in entries.skip(i).take(_concurrentWrites))
+        File(path).writeAsString(text),
+    ]);
+  }
+}
+
+/// How many files [_writeFiles] writes at a time.
+const _concurrentWrites = 32;
 
 /// The first line of `.libraries`: the number of name shards.
 const _shardsLine = '.shards';
