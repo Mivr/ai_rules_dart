@@ -180,7 +180,7 @@ final class Resources {
     StdLogger logger = new StdLogger(StdLogger.Level.ERROR);
     List<SymbolTable> tables = new ArrayList<>();
     for (File root : roots) {
-      tables.add(ResourceDirectoryParser.parseResourceSourceSetDirectory(root, IdProvider.Companion.constant(), platform, a.one("--package"), true, logger));
+      tables.add(parseSourceSet(root, platform, a.one("--package"), logger));
     }
     SymbolTable all = tables.isEmpty()
         ? SymbolTable.builder().tablePackage(a.one("--package")).build()
@@ -190,6 +190,26 @@ final class Resources {
 
   private static SymbolTable empty(String pkg) {
     return SymbolTable.builder().tablePackage(pkg).build();
+  }
+
+  /**
+   * One resource directory's symbols. The logger parameter of `parseResourceSourceSetDirectory` is the
+   * Android Gradle plugin 9's; the plugin 8 method has none, so the overload is picked by its parameters.
+   */
+  static SymbolTable parseSourceSet(File root, SymbolTable platform, String pkg, StdLogger logger) throws Exception {
+    Object[] withLogger = {root, IdProvider.Companion.constant(), platform, pkg, true, logger};
+    for (java.lang.reflect.Method m : ResourceDirectoryParser.class.getMethods()) {
+      if (!m.getName().equals("parseResourceSourceSetDirectory") || !java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+      int n = m.getParameterCount();
+      if (n != withLogger.length && n != withLogger.length - 1) continue;
+      try {
+        return (SymbolTable) m.invoke(null, java.util.Arrays.copyOf(withLogger, n));
+      } catch (java.lang.reflect.InvocationTargetException e) {
+        if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
+        throw e;
+      }
+    }
+    throw new IllegalStateException("ResourceDirectoryParser.parseResourceSourceSetDirectory has a signature these tools do not know");
   }
 
   /** `<package>=<file>` where the file is an AAR's R.txt, a project's R-def.txt, or empty. */

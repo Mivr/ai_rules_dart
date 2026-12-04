@@ -1,5 +1,9 @@
 load("@rules_java//java:defs.bzl", "java_library", "java_test")
 
+# The test the Android e2e workspaces build against their pin's `tool_lib` (e2e/android_agp8 against
+# Android Gradle plugin 8's libraries, e2e/android_template against 9's).
+exports_files(["ToolsTest.java"])
+
 # What the tests of the Android e2e workspaces check built APKs with (see apk_test.bzl).
 java_library(
     name = "apk_check",

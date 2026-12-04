@@ -410,7 +410,7 @@ final class Release {
       b.setDisableTreeShaking(false);
       b.setDisableMinification(a.has("--no-minify"));
       b.setDisableDesugaring(false);
-      b.setEnableVerboseSyntheticNames(true);
+      AndroidTool.optionalSetter(b, "setEnableVerboseSyntheticNames", true);
       b.setProguardCompatibility(a.has("--no-full-mode"));
       b.enableLegacyFullModeForKeepRules(a.has("--legacy-keep-rules"));
       b.setEnableIsolatedSplits(false);

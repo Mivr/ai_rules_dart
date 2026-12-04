@@ -99,7 +99,7 @@ final class Dexing {
     b.setIntermediate(true);
     b.setProgramConsumer(out);
     b.setIncludeClassesChecksum(debug);
-    b.setEnableVerboseSyntheticNames(true);
+    AndroidTool.optionalSetter(b, "setEnableVerboseSyntheticNames", true);
     if (debug) b.addAssertionsConfiguration(AssertionsConfiguration.Builder::compileTimeEnableAllAssertions);
     b.setGlobalSyntheticsConsumer(new GlobalSyntheticsConsumer() {
       @Override
@@ -129,7 +129,7 @@ final class Dexing {
     int inputs = 0;
     D8Command.Builder b = D8Command.builder(new Quiet());
     b.setDisableDesugaring(true);
-    b.setEnableVerboseSyntheticNames(true);
+    AndroidTool.optionalSetter(b, "setEnableVerboseSyntheticNames", true);
     b.setIncludeClassesChecksum(debug);
     for (String in : a.rest) {
       try (ZipFile z = new ZipFile(in)) {

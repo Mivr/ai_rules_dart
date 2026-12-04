@@ -1,0 +1,31 @@
+"""E2e test: the build tools of the Android model against the libraries of Android Gradle plugin 8.
+
+The tools are compiled, in the pin's repository, against the libraries of the plugin the pin names. An
+app on plugin 8 (8.11.1 here, with Gradle 8.14) has R8 8 and the resource parser of plugin 8, which
+lack what plugin 9's have; this workspace builds `tool_lib` against them and runs the tools' own test
+(`//:tools_test`). The pin is written by hand, not by Gradle: its tool libraries are the ones Gradle
+resolves for `com.android.tools.build:gradle:8.11.1` (r8 8.11.18, manifest-merger 31.11.1, bundletool
+1.18.1, aapt2 8.11.1-12782657), at their published hashes, and it holds no project: nothing here
+builds an app. The Android SDK is not needed.
+"""
+
+module(name = "rules_flutter_android_agp8")
+
+bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
+bazel_dep(name = "ai_rules_dart", version = "0.38.0", repo_name = "rules_dart")
+bazel_dep(name = "rules_kotlin", version = "2.4.20")
+bazel_dep(name = "rules_java", version = "9.9.0")
+
+local_path_override(
+    module_name = "ai_rules_flutter",
+    path = "../..",
+)
+
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../../../rules_dart",
+)
+
+android_model = use_extension("@rules_flutter//flutter:android.bzl", "android_model")
+android_model.pin(model = "//:android_model.json")
+use_repo(android_model, "android_model")

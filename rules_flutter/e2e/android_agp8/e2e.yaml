@@ -1,0 +1,5 @@
+schema: mivr-e2e-spec/1
+commands:
+  - name: the tools compile against the libraries of Android Gradle plugin 8 and pass their test
+    run: bazel test //... --test_output=errors
+    min_tests_executed: 1
