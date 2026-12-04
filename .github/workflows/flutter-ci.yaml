@@ -121,6 +121,12 @@ on:
         default: none
         type: choice
         options: [none, macos, all]
+      macos_legs:
+        description: "With `full`: which of Flutter Full's macOS legs run (`core` is the release proof; `nightly`; `all` adds the extra legs)"
+        required: false
+        default: core
+        type: choice
+        options: [core, nightly, all]
       # The experiment `apple-hooks` below: run the Apple build hooks for real.
       apple_hooks:
         description: Also run the experiment that switches the Apple hook refusal and replacements off (macOS; never gates)
@@ -248,6 +254,7 @@ jobs:
     with:
       uncached: ${{ inputs.uncached }}
       legs: ${{ inputs.full }}
+      macos_legs: ${{ inputs.macos_legs }}
   # The macOS-specific signal Linux cannot give: building the macOS desktop
   # bundle and the iOS simulator bundle exercises the Xcode toolchain, the
   # Apple SDKs and the Apple bundle rules (packaging, simulator runtime).

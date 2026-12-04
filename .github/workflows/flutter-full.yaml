@@ -4,12 +4,26 @@
 # WHAT RUNS WHERE: the macOS e2e coverage that push CI (ci.yaml) does not
 # run — what only a Mac proves (Apple toolchains and SDKs, macOS and iOS
 # bundles, the iOS simulator, Xcode, CocoaPods and SwiftPM, the Apple linker,
-# darwin toolchain resolution, the Apple model's pods and its pin step on both
-# Flutter lines) — plus the Android example (too heavy for push
-# CI) on Linux. Linux and Windows coverage
-# otherwise lives in push CI, which also proves every Android and portable
-# target, so the macOS legs never build Android and some run only their
-# macOS-gated tests (see the matrix). Its macOS legs plus push CI's Linux jobs
+# darwin toolchain resolution, the Apple model's pods and its pin step) — plus
+# the Android example (too heavy for push CI) on Linux. Linux and Windows
+# coverage otherwise lives in push CI, which also proves every Android and
+# portable target, so the macOS legs never build Android (but for hello_world's
+# on the nightly) and some run only their macOS-gated tests.
+#
+# The macOS legs run on GitHub-hosted `macos-latest` (about 3 cores and 7 GB,
+# cold, and at most 5 macOS jobs at once for the whole account), so they come
+# in three tiers, listed in the `dedupe` job:
+#   core    6 legs, each about 30 minutes cold: every push to main, every tag
+#           dispatch (the release proof) and every plain dispatch. Newest Flutter
+#           line (3.50.1) for the Apple model legs, simulator stages only.
+#   nightly 8 legs: the older line (3.47.7) with every stage (device builds,
+#           edit rounds), and the workspaces whose coverage the core legs
+#           already give in part (FFI, the macOS apps, add-to-app, codegen,
+#           Android on a Mac host).
+#   extra   only a dispatch with `macos_legs` all: apple_pin on the older line.
+# A nightly skips its core legs on a commit a main push run already passed
+# and its nightly legs on a commit an earlier nightly passed (the `dedupe` job).
+# Its macOS legs plus push CI's Linux jobs
 # cover everything ci.yaml's deferred macOS jobs run (hello_world's and
 # min_versions' Apple targets, plugin_example's mixed plugin, pub_scc's iOS
 # targets and the smoke spec here; codegen's --update-goldens check and
@@ -19,20 +33,18 @@
 # see `concurrency`), nightly, or manually. A release reuses a passing main
 # push or nightly run of this workflow on the tagged commit, or dispatches it
 # on the tag (with caches) before publishing (see the gate job in
-# release.yaml); auto-release.yaml releases each main commit both pass on.
+# release.yaml); auto-release.yaml releases each main commit both pass on. The
+# release proof is the core legs; the nightly legs are not a release gate.
 #
-# WHAT IS CACHED: nightly schedule runs restore no disk cache (only the plugin
-# job re-saves its own key, on pushes and schedules). Release dispatches on a tag
-# and other manual dispatches restore the push-CI shard keys below and save
-# nothing; an `uncached` dispatch restores no disk cache. The
-# content-addressed repository cache (and the bazelisk cache)
-# always restore, since every fetch through them is sha256-pinned and they
-# never replay test results.
-# Saves are success-gated (no `always()`): a failed run must not persist its
-# half-populated cache.
-# Disk caches are the push-CI shards' keys below, restored only (except the
-# plugin job, which owns its key and re-saves it on pushes and schedules, but
-# never on tags). See ci.yaml for why saves delete the key first.
+# WHAT IS CACHED: the core legs restore and, on a push to main, save a Bazel disk
+# cache of their own (one key per leg, the older entries pruned: a few hundred MB
+# each, as the repository's actions cache holds 10 GB in all, Linux included);
+# the nightly legs and `uncached` dispatches restore no disk cache, and a
+# dispatch (a tag's too) restores the push's caches and saves none. The content-addressed repository cache
+# (and the bazelisk cache) always restore, since every fetch through them is
+# sha256-pinned and they never replay test results; the plugin leg saves it on
+# a push. Saves are success-gated (no `always()`): a failed run must not persist
+# its half-populated cache. See ci.yaml for why each save has its own key.
 permissions:
   actions: write
   contents: read
@@ -47,6 +59,12 @@ on:
         required: false
         default: false
         type: boolean
+      macos_legs:
+        description: "Which macOS legs: `core` (the release proof), `nightly`, or `all` (core, nightly and extra)"
+        required: false
+        default: core
+        type: choice
+        options: [core, nightly, all]
       android_linux_sandbox:
         description: "Dev-only: also run e2e/integration_android under linux-sandbox (its no-sandbox requirement dropped) to collect the discovery diagnostics; never gates"
         required: false
@@ -68,6 +86,11 @@ on:
         required: false
         default: false
         type: boolean
+      macos_legs:
+        description: "Which macOS legs: `core`, `nightly` or `all` (core, nightly and extra)"
+        required: false
+        default: core
+        type: string
       android_linux_sandbox:
         description: "Dev-only: also run e2e/integration_android under linux-sandbox; never gates"
         required: false
@@ -99,18 +122,25 @@ env:
     # The Android pins: a new pin starts a new entry, which a main push saves.
     - rules_flutter/e2e/**/android_model.json
 jobs:
-  # The nightly run skips both macOS jobs on a commit a main push run already
-  # passed: the macOS slots are the scarce ones, and that run proved the same
-  # SHA on the same matrix. Linux still runs nightly, and any other event
-  # (push, dispatch, tag) always runs macOS.
+  # Plans the macOS legs of this run (see "WHAT RUNS WHERE" above) and, on a
+  # nightly, skips what an earlier run already proved on this commit: the macOS
+  # runners are the scarce ones (GitHub-hosted, at most 5 at once for the whole
+  # account, shared with Dart Full).
+  #   core    every push to main, every tag and every dispatch; on a nightly
+  #           only when no push run of this workflow passed on the same SHA.
+  #   nightly the schedule; on a dispatch with `macos_legs` nightly or all. Not on
+  #           a nightly when an earlier nightly passed on the same SHA.
+  #   extra   only a dispatch with `macos_legs` all.
+  # Any other event always runs its core legs. Linux still runs nightly.
   dedupe:
-    name: macOS already proven on this commit
+    name: macOS plan (legs to run, already proven on this commit)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
     outputs:
-      skip-macos: ${{ steps.check.outputs.skip }}
+      matrix: ${{ steps.check.outputs.matrix }}
+      count: ${{ steps.check.outputs.count }}
     steps:
       - id: check
         env:
@@ -118,322 +148,200 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
+          LEGS: ${{ inputs.macos_legs || 'core' }}
         run: |
-          skip=false
-          if [ "$EVENT" = schedule ]; then
-            n=$(gh run list --repo "$REPO" --workflow flutter-full.yaml --commit "$SHA" --event push --status success --limit 20 \
-              --json headBranch --jq '[.[] | select(.headBranch == "main")] | length' || echo 0)
-            if [ "$n" -gt 0 ]; then skip=true; fi
-          fi
-          echo "skip=$skip" | tee -a "$GITHUB_OUTPUT"
+          # One line per leg. generic: workspaces the generic `bazel test` step runs, as
+          # `workspace:scope` (scope `apple` runs only the workspace's macOS-gated tests,
+          # `all` runs //... minus the Android targets, which Linux CI builds); named:
+          # workspaces whose own steps run (space padded, the steps test it with
+          # `contains`); flutter and stages: see the Apple model legs; cache: the disk
+          # cache of the leg (restored on a push, saved by a push; empty: none);
+          # repo-save: the leg that saves the repository cache.
+          cat > "$RUNNER_TEMP/legs.json" <<'LEGS_EOF'
+          [
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_pods ","generic":"","cache":"core-pods","timeout":75},
+          {"tier":"core","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","cache":"core-hello","timeout":75},
+          {"tier":"core","name":"integration_ios (simulator test lane)","named":" integration_ios ","generic":"","cache":"core-integration","timeout":75},
+          {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","cache":"core-path","timeout":75},
+          {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","cache":"core-plugin","repo-save":true,"timeout":75},
+          {"tier":"core","name":"toolchains (smoke, other_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
+          {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
+          {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
+          {"tier":"nightly","name":"drive_ios, ios_example","named":" drive_ios ","generic":"drive_ios:all ios_example:all","timeout":150},
+          {"tier":"nightly","name":"ffi_example","named":" ffi_example ","generic":"ffi_example:all","timeout":150},
+          {"tier":"nightly","name":"ffi_plugin_example","named":"","generic":"ffi_plugin_example:all","timeout":150},
+          {"tier":"nightly","name":"macos_example, multi_window_example","named":"","generic":"macos_example:all multi_window_example:all","timeout":150},
+          {"tier":"nightly","name":"ios_lock_refusals (both lines)","named":" ios_lock_refusals ","generic":"","timeout":150},
+          {"tier":"nightly","name":"ios_framework, codegen, hello_world on Android","named":" hello_world_android ","generic":"ios_framework:all codegen:apple","timeout":150},
+          {"tier":"extra","name":"apple_pin, Flutter 3.47.7","flutter":"3.47.7","named":" apple_pin ","generic":"","timeout":75}
+          ]
+          LEGS_EOF
+          skip_core=false
+          skip_nightly=false
+          case "$EVENT" in
+            schedule)
+              n=$(gh run list --repo "$REPO" --workflow flutter-full.yaml --commit "$SHA" --event push --status success --limit 20 \
+                --json headBranch --jq '[.[] | select(.headBranch == "main")] | length' || echo 0)
+              if [ "$n" -gt 0 ]; then skip_core=true; fi
+              # An earlier nightly that passed on this SHA ran the nightly legs (or skipped them
+              # because one before it did).
+              n=$(gh run list --repo "$REPO" --workflow flutter-full.yaml --commit "$SHA" --event schedule --status success --limit 20 \
+                --json databaseId --jq 'length' || echo 0)
+              if [ "$n" -gt 0 ]; then skip_nightly=true; fi
+              tiers='["core","nightly"]'
+              ;;
+            workflow_dispatch)
+              case "$LEGS" in
+                core) tiers='["core"]' ;;
+                nightly) tiers='["nightly"]' ;;
+                all) tiers='["core","nightly","extra"]' ;;
+                *) echo "::error::macos_legs '$LEGS' is not core, nightly or all"; exit 1 ;;
+              esac
+              ;;
+            *) tiers='["core"]' ;;
+          esac
+          if [ "$skip_core" = true ]; then tiers=$(jq -c 'map(select(. != "core"))' <<<"$tiers"); fi
+          if [ "$skip_nightly" = true ]; then tiers=$(jq -c 'map(select(. != "nightly"))' <<<"$tiers"); fi
+          matrix=$(jq -c --argjson tiers "$tiers" '{include: [.[] | select(.tier as $t | $tiers | index($t))]}' "$RUNNER_TEMP/legs.json")
+          count=$(jq '.include | length' <<<"$matrix")
+          echo "skip_core=$skip_core skip_nightly=$skip_nightly tiers=$tiers legs=$count"
+          jq -r '.include[] | "  \(.tier): \(.name)"' <<<"$matrix"
+          {
+            echo "matrix=$matrix"
+            echo "count=$count"
+          } | tee -a "$GITHUB_OUTPUT" >/dev/null
   e2e-macos:
     defaults:
       run:
         working-directory: rules_flutter
-    name: E2E full (${{ matrix.workspace }}${{ matrix.flutter && format(', Flutter {0}', matrix.flutter) || '' }}, macos-latest)
+    name: macOS ${{ matrix.tier }} (${{ matrix.name }})
     needs: dedupe
-    if: needs.dedupe.outputs.skip-macos != 'true'
-    # The repository variable MAC_RUNNER names the label of a self-hosted Mac
-    # (`ai-rules-mac`); while it is set, pushes, nightlies and dispatches run
-    # these legs there. A pull request never does: its code is not the owner's.
-    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || 'macos-latest' }}
-    # Cold nightly and `uncached` runs rebuild every workspace from scratch; fork
-    # policy caps every job at 300 minutes on the free runners, and a cold
-    # leg takes under an hour.
-    timeout-minutes: 300
+    if: needs.dedupe.outputs.count != '0'
+    runs-on: macos-latest
+    # The core legs finish in about 30 minutes cold; the nightly legs rebuild
+    # every workspace from scratch. The ceiling is only a guard.
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
-      # The 5 macOS slots are shared with rules_dart. A main push run proves the
-      # commit auto-release.yaml releases, so it takes 3; a release dispatch
-      # on a tag takes 4, the nightly 2, and any other dispatch (a branch under
-      # test) 1.
-      max-parallel: ${{ github.ref_type == 'tag' && 4 || (github.event_name == 'push' && 3 || (github.event_name == 'schedule' && 2 || (inputs.legs == 'macos' && 3 || 1))) }}
-      matrix:
-        include:
-          # shard names the push-CI disk keys of the same content; only the
-          # plugin job saves (its own key). `scope: apple` runs only the
-          # workspace's macOS-gated tests (`target_compatible_with` naming
-          # @platforms//os:macos): its other targets are portable, and push
-          # CI's Linux jobs test them. Every other leg tests //... minus the
-          # Android targets.
-          #
-          # Dropped from macOS (one line each: why the Linux run is enough):
-          # - dual_hub: pure Dart pub-hub resolution, no Apple target;
-          #   ci.yaml's e2e-linux-small runs its spec.
-          # - Android targets on every leg but hello_world's: Linux builds and
-          #   tests them (ci.yaml's Android and app jobs, e2e-linux-nightly
-          #   here). hello_world keeps one Android build and test on the Mac
-          #   host, which uses the darwin NDK, build-tools and JDK.
-          # - hello_world's, codegen's, min_versions' and pub_scc's portable
-          #   targets (kernel, AOT, web, flutter_test, dart_test): ci.yaml's
-          #   e2e-linux-app, e2e-linux-integration and e2e-linux-pub-scc test
-          #   them; codegen's --update-goldens check runs in e2e-linux-app.
-          #
-          # Longest leg first (cold minutes on 2026-11-13 before scoping: 52,
-          # 45, 35, 24, 21, 20, 15, 13, 11, 11, 8, 4), so the long legs never
-          # start last.
-          - workspace: plugin_example
-            shard: macos-plugin
-            cache-save: true
-            scope: all
-          # Apple scope: the macOS app, xtool bundle and stage-clean tests and
-          # the iOS simulator and device bundle tests.
-          - workspace: hello_world
-            shard: macos-a
-            cache-save: false
-            scope: apple
-          # The iOS simulator integration-test lane: `bazel test //...` runs
-          # the green suite on the simulator plus the portable Dart-side
-          # build test; the red twin and test.xml steps below run by name.
-          - workspace: integration_ios
-            scope: all
-            shard: none
-            cache-save: false
-          # The iOS simulator `flutter_drive_test` lane: a passing and a
-          # failing host driver over one simulator app, run by name below.
-          - workspace: drive_ios
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: ffi_example
-            scope: all
-            shard: none
-            cache-save: false
-          # The iOS proof lane: every target here needs macOS
-          # (`target_compatible_with = ["@platforms//os:macos"]`), so this
-          # workspace runs nowhere else.
-          - workspace: ios_example
-            scope: all
-            shard: none
-            cache-save: false
-          # macOS-only targets, as ios_example's: the macOS app and the
-          # multi-window macOS app.
-          - workspace: macos_example
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: multi_window_example
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: ffi_plugin_example
-            scope: all
-            shard: none
-            cache-save: false
-          # Apple scope: the macOS app built from the generated runner.
-          - workspace: codegen
-            scope: apple
-            shard: none
-            cache-save: false
-          # The add-to-app xcframework lane: one plain application plus a
-          # first-party plugin, and a macOS-only test over the produced
-          # App, Flutter, registrant and plugin xcframeworks.
-          - workspace: ios_framework
-            scope: all
-            shard: none
-            cache-save: false
-          # The real-plugin matrix (POD-2). The Linux half (the workspace's
-          # spec) runs in e2e-linux-nightly; this leg builds the plugins
-          # expected.json records as "ok", one at a time, and reports every
-          # result.
-          # build_expected.json gates image_picker_ios as "ok" (exit 0, since
-          # POD-1 builds its image_picker_ios_objc target); the other
-          # expected-ok plugins are printed and recorded without gating yet.
-          - workspace: ios_plugin_matrix
-            scope: all
-            shard: none
-            cache-save: false
-          # The version-floor fixture on macOS: both Apple legs (Apple scope).
-          # The Dart app, the resolved-graph assertion and the Linux-only
-          # Android leg run in ci.yaml's e2e-linux-integration.
-          - workspace: min_versions
-            scope: apple
-            shard: none
-            cache-save: false
-          - workspace: smoke
-            scope: all
-            shard: macos-b
-            cache-save: false
-          # pub_scc's iOS simulator bundle and plugin registrant check (Apple
-          # scope); its Android APK and Dart test run in e2e-linux-pub-scc.
-          - workspace: pub_scc
-            scope: apple
-            shard: none
-            cache-save: false
-          # The listed line that is not the default (Flutter 3.50.1, Dart
-          # 3.14.0; the default is the customers' line, 3.47.7): the darwin
-          # archives of that line are fetched only here. It runs its widget
-          # test and release web build by name, in the step below the
-          # generic one: its Android targets build on Linux (ci.yaml's
-          # e2e-linux-android), and the query the generic step excludes them
-          # with does not name this workspace's dex and R8 rules.
-          - workspace: other_line
-            scope: all
-            shard: none
-            cache-save: false
-          # Apps that use no plugin, from locks whose plugins the rules refuse on Apple targets
-          # (a macOS side without `swift_package_resolved`, a podspec with resources), and the
-          # README's own-registrant example. The step below names the spec's commands a Mac runs, on
-          # both lines: the widget tests pass, the refusals fire as a Mac reaches them, and the apps
-          # build for the simulator; on the default line also a wildcard build of the workspace. The
-          # analyses with a declared Xcode run on Linux (flutter-ci.yaml's e2e-linux-small). The
-          # generic step skips this workspace: the step below runs its tests, the wildcard build and
-          # the simulator builds by name, and the generic step was red here before the README's
-          # libraries became `manual` and has not been shown since.
-          - workspace: ios_lock_refusals
-            scope: all
-            shard: none
-            cache-save: false
-          # The Apple model, one leg per Flutter line, by name in the steps below (the generic
-          # step skips them). ios_pods: an app whose eight CocoaPods plugins are built from the
-          # pinned model; every pod compiles, the app links in three variants with CocoaPods'
-          # linkage and in one with every pod in its binary, each launches and prints the stock
-          # app's plugin lines, its bundle is compared with stock's, and a model without one pod's
-          # module map must not build. The device app builds and links in release and in profile
-          # with every pod in its binary; its bundles are compared with stock's `--no-codesign`
-          # ones, each pod's code is in exactly one image (and the check fails on a planted second
-          # copy), and the edit rounds of both debug shapes are measured. ios_path_plugin: a plugin
-          # of the workspace taken by `path:`, whose pod is a package of the main repository: its
-          # Swift and Objective-C edits rebuild and launch without any override, against stock's
-          # same edits; the app also links with every pod in its binary, in debug and in release.
-          # apple_pin: `bazel run //:apple_pin` with
-          # the runner's Ruby gives the model the Linux container wrote, byte for byte.
-          - workspace: ios_pods
-            flutter: "3.47.7"
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: ios_pods
-            flutter: "3.50.1"
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: ios_path_plugin
-            flutter: "3.47.7"
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: ios_path_plugin
-            flutter: "3.50.1"
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: apple_pin
-            flutter: "3.47.7"
-            scope: all
-            shard: none
-            cache-save: false
-          - workspace: apple_pin
-            flutter: "3.50.1"
-            scope: all
-            shard: none
-            cache-save: false
+      # The 5 macOS slots are shared with rules_dart (one job). A main push run
+      # and a tag dispatch take all 5 (core has 6 legs; the sixth starts when
+      # the first leg ends), the nightly 5, any other dispatch (a branch under
+      # test) 3.
+      max-parallel: ${{ (github.ref_type == 'tag' || github.event_name == 'push' || github.event_name == 'schedule') && 5 || 3 }}
+      # The legs are listed in the `dedupe` job above, longest first.
+      matrix: ${{ fromJSON(needs.dedupe.outputs.matrix) }}
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
+      STAGE_SET: ${{ matrix.stages }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./rules_flutter/.github/actions/android-ndk
       - name: Set disk cache key
+        if: matrix.cache
         run: |
-          echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
-      # The repository cache is shared per OS with push CI (same key files).
-      # A self-hosted Mac keeps its caches between jobs: it restores and saves
-      # none (each restore is gigabytes at the speed of its network) and uses
-      # its own copies, set in the step after this one.
+          echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
+          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
+      # The repository cache holds only sha256-pinned downloads (the SDK
+      # archives): every leg restores it, and the plugin leg saves it on a push.
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
-          repository-cache: ${{ runner.environment == 'self-hosted' && 'false' || env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: ${{ matrix['cache-save'] && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref_type != 'tag' && !inputs.uncached && runner.environment != 'self-hosted' }}
-      # On a drive other than the startup disk, macOS writes a file safely
-      # through `.TemporaryItems` at the root of that drive, which the darwin
-      # sandbox does not allow, and Apple's tools that write so fail there
-      # (appintentsmetadataprocessor: "Exception during writing compiled data").
-      - name: Use the self-hosted runner's own repository cache
-        if: runner.environment == 'self-hosted'
-        run: |
-          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
-          volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
-          case "$volume" in
-            / | /System/Volumes/Data) ;;
-            *) echo "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
-          esac
-          cat ~/.bazelrc
-      # Workspaces with shard `none` have no push-CI macOS content and rebuild
-      # from the repository cache; the rest restore their push shard's key.
+          repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
+          cache-save: ${{ matrix['repo-save'] == true && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached }}
+      # Only the core legs have a disk cache (the nightly is cold on purpose, and
+      # the actions cache holds 10 GB for the whole repository, Linux included).
+      # A cache holds the actions of the push that saved it: a restore is a few
+      # hundred MB and never replays a test result.
       - name: Restore disk cache
-        if: matrix.shard != 'none' && github.event_name != 'schedule' && !inputs.uncached && runner.environment != 'self-hosted'
+        if: matrix.cache && github.event_name != 'schedule' && !inputs.uncached
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DISK_CACHE_DIR }}
           key: ${{ env.DISK_CACHE_KEY }}
-          restore-keys: ff-disk-${{ runner.os }}-${{ matrix.shard }}-
+          restore-keys: ff-disk-${{ runner.os }}-${{ matrix.cache }}-
+      # setup-bazel's ~/.bazelrc has no newline at its end: a bare `echo >>` glued
+      # `build --disk_cache` onto the repository cache's path (`bazel-repobuild`),
+      # so Bazel never read the restored repository cache. Start on a new line.
       - name: Point Bazel at the disk cache
-        if: matrix.shard != 'none' && github.event_name != 'schedule' && !inputs.uncached
+        if: matrix.cache && github.event_name != 'schedule' && !inputs.uncached
         run: |
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\nbuild --disk_cache=%s\n' "$dir" >> ~/.bazelrc
       # --test_output=errors so a failure's assertion reaches this log. Without
       # it the output stays in a test.log on the runner and is discarded with
       # the machine.
-      # integration_ios runs `bazel test //...` inside its e2e_runner spec below.
       #
       # The legs leave Android out: Linux CI builds and tests every Android
-      # target. Only hello_world adds them back, in the step after this one,
-      # for the darwin host tools an Android build on a Mac uses. A target
-      # excluded here only stops being a top-level request; anything an
+      # target. Only the nightly hello_world leg adds them back, in a step
+      # below, for the darwin host tools an Android build on a Mac uses. A
+      # target excluded here only stops being a top-level request; anything an
       # included target needs still builds. `--keep_going` lets a query answer
       # when some package fails to load (exit 3); fewer exclusions only means
       # more is built. An `apple` scope leg tests only the macOS-gated tests,
-      # and fails when the query finds none.
-      - name: bazel test (e2e/${{ matrix.workspace }}, ${{ matrix.scope }})
-        if: matrix.workspace != 'integration_ios' && matrix.workspace != 'smoke' && matrix.workspace != 'other_line' && matrix.workspace != 'ios_lock_refusals' && !matrix.flutter
-        working-directory: rules_flutter/e2e/${{ matrix.workspace }}
+      # and fails when the query finds none. A leg with several workspaces runs
+      # each, shuts its Bazel server down, and fails after the last when any
+      # failed.
+      - name: bazel test (${{ matrix.generic }})
+        if: matrix.generic
         env:
-          SCOPE: ${{ matrix.scope }}
-          WORKSPACE: ${{ matrix.workspace }}
+          GENERIC: ${{ matrix.generic }}
         run: |
-          # Manual targets stay out (as `//...` leaves them out); an explicit
-          # target that is incompatible on macOS is skipped, not an error.
-          if [[ "$SCOPE" == apple ]]; then
-            query='tests(attr(target_compatible_with, "os:macos", //...)) except attr(tags, "\bmanual\b", //...)'
-          else
-            android='kind(".*android.*|aar_import", //...)'
-            query="rdeps(//..., $android) + (deps($android) intersect //...)"
-          fi
-          status=0
-          bazel query --keep_going --output=label "$query" >"$RUNNER_TEMP/targets" || status=$?
-          if [[ $status -ne 0 && $status -ne 3 ]]; then
-            echo "::error::bazel query for the $SCOPE leg's targets failed (exit $status)"
-            exit "$status"
-          fi
-          if [[ "$SCOPE" == apple ]]; then
-            if [[ ! -s "$RUNNER_TEMP/targets" ]]; then
-              echo "::error::no macOS-gated tests in e2e/$WORKSPACE"
-              exit 1
+          test_workspace() { # test_workspace <workspace> <scope>
+            local workspace=$1 scope=$2 query android status=0 targets="$RUNNER_TEMP/targets-$1" target
+            local excludes=()
+            echo "::group::bazel test e2e/$workspace ($scope)"
+            cd "$GITHUB_WORKSPACE/rules_flutter/e2e/$workspace" || return 1
+            # Manual targets stay out (as `//...` leaves them out); an explicit
+            # target that is incompatible on macOS is skipped, not an error.
+            if [[ "$scope" == apple ]]; then
+              query='tests(attr(target_compatible_with, "os:macos", //...)) except attr(tags, "\bmanual\b", //...)'
+            else
+              android='kind(".*android.*|aar_import", //...)'
+              query="rdeps(//..., $android) + (deps($android) intersect //...)"
             fi
-            echo "Testing the macOS-gated tests:"
-            cat "$RUNNER_TEMP/targets"
-            bazel test --test_output=errors --skip_incompatible_explicit_targets --target_pattern_file="$RUNNER_TEMP/targets"
-          else
-            excludes=()
-            while IFS= read -r target; do excludes+=("-$target"); done <"$RUNNER_TEMP/targets"
-            echo "Skipping ${#excludes[@]} Android targets on this macOS leg (Linux CI builds them)"
-            bazel test --test_output=errors -- //... "${excludes[@]}"
+            bazel query --keep_going --output=label "$query" >"$targets" || status=$?
+            if [[ $status -ne 0 && $status -ne 3 ]]; then
+              echo "::error::bazel query for e2e/$workspace's targets failed (exit $status)"
+              return "$status"
+            fi
+            status=0
+            if [[ "$scope" == apple ]]; then
+              if [[ ! -s "$targets" ]]; then
+                echo "::error::no macOS-gated tests in e2e/$workspace"
+                return 1
+              fi
+              echo "Testing the macOS-gated tests:"
+              cat "$targets"
+              bazel test --test_output=errors --skip_incompatible_explicit_targets --target_pattern_file="$targets" || status=$?
+            else
+              while IFS= read -r target; do excludes+=("-$target"); done <"$targets"
+              echo "Skipping ${#excludes[@]} Android targets on this macOS leg (Linux CI builds them)"
+              bazel test --test_output=errors -- //... "${excludes[@]}" || status=$?
+            fi
+            bazel shutdown || true
+            echo "::endgroup::"
+            return "$status"
+          }
+          failed=""
+          for entry in $GENERIC; do
+            test_workspace "${entry%%:*}" "${entry##*:}" || failed="$failed ${entry%%:*}"
+          done
+          if [[ -n "$failed" ]]; then
+            echo "::error::bazel test failed in:$failed"
+            exit 1
           fi
       - name: bazel test //:widget_test //:web (e2e/other_line)
-        if: matrix.workspace == 'other_line'
+        if: ${{ !cancelled() && contains(matrix.named, ' other_line ') }}
         working-directory: rules_flutter/e2e/other_line
         run: bazel test --test_output=errors //:widget_test //:web
       # An Android build on a Mac host runs the darwin NDK, build-tools (aapt2,
       # d8, zipalign) and JDK, which no Linux job exercises. hello_world's
       # Android targets (the same query the legs exclude) build and test here.
       - name: Android on a macOS host (e2e/hello_world)
-        if: matrix.workspace == 'hello_world'
+        if: ${{ !cancelled() && contains(matrix.named, ' hello_world_android ') }}
         working-directory: rules_flutter/e2e/hello_world
         run: |
           query='rdeps(//..., kind(".*android.*|aar_import", //...)) except attr(tags, "\bmanual\b", //...)'
@@ -458,18 +366,18 @@ jobs:
       # printed and recorded without gating yet, so a later item flips them
       # in build_expected.json.
       - name: iOS plugin build matrix (e2e/ios_plugin_matrix)
-        if: matrix.workspace == 'ios_plugin_matrix'
+        if: ${{ !cancelled() && contains(matrix.named, ' ios_plugin_matrix ') }}
         working-directory: rules_flutter/e2e/ios_plugin_matrix
         run: python3 run_matrix.py
       - name: iOS plugin CocoaPods build matrix (e2e/ios_plugin_matrix)
-        if: matrix.workspace == 'ios_plugin_matrix'
+        if: ${{ !cancelled() && contains(matrix.named, ' ios_plugin_matrix ') }}
         working-directory: rules_flutter/e2e/ios_plugin_matrix
         run: python3 run_pods_matrix.py
       # The simulator runtime behind `manual`: `//...` never picks up
       # `:verify_ios_simulator_test`, so the ffi_example leg runs it by name.
       # No `continue-on-error`: a failing simulator run fails the job.
       - name: iOS simulator runtime (e2e/ffi_example)
-        if: matrix.workspace == 'ffi_example'
+        if: ${{ !cancelled() && contains(matrix.named, ' ffi_example ') }}
         working-directory: rules_flutter/e2e/ffi_example
         run: bazel test //:verify_ios_simulator_test --test_output=errors
       # The integration_ios spec runs on the macOS runner through
@@ -479,12 +387,12 @@ jobs:
       # failure message and failing test.xml), and the SwiftPM and CocoaPods
       # unmapped-spoke refusals.
       - name: Run e2e/integration_ios
-        if: matrix.workspace == 'integration_ios'
+        if: ${{ !cancelled() && contains(matrix.named, ' integration_ios ') }}
         run: bazel run //tools/e2e_runner -- --workspace=e2e/integration_ios --bazel=bazel
       # The drive_ios spec: the passing driver's test passes, the failing
       # driver's test fails with the driver's DRIVE_RED_MUST_FAIL line.
       - name: Run e2e/drive_ios
-        if: matrix.workspace == 'drive_ios'
+        if: ${{ !cancelled() && contains(matrix.named, ' drive_ios ') }}
         run: bazel run //tools/e2e_runner -- --workspace=e2e/drive_ios --bazel=bazel
       # The ios_lock_refusals spec's Mac commands, on 3.47.7 and 3.50.1: the tests pass, a wildcard
       # build of the workspace succeeds (3.47.7 only), the three refusals fire where a build on a Mac
@@ -492,7 +400,7 @@ jobs:
       # commands with `--config=linux_analysis` or `--config=mac_host` declare an Xcode a Mac does
       # not have; they run on Linux.
       - name: Run e2e/ios_lock_refusals
-        if: matrix.workspace == 'ios_lock_refusals'
+        if: ${{ !cancelled() && contains(matrix.named, ' ios_lock_refusals ') }}
         run: >
           bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
           "--command=the tests pass on this host"
@@ -510,13 +418,13 @@ jobs:
       # `bazel test //...` plus its red paths (the undeclared-import compile
       # must fail on the guard refusal).
       - name: Run e2e/smoke
-        if: matrix.workspace == 'smoke'
+        if: ${{ !cancelled() && contains(matrix.named, ' smoke ') }}
         run: bazel run //tools/e2e_runner -- --workspace=e2e/smoke --bazel=bazel
       # ---- The Apple model (docs/apple-model.md, docs/ios-pods-from-model.md), one leg per
       # workspace and Flutter line. The workspaces are committed on 3.47.7; on 3.50.1 they take
       # `line_3_50/pubspec.lock` and that toolchain, and the one pinned model serves both lines.
-      - name: Stock Flutter ${{ matrix.flutter }} with its iOS artifacts (e2e/${{ matrix.workspace }})
-        if: matrix.flutter
+      - name: Stock Flutter ${{ matrix.flutter }} with its iOS artifacts
+        if: ${{ !cancelled() && matrix.flutter }}
         run: |
           git clone --quiet --depth 1 --branch "${{ matrix.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
@@ -535,7 +443,7 @@ jobs:
       # the pin still runs the locked gems, and `ruby pin.rb` outside Bundler is refused. Each
       # step writes one line into verdicts.txt; the last step needs all six.
       - name: The pin's caches and flutter pub get (e2e/apple_pin)
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         working-directory: rules_flutter/e2e/apple_pin
         run: |
           # Bundler's gems, CocoaPods' home and downloads, the archive hashes: one directory of the
@@ -560,7 +468,7 @@ jobs:
           flutter pub get --enforce-lockfile
           git diff -- pubspec.lock MODULE.bazel > "$OUT/line-switch.diff"
       - name: Unit tests of the pin tool
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         continue-on-error: true
         run: |
           if bazel test //tools/apple_pin/... --test_output=errors 2>&1 | tee "$OUT/unit.log"; then
@@ -570,7 +478,7 @@ jobs:
             exit 1
           fi
       - name: Run e2e/apple_pin, CocoaPods' caches empty
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         continue-on-error: true
         run: |
           set +e
@@ -585,7 +493,7 @@ jobs:
           cp "$RUNNER_TEMP"/apple_pin.*.apple_model.json "$OUT/" 2>/dev/null || true
           exit "$status"
       - name: The pin's proof is the run's own, from the spec's log (e2e/apple_pin)
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         continue-on-error: true
         run: |
           # The spec's first pin ran on empty caches: its lines must say so, name the gems it ran, and
@@ -621,7 +529,7 @@ jobs:
             exit 1
           fi
       - name: The pin again in the checkout, CocoaPods' caches warm (e2e/apple_pin)
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         continue-on-error: true
         working-directory: rules_flutter/e2e/apple_pin
         run: |
@@ -639,7 +547,7 @@ jobs:
           fi
           exit "$status"
       - name: With the runner's own pod first on PATH, the pin still runs the locked gems (e2e/apple_pin)
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         continue-on-error: true
         working-directory: rules_flutter/e2e/apple_pin
         run: |
@@ -664,7 +572,7 @@ jobs:
             exit 1
           fi
       - name: pin.rb outside Bundler is refused (e2e/apple_pin)
-        if: matrix.workspace == 'apple_pin'
+        if: ${{ !cancelled() && contains(matrix.named, ' apple_pin ') }}
         continue-on-error: true
         working-directory: rules_flutter/e2e/apple_pin
         run: |
@@ -681,7 +589,7 @@ jobs:
             exit 1
           fi
       - name: The pin's verdicts (e2e/apple_pin)
-        if: always() && matrix.workspace == 'apple_pin'
+        if: ${{ always() && contains(matrix.named, ' apple_pin ') }}
         run: |
           {
             echo "## Apple pin, Flutter $FLUTTER_VERSION"
@@ -694,7 +602,7 @@ jobs:
           if grep -q FAILED "$OUT/verdicts.txt" 2>/dev/null; then exit 1; fi
           [ "$(wc -l < "$OUT/verdicts.txt" | tr -d ' ')" = 6 ]
       - name: The workspace on this line, and what the stages share (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         run: |
           {
@@ -908,7 +816,7 @@ jobs:
 
       # ---- ios_pods A: stock, debug
       - name: A stock build for the simulator (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -950,7 +858,7 @@ jobs:
 
       # ---- ios_pods B: every pod compiles
       - name: B every pod library of the model, for the simulator (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -985,7 +893,7 @@ jobs:
 
       # ---- ios_pods C: the debug apps link
       - name: C1 the app, with the registrant the rules generate (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -994,7 +902,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app app app $SIM; then stage "C1 ok $(cat "$out/app.verdict")"; else stage "C1 FAILED $(cat "$out/app.verdict")"; exit 1; fi
       - name: C2 the app, signed ad hoc (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1003,7 +911,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app app_signed app_signed $SIM; then stage "C2 ok $(cat "$out/app_signed.verdict")"; else stage "C2 FAILED $(cat "$out/app_signed.verdict")"; exit 1; fi
       - name: C3 the app, with the registrant flutter pub get wrote (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1012,7 +920,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app app_stock_registrant app_stock_registrant $SIM; then stage "C3 ok $(cat "$out/app_stock_registrant.verdict")"; else stage "C3 FAILED $(cat "$out/app_stock_registrant.verdict")"; exit 1; fi
       - name: C4 the app with every pod in its binary, in debug (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1030,7 +938,7 @@ jobs:
 
       # ---- ios_pods D: launch
       - name: D launch the stock app and the Bazel apps on a simulator (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1175,7 +1083,7 @@ jobs:
 
       # ---- ios_pods E: debug bundles against stock
       - name: E the bundles against the stock bundle (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1224,7 +1132,7 @@ jobs:
 
       # ---- ios_pods N: the leg can fail
       - name: N a model without one pod's module map must not build (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1254,7 +1162,7 @@ jobs:
 
       # ---- ios_pods R, P: stock for a device
       - name: R stock build for a device in release, not signed (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1288,7 +1196,7 @@ jobs:
             exit 1
           fi
       - name: P stock build for a device in profile, not signed (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1323,7 +1231,7 @@ jobs:
 
       # ---- ios_pods G: Bazel for a device
       - name: G1 the device app in release builds and links (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1332,7 +1240,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app device_release app_device $RELEASE; then stage "G1 ok $(cat "$out/device_release.verdict")"; else stage "G1 FAILED $(cat "$out/device_release.verdict")"; exit 1; fi
       - name: G2 the device app in profile builds and links (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1341,7 +1249,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app device_profile app_device $PROFILE; then stage "G2 ok $(cat "$out/device_profile.verdict")"; else stage "G2 FAILED $(cat "$out/device_profile.verdict")"; exit 1; fi
       - name: G3 the signed device app analyses (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1368,7 +1276,7 @@ jobs:
 
       # ---- ios_pods H: device bundles against stock
       - name: H the device bundles against stock's (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1489,7 +1397,7 @@ jobs:
 
       # ---- ios_pods I: one image per pod
       - name: I each pod's code is in exactly one image (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1525,7 +1433,7 @@ jobs:
 
       # ---- ios_pods J: the registrant's classes
       - name: J the classes the registrant registers are in the app binary (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1568,7 +1476,7 @@ jobs:
 
       # ---- ios_pods Z: I can fail
       - name: Z the one-image check fails on a bundle with a pod in two images (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1601,7 +1509,7 @@ jobs:
 
       # ---- ios_pods F: edit rounds
       - name: F edit rounds, CocoaPods' linkage against every pod static, in debug (e2e/ios_pods)
-        if: matrix.workspace == 'ios_pods'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1678,7 +1586,7 @@ jobs:
           fi
 
       - name: The stages (e2e/ios_pods)
-        if: always() && matrix.workspace == 'ios_pods'
+        if: always() && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         run: |
           out="$RUNNER_TEMP/out"
@@ -1715,7 +1623,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY" || true
           cat "$out/stages.txt" 2> /dev/null || true
           # The leg is red when a stage is: every stage ran, and each wrote its line.
-          for id in A B C1 C2 C3 C4 D E N R P G1 G2 G3 H1 H2 I J Z F; do
+          ids="A C1 C2 C3 C4 D E N"
+          if [ "$STAGE_SET" = full ]; then ids="$ids B R P G1 G2 G3 H1 H2 I J Z F"; fi
+          for id in $ids; do
             if ! grep -q "^$id " "$out/stages.txt" 2> /dev/null; then
               echo "stage $id wrote no line"
               exit 1
@@ -1736,7 +1646,7 @@ jobs:
       # stages.txt, each round one into verdicts.txt; "The stages" fails unless every stage wrote
       # its line and none is FAILED.
       - name: The workspace on this line, and what the stages share (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         run: |
@@ -1975,7 +1885,8 @@ jobs:
           check_line() { [ "$(line_of "$1" "$2")" = "$3" ]; }
 
           # Every stage of the leg; the gate needs a line from each.
-          STAGES="A B C1 C2 C3 D F1 F2 G1 N"
+          STAGES="A C1 C2 C3 D"
+          if [ "$STAGE_SET" = full ]; then STAGES="$STAGES B F1 F2 G1 N"; fi
 
           # gate <stages file>: whether every stage wrote its line and none is FAILED.
           gate() (
@@ -1992,7 +1903,7 @@ jobs:
 
       # ---------------------------------------------------------------- A: stock
       - name: A stock build for the simulator (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2024,7 +1935,7 @@ jobs:
 
       # ---------------------------------------------------------------- B: every pod compiles
       - name: B every pod library of the model, for the simulator (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2056,7 +1967,7 @@ jobs:
 
       # ---------------------------------------------------------------- C: the apps link
       - name: C1 the app (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2065,7 +1976,7 @@ jobs:
           . "$RUNNER_TEMP/report.sh"
           if build_app app; then stage "C1 ok //:app built"; else stage "C1 FAILED //:app"; exit 1; fi
       - name: C2 the app, signed ad hoc (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2074,7 +1985,7 @@ jobs:
           . "$RUNNER_TEMP/report.sh"
           if build_app app_signed; then stage "C2 ok //:app_signed built"; else stage "C2 FAILED //:app_signed"; exit 1; fi
       - name: C3 the app with every pod in its binary, in debug (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2100,7 +2011,7 @@ jobs:
 
       # ---------------------------------------------------------------- D: launch
       - name: D launch the stock app and the Bazel apps on a simulator (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2145,7 +2056,7 @@ jobs:
 
       # ---------------------------------------------------------------- F1: edit rounds, Bazel
       - name: F1 edit rounds of the path plugin, Bazel, no override (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2223,7 +2134,7 @@ jobs:
 
       # ---------------------------------------------------------------- F2: edit rounds, stock
       - name: F2 the same edits, stock (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2281,7 +2192,7 @@ jobs:
 
       # ---------------------------------------------------------------- G1: release, device
       - name: G1 the device app in release builds and links, every pod in its binary (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2313,7 +2224,7 @@ jobs:
 
       # ---------------------------------------------------------------- N: the leg can fail
       - name: N the checks of the rounds fail when they should (e2e/ios_path_plugin)
-        if: matrix.workspace == 'ios_path_plugin'
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
@@ -2370,7 +2281,7 @@ jobs:
           fi
 
       - name: The stages (e2e/ios_path_plugin)
-        if: always() && matrix.workspace == 'ios_path_plugin'
+        if: always() && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         run: |
@@ -2405,14 +2316,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always() && matrix.flutter
         with:
-          name: apple-model-${{ matrix.workspace }}-${{ matrix.flutter }}
+          name: apple-model-${{ strategy.job-index }}-${{ matrix.flutter }}
           path: ${{ runner.temp }}/out
           retention-days: 14
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
       - name: Save disk cache
-        if: matrix['cache-save'] && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref_type != 'tag' && !inputs.uncached
+        if: matrix.cache && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -2424,7 +2335,7 @@ jobs:
       # this run's entry exists, drop this shard's entries created before it on
       # this ref; a newer entry from a concurrent run is kept.
       - name: Prune older disk cache entries
-        if: matrix['cache-save'] && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref_type != 'tag' && !inputs.uncached
+        if: matrix.cache && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2439,6 +2350,21 @@ jobs:
             exit 0
           fi
           ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
+          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
+      # setup-bazel keys the repository cache by the hash of the key files, so every
+      # change of a lockfile or a pin leaves an older entry of several hundred MB behind
+      # that the 10 GB limit of the repository would count until its 7 days run out.
+      # The leg that saved it keeps the newest macOS entry of this ref and drops the rest.
+      - name: Prune older macOS repository cache entries
+        if: matrix['repo-save'] == true && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          ids=$(gh api "repos/$REPO/actions/caches?per_page=100&key=setup-bazel-&ref=$REF" \
+            --jq '[.actions_caches[] | select(.key | test("-macos-.*-repository-"))] | sort_by(.created_at) | reverse | .[1:][] | .id')
           for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   # The Android example builds on Linux but stays out of push CI: its APK +
   # Kotlin actions would make a push job the longest one. It runs here,
@@ -2504,7 +2430,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\nbuild --disk_cache=%s\n' "$dir" >> ~/.bazelrc
       # The runner's preinstalled Android SDK + NDK, forwarded into
       # repository rules with --repo_env (repository rules never see the
       # client environment otherwise). The NDK is derived at runtime: the
@@ -2516,6 +2442,7 @@ jobs:
           test -n "$ANDROID_HOME" || { echo "ANDROID_HOME is not set"; exit 1; }
           ndk="$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
           test -d "$ndk" || { echo "no NDK under $ANDROID_HOME/ndk"; exit 1; }
+          echo >> ~/.bazelrc
           echo "build --repo_env=ANDROID_HOME=$ANDROID_HOME" >> ~/.bazelrc
           echo "build --repo_env=ANDROID_NDK_HOME=$ndk" >> ~/.bazelrc
           # Tests that run a nested Bazel (verify_macos_stage_clean_test) never read

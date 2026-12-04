@@ -5,7 +5,7 @@
 /// override, the supplied `PATH` lookup (including files that are present but
 /// not executable) and the failure that names the tool and value tried, for
 /// both `bazel` and `unzip`. The real rebuild assertion is macOS-only and runs
-/// in `E2E full (hello_world, macos-latest)` in `full.yaml`.
+/// in the core `hello_world` leg of the macOS matrix in `flutter-full.yaml`.
 library;
 
 import 'dart:io';

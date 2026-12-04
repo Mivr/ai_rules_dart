@@ -42,11 +42,15 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
 - `Dart CI` and `Dart Full matrix` each have a run on `S` that is a push to `main`, a nightly, or a dispatch, with
   conclusion `success`. The gate (`rules_dart/.github/workflows/release_gate.sh`) takes exactly that; when one is
   missing it dispatches it on the tag and waits (up to 350 minutes), so a missing run costs time, not a mistake.
-- On a push to `main` the macOS legs are in `Dart Full` (`test-macos`); `mac-smoke` of `Dart CI` runs only on the
-  nightly and on a dispatch. For `rules_flutter`, the macOS proof is `e2e-macos` of `Flutter Full`; `macOS Apple
+- The macOS legs run on GitHub-hosted runners (at most 5 macOS jobs at once for the account), in tiers. On a push to
+  `main` and on a dispatch on the tag, `Dart Full` runs `test-macos` and `Flutter Full` runs its six `core` legs of
+  `e2e-macos` (newest Flutter line, simulator stages): that is the release proof. The nightly adds eight `nightly` legs
+  (the older Flutter line with every stage, lock refusals, FFI, the macOS apps, add-to-app, Android on a Mac host); they are not a gate,
+  but a red nightly is read as one. A dispatch with `-f macos_legs=nightly` or `-f macos_legs=all` runs them on any
+  commit (`all` adds the `extra` leg). `mac-smoke` of `Dart CI` runs only on the nightly and on a dispatch. `macOS Apple
   bundles` and `macOS toolchain resolution` of `Flutter CI` run only on a dispatch
-  (`gh workflow run flutter-ci.yaml --ref main -f full=macos`). Read each run's `conclusion` job: it lists what must
-  be green.
+  (`gh workflow run flutter-ci.yaml --ref main -f full=macos`; `-f macos_legs=all` for the nightly legs too). Read each
+  run's `conclusion` job: it lists what must be green.
 - The tag job and the gate do not look at macOS or Windows: reading those jobs is a person's step.
 
 ## Rehearse (no tag is created anywhere that matters)
