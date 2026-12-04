@@ -450,7 +450,12 @@ def _project(name, path, p, v, model, info, hub, label_of, dex_variants, extra_s
     deps += extra_deps
 
     # Resources, and the R class the project's own code compiles against.
-    res_srcs = native.glob([d + "/**" for d in _paths(src["res"], local, info)], allow_empty = True)
+    # The pin lists a variant's resource directories highest priority first. The compile takes the files
+    # lowest priority first, one directory after the other (a glob alone sorts them by path), so that the
+    # later source set wins a resource of the same name.
+    res_srcs = []
+    for d in reversed(_paths(src["res"], local, info)):
+        res_srcs += native.glob([d + "/**"], allow_empty = True)
     if v["res_values"]:
         # resValue of the DSL, and what a generator plugin (google-services) wrote at pin time.
         lines = ['<?xml version="1.0" encoding="utf-8"?>', "<resources>"]

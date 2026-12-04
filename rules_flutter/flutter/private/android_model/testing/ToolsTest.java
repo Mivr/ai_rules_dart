@@ -82,6 +82,48 @@ public final class ToolsTest {
     check(t.getSymbols().values().stream().anyMatch(s -> s.getName().equals("app_name")), "the resource parser finds app_name");
   }
 
+  private static void zip(Path out, String... namesAndContents) throws Exception {
+    try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(out))) {
+      for (int i = 0; i < namesAndContents.length; i += 2) {
+        z.putNextEntry(new ZipEntry(namesAndContents[i]));
+        z.write(namesAndContents[i + 1].getBytes(StandardCharsets.UTF_8));
+        z.closeEntry();
+      }
+    }
+  }
+
+  private static List<String> names(Path zip) throws Exception {
+    List<String> out = new ArrayList<>();
+    try (ZipFile z = new ZipFile(zip.toFile())) {
+      z.stream().forEach(e -> out.add(e.getName()));
+    }
+    return out;
+  }
+
+  private static void resourceDirectories(Path tmp) throws Exception {
+    Path base = tmp.resolve("rc/main/res/values");
+    Path overlay = tmp.resolve("rc/uk/res/values");
+    Files.createDirectories(base);
+    Files.createDirectories(overlay);
+    Files.writeString(base.resolve("styles.xml"), "<resources>\n<style name=\"LaunchTheme\"/>\n<style name=\"NormalTheme\"/>\n</resources>\n");
+    Files.writeString(overlay.resolve("styles.xml"), "<resources>\n<style name=\"NormalTheme\"/>\n</resources>\n");
+    Files.writeString(overlay.resolve("other.xml"), "<resources>\n<string name=\"s\">x</string>\n</resources>\n");
+    Path out = tmp.resolve("rc/out.flata.zip");
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    int code = Resources.rescompile(List.of("--out", out.toString(), "--aapt2", "none",
+        base.resolve("styles.xml").toString(), overlay.resolve("other.xml").toString(), overlay.resolve("styles.xml").toString()), new PrintStream(err));
+    check(code == 0, "rescompile fails: " + err);
+    List<String> got = names(out);
+    List<String> want = List.of("000_values_styles.arsc.flat", "001_values_other.arsc.flat", "001_values_styles.arsc.flat");
+    check(got.equals(want), "the zip holds each source set's files under its own prefix, in order: " + got);
+    try (ZipFile z = new ZipFile(out.toFile())) {
+      byte[] first = z.getInputStream(z.getEntry("000_values_styles.arsc.flat")).readAllBytes();
+      byte[] second = z.getInputStream(z.getEntry("001_values_styles.arsc.flat")).readAllBytes();
+      check(!java.util.Arrays.equals(first, second), "the base file's resources are not replaced by the overlay file");
+      check(new String(first, StandardCharsets.ISO_8859_1).contains("LaunchTheme"), "the base file still has LaunchTheme");
+    }
+  }
+
   /** One class, as bytecode: what D8 dexes below. */
   private static byte[] helloClass() {
     org.objectweb.asm.ClassWriter w = new org.objectweb.asm.ClassWriter(0);
@@ -115,6 +157,7 @@ public final class ToolsTest {
     Path tmp = Files.createTempDirectory("tools-test");
     optionalSetters(verbose);
     resourceParser(tmp);
+    resourceDirectories(tmp);
     dexing(tmp);
     if (!failures.isEmpty()) {
       for (String f : failures) System.err.println("FAIL: " + f);

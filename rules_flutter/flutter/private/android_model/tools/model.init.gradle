@@ -567,7 +567,8 @@ def rdfWriteModel(Object g, Object app, Map rdfVariants) {
       if (!src.res && ss != null) {
         // Seen with product flavors that add resValues: the variant API gives no directory.
         ssNames.each { n -> rdfTry({ ss.findByName(n)?.res?.srcDirs }, []).each { d -> if (d.exists()) src.res << rdfRel(d, roots) } }
-        src.res = src.res.unique()
+        // The variant API lists the directories highest priority first; the source sets come lowest first.
+        src.res = src.res.unique().reverse()
       }
       src.assets = rdfDirs(rdfTry({ s.assets?.static }), roots)
       src.jni_libs = rdfDirs(rdfTry({ s.jniLibs?.static }), roots)
