@@ -16,7 +16,7 @@
 #   core    6 legs, each about 30 minutes cold: every push to main, every tag
 #           dispatch (the release proof) and every plain dispatch. Newest Flutter
 #           line (3.50.1) for the Apple model legs, simulator stages only.
-#   nightly 7 legs: the older line (3.47.7) with every stage (device builds,
+#   nightly 8 legs: the older line (3.47.7) with every stage (device builds,
 #           edit rounds), and the workspaces whose coverage the core legs
 #           already give in part (FFI, the macOS apps, add-to-app, codegen,
 #           Android on a Mac host).
@@ -164,13 +164,14 @@ jobs:
           {"tier":"core","name":"integration_ios (simulator test lane)","named":" integration_ios ","generic":"","cache":"core-integration","timeout":75},
           {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","cache":"core-path","timeout":75},
           {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","cache":"core-plugin","repo-save":true,"timeout":75},
-          {"tier":"core","name":"toolchains (smoke, other_line, min_versions, pub_scc, lock refusals, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line ios_lock_refusals apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
+          {"tier":"core","name":"toolchains (smoke, other_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"drive_ios, ios_example","named":" drive_ios ","generic":"drive_ios:all ios_example:all","timeout":150},
           {"tier":"nightly","name":"ffi_example","named":" ffi_example ","generic":"ffi_example:all","timeout":150},
           {"tier":"nightly","name":"ffi_plugin_example","named":"","generic":"ffi_plugin_example:all","timeout":150},
           {"tier":"nightly","name":"macos_example, multi_window_example","named":"","generic":"macos_example:all multi_window_example:all","timeout":150},
+          {"tier":"nightly","name":"ios_lock_refusals (both lines)","named":" ios_lock_refusals ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_framework, codegen, hello_world on Android","named":" hello_world_android ","generic":"ios_framework:all codegen:apple","timeout":150},
           {"tier":"extra","name":"apple_pin, Flutter 3.47.7","flutter":"3.47.7","named":" apple_pin ","generic":"","timeout":75}
           ]

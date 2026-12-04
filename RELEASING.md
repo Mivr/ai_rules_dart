@@ -44,8 +44,8 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   missing it dispatches it on the tag and waits (up to 350 minutes), so a missing run costs time, not a mistake.
 - The macOS legs run on GitHub-hosted runners (at most 5 macOS jobs at once for the account), in tiers. On a push to
   `main` and on a dispatch on the tag, `Dart Full` runs `test-macos` and `Flutter Full` runs its six `core` legs of
-  `e2e-macos` (newest Flutter line, simulator stages): that is the release proof. The nightly adds seven `nightly` legs
-  (the older Flutter line with every stage, FFI, the macOS apps, add-to-app, Android on a Mac host); they are not a gate,
+  `e2e-macos` (newest Flutter line, simulator stages): that is the release proof. The nightly adds eight `nightly` legs
+  (the older Flutter line with every stage, lock refusals, FFI, the macOS apps, add-to-app, Android on a Mac host); they are not a gate,
   but a red nightly is read as one. A dispatch with `-f macos_legs=nightly` or `-f macos_legs=all` runs them on any
   commit (`all` adds the `extra` leg). `mac-smoke` of `Dart CI` runs only on the nightly and on a dispatch. `macOS Apple
   bundles` and `macOS toolchain resolution` of `Flutter CI` run only on a dispatch
