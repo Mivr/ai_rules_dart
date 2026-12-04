@@ -531,6 +531,7 @@ final class Apk {
     for (String jar : jars) {
       ZipIn in = new ZipIn(Paths.get(jar));
       open.add(in);
+      if (isAar(in)) continue;
       for (Entry e : in.entries) {
         String n = e.name;
         if (n.endsWith("/") || n.endsWith(".class") || (n.startsWith("lib/") && n.endsWith(".so"))) continue;
@@ -574,11 +575,6 @@ final class Apk {
     }
   }
 
-  /** The Java resources of the runtime jars as one jar, merged as AGP's mergeJavaResource merges them. */
-  static void mergeJavaResources(Path out, List<String> jars, List<String> excludes, List<String> pickFirsts, List<String> merges, int level) throws IOException {
-    List<ZipIn> open = new ArrayList<>();
-    try (ZipWriter z = new ZipWriter(out)) {
-      writeJavaResources(z, open, jars, new Patterns(excludes), new Patterns(pickFirsts), new Patterns(merges), level, "");
   /**
    * An AAR served under a `.jar` name (some repositories do, though the POM says `aar`): the archive has
    * the AAR's parts at its root, `AndroidManifest.xml` and `classes.jar`. They are not Java resources,
@@ -594,6 +590,11 @@ final class Apk {
     return manifest && classes;
   }
 
+  /** The Java resources of the runtime jars as one jar, merged as AGP's mergeJavaResource merges them. */
+  static void mergeJavaResources(Path out, List<String> jars, List<String> excludes, List<String> pickFirsts, List<String> merges, int level) throws IOException {
+    List<ZipIn> open = new ArrayList<>();
+    try (ZipWriter z = new ZipWriter(out)) {
+      writeJavaResources(z, open, jars, new Patterns(excludes), new Patterns(pickFirsts), new Patterns(merges), level, "");
     } finally {
       for (ZipIn in : open) in.close();
     }
@@ -603,7 +604,6 @@ final class Apk {
 
   static synchronized ApkSigner.SignerConfig signer(String keystore, String storePass, String alias, String keyPass) throws Exception {
     String key = keystore + "\n" + alias;
-      if (isAar(in)) continue;
     ApkSigner.SignerConfig c = SIGNERS.get(key);
     if (c == null) {
       KeyStore ks = KeyStore.getInstance(new File(keystore), storePass.toCharArray());
