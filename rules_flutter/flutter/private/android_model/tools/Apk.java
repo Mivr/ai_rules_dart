@@ -320,6 +320,30 @@ final class Apk {
   }
 
   /**
+   * Strips one native library into `out` as AGP's stripDebugSymbols does: `llvm-strip --strip-unneeded`,
+   * and a library the tool cannot read (a vendor library with a malformed section header, as in
+   * its relocation table) is packaged as it is, with a warning, not a build failure. A strip program that cannot
+   * be started is an error.
+   */
+  static void stripLibrary(String strip, Path in, Path out, java.io.PrintStream err) throws IOException, InterruptedException {
+    Process p = new ProcessBuilder(strip, "--strip-unneeded", "-o", out.toString(), in.toString()).redirectErrorStream(true).start();
+    String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    int code = p.waitFor();
+    if (code == 0) return;
+    err.println("warning: Unable to strip library '" + in + "' due to error " + code + " returned from '" + strip + "', packaging it as is.");
+    if (!output.isBlank()) err.println(output.stripTrailing());
+    Files.copy(in, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+  }
+
+  /** `strip --strip <llvm-strip> --out out.so library.so`: one library of an app, stripped (see {@link #stripLibrary}). */
+  static int strip(List<String> args, java.io.PrintStream err) throws Exception {
+    AndroidTool.Args a = new AndroidTool.Args(args, List.of());
+    if (a.rest.size() != 1) throw new IllegalArgumentException("strip takes one library, got " + a.rest);
+    stripLibrary(a.one("--strip"), Paths.get(a.rest.get(0)), Paths.get(a.one("--out")), err);
+    return 0;
+  }
+
+  /**
    * `nativedir --abi <abi> --strip <llvm-strip> --out part.zip <dir>...`: the native libraries of
    * directories whose content is known only when it is built (the libraries of build hooks), as one
    * zip part under `lib/<abi>/`, each checked to be of the ABI and stripped as AGP strips.
@@ -348,8 +372,7 @@ final class Apk {
             return 1;
           }
           checkElf(entry, f);
-          Process p = new ProcessBuilder(strip, "--strip-unneeded", "-o", tmp.toString(), f.toString()).inheritIO().start();
-          if (p.waitFor() != 0) return 1;
+          stripLibrary(strip, f, tmp, err);
           z.add(entry, Files.readAllBytes(tmp), STORE, 4);
           if (symbols != null && !addSymbols(symbols, a.one("--objcopy"), a.one("--level"), abi + "/" + f.getFileName(), f, tmp, err)) return 1;
         }
@@ -401,6 +424,40 @@ final class Apk {
     return 0;
   }
 
+  /**
+   * `nativeassets --out NativeAssetsManifest.json <flutter_assets directory>...`: the native-assets
+   * manifest of an app built for several ABIs. The Dart payload is built once per ABI, and each build's
+   * manifest lists the targets of that build only (`android_arm64`, ...); the app's lists every target it
+   * ships, as the Flutter tool writes it for a build of several target platforms, so a device of any of
+   * the ABIs finds its native assets.
+   */
+  static int nativeAssets(List<String> args, java.io.PrintStream err) throws Exception {
+    AndroidTool.Args a = new AndroidTool.Args(args, List.of());
+    com.google.gson.JsonObject merged = null;
+    for (String dir : a.rest) {
+      Path file = Paths.get(dir, "NativeAssetsManifest.json");
+      if (!Files.isRegularFile(file)) throw new IOException(file + " does not exist: the Dart payload has no native-assets manifest");
+      com.google.gson.JsonObject m = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+      if (merged == null) {
+        merged = m;
+        continue;
+      }
+      if (!merged.get("format-version").equals(m.get("format-version"))) {
+        throw new IOException(file + " has format-version " + m.get("format-version") + ", the first manifest has " + merged.get("format-version"));
+      }
+      com.google.gson.JsonObject into = merged.getAsJsonObject("native-assets");
+      for (Map.Entry<String, com.google.gson.JsonElement> t : m.getAsJsonObject("native-assets").entrySet()) {
+        if (into.has(t.getKey()) && !into.get(t.getKey()).equals(t.getValue())) {
+          throw new IOException(file + " lists target " + t.getKey() + " differently from the manifest before it");
+        }
+        into.add(t.getKey(), t.getValue());
+      }
+    }
+    if (merged == null) throw new IllegalArgumentException("nativeassets takes at least one flutter_assets directory");
+    Files.writeString(Paths.get(a.one("--out")), merged.toString(), StandardCharsets.UTF_8);
+    return 0;
+  }
+
   /** `zip --out part.zip [--store] name=path ...`: files, or whole directories under a prefix, as one zip part. */
   static void zip(List<String> args) throws Exception {
     AndroidTool.Args a = new AndroidTool.Args(args, List.of("--store", "--release"));
@@ -437,7 +494,16 @@ final class Apk {
     final List<PathMatcher> matchers = new ArrayList<>();
 
     Patterns(List<String> globs) {
-      for (String g : globs) matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + g));
+      for (String g : globs) matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + normalized(g)));
+    }
+
+    /**
+     * The pattern as it is matched against `/<path>`. AGP takes a packaging pattern with or without the
+     * leading slash (`pickFirsts += "lib/x86/libc++_shared.so"` and `"/lib/x86/libc++_shared.so"` are
+     * the same); `**` at the start already spans it.
+     */
+    static String normalized(String glob) {
+      return glob.startsWith("/") || glob.startsWith("**") ? glob : "/" + glob;
     }
 
     boolean matches(String name) {
@@ -465,6 +531,7 @@ final class Apk {
     for (String jar : jars) {
       ZipIn in = new ZipIn(Paths.get(jar));
       open.add(in);
+      if (isAar(in)) continue;
       for (Entry e : in.entries) {
         String n = e.name;
         if (n.endsWith("/") || n.endsWith(".class") || (n.startsWith("lib/") && n.endsWith(".so"))) continue;
@@ -506,6 +573,21 @@ final class Apk {
         z.copy(v.zip, v.entry, name, 4);
       }
     }
+  }
+
+  /**
+   * An AAR served under a `.jar` name (some repositories do, though the POM says `aar`): the archive has
+   * the AAR's parts at its root, `AndroidManifest.xml` and `classes.jar`. They are not Java resources,
+   * and several such archives would collide on them (`R.txt` is in both, with other content).
+   */
+  static boolean isAar(ZipIn in) {
+    boolean manifest = false;
+    boolean classes = false;
+    for (Entry e : in.entries) {
+      if (e.name.equals("AndroidManifest.xml")) manifest = true;
+      else if (e.name.equals("classes.jar")) classes = true;
+    }
+    return manifest && classes;
   }
 
   /** The Java resources of the runtime jars as one jar, merged as AGP's mergeJavaResource merges them. */

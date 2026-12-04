@@ -29,6 +29,7 @@ load(
     "rdf_gradle_aar",
     "rdf_l8",
     "rdf_manifest_merge",
+    "rdf_native_assets",
     "rdf_native_dir",
     "rdf_native_libs",
     "rdf_output_group",
@@ -450,7 +451,12 @@ def _project(name, path, p, v, model, info, hub, label_of, dex_variants, extra_s
     deps += extra_deps
 
     # Resources, and the R class the project's own code compiles against.
-    res_srcs = native.glob([d + "/**" for d in _paths(src["res"], local, info)], allow_empty = True)
+    # The pin lists a variant's resource directories highest priority first. The compile takes the files
+    # lowest priority first, one directory after the other (a glob alone sorts them by path), so that the
+    # later source set wins a resource of the same name.
+    res_srcs = []
+    for d in reversed(_paths(src["res"], local, info)):
+        res_srcs += native.glob([d + "/**"], allow_empty = True)
     if v["res_values"]:
         # resValue of the DSL, and what a generator plugin (google-services) wrote at pin time.
         lines = ['<?xml version="1.0" encoding="utf-8"?>', "<resources>"]
@@ -1218,12 +1224,16 @@ def android_model_app(
     if minified:
         # A release build: the whole program through R8, as AGP's R8 task runs it.
         rules = []
+        written = {}
         for i, f in enumerate(v.get("proguard_files") or []):
             if f.startswith("text:"):
                 # AGP's default file and the Flutter tool's own rules: the pin carries their text.
+                # AGP can list one of them twice: it is written once, and its target is reused.
                 key = f[len("text:"):]
-                write_file(name = "%s_rules_%d" % (name, i), out = "%s_gen/rules/%s" % (name, key), content = model["proguard_texts"][key].split("\n"))
-                rules.append(":%s_rules_%d" % (name, i))
+                if key not in written:
+                    write_file(name = "%s_rules_%d" % (name, i), out = "%s_gen/rules/%s" % (name, key), content = model["proguard_texts"][key].split("\n"))
+                    written[key] = ":%s_rules_%d" % (name, i)
+                rules.append(written[key])
             else:
                 rules.append(_path(f, True, info))
 
@@ -1422,10 +1432,21 @@ def android_model_app(
         first = "%s_bundle_%s" % (name, dart_abis[0].replace("-", "_"))
         rdf_output_group(name = name + "_flutter_assets", src = ":" + first, group = "flutter_assets")
         trees = {":" + name + "_flutter_assets": "assets/flutter_assets"}
-        rdf_zip_part(name = name + "_dart", trees = trees, release = not debuggable, tool = hub + "tool")
+
+        # The payload is the first ABI's, but its native-assets manifest lists that build's target only
+        # (`android_arm`); the app's lists the targets of every ABI it ships, as a stock build writes it.
+        files = {}
+        if len(dart_abis) > 1:
+            assets = [":" + name + "_flutter_assets"]
+            for abi in dart_abis[1:]:
+                rdf_output_group(name = "%s_flutter_assets_%s" % (name, abi.replace("-", "_")), src = ":%s_bundle_%s" % (name, abi.replace("-", "_")), group = "flutter_assets")
+                assets.append(":%s_flutter_assets_%s" % (name, abi.replace("-", "_")))
+            rdf_native_assets(name = name + "_native_assets_manifest", assets = assets, tool = hub + "tool_once")
+            files = {":" + name + "_native_assets_manifest": "assets/flutter_assets/NativeAssetsManifest.json"}
+        rdf_zip_part(name = name + "_dart", trees = trees, files = files, release = not debuggable, tool = hub + "tool")
         dart_zip = [":" + name + "_dart"]
         if debuggable:
-            rdf_zip_part(name = name + "_dart_stored", trees = trees, store = True, tool = hub + "tool")
+            rdf_zip_part(name = name + "_dart_stored", trees = trees, files = files, store = True, tool = hub + "tool")
             dart_zip_stored = [":" + name + "_dart_stored"]
 
     # Assets of the app, its library projects and the AARs.

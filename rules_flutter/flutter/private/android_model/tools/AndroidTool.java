@@ -23,6 +23,29 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AndroidTool {
+  /**
+   * Sets a boolean option of an R8 or D8 builder when this R8 release has the setter, and says whether
+   * it did. The tools compile against the libraries of the Android Gradle plugin the pin names, and the
+   * R8 of plugin 8 lacks setters that plugin 9's has (`setEnableVerboseSyntheticNames`): a call written
+   * against the newer API would not compile for an app on the older plugin. Only a missing setter is
+   * skipped; a setter that throws fails the command.
+   */
+  static boolean optionalSetter(Object builder, String name, boolean value) {
+    java.lang.reflect.Method m;
+    try {
+      m = builder.getClass().getMethod(name, boolean.class);
+    } catch (NoSuchMethodException e) {
+      return false;
+    }
+    try {
+      m.invoke(builder, value);
+    } catch (ReflectiveOperationException e) {
+      Throwable why = e.getCause() != null ? e.getCause() : e;
+      throw new IllegalStateException("R8 builder " + builder.getClass().getName() + "." + name + " failed: " + why, why);
+    }
+    return true;
+  }
+
   /** Arguments of one command (see {@link ToolArgs}); the name every command reads them by. */
   static final class Args extends ToolArgs {
     Args(List<String> args, List<String> booleans) {
@@ -100,6 +123,8 @@ public final class AndroidTool {
         case "pincheck": return PinCheck.run(rest, err);
         case "gradle-aar": return GradleAar.run(rest, err);
         case "aarparts": return Aar.parts(rest, err);
+        case "strip": return Apk.strip(rest, err);
+        case "nativeassets": return Apk.nativeAssets(rest, err);
         case "nativedir": return Apk.nativeDir(rest, err);
         case "nativesymbols": return Apk.nativeSymbols(rest, err);
         case "dependencies": Bundle.dependencies(rest); return 0;

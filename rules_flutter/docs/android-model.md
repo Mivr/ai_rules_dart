@@ -422,6 +422,13 @@ app, untouched). R8, D8, L8 and trace references are driven through the API R8 p
 the next. The resource compiler, the manifest merger, the R class writer, the baseline profile
 compiler and the dependency report are classes of the plugin itself, which a later version can change.
 
+The tools also compile against the libraries of plugin 8: the two things plugin 9's libraries have and
+plugin 8's lack (R8's `setEnableVerboseSyntheticNames`, the logger parameter of the resource parser's
+`parseResourceSourceSetDirectory`) are used when the libraries have them. `e2e/android_agp8` builds
+`tool_lib` against plugin 8.11.1's libraries (R8 8.11.18, manifest merger 31.11.1, bundletool 1.18.1)
+and runs the tools' test on them, as `e2e/android_template` runs it on 9.3.1's. That checks the tools,
+not a whole app build on plugin 8: the Flutter 3.50 tool itself refuses a plugin older than 9.1.1.
+
 A pin with a plugin outside 9.1.1 to 9.3.1 is built all the same, and Bazel prints, when it reads the
 pin:
 

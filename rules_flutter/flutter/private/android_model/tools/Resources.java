@@ -84,56 +84,81 @@ final class Resources {
    * resource files as AGP does. XML and plain files are compiled in this process by AGP's own resource
    * compiler (which is why the line numbers in compiled XML equal the stock build's); PNGs that are
    * crunched and nine-patches go to the aapt2 binary. The result is a zip of `.flat` files.
+   *
+   * The files are given source set by source set, lowest priority first, and a resource directory
+   * (`<res>/<type>/<file>`) is compiled into a directory of its own: aapt2 names an output
+   * `<type>_<file>.flat`, so `src/main/res/values/styles.xml` and `src/uk/res/values/styles.xml` would
+   * write one file, and the later would replace the first whole, though `values` files overlay per
+   * resource. The zip lists the directories in the order given (`000_`, `001_` ... before the name), and
+   * `aapt2 link` (with `--auto-add-overlay`) lets the later one win a resource by name, as Gradle's
+   * resource merger does.
    */
   static int rescompile(List<String> args, PrintStream err) throws Exception {
     AndroidTool.Args a = new AndroidTool.Args(args, List.of("--no-crunch"));
     boolean crunch = !a.has("--no-crunch");
     Path out = Paths.get(a.one("--out"));
-    Path dir = Files.createTempDirectory(out.toAbsolutePath().getParent(), "flat");
+    Map<String, List<String>> groups = new java.util.LinkedHashMap<>();
+    for (String f : a.rest) {
+      File res = new File(f).getParentFile() == null ? null : new File(f).getParentFile().getParentFile();
+      groups.computeIfAbsent(res == null ? "" : res.getPath(), k -> new ArrayList<>()).add(f);
+    }
+    Path root = Files.createTempDirectory(out.toAbsolutePath().getParent(), "flat");
     try {
-      ResourceCompilerOptions d = new ResourceCompilerOptions();
-      BlameLogger logger = new BlameLogger(new StdLogger(StdLogger.Level.ERROR), (BlameLogger.Source src) -> src);
-      List<String> native_ = new ArrayList<>();
-      for (String f : a.rest) {
-        File file = new File(f);
-        if (ResourceCompiler.canCompileResourceInJvm(file, crunch)) {
-          // The options AGP's ResourceCompilerRunnable passes: legacy mode, the rest at their defaults.
-          // The source path a compiled file records is the path as given (relative to the execution
-          // root), never this machine's absolute one: it ends up in an app bundle's resource table.
-          ResourceCompilerOptions options = new ResourceCompilerOptions(
-              d.getGenerateSymbolsPathData(), d.getVisibility(), d.getRequirePngCrunching(), false, null, true, d.getVerbose(), f);
-          ResourceCompiler.compileResource(file, dir.toFile(), options, logger);
-        } else {
-          // aapt2 reads the resource directory out of the path, at the host's separator.
-          native_.add(HostPaths.forHost(f));
-        }
-      }
-      if (!native_.isEmpty()) {
-        List<String> cmd = new ArrayList<>(List.of(a.one("--aapt2"), "compile", "--legacy"));
-        if (!crunch) cmd.add("--no-crunch");
-        cmd.add("-o");
-        cmd.add(dir.toString());
-        cmd.addAll(native_);
-        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (p.waitFor() != 0) {
-          err.print(output);
-          return 1;
-        }
-      }
-      List<Path> flats;
-      try (java.util.stream.Stream<Path> st = Files.list(dir)) {
-        flats = st.sorted().toList();
+      List<Path> dirs = new ArrayList<>();
+      for (List<String> files : groups.values()) {
+        Path dir = Files.createDirectory(root.resolve("res" + dirs.size()));
+        dirs.add(dir);
+        if (compileDirectory(files, dir, crunch, a.one("--aapt2"), err) != 0) return 1;
       }
       try (Apk.ZipWriter z = new Apk.ZipWriter(out)) {
-        for (Path f : flats) z.add(f.getFileName().toString(), Files.readAllBytes(f), Apk.STORE, 1);
+        for (int i = 0; i < dirs.size(); i++) {
+          List<Path> flats;
+          try (java.util.stream.Stream<Path> st = Files.list(dirs.get(i))) {
+            flats = st.sorted().toList();
+          }
+          for (Path f : flats) z.add(String.format("%03d_%s", i, f.getFileName()), Files.readAllBytes(f), Apk.STORE, 1);
+        }
       }
       return 0;
     } finally {
-      try (java.util.stream.Stream<Path> st = Files.walk(dir)) {
+      try (java.util.stream.Stream<Path> st = Files.walk(root)) {
         for (Path f : st.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
       }
     }
+  }
+
+  /** The files of one resource directory, compiled into `dir`: 0, or 1 with aapt2's output in `err`. */
+  private static int compileDirectory(List<String> files, Path dir, boolean crunch, String aapt2, PrintStream err) throws Exception {
+    ResourceCompilerOptions d = new ResourceCompilerOptions();
+    BlameLogger logger = new BlameLogger(new StdLogger(StdLogger.Level.ERROR), (BlameLogger.Source src) -> src);
+    List<String> native_ = new ArrayList<>();
+    for (String f : files) {
+      File file = new File(f);
+      if (ResourceCompiler.canCompileResourceInJvm(file, crunch)) {
+        // The options AGP's ResourceCompilerRunnable passes: legacy mode, the rest at their defaults.
+        // The source path a compiled file records is the path as given (relative to the execution
+        // root), never this machine's absolute one: it ends up in an app bundle's resource table.
+        ResourceCompilerOptions options = new ResourceCompilerOptions(
+            d.getGenerateSymbolsPathData(), d.getVisibility(), d.getRequirePngCrunching(), false, null, true, d.getVerbose(), f);
+        ResourceCompiler.compileResource(file, dir.toFile(), options, logger);
+      } else {
+        // aapt2 reads the resource directory out of the path, at the host's separator.
+        native_.add(HostPaths.forHost(f));
+      }
+    }
+    if (native_.isEmpty()) return 0;
+    List<String> cmd = new ArrayList<>(List.of(aapt2, "compile", "--legacy"));
+    if (!crunch) cmd.add("--no-crunch");
+    cmd.add("-o");
+    cmd.add(dir.toString());
+    cmd.addAll(native_);
+    Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+    String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    if (p.waitFor() != 0) {
+      err.print(output);
+      return 1;
+    }
+    return 0;
   }
 
   private static final Map<String, SymbolTable> PLATFORM = new HashMap<>();
@@ -168,6 +193,26 @@ final class Resources {
   }
 
   /**
+   * One resource directory's symbols. The logger parameter of `parseResourceSourceSetDirectory` is the
+   * Android Gradle plugin 9's; the plugin 8 method has none, so the overload is picked by its parameters.
+   */
+  static SymbolTable parseSourceSet(File root, SymbolTable platform, String pkg, StdLogger logger) throws Exception {
+    Object[] withLogger = {root, IdProvider.Companion.constant(), platform, pkg, true, logger};
+    for (java.lang.reflect.Method m : ResourceDirectoryParser.class.getMethods()) {
+      if (!m.getName().equals("parseResourceSourceSetDirectory") || !java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+      int n = m.getParameterCount();
+      if (n != withLogger.length && n != withLogger.length - 1) continue;
+      try {
+        return (SymbolTable) m.invoke(null, java.util.Arrays.copyOf(withLogger, n));
+      } catch (java.lang.reflect.InvocationTargetException e) {
+        if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
+        throw e;
+      }
+    }
+    throw new IllegalStateException("ResourceDirectoryParser.parseResourceSourceSetDirectory has a signature these tools do not know");
+  }
+
+  /**
    * `symbols --package p --android-jar jar --out R-def.txt <resource files>`: the symbols a project's
    * own resources declare (AGP's ParseLibraryResourcesTask). The files are grouped by their resource
    * directory (`<res>/<type>/<file>`).
@@ -180,7 +225,7 @@ final class Resources {
     StdLogger logger = new StdLogger(StdLogger.Level.ERROR);
     List<SymbolTable> tables = new ArrayList<>();
     for (File root : roots) {
-      tables.add(ResourceDirectoryParser.parseResourceSourceSetDirectory(root, IdProvider.Companion.constant(), platform, a.one("--package"), true, logger));
+      tables.add(parseSourceSet(root, platform, a.one("--package"), logger));
     }
     SymbolTable all = tables.isEmpty()
         ? SymbolTable.builder().tablePackage(a.one("--package")).build()

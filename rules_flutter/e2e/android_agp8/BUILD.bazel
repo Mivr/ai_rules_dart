@@ -1,0 +1,22 @@
+"""E2e: the tools of the Android model, compiled and run against Android Gradle plugin 8's libraries."""
+
+load("@rules_java//java:defs.bzl", "java_test")
+
+# `@android_model//:tool_lib` is every tool compiled against the libraries of the pin (see MODULE.bazel):
+# plugin 8's R8 has no `setEnableVerboseSyntheticNames` and its resource parser takes no logger.
+java_test(
+    name = "tools_test",
+    size = "small",
+    srcs = ["@rules_flutter//flutter/private/android_model/testing:ToolsTest.java"],
+    args = [
+        "--verbose-synthetic-names",
+        "false",
+    ],
+    javacopts = ["-XepDisableAllChecks"],
+    main_class = "rules_flutter.android.ToolsTest",
+    use_testrunner = False,
+    deps = [
+        "@android_model//:tool_lib",
+        "@android_model//:tool_libs",
+    ],
+)
