@@ -437,7 +437,16 @@ final class Apk {
     final List<PathMatcher> matchers = new ArrayList<>();
 
     Patterns(List<String> globs) {
-      for (String g : globs) matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + g));
+      for (String g : globs) matchers.add(FileSystems.getDefault().getPathMatcher("glob:" + normalized(g)));
+    }
+
+    /**
+     * The pattern as it is matched against `/<path>`. AGP takes a packaging pattern with or without the
+     * leading slash (`pickFirsts += "lib/x86/libc++_shared.so"` and `"/lib/x86/libc++_shared.so"` are
+     * the same); `**` at the start already spans it.
+     */
+    static String normalized(String glob) {
+      return glob.startsWith("/") || glob.startsWith("**") ? glob : "/" + glob;
     }
 
     boolean matches(String name) {
@@ -513,6 +522,21 @@ final class Apk {
     List<ZipIn> open = new ArrayList<>();
     try (ZipWriter z = new ZipWriter(out)) {
       writeJavaResources(z, open, jars, new Patterns(excludes), new Patterns(pickFirsts), new Patterns(merges), level, "");
+  /**
+   * An AAR served under a `.jar` name (some repositories do, though the POM says `aar`): the archive has
+   * the AAR's parts at its root, `AndroidManifest.xml` and `classes.jar`. They are not Java resources,
+   * and several such archives would collide on them (`R.txt` is in both, with other content).
+   */
+  static boolean isAar(ZipIn in) {
+    boolean manifest = false;
+    boolean classes = false;
+    for (Entry e : in.entries) {
+      if (e.name.equals("AndroidManifest.xml")) manifest = true;
+      else if (e.name.equals("classes.jar")) classes = true;
+    }
+    return manifest && classes;
+  }
+
     } finally {
       for (ZipIn in : open) in.close();
     }
@@ -522,6 +546,7 @@ final class Apk {
 
   static synchronized ApkSigner.SignerConfig signer(String keystore, String storePass, String alias, String keyPass) throws Exception {
     String key = keystore + "\n" + alias;
+      if (isAar(in)) continue;
     ApkSigner.SignerConfig c = SIGNERS.get(key);
     if (c == null) {
       KeyStore ks = KeyStore.getInstance(new File(keystore), storePass.toCharArray());

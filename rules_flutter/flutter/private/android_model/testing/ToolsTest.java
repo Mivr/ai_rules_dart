@@ -82,6 +82,17 @@ public final class ToolsTest {
     check(t.getSymbols().values().stream().anyMatch(s -> s.getName().equals("app_name")), "the resource parser finds app_name");
   }
 
+  private static void packagingPatterns() {
+    Apk.Patterns p = new Apk.Patterns(List.of("lib/arm64-v8a/libc++_shared.so", "/META-INF/LICENSE", "**/*.kotlin_module", "META-INF/*.version"));
+    check(p.matches("lib/arm64-v8a/libc++_shared.so"), "a pattern without the leading slash matches");
+    check(p.matches("META-INF/LICENSE"), "a pattern with the leading slash matches");
+    check(p.matches("META-INF/a/b.kotlin_module"), "a pattern that starts with ** matches at any depth");
+    check(p.matches("META-INF/x.version"), "a one-level glob without the slash matches");
+    check(!p.matches("lib/x86_64/libc++_shared.so"), "another ABI does not match");
+    check(!p.matches("META-INF/a/x.version"), "* does not cross a directory");
+    check(!p.matches("x/lib/arm64-v8a/libc++_shared.so"), "a pattern is anchored at the root");
+  }
+
   private static void zip(Path out, String... namesAndContents) throws Exception {
     try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(out))) {
       for (int i = 0; i < namesAndContents.length; i += 2) {
@@ -98,6 +109,25 @@ public final class ToolsTest {
       z.stream().forEach(e -> out.add(e.getName()));
     }
     return out;
+  }
+
+  private static void javaResources(Path tmp) throws Exception {
+    // Two AARs served under a .jar name: R.txt differs, as the issue's two artifacts do.
+    Path aar1 = tmp.resolve("aar1.jar");
+    Path aar2 = tmp.resolve("aar2.jar");
+    Path lib = tmp.resolve("lib.jar");
+    zip(aar1, "AndroidManifest.xml", "<manifest/>", "classes.jar", "one", "R.txt", "one");
+    zip(aar2, "AndroidManifest.xml", "<manifest/>", "classes.jar", "two", "R.txt", "two");
+    zip(lib, "META-INF/services/x.Y", "x.Z", "AndroidManifest.xml", "a jar with a manifest and no classes.jar is a jar", "R.txt", "kept");
+    Path out = tmp.resolve("res.jar");
+    Apk.mergeJavaResources(out, List.of(aar1.toString(), aar2.toString(), lib.toString()), List.of(), List.of(), List.of(), Apk.DEFLATE_FAST);
+    List<String> got = names(out);
+    check(got.contains("META-INF/services/x.Y"), "a jar's resources are kept: " + got);
+    check(got.contains("R.txt") && got.contains("AndroidManifest.xml"), "only an archive with classes.jar is an AAR: " + got);
+    try (ZipFile z = new ZipFile(out.toFile())) {
+      check(new String(z.getInputStream(z.getEntry("R.txt")).readAllBytes(), StandardCharsets.UTF_8).equals("kept"), "R.txt is the jar's, not an AAR's");
+    }
+    check(!got.contains("classes.jar"), "classes.jar of an AAR is not a Java resource: " + got);
   }
 
   private static void resourceDirectories(Path tmp) throws Exception {
@@ -157,6 +187,8 @@ public final class ToolsTest {
     Path tmp = Files.createTempDirectory("tools-test");
     optionalSetters(verbose);
     resourceParser(tmp);
+    packagingPatterns();
+    javaResources(tmp);
     resourceDirectories(tmp);
     dexing(tmp);
     if (!failures.isEmpty()) {
