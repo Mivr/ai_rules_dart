@@ -321,8 +321,8 @@ final class Apk {
 
   /**
    * Strips one native library into `out` as AGP's stripDebugSymbols does: `llvm-strip --strip-unneeded`,
-   * and a library the tool cannot read (a vendor library with a malformed section header: a bad
-   * `.rela.plt`) is packaged as it is, with a warning, not a build failure. A strip program that cannot
+   * and a library the tool cannot read (a vendor library with a malformed section header, as in
+   * its relocation table) is packaged as it is, with a warning, not a build failure. A strip program that cannot
    * be started is an error.
    */
   static void stripLibrary(String strip, Path in, Path out, java.io.PrintStream err) throws IOException, InterruptedException {

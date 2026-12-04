@@ -599,6 +599,7 @@ def _rdf_native_libs_impl(ctx):
         # The same name from two sources: both are kept, and the packager decides (equal content, or
         # the app's `pickFirsts`, or an error).
         out = ctx.actions.declare_file("%s/%s%s" % (ctx.label.name, "dup%d/" % n if n else "", key))
+
         # As AGP does: a library llvm-strip cannot read is packaged as it is, with a warning.
         args = _tool_args(ctx, "strip")
         args.add("--strip", ctx.executable.strip)
