@@ -1,0 +1,12 @@
+gradle-wrapper.jar
+/.gradle
+/captures/
+# gradlew and local.properties are checked in here: gradlew stands in for Gradle (see ../BUILD.bazel)
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks

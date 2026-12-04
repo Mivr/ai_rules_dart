@@ -1,0 +1,13 @@
+#!/bin/sh
+# A stand-in for the Gradle wrapper, so this workspace checks what the rules do with the AARs that
+# Gradle builds (`gradle_fallback`) without a Gradle distribution, the Android Gradle plugin or the
+# network: it gives the AAR in `fixtures/` for the project it is asked for, to where it is told.
+# What Gradle itself is run with is checked by flutter/private/android_model/testing/GradleAarTest.java.
+here=$(cd "$(dirname "$0")" && pwd)
+for a in "$@"; do
+  case "$a" in
+    -Prdf.fallback.project=:*) project=${a#-Prdf.fallback.project=:} ;;
+    -Prdf.fallback.out=*) out=${a#-Prdf.fallback.out=} ;;
+  esac
+done
+cp "$here/fixtures/$project.aar" "$out"
