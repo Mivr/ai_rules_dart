@@ -731,7 +731,6 @@ def _rdf_zip_part_impl(ctx):
     for target, name in ctx.attr.files.items():
         args.add_all(target.files, format_each = name + "=%s")
         trees.append(target.files)
-    trees = []
     for target, prefix in ctx.attr.trees.items():
         # A directory is passed as it is; the tool walks it.
         args.add_all(target.files, format_each = prefix + "=%s", expand_directories = False)
