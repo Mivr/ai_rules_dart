@@ -599,15 +599,12 @@ def _rdf_native_libs_impl(ctx):
         # The same name from two sources: both are kept, and the packager decides (equal content, or
         # the app's `pickFirsts`, or an error).
         out = ctx.actions.declare_file("%s/%s%s" % (ctx.label.name, "dup%d/" % n if n else "", key))
-        ctx.actions.run(
-            toolchain = None,
-            executable = ctx.executable.strip,
-            arguments = ["--strip-unneeded", "-o", out.path, f.path],
-            inputs = [f],
-            outputs = [out],
-            mnemonic = "RdfStrip",
-            progress_message = "Stripping %s" % f.short_path,
-        )
+        # As AGP does: a library llvm-strip cannot read is packaged as it is, with a warning.
+        args = _tool_args(ctx, "strip")
+        args.add("--strip", ctx.executable.strip)
+        args.add("--out", out)
+        args.add(f)
+        _tool(ctx, args, depset([f, ctx.executable.strip]), [out], "RdfStrip", "Stripping %s" % f.short_path)
         outs.append(out)
         pairs.append((abi, f, out))
     if not ctx.attr.symbols:
@@ -647,7 +644,7 @@ rdf_native_libs = rule(
         "rename": attr.string(doc = "The name the (one) library is packaged under: the AOT library is libapp.so."),
         "srcs": attr.label_list(allow_files = True),
         "strip": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
-        "tool": attr.label(executable = True, cfg = "exec", doc = "Needed with `symbols`."),
+        "tool": attr.label(executable = True, cfg = "exec", mandatory = True),
     } | _SYMBOL_ATTRS,
 )
 

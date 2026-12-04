@@ -320,6 +320,30 @@ final class Apk {
   }
 
   /**
+   * Strips one native library into `out` as AGP's stripDebugSymbols does: `llvm-strip --strip-unneeded`,
+   * and a library the tool cannot read (a vendor library with a malformed section header: a bad
+   * `.rela.plt`) is packaged as it is, with a warning, not a build failure. A strip program that cannot
+   * be started is an error.
+   */
+  static void stripLibrary(String strip, Path in, Path out, java.io.PrintStream err) throws IOException, InterruptedException {
+    Process p = new ProcessBuilder(strip, "--strip-unneeded", "-o", out.toString(), in.toString()).redirectErrorStream(true).start();
+    String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    int code = p.waitFor();
+    if (code == 0) return;
+    err.println("warning: Unable to strip library '" + in + "' due to error " + code + " returned from '" + strip + "', packaging it as is.");
+    if (!output.isBlank()) err.println(output.stripTrailing());
+    Files.copy(in, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+  }
+
+  /** `strip --strip <llvm-strip> --out out.so library.so`: one library of an app, stripped (see {@link #stripLibrary}). */
+  static int strip(List<String> args, java.io.PrintStream err) throws Exception {
+    AndroidTool.Args a = new AndroidTool.Args(args, List.of());
+    if (a.rest.size() != 1) throw new IllegalArgumentException("strip takes one library, got " + a.rest);
+    stripLibrary(a.one("--strip"), Paths.get(a.rest.get(0)), Paths.get(a.one("--out")), err);
+    return 0;
+  }
+
+  /**
    * `nativedir --abi <abi> --strip <llvm-strip> --out part.zip <dir>...`: the native libraries of
    * directories whose content is known only when it is built (the libraries of build hooks), as one
    * zip part under `lib/<abi>/`, each checked to be of the ABI and stripped as AGP strips.
@@ -348,8 +372,7 @@ final class Apk {
             return 1;
           }
           checkElf(entry, f);
-          Process p = new ProcessBuilder(strip, "--strip-unneeded", "-o", tmp.toString(), f.toString()).inheritIO().start();
-          if (p.waitFor() != 0) return 1;
+          stripLibrary(strip, f, tmp, err);
           z.add(entry, Files.readAllBytes(tmp), STORE, 4);
           if (symbols != null && !addSymbols(symbols, a.one("--objcopy"), a.one("--level"), abi + "/" + f.getFileName(), f, tmp, err)) return 1;
         }

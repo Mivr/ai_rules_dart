@@ -154,6 +154,37 @@ public final class ToolsTest {
     }
   }
 
+  private static Path script(Path tmp, String name, String body) throws Exception {
+    Path s = tmp.resolve(name);
+    Files.writeString(s, "#!/bin/sh\n" + body + "\n");
+    s.toFile().setExecutable(true);
+    return s;
+  }
+
+  private static void strip(Path tmp) throws Exception {
+    if (System.getProperty("os.name").toLowerCase().contains("win")) return;
+    Path lib = tmp.resolve("libx.so");
+    Files.writeString(lib, "library");
+    // llvm-strip: `--strip-unneeded -o out in`.
+    Path works = script(tmp, "strip_ok", "cp \"$4\" \"$3\"; printf '!' >> \"$3\"");
+    Path fails = script(tmp, "strip_bad", "echo 'error: section header is malformed' >&2; printf 'partial' > \"$3\"; exit 1");
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    Path out = tmp.resolve("ok.so");
+    Apk.stripLibrary(works.toString(), lib, out, new PrintStream(err));
+    check(Files.readString(out).equals("library!") && err.size() == 0, "a library the tool strips is the tool's output, with no warning");
+    Path outBad = tmp.resolve("bad.so");
+    Apk.stripLibrary(fails.toString(), lib, outBad, new PrintStream(err));
+    String warning = err.toString(StandardCharsets.UTF_8);
+    check(Files.readString(outBad).equals("library"), "a library the tool cannot strip is packaged as it is");
+    check(warning.contains("warning: Unable to strip library") && warning.contains("error 1") && warning.contains("malformed"), "the warning names the library and the tool's message: " + warning);
+    try {
+      Apk.stripLibrary(tmp.resolve("no-such-llvm-strip").toString(), lib, tmp.resolve("x.so"), new PrintStream(err));
+      check(false, "a strip program that cannot be started fails");
+    } catch (java.io.IOException expected) {
+      // An error naming the program, not a warning.
+    }
+  }
+
   /** One class, as bytecode: what D8 dexes below. */
   private static byte[] helloClass() {
     org.objectweb.asm.ClassWriter w = new org.objectweb.asm.ClassWriter(0);
@@ -191,6 +222,7 @@ public final class ToolsTest {
     javaResources(tmp);
     resourceDirectories(tmp);
     dexing(tmp);
+    strip(tmp);
     if (!failures.isEmpty()) {
       for (String f : failures) System.err.println("FAIL: " + f);
       System.exit(1);
