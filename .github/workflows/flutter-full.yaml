@@ -260,13 +260,16 @@ jobs:
           path: ${{ env.DISK_CACHE_DIR }}
           key: ${{ env.DISK_CACHE_KEY }}
           restore-keys: ff-disk-${{ runner.os }}-${{ matrix.cache }}-
+      # setup-bazel's ~/.bazelrc has no newline at its end: a bare `echo >>` glued
+      # `build --disk_cache` onto the repository cache's path (`bazel-repobuild`),
+      # so Bazel never read the restored repository cache. Start on a new line.
       - name: Point Bazel at the disk cache
         if: matrix.cache && github.event_name != 'schedule' && !inputs.uncached
         run: |
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\nbuild --disk_cache=%s\n' "$dir" >> ~/.bazelrc
       # --test_output=errors so a failure's assertion reaches this log. Without
       # it the output stays in a test.log on the runner and is discarded with
       # the machine.
@@ -2427,7 +2430,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\nbuild --disk_cache=%s\n' "$dir" >> ~/.bazelrc
       # The runner's preinstalled Android SDK + NDK, forwarded into
       # repository rules with --repo_env (repository rules never see the
       # client environment otherwise). The NDK is derived at runtime: the
@@ -2439,6 +2442,7 @@ jobs:
           test -n "$ANDROID_HOME" || { echo "ANDROID_HOME is not set"; exit 1; }
           ndk="$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
           test -d "$ndk" || { echo "no NDK under $ANDROID_HOME/ndk"; exit 1; }
+          echo >> ~/.bazelrc
           echo "build --repo_env=ANDROID_HOME=$ANDROID_HOME" >> ~/.bazelrc
           echo "build --repo_env=ANDROID_NDK_HOME=$ndk" >> ~/.bazelrc
           # Tests that run a nested Bazel (verify_macos_stage_clean_test) never read
