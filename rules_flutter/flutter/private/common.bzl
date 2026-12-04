@@ -21,6 +21,7 @@ load(
 load(
     "//flutter/private:flutter_defines_files.bzl",
     "entry_dart_env",
+    "fixes_up_flavour",
     _DEFAULT_FLAVOR_ATTR = "DEFAULT_FLAVOR_ATTR",
     _DEFINES_FILES_APPLICATION_ATTRS = "DEFINES_FILES_APPLICATION_ATTRS",
     _EXTRA_DART_DEFINES_ATTR = "EXTRA_DART_DEFINES_ATTR",
@@ -468,6 +469,7 @@ def _run_kernel_compile(ctx, flutter_sdk_info, st, constant, reg, flags, plan):
         plan.platform_dill,
         struct(files = files, twins = twins, flags = flags.extra_frontend) if files else None,
         native_assets = plan.native_assets_manifest if plan.native_assets else None,
+        fixes_up_flavour = fixes_up_flavour(ctx),
     )
 
     # An application still publishes its package config; a kernel target has none to give.

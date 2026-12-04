@@ -668,6 +668,7 @@ filegroup(
         "lib/worker_timing.dart",
         "library_names.dart",
         "module_compiler.dart",
+        "module_env.dart",
         "module_outline.dart",
         "package_config.dart",
     ],

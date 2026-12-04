@@ -489,12 +489,12 @@ finish_case
 # A reset beyond the bound stops the release at once, saying why.
 start_case rate_limit_beyond_the_bound
 echo "99 403" >"$D/curl.refuse"
-printf 'x-ratelimit-remaining: 0\nx-ratelimit-reset: %s\n' "$(($(date +%s) + 3600))" >"$D/curl.refuse.headers"
+printf 'x-ratelimit-remaining: 0\nx-ratelimit-reset: %s\n' "$(($(date +%s) + 7200))" >"$D/curl.refuse.headers"
 run_prep rules_dart-v0.29.0
 want_exit 1
 [ "$(grep -c 'per_page=100&page=1' "$D/curl.calls")" = 1 ] || fail "page 1 was asked for more than once"
 [ -z "$(grep -v '^0$' "$D/sleep.calls" 2>/dev/null || true)" ] || fail "slept $(tr '\n' ' ' <"$D/sleep.calls")"
-want_stderr "more than the 900 s this script waits"
+want_stderr "more than the 3660 s this script waits"
 want_stderr "release_prep: request to GitHub releases API failed"
 want_no_cliff
 finish_case

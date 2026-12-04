@@ -1,3 +1,4 @@
+import 'package:defines_echo/defines_echo.dart';
 import 'package:defines_env/defines_env.dart';
 import 'package:flutter/material.dart';
 
@@ -14,7 +15,9 @@ class DefinesApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return const MaterialApp(
       title: 'Defines',
-      home: Scaffold(body: Center(child: Text('Defines $defcfgSummary'))),
+      home: Scaffold(
+        body: Center(child: Text('Defines $defcfgSummary $defcfgEcho')),
+      ),
     );
   }
 }

@@ -4,18 +4,21 @@
 compiles AOT and the modular debug kernel path is not taken. This rule forces
 `compilation_mode=dbg` on its application through a transition, so the debug
 kernel the VM would load is a real build output, while the test that reads it
-stays in the default configuration.
+stays in the default configuration. `share_flavour_modules` sets
+`@rules_flutter//flutter:share_flavour_modules` on the application too.
 """
 
 visibility("private")
 
-def _force_dbg_impl(_settings, _attr):
-    return {"//command_line_option:compilation_mode": "dbg"}
+_SHARE = "@rules_flutter//flutter:share_flavour_modules"
+
+def _force_dbg_impl(_settings, attr):
+    return {"//command_line_option:compilation_mode": "dbg", _SHARE: attr.share_flavour_modules}
 
 _force_dbg = transition(
     implementation = _force_dbg_impl,
     inputs = [],
-    outputs = ["//command_line_option:compilation_mode"],
+    outputs = ["//command_line_option:compilation_mode", _SHARE],
 )
 
 def _debug_kernel_impl(ctx):
@@ -36,6 +39,10 @@ debug_kernel = rule(
             mandatory = True,
             cfg = _force_dbg,
             doc = "A flutter_application whose debug kernel dill to expose, built under -c dbg.",
+        ),
+        "share_flavour_modules": attr.bool(
+            default = True,
+            doc = "Whether the application's flavours share its debug modules (`@rules_flutter//flutter:share_flavour_modules`).",
         ),
         "_allowlist_function_transition": attr.label(
             default = "@bazel_tools//tools/allowlists/function_transition_allowlist",

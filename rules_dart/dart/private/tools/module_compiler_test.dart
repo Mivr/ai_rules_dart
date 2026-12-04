@@ -2788,6 +2788,235 @@ int own() => 1;
       });
     });
   });
+  group("a flavour's fix-up of a module compiled without its environment", () {
+    // `reader` reads the environment; `user` folds one of `reader`'s
+    // environment constants into its own; `bystander` uses a library of
+    // `reader` that reads nothing.
+    setUp(() {
+      _write('reader/lib/reader.dart', '''
+const String api = String.fromEnvironment('API', defaultValue: 'none');
+const bool hasX = bool.hasEnvironment('X');
+''');
+      _write('reader/lib/tools.dart', '''
+int twice(int x) => x * 2;
+''');
+      _write('user/lib/user.dart', r"""
+import 'package:reader/reader.dart';
+
+const String banner = 'api=$api x=$hasX';
+""");
+      _write('bystander/lib/bystander.dart', '''
+import 'package:reader/tools.dart';
+
+int four() => twice(2);
+''');
+      _write('app/main.dart', r"""
+import 'package:bystander/bystander.dart';
+import 'package:user/user.dart';
+
+void main() => print('$banner ${four()}');
+""");
+    });
+
+    const modules = {
+      'reader': <String>[],
+      'user': ['reader'],
+      'bystander': ['reader'],
+    };
+
+    /// The request for [name] into [out] with [defines], its digests and
+    /// its dependencies' digests.
+    List<String> request(String name, String out, List<String> defines) => [
+      ..._digestArgs(
+        name,
+        deps: modules[name]!,
+        digestDeps: modules[name]!,
+        out: out,
+      ),
+      ...defines,
+    ];
+
+    /// The shared modules, compiled without the flavour's environment, each
+    /// recording what it read.
+    void shared() {
+      for (final String name in modules.keys) {
+        _compile([
+          ...request(name, 'shared', []),
+          '--output-env-record',
+          'shared/$name.env',
+        ]);
+      }
+    }
+
+    /// Fixes each module up for [defines] into `flavour`, compiles it the
+    /// way a build without sharing does into `direct`, and returns the
+    /// marker of each fix-up after checking that both wrote the same bytes.
+    Map<String, String> fixUp(List<String> defines) {
+      final markers = <String, String>{};
+      for (final String name in modules.keys) {
+        _compile([
+          ...request(name, 'flavour', defines),
+          '--fixup-of',
+          'shared/$name.kmod',
+          'shared/$name.koutline',
+          'shared/$name.excluded',
+          'shared/$name.unused',
+          'shared/$name.env',
+          'shared/$name.klib',
+          '--fixup-marker',
+          'flavour/$name.fixup',
+          for (final String dep in modules[name]!) ...[
+            '--fixup-dep',
+            'flavour/$dep.koutline',
+            'flavour/$dep.fixup',
+            'shared/$dep.koutline',
+            '--fixup-dep-digests',
+            'flavour/$dep.koutline',
+            'shared/$dep.klib',
+          ],
+        ]);
+        _compile(request(name, 'direct', defines));
+        markers[name] = _text('flavour/$name.fixup').trim();
+        for (final tree in ['kmod', 'koutline', 'klib']) {
+          expect(
+            _sameTree('flavour/$name.$tree', 'direct/$name.$tree'),
+            isTrue,
+            reason: '$name.$tree for $defines',
+          );
+        }
+        expect(
+          _text('flavour/$name.excluded'),
+          _text('direct/$name.excluded'),
+          reason: name,
+        );
+      }
+      return markers;
+    }
+
+    /// What the program linked from `flavour`'s modules prints.
+    String run(List<String> defines) {
+      _compile([
+        ..._entryArgs(
+          'app/main.dart',
+          deps: ['reader', 'user', 'bystander'],
+          out: 'flavour',
+        ),
+        ...defines,
+      ]);
+      return _lines(
+        _runLinked('flavour/entry.kmod', [
+          for (final String name in ['reader', 'user', 'bystander'])
+            'flavour/$name.kmod',
+        ]),
+      );
+    }
+
+    test('a compile records each key it reads, with the value it saw', () {
+      shared();
+      final reader =
+          jsonDecode(_text('shared/reader.env')) as Map<String, dynamic>;
+      expect(reader['all'], isFalse);
+      expect(reader['read'], containsPair('API', null));
+      expect(reader['read'], containsPair('X', null));
+      for (final name in ['user', 'bystander']) {
+        final record =
+            jsonDecode(_text('shared/$name.env')) as Map<String, dynamic>;
+        expect(record['all'], isFalse, reason: name);
+        expect(
+          (record['read'] as Map).keys,
+          isNot(anyOf(contains('API'), contains('X'))),
+          reason: name,
+        );
+      }
+    });
+
+    test('compiles again a module that reads a key the flavour sets, and '
+        'one that folds its constant; copies the others', () {
+      shared();
+      expect(fixUp(['-DAPI=qa']), {
+        'reader': 'compiled',
+        'user': 'compiled',
+        'bystander': 'copied',
+      });
+      expect(run(['-DAPI=qa']), 'api=qa x=false 4\n');
+    });
+
+    test('compiles again a module whose bool.hasEnvironment the flavour '
+        'answers otherwise', () {
+      shared();
+      expect(fixUp(['-DX=']), {
+        'reader': 'compiled',
+        'user': 'compiled',
+        'bystander': 'copied',
+      });
+      expect(run(['-DX=']), 'api=none x=true 4\n');
+    });
+
+    test('a module compiled again to the shared bytes leaves its dependants '
+        'copied', () {
+      shared();
+      // `API`'s default, set: `reader` reads it, and compiles to the same.
+      expect(fixUp(['-DAPI=none']), {
+        'reader': 'compiled-same',
+        'user': 'copied',
+        'bystander': 'copied',
+      });
+      expect(run(['-DAPI=none']), 'api=none x=false 4\n');
+    });
+
+    test('copies every module when the flavour sets only keys no module '
+        'reads, byte for byte what each compiles to', () {
+      shared();
+      expect(fixUp(['-DOTHER=1']), {
+        'reader': 'copied',
+        'user': 'copied',
+        'bystander': 'copied',
+      });
+      expect(run(['-DOTHER=1']), 'api=none x=false 4\n');
+    });
+
+    test('a worker records what a compile reads on a state it reuses, and '
+        'on a module it keeps', () async {
+      final _Worker worker = await _Worker.start(
+        flags: ['--keep-module-min-sources=2'],
+      );
+      // `reader` (two sources) is a kept module, compiled twice, the second
+      // time reusing every library; `bystander` (one source) starts the
+      // shared state.
+      for (final (int i, String name) in [
+        'reader',
+        'reader',
+        'bystander',
+      ].indexed) {
+        final ({int exitCode, String output}) result = await worker.request([
+          ...request(name, 'w', []),
+          '--output-env-record',
+          'w/$name.$i.env',
+        ]);
+        expect(result.exitCode, 0, reason: result.output);
+      }
+      for (final i in [0, 1]) {
+        final record =
+            jsonDecode(_text('w/reader.$i.env')) as Map<String, dynamic>;
+        expect(record['all'], isFalse, reason: '$i');
+        expect(record['read'], containsPair('API', null), reason: '$i');
+      }
+      // `user` (one source) compiles on the shared state `bystander`
+      // started, which holds an equal environment: the front end reads the
+      // map of that state.
+      final ({int exitCode, String output}) user = await worker.request([
+        ...request('user', 'w', []),
+        '--output-env-record',
+        'w/user.env',
+      ]);
+      expect(user.exitCode, 0, reason: user.output);
+      expect(
+        (jsonDecode(_text('w/user.env')) as Map<String, dynamic>)['all'],
+        isFalse,
+      );
+      expect(await worker.close(), 0);
+    });
+  });
 }
 
 const _timingEnv = 'RULES_DART_WORKER_TIMING';

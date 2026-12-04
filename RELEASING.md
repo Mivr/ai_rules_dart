@@ -160,7 +160,7 @@ must then hold `<tag>/<file>`.
 | Before the tag | leave `RELEASES_ENABLED` unset, or `gh variable delete RELEASES_ENABLED` | nothing was done |
 | Tag job ran, gate waiting | `gh run cancel <run>`; set the variable to `false` | `git push origin :refs/tags/<tag>`. The tag has no release; its number stays used |
 | Gate refused (a CI or Full run failed) | nothing runs after it | the tag stays without a release: fix on `main` and release the next number |
-| `release` job refused by GitHub's API rate limit (`release_prep.sh` asks anonymously: the reusable workflow passes it no token) | none needed: it waits for a reset at most 15 minutes away (its log says `waiting <n> s for its reset`) and fails at once on a later one; `gh run cancel <run>` stops a wait | nothing was published: after the reset epoch its log names, `gh run rerun <run> --failed` |
+| `release` job refused by GitHub's API rate limit (`release_prep.sh` asks anonymously: the reusable workflow passes it no token) | none needed: it waits for a reset at most an hour away (GitHub's limit window) (its log says `waiting <n> s for its reset`) and fails at once on a later one; `gh run cancel <run>` stops a wait | nothing was published: after the reset epoch its log names, `gh run rerun <run> --failed` |
 | GitHub release created | — | `gh release delete <tag> --cleanup-tag --yes` (the attestation entries stay in the public log). A consumer that already pinned the archive keeps working; release the next number |
 | Registry pull request open | close it | a merged one is undone by yanking the version in the registry's `metadata.json`, not by deleting it |
 | Floor commit | `git revert` it before the `rules_flutter` tag | after the tag, release the next `rules_flutter` number |

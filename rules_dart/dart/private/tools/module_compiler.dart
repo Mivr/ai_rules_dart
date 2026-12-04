@@ -111,6 +111,7 @@ import 'lib/worker_protocol.dart';
 import 'lib/worker_serve.dart';
 import 'lib/worker_timing.dart';
 import 'library_names.dart';
+import 'module_env.dart';
 import 'module_outline.dart';
 import 'package_config.dart' show materializePackageConfig;
 
@@ -189,6 +190,28 @@ class Request {
           poisonStateForTest = true;
         case '--rss-mb-for-test':
           rssMbForTest = int.parse(value(++i));
+        case '--output-env-record':
+          envRecord = value(++i);
+        case '--fixup-of':
+          final String digests;
+          fixupOf = (
+            kmod: value(++i),
+            outline: value(++i),
+            excluded: value(++i),
+            unused: value(++i),
+            envRecord: value(++i),
+            digests: (digests = value(++i)).isEmpty ? null : digests,
+          );
+        case '--fixup-dep':
+          fixupDeps.add((
+            outline: value(++i),
+            marker: value(++i),
+            sharedOutline: value(++i),
+          ));
+        case '--fixup-dep-digests':
+          fixupDepDigests[value(++i)] = value(++i);
+        case '--fixup-marker':
+          fixupMarker = value(++i);
         default:
           final int eq = arg.indexOf('=');
           if (arg.startsWith('-D') && eq > 2) {
@@ -240,6 +263,19 @@ class Request {
         inputSources.add(path);
         ownSourceFiles.add(path);
       }
+    }
+    if ((fixupOf == null) != (fixupMarker == null) ||
+        (fixupOf == null &&
+            (fixupDeps.isNotEmpty || fixupDepDigests.isNotEmpty))) {
+      throw const FormatException(
+        '--fixup-of and --fixup-marker go together, and --fixup-dep with '
+        'them.',
+      );
+    }
+    if (fixupOf != null && (entry || envRecord != null)) {
+      throw const FormatException(
+        'a fix-up is of a library module that records no environment.',
+      );
     }
     if (nativeAssets != null && !entry) {
       throw const FormatException(
@@ -335,6 +371,28 @@ class Request {
 
   /// The `dart:` libraries `//dart:refused_dart_libraries` refuses.
   final Set<String> refusedLibraries = {};
+
+  /// Where the compile writes what it read of the environment
+  /// (`--output-env-record`, see `module_env.dart`).
+  String? envRecord;
+
+  /// A flavour's fix-up of a module compiled without the flavour's
+  /// environment (`--fixup-of <kmod> <outline> <excluded> <unused-inputs list>
+  /// <env record> <library digests or ''>`): the request is the module's
+  /// compile in the flavour, which runs only when the flavour changes what
+  /// the module compiles to; otherwise the shared outputs are copied. The
+  /// marker (`--fixup-marker`) says which happened.
+  FixupOf? fixupOf;
+  String? fixupMarker;
+
+  /// Each dependency module of a fix-up (`--fixup-dep <outline> <marker>
+  /// <shared outline>`).
+  final List<FixupDep> fixupDeps = [];
+
+  /// The shared library digests of each dependency module of a fix-up
+  /// whose digests are inputs, by its outline (`--fixup-dep-digests
+  /// <outline> <shared library digests>`).
+  final Map<String, String> fixupDepDigests = {};
 
   /// Tests only: the front-end state this request leaves behind throws on
   /// its next use, as a state that went wrong would.
@@ -440,6 +498,10 @@ class Compiler {
 
   /// The module of the request being compiled, when the worker keeps it.
   String? _moduleInUse;
+
+  /// What the compiles of the request being compiled read of the
+  /// environment (see `module_env.dart`).
+  EnvReads _envReads = EnvReads();
 
   /// Why a kept module was dropped, for the timing line of its next request.
   final Map<String, String> _droppedModules = {};
@@ -647,19 +709,63 @@ class Compiler {
 
   /// One compile of [request], its diagnostics and the front end's prints in
   /// [log].
+  ///
+  /// A fix-up (`--fixup-of`) copies the shared module when the flavour
+  /// compiles it to the same bytes, and compiles it otherwise.
   Future<int> _attempt(
     Request request,
     Map<String, Uint8List> digests,
     StringBuffer log,
-  ) =>
-      // The front end prints when it resets its state. In a worker, stdout
-      // is the protocol's channel, so a print goes to the log instead.
-      runZoned(
-        () => _compile(request, digests, log),
-        zoneSpecification: ZoneSpecification(
-          print: (_, _, _, String line) => log.writeln(line),
-        ),
+  ) async {
+    if (request.fixupOf case final FixupOf of) {
+      final String? reason = fixupReason(
+        of,
+        request.fixupDeps,
+        request.fixupDepDigests,
+        request.defines,
+        request.inputModules,
+        request.inputLibraryDigests,
       );
+      _timing?.fact('fixup', reason == null ? fixupCopied : fixupCompiled);
+      if (reason == null) {
+        copyShared(
+          of,
+          kmod: request.output!,
+          outline: request.outline,
+          excluded: request.excluded,
+          digests: request.libraryDigests,
+        );
+        // Every input decided the copy.
+        _writeUnused(request, const []);
+        File(request.fixupMarker!).writeAsStringSync('$fixupCopied\n');
+        return 0;
+      }
+      _timing?.reason(reason);
+    }
+    _envReads = EnvReads();
+    // The front end prints when it resets its state. In a worker, stdout
+    // is the protocol's channel, so a print goes to the log instead.
+    final int code = await runZoned(
+      () => _compile(request, digests, log),
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, String line) => log.writeln(line),
+      ),
+    );
+    if (code == 0) {
+      if (request.envRecord case final String path) _envReads.write(path);
+      if (request.fixupMarker case final String path) {
+        final bool same = sameAsShared(
+          request.fixupOf!,
+          kmod: request.output!,
+          outline: request.outline,
+          excluded: request.excluded,
+          digests: request.libraryDigests,
+        );
+        File(path).writeAsStringSync('${same ? fixupSame : fixupCompiled}\n');
+      }
+    }
+    return code;
+  }
 
   List<int> _digest(String path, Map<String, Uint8List> digests) =>
       digests[path] ??
@@ -864,7 +970,9 @@ class Compiler {
           fileSystem,
           r.experiments,
           false,
-          r.defines,
+          // The front end keeps the map of the state it reuses, which holds
+          // equal defines: [_recorder] finds the one it reads.
+          RecordingDefines(r.defines),
           trackNeededDillLibraries: true,
         );
       }
@@ -905,6 +1013,15 @@ class Compiler {
       };
       final compiler = state.incrementalCompiler!;
       final IncrementalCompilerResult result;
+      // The libraries the front end reuses read the environment in the
+      // compiles that built them, which the kept module recorded.
+      if (module != null) _envReads.add(module.env);
+      final RecordingDefines? recorder = _recorder(state);
+      if (recorder == null) _envReads.all = true;
+      recorder
+        ?..read.clear()
+        ..all = false
+        ..armed = true;
       try {
         result = await compiler.computeDelta(
           entryPoints: entryPoints,
@@ -913,6 +1030,10 @@ class Compiler {
         );
       } finally {
         state.options.onDiagnostic = null;
+        if (recorder != null) {
+          recorder.armed = false;
+          _envReads.addRecorded(recorder);
+        }
       }
       timing?.lap('compile');
       final Component component = result.component;
@@ -1232,6 +1353,7 @@ class Compiler {
           Set.identity()..addAll(own),
           needed,
           Map.of(component.metadata),
+          EnvReads()..add(_envReads),
         );
         while (_modules.length > _maxModules) {
           _dropModule(
@@ -1292,6 +1414,14 @@ class Compiler {
       libraryToInputDill: fromDill,
     );
   }
+
+  /// The environment [state]'s front end reads, when it records what it
+  /// reads (see `module_env.dart`).
+  RecordingDefines? _recorder(fe.InitializedCompilerState state) =>
+      switch (state.processedOpts.environmentDefines) {
+        final RecordingDefines defines => defines,
+        _ => null,
+      };
 
   /// Whether the worker keeps [r]'s module for its next request: a library
   /// module of at least [keepModuleMinSources] sources, in a worker.
@@ -2167,27 +2297,21 @@ Future<void> _writeLibraryDigests(
   await _writeFiles(files);
 }
 
-/// Writes each of [files], a path to its text: each directory created once,
-/// and [_concurrentWrites] files at a time, as a module writes one file per
-/// source and one per name shard.
+/// Writes each of [files], a path to its text, each directory created once:
+/// a module writes one file per source and one per name shard. The files are
+/// written one after another, synchronously: creating a file is most of what
+/// writing a small one costs, and synchronous writes do not wait on the event
+/// loop as `dart:io`'s asynchronous ones do.
 Future<void> _writeFiles(Map<String, String> files) async {
   for (final String dir in {
     for (final String path in files.keys) File(path).parent.path,
   }) {
     Directory(dir).createSync(recursive: true);
   }
-  final List<MapEntry<String, String>> entries = files.entries.toList();
-  for (var i = 0; i < entries.length; i += _concurrentWrites) {
-    await Future.wait([
-      for (final MapEntry(key: String path, value: String text)
-          in entries.skip(i).take(_concurrentWrites))
-        File(path).writeAsString(text),
-    ]);
+  for (final MapEntry(key: String path, value: String text) in files.entries) {
+    File(path).writeAsStringSync(text);
   }
 }
-
-/// How many files [_writeFiles] writes at a time.
-const _concurrentWrites = 32;
 
 /// The first line of `.libraries`: the number of name shards.
 const _shardsLine = '.shards';
@@ -2803,6 +2927,7 @@ class _ModuleState {
     this.libraries,
     this.needed,
     this.metadata,
+    this.env,
   );
 
   /// What the module's compile depends on but its own sources.
@@ -2824,6 +2949,9 @@ class _ModuleState {
   /// The metadata the last compile wrote its libraries with (see
   /// [_carryMetadata]).
   final Map<String, MetadataRepository<dynamic>> metadata;
+
+  /// What the module's compiles read of the environment.
+  final EnvReads env;
 }
 
 /// Adds to [component]'s metadata what [previous] holds for the nodes of
