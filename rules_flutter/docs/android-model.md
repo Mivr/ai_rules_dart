@@ -395,8 +395,15 @@ app's Android project is, offline, with the JDK, Android SDK, Gradle home and pu
 (pass them with `--action_env`), and needs `flutter pub get` done. It runs again when the project's
 sources, the app's Gradle files or the pin change. Since the machine's toolchain decides its result
 too, the result is never stored in a disk or remote cache (`no-cache`), where another machine or a
-later JDK could be served it. Native libraries and bundled jars of such a project are not packaged
-yet.
+later JDK could be served it. What the project's AAR holds is packaged as AGP would: `libs/*.jar` are
+merged into its classes, `jni/<abi>/*.so` become `lib/<abi>/*.so` for the ABIs of the app, and its code
+(it may have none) goes in the base APK of a debug build, not in a split of its own. Gradle runs one
+at a time on a machine and without a daemon: runs that overlap share the journal cache of the Gradle
+home, and a daemon that idles out while a client waits for that lock leaves the client timing out. The
+lock is a file in the Gradle home (`GRADLE_USER_HOME`, else `~/.gradle`). Gradle's client JVM gets
+`-Djava.net.preferIPv4Stack=true` in `GRADLE_OPTS` (added to yours), as `localhost` may resolve to IPv6
+first where the daemon does not listen; set `GRADLE_OPTS` with `java.net.preferIPv6Addresses` to choose
+otherwise.
 
 ## Testing what was built
 
