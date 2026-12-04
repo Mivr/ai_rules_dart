@@ -854,7 +854,7 @@ jobs:
 
       # ---- ios_pods B: every pod compiles
       - name: B every pod library of the model, for the simulator (e2e/ios_pods)
-        if: contains(matrix.named, ' ios_pods ')
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_pods ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1619,8 +1619,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY" || true
           cat "$out/stages.txt" 2> /dev/null || true
           # The leg is red when a stage is: every stage ran, and each wrote its line.
-          ids="A B C1 C2 C3 C4 D E N"
-          if [ "$STAGE_SET" = full ]; then ids="$ids R P G1 G2 G3 H1 H2 I J Z F"; fi
+          ids="A C1 C2 C3 C4 D E N"
+          if [ "$STAGE_SET" = full ]; then ids="$ids B R P G1 G2 G3 H1 H2 I J Z F"; fi
           for id in $ids; do
             if ! grep -q "^$id " "$out/stages.txt" 2> /dev/null; then
               echo "stage $id wrote no line"
@@ -1881,8 +1881,8 @@ jobs:
           check_line() { [ "$(line_of "$1" "$2")" = "$3" ]; }
 
           # Every stage of the leg; the gate needs a line from each.
-          STAGES="A B C1 C2 C3 D"
-          if [ "$STAGE_SET" = full ]; then STAGES="$STAGES F1 F2 G1 N"; fi
+          STAGES="A C1 C2 C3 D"
+          if [ "$STAGE_SET" = full ]; then STAGES="$STAGES B F1 F2 G1 N"; fi
 
           # gate <stages file>: whether every stage wrote its line and none is FAILED.
           gate() (
@@ -1931,7 +1931,7 @@ jobs:
 
       # ---------------------------------------------------------------- B: every pod compiles
       - name: B every pod library of the model, for the simulator (e2e/ios_path_plugin)
-        if: contains(matrix.named, ' ios_path_plugin ')
+        if: matrix.stages == 'full' && contains(matrix.named, ' ios_path_plugin ')
         working-directory: rules_flutter/e2e/ios_path_plugin
         shell: bash
         continue-on-error: true
