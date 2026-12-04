@@ -695,6 +695,26 @@ def _package_relative(f):
     package = f.owner.package
     return path[len(package) + 1:] if package and path.startswith(package + "/") else path
 
+def _rdf_native_assets_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    args = _tool_args(ctx, "nativeassets")
+    args.add("--out", out)
+    trees = []
+    for target in ctx.attr.assets:
+        args.add_all(target.files, expand_directories = False)
+        trees.append(target.files)
+    _tool(ctx, args, depset(transitive = trees), [out], "RdfNativeAssets", "Native-assets manifest of %{label}")
+    return [DefaultInfo(files = depset([out]))]
+
+rdf_native_assets = rule(
+    doc = "The native-assets manifest that lists the targets of every `flutter_assets` directory given.",
+    implementation = _rdf_native_assets_impl,
+    attrs = {
+        "assets": attr.label_list(allow_files = True, mandatory = True, doc = "The `flutter_assets` directory of the Dart payload of each ABI."),
+        "tool": attr.label(executable = True, cfg = "exec", mandatory = True),
+    },
+)
+
 def _rdf_zip_part_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".zip")
     args = _tool_args(ctx, "zip")
@@ -704,6 +724,12 @@ def _rdf_zip_part_impl(ctx):
         args.add("--release")
     args.add("--out", out)
     inputs = []
+    trees = []
+
+    # Before the trees: the first file of a name is the one the part holds.
+    for target, name in ctx.attr.files.items():
+        args.add_all(target.files, format_each = name + "=%s")
+        trees.append(target.files)
     trees = []
     for target, prefix in ctx.attr.trees.items():
         # A directory is passed as it is; the tool walks it.
@@ -726,6 +752,7 @@ def _rdf_zip_part_impl(ctx):
 rdf_zip_part = rule(
     implementation = _rdf_zip_part_impl,
     attrs = {
+        "files": attr.label_keyed_string_dict(allow_files = True, doc = "File to its path in the APK; wins over the same path in a tree."),
         "prefix": attr.string(default = "assets"),
         "release": attr.bool(doc = "Compress as a release build does."),
         "roots": attr.string_list(doc = "Package-relative directories of `srcs`; a file's name in the APK is `prefix` and its path under its root."),

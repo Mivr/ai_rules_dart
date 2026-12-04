@@ -424,6 +424,40 @@ final class Apk {
     return 0;
   }
 
+  /**
+   * `nativeassets --out NativeAssetsManifest.json <flutter_assets directory>...`: the native-assets
+   * manifest of an app built for several ABIs. The Dart payload is built once per ABI, and each build's
+   * manifest lists the targets of that build only (`android_arm64`, ...); the app's lists every target it
+   * ships, as the Flutter tool writes it for a build of several target platforms, so a device of any of
+   * the ABIs finds its native assets.
+   */
+  static int nativeAssets(List<String> args, java.io.PrintStream err) throws Exception {
+    AndroidTool.Args a = new AndroidTool.Args(args, List.of());
+    com.google.gson.JsonObject merged = null;
+    for (String dir : a.rest) {
+      Path file = Paths.get(dir, "NativeAssetsManifest.json");
+      if (!Files.isRegularFile(file)) throw new IOException(file + " does not exist: the Dart payload has no native-assets manifest");
+      com.google.gson.JsonObject m = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+      if (merged == null) {
+        merged = m;
+        continue;
+      }
+      if (!merged.get("format-version").equals(m.get("format-version"))) {
+        throw new IOException(file + " has format-version " + m.get("format-version") + ", the first manifest has " + merged.get("format-version"));
+      }
+      com.google.gson.JsonObject into = merged.getAsJsonObject("native-assets");
+      for (Map.Entry<String, com.google.gson.JsonElement> t : m.getAsJsonObject("native-assets").entrySet()) {
+        if (into.has(t.getKey()) && !into.get(t.getKey()).equals(t.getValue())) {
+          throw new IOException(file + " lists target " + t.getKey() + " differently from the manifest before it");
+        }
+        into.add(t.getKey(), t.getValue());
+      }
+    }
+    if (merged == null) throw new IllegalArgumentException("nativeassets takes at least one flutter_assets directory");
+    Files.writeString(Paths.get(a.one("--out")), merged.toString(), StandardCharsets.UTF_8);
+    return 0;
+  }
+
   /** `zip --out part.zip [--store] name=path ...`: files, or whole directories under a prefix, as one zip part. */
   static void zip(List<String> args) throws Exception {
     AndroidTool.Args a = new AndroidTool.Args(args, List.of("--store", "--release"));

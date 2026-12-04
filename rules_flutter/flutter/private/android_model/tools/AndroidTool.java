@@ -124,6 +124,7 @@ public final class AndroidTool {
         case "gradle-aar": return GradleAar.run(rest, err);
         case "aarparts": return Aar.parts(rest, err);
         case "strip": return Apk.strip(rest, err);
+        case "nativeassets": return Apk.nativeAssets(rest, err);
         case "nativedir": return Apk.nativeDir(rest, err);
         case "nativesymbols": return Apk.nativeSymbols(rest, err);
         case "dependencies": Bundle.dependencies(rest); return 0;

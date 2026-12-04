@@ -213,6 +213,31 @@ public final class ToolsTest {
     check(names(out).equals(List.of("classes.dex")), "D8 writes classes.dex: " + names(out));
   }
 
+  private static void nativeAssets(Path tmp) throws Exception {
+    String[] targets = {"android_arm", "android_arm64", "android_x64"};
+    List<String> args = new ArrayList<>(List.of("--out", tmp.resolve("merged.json").toString()));
+    for (String t : targets) {
+      Path dir = Files.createDirectories(tmp.resolve("na/" + t));
+      Files.writeString(dir.resolve("NativeAssetsManifest.json"),
+          "{\"format-version\":[1,0,0],\"native-assets\":{\"" + t + "\":{\"package:jni/jni.dart\":[\"relative\",\"libdartjni.so\"]}}}");
+      args.add(dir.toString());
+    }
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    check(Apk.nativeAssets(args, new PrintStream(err)) == 0, "nativeassets fails: " + err);
+    JsonObject merged = JsonParser.parseString(Files.readString(tmp.resolve("merged.json"))).getAsJsonObject();
+    JsonObject assets = merged.getAsJsonObject("native-assets");
+    for (String t : targets) check(assets.has(t), "the merged manifest lists " + t + ": " + merged);
+    check(merged.get("format-version").toString().equals("[1,0,0]"), "the format version is kept: " + merged);
+    check(assets.keySet().size() == targets.length, "the merged manifest lists nothing else: " + merged);
+    Path none = Files.createDirectories(tmp.resolve("na/none"));
+    try {
+      Apk.nativeAssets(List.of("--out", tmp.resolve("x.json").toString(), none.toString()), new PrintStream(err));
+      check(false, "a payload without a manifest fails");
+    } catch (java.io.IOException e) {
+      check(e.getMessage().contains("NativeAssetsManifest.json"), "the failure names the file: " + e.getMessage());
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     String verbose = args.length == 2 && args[0].equals("--verbose-synthetic-names") ? args[1] : null;
     Path tmp = Files.createTempDirectory("tools-test");
@@ -223,6 +248,7 @@ public final class ToolsTest {
     resourceDirectories(tmp);
     dexing(tmp);
     strip(tmp);
+    nativeAssets(tmp);
     if (!failures.isEmpty()) {
       for (String f : failures) System.err.println("FAIL: " + f);
       System.exit(1);
