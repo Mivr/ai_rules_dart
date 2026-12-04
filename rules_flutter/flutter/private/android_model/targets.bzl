@@ -1633,25 +1633,35 @@ def android_model_app(
     else:
         # 2. The same app as split APKs: what an edit changes is its own small file.
         #    base: manifest, resources, R classes, Maven code, native libraries, assets
-        #    one split per Gradle project (the app, each plugin): its dex and Java resources
+        #    one split per project the model builds (the app, each plugin): its dex and Java resources
+        #    (a project Gradle builds, `gradle_fallback`, goes in the base: it may have no code)
         #    dart: flutter_assets
         # For the splits the R classes and the global synthetics go with the base; each project's
         # archive is packaged as the first step left it.
         rdf_dex_merge(name = name + "_dex_base", archives = [r_dex], globals = ext + libs + [app_dex, r_dex], **merge)
+
+        # A project Gradle builds can have no code at all (a plugin with only native libraries), and
+        # its split would then claim code (`hasCode`) that it lacks, which Android refuses to install.
+        # Only the build knows, so its dex and Java resources go in the base, which always has code;
+        # each other project keeps its own split.
+        fallback = [(q, qv) for q, qv in rt_projects if model["projects"][q].get("gradle_fallback")]
         rdf_apk(
             name = name + "_base",
             entries = metadata,
             resources = [":" + name + "_res"],
-            dex = [":" + name + "_dex_base", ":" + name + "_dex_ext"] + desugared,
+            dex = [":" + name + "_dex_base", ":" + name + "_dex_ext"] + desugared + [label_of(q, qv) + "_dex_" + config for q, qv in fallback],
             native_libs = all_native,
             zips = [":" + name + "_assets"] + aar_parts + native_dir_parts,
             abis = abis,
             java_resource_jars = ext_jars,
+            java_resource_deps = [label_of(q, qv) for q, qv in fallback],
             **common
         )
         splits = [":" + name + "_base"]
         parts = {"app": dict(dex = [app_dex], java_resource_deps = [":" + name + "_project"])}
         for q, qv in rt_projects:
+            if (q, qv) in fallback:
+                continue
             parts[project_target(q, qv)] = dict(dex = [label_of(q, qv) + "_dex_" + config], java_resource_deps = [label_of(q, qv)])
         if dart_zip_stored:
             parts["dart"] = dict(zips = dart_zip_stored)
