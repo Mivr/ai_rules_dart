@@ -119,7 +119,7 @@ layering_probe = rule(
 
 def _assert_no_module_stamp(env, stamps):
     """Checks that no stamp is a compiled module, which would build a VM module only to check imports."""
-    modules = [f.basename for f in stamps if f.extension in ("kmod", "koutline", "dill")]
+    modules = [f.basename for f in stamps if f.extension in ("kmod", "koutline", "raw", "dill")]
     asserts.equals(env, [], modules, "every stamp is a check's own output, never a compiled module")
 
 def _probe_test_impl(ctx):
