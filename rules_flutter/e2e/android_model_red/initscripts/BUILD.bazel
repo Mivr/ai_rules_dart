@@ -1,0 +1,10 @@
+load("@rules_flutter//flutter:android.bzl", "flutter_android_pin")
+
+# A pin target with extra Gradle init scripts: the pin run adds `-I extra.init.gradle` after the rules' own.
+flutter_android_pin(
+    name = "android_pin",
+    init_scripts = [
+        "extra.init.gradle",
+        "second.init.gradle",
+    ],
+)

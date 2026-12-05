@@ -397,6 +397,14 @@ to finish without the artifact.
 A package of the pub cache that comes from git has no archive to pin, so the pin refuses it, unless
 the project is in `gradle_fallback`: Gradle builds that project itself and the hub reads nothing of it.
 
+`flutter_android_pin(init_scripts = ["//:pin.init.gradle"])` adds init scripts to the pin run only
+(`gradlew -I <script>` after the rules' own), for what the app's Gradle files should not carry for
+Bazel: a coordinate and a Maven-layout directory for a vendored flat-file AAR, for example. A Bazel
+build and the Gradle build of a `gradle_fallback` project never run them, and the pin does not record
+them, so pin again when one changes. They run in the builds the app includes too (Flutter's tool
+build, for example), and some of those forbid project repositories: a script that adds repositories
+starts with `if (gradle.parent != null) return`.
+
 A plugin project the model cannot express can be built by Gradle itself, as one action:
 `flutter_android_pin(gradle_fallback = [":the_plugin"])`, then pin again. The build prints which
 projects take this path. That one action is not hermetic: it runs the app's Gradle wrapper where the

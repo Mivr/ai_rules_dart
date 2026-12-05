@@ -22,6 +22,28 @@ public final class PinTest {
         + "}\n";
   }
 
+  /** `init_scripts` of the pin target: each is a `-I <absolute path>` for Gradle, in order; a missing file fails. */
+  private static void extraInits() {
+    try {
+      java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("pin_test");
+      java.nio.file.Path a = java.nio.file.Files.writeString(dir.resolve("a.init.gradle"), "// a\n");
+      java.nio.file.Path b = java.nio.file.Files.writeString(dir.resolve("b.init.gradle"), "// b\n");
+      expect("no scripts, no arguments", Pin.extraInitArgs(java.util.List.of()).isEmpty());
+      expect(
+          "each script is -I and its absolute path, in order",
+          Pin.extraInitArgs(java.util.List.of(a.toString(), b.toString()))
+              .equals(java.util.List.of("-I", a.toString(), "-I", b.toString())));
+      try {
+        Pin.extraInitArgs(java.util.List.of(dir.resolve("missing.init.gradle").toString()));
+        expect("a missing script fails", false);
+      } catch (IllegalArgumentException e) {
+        expect("a missing script is named", e.getMessage().contains("missing.init.gradle is not a file"));
+      }
+    } catch (java.io.IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
+  }
+
   public static void main(String[] args) {
     String legacy = pin(null);
     String now = pin("\n        \"camera_android 0.10.9\",\n        \"meta 1.15.0\"\n    ");
@@ -36,6 +58,7 @@ public final class PinTest {
     expect(
         "other keys still differ",
         !Pin.withoutLockPackages(now).equals(Pin.withoutLockPackages(now.replace("\"00\"", "\"01\""))));
+    extraInits();
     if (failures > 0) System.exit(1);
     System.out.println("ok");
   }
