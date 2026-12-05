@@ -69,6 +69,31 @@ void main() {
       expect(command.replaceInFiles['b.txt']!.single.replace, 'NEW');
     });
 
+    test('rejects a list-form replace_in_files, naming the field', () {
+      expect(
+        () => parseSpec(
+          'schema: mivr-e2e-spec/1\n'
+          'commands:\n'
+          '  - run: ./script.sh\n'
+          '    replace_in_files:\n'
+          '      - path: b.txt\n'
+          '        from: OLD\n'
+          '        to: NEW\n',
+          specPath: 'e2e/x/e2e.yaml',
+        ),
+        throwsA(
+          isA<SpecError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('e2e/x/e2e.yaml'),
+              contains('replace_in_files must be a map'),
+            ),
+          ),
+        ),
+      );
+    });
+
     test('rejects an unknown top-level key', () {
       expect(
         () => parseSpec(

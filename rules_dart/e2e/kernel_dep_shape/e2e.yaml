@@ -44,27 +44,27 @@ commands:
   - name: an edit to a super class's const constructor reaches the constant
     run: bazel run //pkg:api_app
     replace_in_files:
-      - path: api/lib/base.dart
-        from: "final int value = 42;"
-        to: "final int value = 43;"
+      api/lib/base.dart:
+        - find: "final int value = 42;"
+          replace: "final int value = 43;"
     expect:
       output_contains:
         - "api 43 8"
   - name: an edit to a folded constant reaches the constant
     run: bazel run //pkg:api_app
     replace_in_files:
-      - path: api/lib/values.dart
-        from: "const int folded = 7;"
-        to: "const int folded = 9;"
+      api/lib/values.dart:
+        - find: "const int folded = 7;"
+          replace: "const int folded = 9;"
     expect:
       output_contains:
         - "api 43 10"
   - name: an edit to a library no dependant uses keeps the program
     run: bazel run //pkg:api_app
     replace_in_files:
-      - path: api/lib/other.dart
-        from: "int other() => 1;"
-        to: "int other() => 1;\n\n/// Added.\nint another() => 2;"
+      api/lib/other.dart:
+        - find: "int other() => 1;"
+          replace: "int other() => 1;\n\n/// Added.\nint another() => 2;"
     expect:
       output_contains:
         - "api 43 10"
@@ -74,9 +74,9 @@ commands:
   - name: a syntax error in a dependency fails the dependency's own module
     run: bazel build //pkg:good_app
     replace_in_files:
-      - path: dep/lib/d.dart
-        from: "const String depValue = 'dep';"
-        to: "const String depValue = 'dep'"
+      dep/lib/d.dart:
+        - find: "const String depValue = 'dep';"
+          replace: "const String depValue = 'dep'"
     expect:
       non_zero: true
       output_contains:
