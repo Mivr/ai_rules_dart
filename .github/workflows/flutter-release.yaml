@@ -42,6 +42,10 @@ jobs:
       run:
         working-directory: rules_flutter
     runs-on: ubuntu-latest
+    # `<S0> <run url>` when the gate took an ancestor's Full run as the macOS proof (a
+    # macOS-inert diff), else empty. The release job hands it to release_prep.sh.
+    outputs:
+      macos-proof: ${{ steps.gate.outputs.macos-proof }}
     # The gate's deadline is 350 minutes: uncached CI takes ~25 minutes and the
     # uncached Full matrix ~60 minutes, with headroom for slow runners. The
     # timeout only bounds a hung gate past that deadline. GitHub caps jobs at
@@ -56,6 +60,7 @@ jobs:
           # checkout has no ancestors, and the gate says so and skips that step.
           fetch-depth: 0
       - name: Reuse a nightly proof or run the uncached CI and Full workflows
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -106,7 +111,14 @@ jobs:
       # (`--nobuild`) checks that the checkout resolves without the ~8 minute
       # cold build. The module is a directory of the repository: there is no
       # MODULE.bazel at the root.
-      bazel_test_command: cd rules_flutter && bazel build --nobuild //...
+      #
+      # The command also writes the gate's macOS proof to `.macos_proof` in the
+      # checkout root, where release_prep.sh (run next, in the same job, from the
+      # root) finds it and prints a "macOS proof:" line in the notes. The gate output
+      # is a sha and a URL, or empty (a blank file adds no line); release_prep.sh
+      # rejects anything else by name. The reusable workflow appends cache flags to
+      # this command, so the write comes first and `cd` stays in front of `bazel`.
+      bazel_test_command: printf '%s\n' "${{ needs.gate.outputs.macos-proof }}" > .macos_proof && cd rules_flutter && bazel build --nobuild //...
       # No setup-bazel caches: a tag ref's caches are never restored by any
       # later run; they only evict main's under the 10 GB repository limit.
       mount_bazel_caches: false

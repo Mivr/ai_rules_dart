@@ -144,6 +144,38 @@ case_ nightly_after_skipped_push_runs_macos false "" "no push run on" "$c5" sche
 reset
 case_ nightly_without_push_run_runs_macos false "" "no push run on" "$c5" schedule
 
+# Flutter Full: the same script with --module flutter and the matrix legs named `macOS core (...)`.
+# A run whose matrix was empty (an inert push) has only the plan job and is no proof.
+flutter() { # flutter <case_ args...>: run one case as the flutter workflow
+  case_ "$@" MODULE=flutter WORKFLOW=flutter-full.yaml MACOS_JOBS="macOS core ("
+}
+passing_flutter() { # passing_flutter <sha> <run id> <jobs json array>
+  printf '[{"databaseId": %s, "headBranch": "main"}]\n' "$2" >"$work/data/runs.$1"
+  printf '{"jobs": %s}\n' "$3" >"$work/data/jobs.$2"
+}
+legs_ok='[{"name": "macOS plan (legs)", "conclusion": "success"}, {"name": "macOS core (hello_world)", "conclusion": "success"}, {"name": "macOS core (toolchains)", "conclusion": "success"}]'
+legs_bad='[{"name": "macOS plan (legs)", "conclusion": "success"}, {"name": "macOS core (hello_world)", "conclusion": "success"}, {"name": "macOS core (toolchains)", "conclusion": "failure"}]'
+legs_none='[{"name": "macOS plan (legs)", "conclusion": "success"}, {"name": "Conclusion", "conclusion": "success"}]'
+reset
+passing_flutter "$c1" 21 "$legs_ok"
+flutter inert_push_skips_flutter_legs true "$c1" "proof-of: $c1" "$c2" push
+reset
+passing_flutter "$c1" 22 "$legs_bad"
+flutter flutter_leg_failed_is_no_proof false "" "macOS runs" "$c2" push
+reset
+passing_flutter "$c1" 23 "$legs_none"
+flutter empty_matrix_run_is_no_proof false "" "macOS runs" "$c2" push
+# The nightly never rests on a push run that skipped its legs, and runs them behind none.
+flutter flutter_nightly_after_empty_matrix_runs_legs false "" "no push run on" "$c1" schedule
+reset
+passing_flutter "$c5" 24 "$legs_ok"
+flutter flutter_nightly_after_real_push_skips true "" "push run 24 on" "$c5" schedule
+# A relevant Flutter path between proof and head runs the legs.
+reset
+passing_flutter "$c5" 25 "$legs_ok"
+c7="$(commit_at rules_flutter/flutter/defs.bzl h)"
+flutter flutter_relevant_path_runs_legs false "" "is relevant" "$c7" push
+
 # Errors never skip: a failing API, a missing classifier, a shallow checkout.
 reset
 passing "$c1" 20
