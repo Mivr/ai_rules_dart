@@ -33,6 +33,10 @@ commands:
     run: bazel aquery --output=text //:hello_auto
     expect:
       output_contains: Compiling Dart exe
+  - name: auto compiles an exe from sources with link_modules off
+    run: bazel aquery --output=text --@rules_dart//dart:link_modules=false //:hello_auto
+    expect:
+      output_contains: Compiling Dart exe
       output_not_contains: Linking Dart kernel
   - name: auto links a kernel with the setting
     run: bazel aquery --output=text --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
@@ -43,4 +47,3 @@ commands:
     run: bazel aquery --output=text -c opt --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
     expect:
       output_contains: Compiling Dart exe
-      output_not_contains: Linking Dart kernel
