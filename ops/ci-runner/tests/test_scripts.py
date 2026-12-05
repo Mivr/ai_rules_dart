@@ -173,6 +173,7 @@ class HostFilesTest(unittest.TestCase):
             self.assertIn("--cpus 10", slot_unit)
             self.assertNotIn("--kvm-gid", slot_unit)
             self.assertIn("/srv/aird/ci-runner/slot.py", slot_unit)
+            self.assertRegex(slot_unit, r"ExecStopPost=.*label=aird-slot=aird-\S+-%i.*docker rm -f \$\$ids")
 
     def test_installer_refuses_bad_values(self):
         for args in (["--slots", "0"], ["--cache", "host:1"], ["--state", "relative"], ["--memory", "lots"], ["--bogus"]):
