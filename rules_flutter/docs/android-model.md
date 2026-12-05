@@ -13,6 +13,10 @@ build.
    `android_model.json` beside `pubspec.yaml`. Check it in.
 3. `bazel build //:app` builds the split APKs of the debug build; `bazel build //:app_apk` the same app
    as one APK; `bazel run //:app_install` sends the splits that changed to a device and starts the app.
+   `bazel run //:app_install` also builds the splits (they are its `data`), so after an edit that one
+   command is the whole loop. Do not run `bazel build //:app` first: it adds a second Bazel invocation
+   (a second analysis and server round trip, about 0.6 s on the 2,000-library app) and builds nothing
+   the run would not. See "Installing to a device" below.
 4. A release or profile build is another `flutter_android_app` with `variant = "release"` (or
    `"profile"`); see "Release and profile builds" below.
 
@@ -278,6 +282,29 @@ pass a function of a `.bzl` file that adds them:
 def flutter_android_app_with_key(**kwargs):
     flutter_android_app(manifest_values = {"mapsApiKey": "..."}, **kwargs)
 ```
+
+## Installing to a device
+
+`bazel run //:app_install` (`<name>_install` of a `flutter_android_app`) builds the debug splits and
+runs `Install`, which needs `adb` (from `ANDROID_HOME`, else on `PATH`) and one device (`-s <serial>`
+or `ANDROID_SERIAL` when there are several; `--no-launch` leaves the app stopped).
+
+- **One command.** The splits are the target's `data`, so the run builds what it installs. The
+  documented loop after an edit is `bazel run //:app_install`, nothing before it.
+- **Only what changed travels.** The device keeps `/data/local/tmp/rdf-install-<package>.txt`: the
+  sha256 of each installed split. A split with the same digest stays; after a Dart edit that is the
+  `dart` split only. A changed `base`, a changed set of splits or a device that lost the app installs
+  every split.
+- **Hashing is remembered, never trusted blindly.** A second file, `rdf-install-<package>.fp` next to
+  the state (so an older tool still reads the state), holds per split the digest together with the real
+  path, size, mtime, ctime, inode and device of the file it was taken from. The digest is reused only when all of these are unchanged and the file had been quiet
+  for two seconds when it was looked at (the file system clock is coarse). Writing a file always moves
+  its ctime, whatever mtime it is given afterwards, and a file moved over it changes its inode, so a
+  split that changed is hashed and sent again. On a platform that cannot tell (no ctime or file key),
+  or when a line does not parse, the split is hashed. Hashing of all splits starts at once, in
+  parallel with the first `adb` call, and is dropped for a split the remembered digest answers.
+- **Fewer round trips.** One `adb shell` reads the package state and both files; one writes what changed
+  and starts the app.
 
 ## Release and profile builds
 

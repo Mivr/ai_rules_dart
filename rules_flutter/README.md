@@ -1145,7 +1145,7 @@ code on the Dart side).
 
 | Target | What |
 |---|---|
-| `//:app` | The debug build as split APKs (an edit rewrites its own split); `bazel run //:app_install` sends the changed splits to a device. |
+| `//:app` | The debug build as split APKs (an edit rewrites its own split); `bazel run //:app_install` builds the splits and sends the changed ones to a device (one command, no `bazel build` before it). |
 | `//:app_apk` | The same app as one APK, as `flutter build apk --debug` gives. |
 | `//:app_release_apk` | What `flutter build apk --release` gives; with `split_per_abi = True`, `//:app_release_apk_arm64_v8a` and the like. |
 | `//:app_release_bundle` | What `flutter build appbundle` gives. |
