@@ -951,6 +951,7 @@ def publish_outline(ctx, raw, published):
         command = 'cp -R "$1"/. "$2"/',
         arguments = [raw.path, published.path],
         mnemonic = "DartOutlineStable",
+        toolchain = None,
         progress_message = "Publishing Dart outline %s" % published.short_path,
         # A spawn per library: no sandbox to set up, no remote execution, and
         # the remote cache still serves the result.
@@ -1960,6 +1961,7 @@ def library_kernel_info(ctx, library, compile, options):
         return lib_kernel_facade(graph, bases, cross_pkg_srcs)
 
     kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
+
     # The compile writes the outline to a private directory and a copy action
     # publishes it as the directory dependants declare: see `publish_outline`.
     koutline_raw = ctx.actions.declare_directory(ctx.label.name + ".koutline.raw")
