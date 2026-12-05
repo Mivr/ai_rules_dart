@@ -78,7 +78,10 @@ jobs:
     defaults:
       run:
         working-directory: rules_dart
-    runs-on: ubuntu-latest
+    # Linux jobs of the Full run go to the Xeon runners when the repository variable
+    # CI_LINUX_RUNNER is `xeon` (ops/ci-runner/README.md); unset, or a pull request from a
+    # fork, it is the hosted runner.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
     # A cold e2e/coverage coverage run, then a cold root-workspace coverage run
     # of //dart/runfiles; healthy runs finish well inside this. The last_green
     # step below has its own limit and adds the e2e workspaces.
@@ -512,7 +515,10 @@ jobs:
     # every push and no gate waits on them. A flaky test is first seen by the
     # nightly (at most a day later) or by a pull request's sweep (dart-ci.yaml).
     if: inputs.legs != 'macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
-    runs-on: ubuntu-latest
+    # Linux jobs of the Full run go to the Xeon runners when the repository variable
+    # CI_LINUX_RUNNER is `xeon` (ops/ci-runner/README.md); unset, or a pull request from a
+    # fork, it is the hosted runner.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
     # A cold build of the root workspace plus ten runs of every test, with
     # headroom for a slow night. GitHub caps jobs at 6 h.
     timeout-minutes: 240

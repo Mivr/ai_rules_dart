@@ -11,7 +11,7 @@ Only jobs whose `runs-on` selects the `aird-xeon` label, and a job selects it on
 
 ```yaml
 runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-             && vars.CI_LINUX_RUNNER == 'xeon' && fromJSON('["self-hosted","aird-xeon"]') || 'ubuntu-latest' }}
+             && vars.CI_LINUX_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
 ```
 
 1. **No fork code.** A pull request from another repository gets `ubuntu-latest`. The workflows must not use

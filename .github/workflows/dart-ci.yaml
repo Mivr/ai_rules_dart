@@ -220,7 +220,10 @@ jobs:
       run:
         working-directory: rules_dart
     name: test (${{ matrix.os }}, shard ${{ matrix.shard }})
-    runs-on: ${{ matrix.os }}
+    # `xeon: true` entries run on the Xeon runners while the repository variable
+    # CI_PR_RUNNER is `xeon`, for same-repository pull requests only; every other
+    # entry, event and fork pull request runs on `matrix.os`.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || matrix.os }}
     permissions:
       contents: read
     # A hung folder fails fast instead of burning the runner for hours.
@@ -238,6 +241,7 @@ jobs:
           # steps below follow this shard.
           - os: ubuntu-latest
             shard: 1
+            xeon: true
             parallelism: 1
             cpu: 4
             memory: HOST_RAM*.7
@@ -881,7 +885,10 @@ jobs:
       run:
         working-directory: rules_dart
     name: e2e-floor (shard ${{ matrix.shard }})
-    runs-on: ubuntu-latest
+    # Shard 3 runs on the Xeon runners while the repository variable CI_PR_RUNNER is
+    # `xeon` (same-repository pull requests only); the rest, and every fork pull
+    # request, stay hosted.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || 'ubuntu-latest' }}
     timeout-minutes: 120
     env:
       FLOOR_VERSION: "9.0.0"
@@ -910,6 +917,7 @@ jobs:
               e2e/build_hooks
               e2e/fix
           - shard: 3
+            xeon: true
             folders: |
               e2e/other_sdk
               e2e/root_sdk_pin
@@ -2433,7 +2441,8 @@ jobs:
       run:
         working-directory: rules_dart
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    # On the Xeon runners while CI_PR_RUNNER is `xeon` (same-repository pull requests only).
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
     # Two runs of every test on a pull request (CI-04: five runs took 19 of
     # this job's 20-25 min and set the pull request's wall time). Pushes to
     # main run no sweep; the nightly and tag runs of dart-full.yaml sweep ten

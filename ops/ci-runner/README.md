@@ -43,8 +43,8 @@ self-hosted runner: read-only except on pushes to main; never on fork PRs; none 
    `systemctl start aird-ci-firewall`.
 3. `install.sh --start`, then `gh api repos/Mivr/ai_rules_dart/actions/runners --jq '.runners[].name'` lists the
    idle `aird-<host>-<n>-...` runners.
-4. Owner settings from SECURITY.md (read-only token for PRs, approval for outside contributors), then
-   `gh variable set CI_LINUX_RUNNER --body xeon` once CI-14's `runs-on` expression has merged.
+4. Owner settings from SECURITY.md (read-only token for PRs, approval for outside contributors), then the
+   kill switches below.
 
 Roll back: `gh variable set CI_LINUX_RUNNER --body hosted`; `touch ~/aird-runner/PAUSE`;
 `sudo systemctl disable --now 'aird-runner@*' aird-ci-warm.timer`; `sudo ./firewall.sh remove`.
@@ -58,3 +58,32 @@ and `udevadm` steps are skipped with a log line; anything else fails with "refus
 preinstalled SDKs and prunes docker images with `sudo rm -rf`/`docker`) must not run on these runners.
 Preinstalled Android SDK/NDK, Node, Chrome and Xvfb of the hosted image are **not** in this image: legs that need
 them install them with the repository's own actions (android-ndk does) or stay hosted.
+
+## Which jobs run here (CI-14), and the two kill switches
+
+Two repository variables, both unset by default, which means every job runs on its hosted runner. Only the value
+`xeon` routes; anything else (`hosted`, empty, a typo) is hosted. The pull request switch is for jobs of the pull
+request workflows only; the other for the Full workflows.
+
+| Variable | Routes (to `self-hosted, linux, x64, aird-xeon`) | When |
+|---|---|---|
+| `CI_LINUX_RUNNER` | `dart-full.yaml`: `coverage`, `flake-sweep-nightly` | push to main, nightly, dispatch, release gate (never a fork pull request) |
+| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)`, `flake-sweep` | same-repository pull requests only |
+
+Fork pull requests are always hosted: both expressions compare `github.event.pull_request.head.repo.full_name` with
+`github.repository`. A job that is not routed keeps the `runs-on` it had (`ubuntu-latest`). The jobs that name a
+matrix flag (`xeon: true`) in `dart-ci.yaml` keep `matrix.os` for the other legs.
+
+Set and unset: `gh variable set CI_PR_RUNNER --body xeon`, `gh variable delete CI_PR_RUNNER`. A value is read when
+a job is queued, so a running job is not moved; a job already queued for a runner that is offline stays queued, so
+flip the variable and re-run it. Check where a job ran: `gh run view <id> --json jobs --jq '.jobs[]|[.name,.runnerName]'`.
+
+Capacity: 4 slots (2 per host). A pull request routes 3 jobs at once (shard 1, floor shard 3, flake-sweep), so a
+second pull request queues behind it; the Full run routes 2. Do not route more jobs without more slots.
+
+Not routed, and why: the Android legs (`gradle models`, `integration_android`, `aar_host`, Flutter Full's
+`e2e-linux-nightly` and `e2e-android-linux-sandbox`) need `ANDROID_HOME` with `cmdline-tools`, which this image does
+not have (the `android-ndk` action stops with "ANDROID_HOME is not set"); the Flutter CI Linux legs measured no
+cold gain (CI-18: 559 s against 525 s hosted) and wait for the remote cache (CI-17); `free-disk`, Docker, Windows and
+macOS stay hosted. A job moved here later that has a `free-disk`, swap or KVM-udev step needs
+`if: runner.environment == 'github-hosted'` on that step.

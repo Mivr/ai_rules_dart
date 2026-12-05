@@ -31,6 +31,14 @@ every run of these workflows shows its jobs skipped. Two more switches stay sepa
   the secret `BCR_PUBLISH_TOKEN` (a classic personal access token, name only here). Publishing `dart/runfiles` to
   pub.dev was removed from the release workflow on 2026-10-15 and is not part of this.
 
+## Where CI runs
+
+Two repository variables, unset by default (hosted runners), send a few Linux jobs to the self-hosted Xeon runners
+(`ops/ci-runner/README.md` lists the jobs): `CI_LINUX_RUNNER=xeon` for the Full workflows' `coverage` and
+`flake-sweep-nightly`, which a release's gate reads, and `CI_PR_RUNNER=xeon` for three long jobs of same-repository
+pull requests. Fork pull requests never run there. If the Xeons are down, release runs queue: `gh variable set
+CI_LINUX_RUNNER --body hosted` (or `gh variable delete CI_LINUX_RUNNER`) and re-run the queued jobs.
+
 ## Before the first tag
 
 The owner decides: the merge of the pull request to `main`; the version of each release; whether the registry pull
