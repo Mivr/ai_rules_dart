@@ -13,12 +13,15 @@
 # The macOS legs run on GitHub-hosted `macos-latest` (about 3 cores and 7 GB,
 # cold, and at most 5 macOS jobs at once for the whole account), so they come
 # in three tiers, listed in the `dedupe` job:
-#   core    6 legs, each about 30 minutes cold: every push to main, every tag
-#           dispatch (the release proof) and every plain dispatch. Newest Flutter
-#           line (3.50.1) for the Apple model legs, simulator stages only.
-#   nightly 8 legs: the older line (3.47.7) with every stage (device builds,
-#           edit rounds), and the workspaces whose coverage the core legs
-#           already give in part (FFI, the macOS apps, add-to-app, codegen,
+#   core    6 legs of at most about 25 minutes each (about 110 macOS slot-minutes
+#           in all) cold: every push to main, every tag dispatch (the release
+#           proof) and every plain dispatch. Newest Flutter line (3.50.1) for
+#           the Apple model legs, simulator stages only; ios_pods is two legs,
+#           each building two of its four apps.
+#   nightly 9 legs: the older line (3.47.7) with every stage (device builds,
+#           edit rounds), the iOS simulator test lane (integration_ios, which
+#           ran 37 minutes in core), and the workspaces whose coverage the core
+#           legs already give in part (FFI, the macOS apps, add-to-app, codegen,
 #           Android on a Mac host).
 #   extra   only a dispatch with `macos_legs` all: apple_pin on the older line.
 # A nightly skips its core legs on a commit a main push run already passed
@@ -36,15 +39,13 @@
 # release.yaml); auto-release.yaml releases each main commit both pass on. The
 # release proof is the core legs; the nightly legs are not a release gate.
 #
-# WHAT IS CACHED: the core legs restore and, on a push to main, save a Bazel disk
-# cache of their own (one key per leg, the older entries pruned: a few hundred MB
-# each, as the repository's actions cache holds 10 GB in all, Linux included);
-# the nightly legs and `uncached` dispatches restore no disk cache, and a
-# dispatch (a tag's too) restores the push's caches and saves none. The content-addressed repository cache
-# (and the bazelisk cache) always restore, since every fetch through them is
-# sha256-pinned and they never replay test results; the plugin leg saves it on
-# a push. Saves are success-gated (no `always()`): a failed run must not persist
-# its half-populated cache. See ci.yaml for why each save has its own key.
+# WHAT IS CACHED: the macOS legs restore the content-addressed repository
+# cache (and the bazelisk cache), since every fetch through them is sha256-pinned
+# and they never replay test results, and save nothing: the repository's actions
+# cache holds 10 GB in all, and the per-leg disk caches and the 6 GB macOS
+# repository entry were evicted before the next run read them, while their saves
+# cost minutes of every leg. `uncached` dispatches restore and save no cache on
+# the Linux job. See ci.yaml for why each Linux save has its own key.
 permissions:
   actions: write
   contents: read
@@ -154,16 +155,17 @@ jobs:
           # `workspace:scope` (scope `apple` runs only the workspace's macOS-gated tests,
           # `all` runs //... minus the Android targets, which Linux CI builds); named:
           # workspaces whose own steps run (space padded, the steps test it with
-          # `contains`); flutter and stages: see the Apple model legs; cache: the disk
-          # cache of the leg (restored on a push, saved by a push; empty: none);
-          # repo-save: the leg that saves the repository cache.
+          # `contains`); flutter and stages: see the Apple model legs; shapes: which of
+          # the ios_pods apps the leg builds, launches and compares (empty: all four).
+          # No leg restores or saves a disk cache: the repository's 10 GB cap evicted
+          # every entry before the next run read it.
           cat > "$RUNNER_TEMP/legs.json" <<'LEGS_EOF'
           [
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_pods ","generic":"","cache":"core-pods","timeout":75},
-          {"tier":"core","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","cache":"core-hello","timeout":75},
-          {"tier":"core","name":"integration_ios (simulator test lane)","named":" integration_ios ","generic":"","cache":"core-integration","timeout":75},
-          {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","cache":"core-path","timeout":75},
-          {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","cache":"core-plugin","repo-save":true,"timeout":75},
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app and app_signed)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed ","generic":"","timeout":75},
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant app_static ","generic":"","timeout":75},
+          {"tier":"core","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
+          {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
+          {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
           {"tier":"core","name":"toolchains (smoke, other_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
@@ -172,6 +174,7 @@ jobs:
           {"tier":"nightly","name":"ffi_plugin_example","named":"","generic":"ffi_plugin_example:all","timeout":150},
           {"tier":"nightly","name":"macos_example, multi_window_example","named":"","generic":"macos_example:all multi_window_example:all","timeout":150},
           {"tier":"nightly","name":"ios_lock_refusals (both lines)","named":" ios_lock_refusals ","generic":"","timeout":150},
+          {"tier":"nightly","name":"integration_ios (simulator test lane)","named":" integration_ios ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_framework, codegen, hello_world on Android","named":" hello_world_android ","generic":"ios_framework:all codegen:apple","timeout":150},
           {"tier":"extra","name":"apple_pin, Flutter 3.47.7","flutter":"3.47.7","named":" apple_pin ","generic":"","timeout":75}
           ]
@@ -231,45 +234,20 @@ jobs:
       # The legs are listed in the `dedupe` job above, longest first.
       matrix: ${{ fromJSON(needs.dedupe.outputs.matrix) }}
     env:
-      DISK_CACHE_DIR: ~/.cache/bazel-disk
       STAGE_SET: ${{ matrix.stages }}
+      POD_SHAPES: ${{ matrix.shapes || ' app app_signed app_stock_registrant app_static ' }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./rules_flutter/.github/actions/android-ndk
-      - name: Set disk cache key
-        if: matrix.cache
-        run: |
-          echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       # The repository cache holds only sha256-pinned downloads (the SDK
-      # archives): every leg restores it, and the plugin leg saves it on a push.
+      # archives): every leg restores it, none saves it (a macOS leg saved a
+      # 6 GB entry and spent 2.5 minutes in the post step per key change, and the
+      # repository's 10 GB cap evicted the disk caches before the next run).
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
           repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: ${{ matrix['repo-save'] == true && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached }}
-      # Only the core legs have a disk cache (the nightly is cold on purpose, and
-      # the actions cache holds 10 GB for the whole repository, Linux included).
-      # A cache holds the actions of the push that saved it: a restore is a few
-      # hundred MB and never replays a test result.
-      - name: Restore disk cache
-        if: matrix.cache && github.event_name != 'schedule' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_KEY }}
-          restore-keys: ff-disk-${{ runner.os }}-${{ matrix.cache }}-
-      # setup-bazel's ~/.bazelrc has no newline at its end: a bare `echo >>` glued
-      # `build --disk_cache` onto the repository cache's path (`bazel-repobuild`),
-      # so Bazel never read the restored repository cache. Start on a new line.
-      - name: Point Bazel at the disk cache
-        if: matrix.cache && github.event_name != 'schedule' && !inputs.uncached
-        run: |
-          dir="${{ env.DISK_CACHE_DIR }}"
-          case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
-          mkdir -p "$dir"
-          printf '\nbuild --disk_cache=%s\n' "$dir" >> ~/.bazelrc
+          cache-save: false
       # --test_output=errors so a failure's assertion reaches this log. Without
       # it the output stays in a test.log on the runner and is discarded with
       # the machine.
@@ -893,7 +871,7 @@ jobs:
 
       # ---- ios_pods C: the debug apps link
       - name: C1 the app, with the registrant the rules generate (e2e/ios_pods)
-        if: contains(matrix.named, ' ios_pods ')
+        if: contains(matrix.named, ' ios_pods ') && contains(env.POD_SHAPES, ' app ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -902,7 +880,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app app app $SIM; then stage "C1 ok $(cat "$out/app.verdict")"; else stage "C1 FAILED $(cat "$out/app.verdict")"; exit 1; fi
       - name: C2 the app, signed ad hoc (e2e/ios_pods)
-        if: contains(matrix.named, ' ios_pods ')
+        if: contains(matrix.named, ' ios_pods ') && contains(env.POD_SHAPES, ' app_signed ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -911,7 +889,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app app_signed app_signed $SIM; then stage "C2 ok $(cat "$out/app_signed.verdict")"; else stage "C2 FAILED $(cat "$out/app_signed.verdict")"; exit 1; fi
       - name: C3 the app, with the registrant flutter pub get wrote (e2e/ios_pods)
-        if: contains(matrix.named, ' ios_pods ')
+        if: contains(matrix.named, ' ios_pods ') && contains(env.POD_SHAPES, ' app_stock_registrant ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -920,7 +898,7 @@ jobs:
           # shellcheck disable=SC2086
           if build_app app_stock_registrant app_stock_registrant $SIM; then stage "C3 ok $(cat "$out/app_stock_registrant.verdict")"; else stage "C3 FAILED $(cat "$out/app_stock_registrant.verdict")"; exit 1; fi
       - name: C4 the app with every pod in its binary, in debug (e2e/ios_pods)
-        if: contains(matrix.named, ' ios_pods ')
+        if: contains(matrix.named, ' ios_pods ') && contains(env.POD_SHAPES, ' app_static ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1055,7 +1033,7 @@ jobs:
             verdict="stock FAILED"
             status=1
           fi
-          for shape in app app_signed app_stock_registrant app_static; do
+          for shape in $POD_SHAPES; do
             bundle=$(bundle_of "$shape")
             if [ -z "$bundle" ]; then
               verdict="$verdict; $shape was not built"
@@ -1096,7 +1074,7 @@ jobs:
           fi
           listing "$stock_app" > "$out/bundle-stock.txt"
           verdict=""
-          for shape in app app_signed app_stock_registrant app_static; do
+          for shape in $POD_SHAPES; do
             bundle=$(bundle_of "$shape")
             if [ -z "$bundle" ]; then
               verdict="$verdict $shape: not built;"
@@ -1131,8 +1109,9 @@ jobs:
           stage "E compared:$verdict"
 
       # ---- ios_pods N: the leg can fail
+      # The leg that builds app_static runs it; the other ios_pods leg has no N.
       - name: N a model without one pod's module map must not build (e2e/ios_pods)
-        if: contains(matrix.named, ' ios_pods ')
+        if: contains(matrix.named, ' ios_pods ') && contains(env.POD_SHAPES, ' app_static ')
         working-directory: rules_flutter/e2e/ios_pods
         continue-on-error: true
         run: |
@@ -1623,7 +1602,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY" || true
           cat "$out/stages.txt" 2> /dev/null || true
           # The leg is red when a stage is: every stage ran, and each wrote its line.
-          ids="A C1 C2 C3 C4 D E N"
+          # Each leg's own stages: C1..C4 by the app it builds, N with app_static.
+          ids="A D E"
+          case "$POD_SHAPES" in *" app "*) ids="$ids C1" ;; esac
+          case "$POD_SHAPES" in *" app_signed "*) ids="$ids C2" ;; esac
+          case "$POD_SHAPES" in *" app_stock_registrant "*) ids="$ids C3" ;; esac
+          case "$POD_SHAPES" in *" app_static "*) ids="$ids C4 N" ;; esac
           if [ "$STAGE_SET" = full ]; then ids="$ids B R P G1 G2 G3 H1 H2 I J Z F"; fi
           for id in $ids; do
             if ! grep -q "^$id " "$out/stages.txt" 2> /dev/null; then
@@ -2319,53 +2303,6 @@ jobs:
           name: apple-model-${{ strategy.job-index }}-${{ matrix.flutter }}
           path: ${{ runner.temp }}/out
           retention-days: 14
-      - name: Report cache sizes
-        if: always()
-        run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: matrix.cache && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: matrix.cache && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
-      # setup-bazel keys the repository cache by the hash of the key files, so every
-      # change of a lockfile or a pin leaves an older entry of several hundred MB behind
-      # that the 10 GB limit of the repository would count until its 7 days run out.
-      # The leg that saved it keeps the newest macOS entry of this ref and drops the rest.
-      - name: Prune older macOS repository cache entries
-        if: matrix['repo-save'] == true && github.event_name == 'push' && github.ref_type != 'tag' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          ids=$(gh api "repos/$REPO/actions/caches?per_page=100&key=setup-bazel-&ref=$REF" \
-            --jq '[.actions_caches[] | select(.key | test("-macos-.*-repository-"))] | sort_by(.created_at) | reverse | .[1:][] | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   # The Android example builds on Linux but stays out of push CI: its APK +
   # Kotlin actions would make a push job the longest one. It runs here,
   # nightly (and on tag dispatches), as `bazel test //...` — the emulator-attached
