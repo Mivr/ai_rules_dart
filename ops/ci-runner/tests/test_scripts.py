@@ -137,6 +137,13 @@ class ReportScriptTest(unittest.TestCase):
         self.assertRegex(r.stdout, r"\| 3 \| 1040 \| 21 \| 40 \| 447 \| 12\.0% \|")
         self.assertEqual(summary.read_text(), r.stdout)
 
+    def test_reads_coloured_logs(self):
+        # CI's bazelrc asks for colour; a log saved through tee keeps the escape codes around "INFO: ".
+        (self.tmp / "c.log").write_text("\x1b[32mINFO: \x1b[0m9254 processes: 5041 internal, 100 remote cache hit, 4113 linux-sandbox.\n")
+        r = sh([str(REPORT), "demo", str(self.tmp)])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"\| 1 \| 9254 \| 0 \| 100 \| 4113 \| 2\.4% \|")
+
     def test_a_log_without_the_line_fails_and_names_the_inputs(self):
         (self.tmp / "a.log").write_text("nothing here\n")
         r = sh([str(REPORT), "demo", str(self.tmp / "a.log")])

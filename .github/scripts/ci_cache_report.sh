@@ -29,7 +29,8 @@ done
 [ "${#files[@]}" -gt 0 ] || { echo "ci_cache_report.sh (${label}): no *.log files under: $*" >&2; exit 1; }
 
 read -r lines total disk remote internal < <(
-    grep -h -E 'INFO: [0-9]+ process(es)?:' "${files[@]}" 2>/dev/null | awk '
+    # CI's bazelrc asks for colour, so a log saved through `tee` has the INFO prefix wrapped in escape codes.
+    sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' "${files[@]}" | grep -E 'INFO: [0-9]+ process(es)?:' | awk '
         function num(re,   m) { return match($0, re) ? substr($0, RSTART, RLENGTH) + 0 : 0 }
         { n++
           t += num("[0-9]+ process(es)?:")
