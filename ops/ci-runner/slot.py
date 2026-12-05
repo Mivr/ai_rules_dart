@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""One runner slot: register one just-in-time ephemeral runner, run one job in a fresh container, repeat.
+
+Run by systemd (`aird-runner@N.service`). Python standard library only; no third-party packages.
+
+Security shape (ops/ci-runner/SECURITY.md):
+  * The only long-lived credential is a fine-grained token file on the host (mode 600, never mounted into a
+    container, never printed). It can create runner configurations for Mivr/ai_rules_dart and nothing else.
+  * The container gets a single-use JIT configuration on stdin, no host mounts except an optional read-only
+    cache directory, no capabilities, a pids/cpu/memory limit and the firewalled `aird-ci` docker network.
+  * `--rm` and a fresh anonymous work volume: nothing a job writes survives it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = "Mivr/ai_rules_dart"
+API = "https://api.github.com"
+DEFAULT_LABELS = ("self-hosted", "linux", "x64", "aird-xeon")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+BACKOFF = (15, 30, 60, 120, 300)
+
+
+class SlotError(RuntimeError):
+    """Something this supervisor needs failed; the message names what."""
+
+
+def read_token(path: Path) -> str:
+    """The token in `path`; refuses a missing file, an empty one and one other users can read."""
+    try:
+        st = path.stat()
+    except OSError as exc:
+        raise SlotError(f"cannot read the GitHub token file {path}: {exc.strerror or exc}") from exc
+    if st.st_mode & 0o077:
+        raise SlotError(f"{path} must be mode 600 (it is {oct(st.st_mode & 0o777)}): it can register runners")
+    token = path.read_text().strip()
+    if not token:
+        raise SlotError(f"the GitHub token file {path} is empty")
+    return token
+
+
+def read_image(path: Path) -> str:
+    """The image name in `path` (written by install.sh and maintain.sh after each build)."""
+    try:
+        image = path.read_text().strip()
+    except OSError as exc:
+        raise SlotError(f"cannot read the image file {path}: {exc.strerror or exc}") from exc
+    if not re.fullmatch(r"aird-ci-runner:[0-9a-f]{12}", image):
+        raise SlotError(f"{path} must hold aird-ci-runner:<12 hex digits>, got {image!r}")
+    return image
+
+
+def github(method: str, path: str, token: str, body: dict | None = None, opener=urllib.request.urlopen) -> dict:
+    """One GitHub REST call; raises SlotError naming the call and the HTTP status, never the token."""
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(f"{API}{path}", data=data, method=method, headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "aird-ci-slot"})
+    try:
+        with opener(req, timeout=30) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise SlotError(f"GitHub {method} {path} failed: HTTP {exc.code} {exc.reason}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise SlotError(f"GitHub {method} {path} failed: {exc}") from exc
+    return json.loads(raw) if raw else {}
+
+
+def jit_config(name: str, labels: tuple[str, ...], token: str, api=github) -> tuple[int, str]:
+    """(runner id, encoded JIT configuration) for a new ephemeral runner called `name`."""
+    out = api("POST", f"/repos/{REPO}/actions/runners/generate-jitconfig", token,
+              {"name": name, "runner_group_id": 1, "labels": list(labels), "work_folder": "_work"})
+    try:
+        return int(out["runner"]["id"]), str(out["encoded_jit_config"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SlotError(f"generate-jitconfig for {name} returned no runner id or configuration") from exc
+
+
+def docker_args(name: str, opts: argparse.Namespace) -> list[str]:
+    """The `docker run` command line of one job container (everything except the JIT configuration)."""
+    args = [
+        "docker", "run", "--rm", "-i", "--name", name, "--hostname", name,
+        "--cpus", str(opts.cpus), "--memory", opts.memory, "--memory-swap", opts.memory,
+        "--pids-limit", "8192", "--cap-drop", "ALL", "--network", opts.network,
+        # Bazel's linux-sandbox needs user/mount/pid namespaces and a fresh /proc: seccomp-ci.json is Docker's
+        # default profile plus those syscalls, and AppArmor/maskedpaths must not block the mounts.
+        "--security-opt", f"seccomp={opts.seccomp}", "--security-opt", "apparmor=unconfined",
+        "--security-opt", "systempaths=unconfined", "--security-opt", "no-new-privileges",
+        "--label", "aird-ci=1", "--stop-timeout", "30",
+        "-v", "/home/runner/work",  # anonymous volume, removed with the container by --rm
+        "--tmpfs", "/tmp:rw,exec,size=8g",
+    ]
+    if opts.kvm_gid is not None:
+        args += ["--device", "/dev/kvm", "--group-add", str(opts.kvm_gid)]
+    if opts.ro_cache:
+        args += ["-v", f"{opts.ro_cache}:/opt/aird-cache:ro"]
+    args += ["-e", f"AIRD_SLOT={opts.slot}", opts.image]
+    return args
+
+
+def run_job(name: str, jit: str, opts: argparse.Namespace, run=subprocess.run) -> int:
+    """Run one container to completion; kill it if it outlives the job limit. Returns docker's exit code."""
+    try:
+        done = run(docker_args(name, opts), input=jit + "\n", text=True, timeout=opts.max_job_seconds, check=False)
+    except subprocess.TimeoutExpired:
+        run(["docker", "rm", "-f", name], check=False)
+        raise SlotError(f"container {name} ran longer than {opts.max_job_seconds}s and was removed") from None
+    except OSError as exc:
+        raise SlotError(f"cannot start docker for {name}: {exc.strerror or exc}") from exc
+    return done.returncode
+
+
+def forget_runner(runner_id: int, token: str, api=github) -> None:
+    """Delete the runner record; an ephemeral runner that ran a job is already gone, so 404 is normal."""
+    try:
+        api("DELETE", f"/repos/{REPO}/actions/runners/{runner_id}", token)
+    except SlotError as exc:
+        if "HTTP 404" not in str(exc):
+            print(f"slot: WARNING: could not delete runner {runner_id}: {exc}", file=sys.stderr, flush=True)
+
+
+def one_round(opts: argparse.Namespace, n: int, api=github, run=subprocess.run) -> int:
+    """Register, run one job, clean up. Returns the container's exit code."""
+    token = read_token(opts.token_file)
+    if opts.image_file:
+        opts.image = read_image(opts.image_file)
+    name = f"{opts.slot}-{int(time.time())}-{n}"
+    runner_id, jit = jit_config(name, opts.labels, token, api)
+    print(f"slot: runner {name} (id {runner_id}) registered, waiting for a job", flush=True)
+    try:
+        return run_job(name, jit, opts, run)
+    finally:
+        forget_runner(runner_id, token, api)
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--slot", required=True, help="slot name, e.g. aird-xeon72-1")
+    p.add_argument("--image", default="", help="aird-ci-runner:<id> built by build.sh")
+    p.add_argument("--image-file", type=Path, default=None, help="file holding the image name, read before each job")
+    p.add_argument("--token-file", type=Path, required=True)
+    p.add_argument("--seccomp", type=Path, default=Path(__file__).resolve().parent / "seccomp-ci.json")
+    p.add_argument("--network", default="aird-ci")
+    p.add_argument("--cpus", type=int, default=12)
+    p.add_argument("--memory", default="24g")
+    p.add_argument("--kvm-gid", type=int, default=None, help="group id of /dev/kvm; omit to give no KVM")
+    p.add_argument("--ro-cache", default="", help="host directory mounted read-only at /opt/aird-cache")
+    p.add_argument("--labels", default=",".join(DEFAULT_LABELS))
+    p.add_argument("--max-job-seconds", type=int, default=7 * 3600)
+    p.add_argument("--pause-file", type=Path, default=None, help="while this file exists no runner is registered")
+    opts = p.parse_args(argv)
+    if bool(opts.image) == bool(opts.image_file):
+        p.error("give exactly one of --image and --image-file")
+    if not NAME_RE.match(opts.slot):
+        p.error(f"--slot must match {NAME_RE.pattern}, got {opts.slot!r}")
+    opts.labels = tuple(x for x in opts.labels.split(",") if x)
+    if "aird-xeon" not in opts.labels:
+        p.error("--labels must include aird-xeon so no other repository's job can land here")
+    return opts
+
+
+def main(argv: list[str]) -> int:
+    opts = parse(argv)
+    stop = {"now": False}
+    signal.signal(signal.SIGTERM, lambda *_: stop.update(now=True))
+    n, failures = 0, 0
+    while not stop["now"]:
+        if opts.pause_file and opts.pause_file.exists():
+            print(f"slot: paused ({opts.pause_file} exists)", flush=True)
+            time.sleep(30)
+            continue
+        n += 1
+        try:
+            rc = one_round(opts, n)
+            failures = 0
+            print(f"slot: container {opts.slot} round {n} exited {rc}", flush=True)
+        except SlotError as exc:
+            delay = BACKOFF[min(failures, len(BACKOFF) - 1)]
+            failures += 1
+            print(f"slot: ERROR: {exc}; retrying in {delay}s", file=sys.stderr, flush=True)
+            time.sleep(delay)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

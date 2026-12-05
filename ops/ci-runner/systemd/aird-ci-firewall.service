@@ -1,0 +1,14 @@
+[Unit]
+Description=AIRD CI runner network egress firewall
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=AIRD_BRIDGE=br-aird AIRD_CACHE_HOST=@CACHE_HOST@ AIRD_CACHE_PORT=@CACHE_PORT@
+ExecStart=@DIR@/firewall.sh apply
+ExecStop=@DIR@/firewall.sh remove
+
+[Install]
+WantedBy=multi-user.target

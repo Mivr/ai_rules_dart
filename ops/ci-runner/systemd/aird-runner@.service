@@ -1,0 +1,19 @@
+[Unit]
+Description=AIRD CI runner slot %i (one ephemeral GitHub runner container at a time)
+After=docker.service aird-ci-firewall.service network-online.target
+Requires=docker.service aird-ci-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+ExecStart=/usr/bin/python3 @DIR@/slot.py --slot aird-@HOST@-%i --image-file @STATE@/image --token-file @STATE@/gh-token --seccomp @DIR@/seccomp-ci.json --cpus @CPUS@ --memory @MEMORY@ --kvm-gid @KVM_GID@ --ro-cache @STATE@/ro-cache --pause-file @STATE@/PAUSE
+Restart=always
+RestartSec=10
+TimeoutStopSec=60
+# slot.py handles SIGTERM by finishing the round; a container that is still running is removed by --rm when docker
+# stops it, so a stop never leaves a runner behind for long.
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
