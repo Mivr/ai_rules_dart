@@ -80,6 +80,26 @@ def _summary_file_test_impl(ctx):
         has_summary,
         "%s: whether the target builds a summary of its own" % target.label,
     )
+    digest = target[DartAnalyzerSummaryInfo].digest
+    asserts.equals(
+        env,
+        has_summary,
+        digest != None,
+        "%s: a target with a summary has a digest of it, and one without has none" % target.label,
+    )
+    if has_summary and digest != None:
+        asserts.true(
+            env,
+            digest.basename.endswith(".summary.digest"),
+            "%s: the digest is named `<name>.summary.digest`, got %s" % (target.label, digest.basename),
+        )
+
+        asserts.equals(
+            env,
+            summary.dirname,
+            digest.dirname,
+            "%s: the digest sits beside the summary it digests" % target.label,
+        )
     checks = depset([summary] if summary != None else [])
     return analysistest.end(env) + [OutputGroupInfo(_validation = checks, dart_analyze = checks)]
 

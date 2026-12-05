@@ -39,12 +39,15 @@ import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/src/dart/analysis/driver.dart';
 // ignore: implementation_imports
 import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
+import 'package:analyzer/src/dart/element/element.dart' show LibraryElementImpl;
 // ignore: implementation_imports
 import 'package:analyzer/src/generated/source.dart'
     show SourceFactory, UriResolver;
 // ignore: implementation_imports
 import 'package:analyzer/src/summary/package_bundle_reader.dart'
     show InSummaryUriResolver;
+import 'package:analyzer/src/summary2/bundle_writer.dart' show BundleWriter;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 
 import 'package:rules_dart_guard/directive_guard.dart';
@@ -584,7 +587,11 @@ Future<int> _summarizeStaged(
     librarySummaryPaths: summaryPaths,
   );
   _installFileAwareSummaryResolver(collection, boundedProvider.pathContext);
-  final Uint8List bytes = await _buildBundle(collection, libraryUris: libUris);
+  final Uint8List bytes = await _buildBundle(
+    collection,
+    libraryUris: libUris,
+    digestOut: args.optional('digest-out'),
+  );
   File(args.single('out')).writeAsBytesSync(bytes);
   return 0;
 }
@@ -695,15 +702,45 @@ BoundedResourceProvider _summarizeResourceProvider(_SummarizeRoots roots) =>
 Future<Uint8List> _buildBundle(
   AnalysisContextCollectionImpl collection, {
   required List<String> libraryUris,
+  String? digestOut,
 }) async {
   try {
     final AnalysisDriver driver = collection.contexts.single.driver;
-    return await driver.buildPackageBundle(
+    final Uint8List bytes = await driver.buildPackageBundle(
       uriList: [for (final u in libraryUris) Uri.parse(u)],
     );
+    if (digestOut != null) {
+      File(digestOut)
+          .writeAsStringSync(await libraryDigests(driver, libraryUris));
+    }
+    return bytes;
   } finally {
     await disposeContextCollection(collection);
   }
+}
+
+/// The public-API digest of each of [libraryUris], one `<uri>\t<sha256>` line
+/// each, sorted by URI.
+///
+/// A library's digest is the SHA-256 of the bundle that holds that library
+/// alone, as `buildPackageBundle` writes it: its declarations and their types,
+/// without function bodies. It changes when the library's summary does and only
+/// then, so a body edit leaves it alone. A URI that resolves to no library is
+/// left out, as `buildPackageBundle` leaves it out of the summary.
+Future<String> libraryDigests(
+  AnalysisDriver driver,
+  List<String> libraryUris,
+) async {
+  final lines = <String>[];
+  for (final String uri in libraryUris.toList()..sort()) {
+    final SomeLibraryElementResult result = await driver.getLibraryByUri(uri);
+    if (result is! LibraryElementResult) continue;
+    final writer = BundleWriter()
+      ..writeLibraryElement(result.element as LibraryElementImpl);
+    final Uint8List bundle = writer.finish().resolutionBytes;
+    lines.add('$uri\t${sha256.convert(bundle)}\n');
+  }
+  return lines.join();
 }
 
 /// Replaces each context's [InSummaryUriResolver] with
