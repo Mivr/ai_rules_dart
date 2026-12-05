@@ -46,6 +46,7 @@ dart_binary(
         "ledger",
         "mobile_flows",
         "pub",
+        "scale_flows",
         "stats",
         "table",
     ]

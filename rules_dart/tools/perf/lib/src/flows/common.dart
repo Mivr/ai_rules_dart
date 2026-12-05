@@ -106,6 +106,7 @@ final class BazelFlow extends Flow {
     this.warmUp = true,
     this.setUpSteps = const [],
     this.extraPrepare,
+    this.coldServer = false,
   });
 
   @override
@@ -122,6 +123,10 @@ final class BazelFlow extends Flow {
   final Set<String> tags;
   @override
   final bool warm;
+
+  /// Shut the Bazel server down before each run's edit, so the timed
+  /// command starts a server and loads the workspace from disk.
+  final bool coldServer;
 
   /// The workspace.
   final WorkspaceFn workspace;
@@ -155,6 +160,7 @@ final class BazelFlow extends Flow {
   final _edits = Edits();
   Arm? _arm;
   bool _armSwitched = false;
+  double? _setUpBuildSeconds;
 
   @override
   bool get takesArms => true;
@@ -179,6 +185,7 @@ final class BazelFlow extends Flow {
     if (clean)
       'before each run: bazel clean${cleanArgs.isEmpty ? '' : ' (and ${cleanArgs.join(' ')} on the build)'}',
     if (!clean && edits.isEmpty) 'nothing changed between runs',
+    if (coldServer) 'before each run: bazel shutdown, then the edit',
     'time: Bazel "Elapsed time"',
   ].join('; ');
 
@@ -189,7 +196,10 @@ final class BazelFlow extends Flow {
     for (final step in setUpSteps) {
       await b.must(step);
     }
-    if (warmUp) await b.must([...command, ...targets]);
+    if (warmUp) {
+      final built = await b.must([...command, ...targets]);
+      _setUpBuildSeconds = elapsedSeconds(built.stderr);
+    }
     // Two edited builds, untimed, so the timed runs find workers that have
     // served requests already (on this machine the first DartKernelLink
     // worker of a server is destroyed when it is borrowed the second time).
@@ -212,6 +222,7 @@ final class BazelFlow extends Flow {
       _armSwitched = false;
       await _bazel!.must([...command, ..._armFlags, ...targets]);
     }
+    if (coldServer) await _bazel!.shutdown();
     for (final e in edits) {
       _edits.apply(_ws, e, c.fresh());
     }
@@ -234,7 +245,12 @@ final class BazelFlow extends Flow {
     return Measured(
       elapsedSeconds(done.stderr) ?? done.seconds,
       mnemonics: mnemonicsOfFile(execLog),
-      extra: {'client_wall_s': double.parse(done.seconds.toStringAsFixed(3))},
+      extra: {
+        'client_wall_s': double.parse(done.seconds.toStringAsFixed(3)),
+        // The set-up build of a workspace made fresh is its clean build.
+        if (run == 0 && _setUpBuildSeconds != null)
+          'setup_build_s': _setUpBuildSeconds,
+      },
     );
   }
 

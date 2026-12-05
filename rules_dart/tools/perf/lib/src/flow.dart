@@ -116,6 +116,7 @@ final class Ctx {
     this.commit,
     this.sdk = 'unknown',
     this.arms = const [],
+    this.reuseScratch = false,
   });
 
   /// The repository root, holding `rules_dart/` and `rules_flutter/`.
@@ -169,6 +170,11 @@ final class Ctx {
   /// flow is then measured once per repeat for each arm, in alternating
   /// order, and the flow's rows carry the arm's name.
   final List<Arm> arms;
+
+  /// `--reuse-scratch`: a scale-tier workspace (and its Bazel output base)
+  /// left in the scratch by an earlier run is kept, so its clean build is
+  /// not paid again; without it the tier is made fresh.
+  final bool reuseScratch;
 
   /// The log file of [flowId].
   File log(String flowId) {

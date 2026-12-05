@@ -77,6 +77,10 @@ run and check options:
                          (a pub mirror); repeatable
   --option=KEY=VALUE     a setting of single flows: pub_lock, avd,
                          emulator_port, adb_port, system_image, corpus
+  --reuse-scratch        keep a 10k-library (".2m.") workspace and its Bazel
+                         output base from an earlier run in --scratch, so the
+                         clean build is not paid again (refused for a scratch
+                         of another tier; without it the tier is made fresh)
   --keep-servers         leave the Bazel servers of the scratch workspaces
                          running (they are shut down at the end otherwise)
   --out=FILE             append the rows here
@@ -273,6 +277,7 @@ Future<Ctx> _ctx(_Opts o) async {
     options: options,
     commit: commit.ok ? commit.stdout.trim() : null,
     arms: arms,
+    reuseScratch: o['reuse-scratch'] != null,
   );
 }
 
