@@ -1,11 +1,12 @@
 name: Dart CI
 # Controls when the action will run.
 on:
-  # Triggers the workflow on push or pull request events but only for the main branch
+  # Push runs only on main: a branch with a PR gets the pull_request run, and
+  # a stacked PR (based on another branch) gets one too, so a branch push run
+  # would only duplicate it on the shared hosted runners.
   push:
-    branches: [main, "ci/**"]
-  pull_request:
     branches: [main]
+  pull_request:
   # Nightly run to catch upstream breakage (new Dart SDK, Bazel, deps).
   # A `schedule` run never restores or saves any Bazel cache (see the
   # `schedule` branches on every cache input below), so this is the cold,
