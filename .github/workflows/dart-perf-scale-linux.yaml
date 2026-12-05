@@ -1,7 +1,12 @@
 name: Dart Perf Scale Linux
 # The analysis phase of generated graphs of 2,000 and 5,000 libraries, deep and
 # wide, with and without the analyze and format aspects, by the bench harness
-# (rules_dart/tools/perf); the rows and the plan's table are uploaded.
+# (rules_dart/tools/perf); the rows and the plan's table are uploaded. With
+# `edits` (on for the schedule) the warm edits of the 2,000-library tier are
+# measured too, so the growth of edit time over the nights is tracked: a leaf
+# edit rebuilding the kernel binary, `dart_binary` in auto mode, one test, and
+# the analyze check after an API and a body edit; then the cheap ones again as
+# a pair with and without `--watchfs`.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -11,6 +16,11 @@ on:
         description: "Git ref under measurement"
         required: true
         type: string
+      edits:
+        description: "Also measure the warm edits of the 2,000-library tier (about 25 to 40 minutes; on for the schedule)"
+        required: false
+        default: true
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -51,6 +61,30 @@ jobs:
             --repo="$GITHUB_WORKSPACE/rules-head" \
             --scratch="$RUNNER_TEMP/bench" \
             --out="$GITHUB_WORKSPACE/scale-out/rows.jsonl")
+      - name: Measure the warm edits, 2,000 libraries
+        # The schedule has no inputs: it measures the edits.
+        if: ${{ github.event_name == 'schedule' || inputs.edits }}
+        env:
+          # Kernel binary after a body and an API edit (the outline copy), the
+          # auto binary mode, one test, the analyze check after both edits
+          # (the analysis cut-off). One workspace, the generated 2,000-library
+          # graph with the `bin` package, whose clean build the first flow pays.
+          EDIT_FLOWS: dart.bin_kernel.body.rules,dart.bin_kernel.api.rules,dart.bin_auto.body.rules,dart.test1.body.rules,dart.analyze_api.rules,dart.analyze_body.rules
+          # Cheap flows only: a pair runs every repeat twice.
+          WATCHFS_FLOWS: dart.bin_kernel.body.rules,dart.test1.body.rules,dart.analyze_body.rules
+        run: |
+          bench() {
+            (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" run //perf:bench -- run \
+              --repo="$GITHUB_WORKSPACE/rules-head" \
+              --scratch="$RUNNER_TEMP/bench" \
+              --settle=60 \
+              --out="$GITHUB_WORKSPACE/scale-out/rows.jsonl" "$@")
+          }
+          bench --flows="$EDIT_FLOWS" --runs=3
+          bench --flows="$WATCHFS_FLOWS" --runs=5 --arm=nowatchfs: --arm=watchfs:--watchfs
+      - name: Render the table
+        if: ${{ !cancelled() }}
+        run: |
           (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" run //perf:bench -- table \
             --rows="$GITHUB_WORKSPACE/scale-out/rows.jsonl" \
             --out="$GITHUB_WORKSPACE/scale-out/table.md")

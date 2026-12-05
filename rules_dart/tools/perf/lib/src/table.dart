@@ -148,6 +148,21 @@ String planTable(List<Row> rows) {
     '${_fmt(r['dart.api.small.rules'])} / ${_fmt(r['dart.api.500k.rules'])}',
   );
   for (final (name, id) in [
+    ('kernel binary, body edit', 'dart.bin_kernel.body.rules'),
+    ('kernel binary, API edit', 'dart.bin_kernel.api.rules'),
+    ('auto binary, body edit', 'dart.bin_auto.body.rules'),
+    ('one test, body edit', 'dart.test1.body.rules'),
+    ('analyze check, API edit', 'dart.analyze_api.rules'),
+    ('analyze check, body edit', 'dart.analyze_body.rules'),
+  ]) {
+    row(
+      'Dart: leaf edit, warm, 2,000 libraries, $name',
+      '-',
+      'no same step',
+      _fmt(r[id]),
+    );
+  }
+  for (final (name, id) in [
     ('plain app', 'plain'),
     ('app with defines and a flavor', 'defines'),
     ('app with nine plugins', 'plugins'),
