@@ -43,10 +43,13 @@ commands:
             --rows=FILE (exit 1 when one disagrees)
   table     write the plan's table from rows
   generate  write a generated graph workspace (and its stock twin)
+            (--libraries=N --shape=deep|wide --lines=N --flutter --package-test
+            --binary --out=DIR [--twin=DIR] [--repo=DIR])
 
-flow selection (--flows=): comma-separated flow ids, id prefixes ending in
-".", "tag:<tag>", or "all"; an item starting with "-" removes what it
-matches ("analysis.,-tag:stock").
+flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
+"dart.bin_"; an exact id wins over a longer id it prefixes), "tag:<tag>", or
+"all"; an item starting with "-" removes what it matches
+("analysis.,-tag:stock").
 
 run and check options:
   --scratch=DIR          workspaces, copies and logs (required)
@@ -69,9 +72,12 @@ run and check options:
                          arm and the table the geometric mean of the paired
                          ratios to the first arm. Bazel flows only.
   --settle=SECONDS       wait up to this long before each timed run for the
-                         1-minute load to fall under --noisy-load (default 0)
+                         1-minute load to fall under --noisy-load (default 0:
+                         off); the row's notes say how long it waited and how
+                         often the limit was reached
   --noisy-load=X         1-minute load above which a run is noisy (default:
-                         a quarter of the processors)
+                         a quarter of the processors); every run's load and
+                         this threshold are printed and kept in the notes
   --android-bazelrc=FILE an rc file Android workspaces import
   --bazelrc-line=LINE    a line for every scratch workspace's .bazelrc.user
                          (a pub mirror); repeatable
@@ -186,8 +192,7 @@ List<Flow> selectFlows(List<Flow> flows, String spec) {
       _ when part.startsWith('tag:') => flows.where(
         (f) => f.tags.contains(part.substring(4)),
       ),
-      _ when part.endsWith('.') => flows.where((f) => f.id.startsWith(part)),
-      _ => flows.where((f) => f.id == part),
+      _ => _byName(flows, part),
     }.toList();
     if (hit.isEmpty)
       throw UsageError('no flow matches "$part" (see `bench list`)');
@@ -200,6 +205,12 @@ List<Flow> selectFlows(List<Flow> flows, String spec) {
     }
   }
   return out;
+}
+
+/// The flow named [part], or else every flow whose id starts with it.
+Iterable<Flow> _byName(List<Flow> flows, String part) {
+  final exact = flows.where((f) => f.id == part).toList();
+  return exact.isNotEmpty ? exact : flows.where((f) => f.id.startsWith(part));
 }
 
 /// `flutter-<version>+dart-<version>` of the stock tools, or `dart-<version>`
@@ -420,6 +431,7 @@ int _generate(_Opts o) {
     shape: shape,
     flutter: o['flutter'] == 'true',
     packageTest: o['package-test'] == 'true',
+    binary: o['binary'] == 'true',
     methods: lines == null ? 0 : GraphSpec.methodsFor(lines, n),
   );
   final ws = Platform.environment['BUILD_WORKSPACE_DIRECTORY'];

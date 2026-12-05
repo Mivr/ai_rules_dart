@@ -180,6 +180,12 @@ StockFlow stockAnalyze(GraphSpec s) => StockFlow(
 
 /// Actions registered per source file: `aquery` of a target over 10 and
 /// over 20 source files, with the aspects, and the difference over 10.
+///
+/// The expected value is 0 (the plan's target is "none"): the rules register
+/// their actions per target, not per source file, so both targets show the
+/// same count (`actions_10` and `actions_20` in the row's extra). A median
+/// of 0.0 is therefore the passing result, not a broken probe; the probe
+/// fails the run instead when either `aquery` returns no actions.
 final class PerSourceFlow extends Flow {
   /// The probe for a library ([test] false) or a test.
   PerSourceFlow({required this.test});
@@ -218,7 +224,9 @@ final class PerSourceFlow extends Flow {
   @override
   String describe(Ctx c) =>
       'bazel aquery --output=jsonproto ${aspectFlags.join(' ')} "${_expr(20)}" minus the same for "${_expr(10)}", '
-      'divided by 10 (the extra source files); by mnemonic in "mnemonics"';
+      'divided by 10 (the extra source files); by mnemonic in "mnemonics"; '
+      '0 is the expected result (actions are per target, not per source file) '
+      'and the run fails if either query returns no actions';
 
   @override
   Future<void> setUp(Ctx c) async {
@@ -253,6 +261,16 @@ final class PerSourceFlow extends Flow {
   Future<Measured> measure(Ctx c, int run) async {
     final a10 = await _count(_expr(10));
     final a20 = await _count(_expr(20));
+    // A probe that sees nothing would report 0 as well: 0 is the finding
+    // only when both targets register actions.
+    for (final (n, counts) in [(10, a10), (20, a20)]) {
+      if (counts.isEmpty) {
+        throw StateError(
+          'aquery of "${_expr(n)}" returned no actions: the probe sees '
+          'nothing, so 0 actions per source file would mean nothing',
+        );
+      }
+    }
     int sum(Map<String, int> m) => m.values.fold(0, (a, b) => a + b);
     final delta = <String, int>{
       for (final k in {...a10.keys, ...a20.keys})

@@ -34,6 +34,25 @@ harness's own report (`T10`) and the two perf workflows as they are.
    margin at load 20 to 38. The gate must run alone on its runner, or compare
    mnemonics and counts only (`--margin` very large), which a busy runner does
    not disturb.
+
+   Every row's notes carry the figures the check used: each run's 1-minute
+   load, the threshold (`--noisy-load`, default a quarter of the processors)
+   and the processor count, for example `load1 3.5-7.2 (runs: 3.5 7.2 ...;
+   noisy above 14.0, 56 processors)`. `--settle=SECONDS` (default 0: off)
+   makes the bench wait, before each timed run, until the 1-minute load is
+   under the threshold, for at most that long; the notes then say how long it
+   waited in total and how often it gave up at the limit. A run that gave up
+   is still noisy. Parallel lanes on one host keep the load at 10 to 30, so a
+   shared host needs `--noisy-load` set to its idle level plus the headroom the
+   lanes leave, or a `--settle` that waits for them; neither changes what the
+   bench measures.
+
+   **`actions_per_source.*` reads 0.0 on purpose.** The plan's target is "none":
+   the rules register their actions per target, not per source file, so the
+   targets over 10 and over 20 files show the same count (`actions_10` and
+   `actions_20` in the row's extra, 9 each for the library on the Xeon). The
+   probe fails the run when either query returns no actions, so a 0.0 median
+   is a measured result, not an empty probe.
 3. **A pull-request trigger and a verdict.** The two perf workflows are
    `workflow_dispatch` and `schedule`. The gate is a job of `dart-ci.yaml`
    (path-filtered to `rules_dart/dart/**`, `rules_flutter/flutter/**` and the
