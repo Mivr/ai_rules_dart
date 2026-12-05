@@ -121,6 +121,7 @@ execution phase up to the link; the validation itself is about 15.5 s of it.)
    A JVM that has already run an analysis redoes it in 3.2-4.6 s (flag flip with the packages kept), so about 2.5-4 s of
    the 7.1 s is first-time package loading and JIT warm-up. They cannot be separated with the tools on the Xeon; `PACKAGE`
    (14-16 s thread time, 10,144 `package creation` events) is the part a server cannot avoid.
+
 3. **Server start: 2.2 s (8%).** `bazel info output_base` after a shutdown 2.05-2.24 s (four runs); the profile's
    `Launch Blaze` is 1.6-1.7 s and the first Skyframe work starts at 2.2 s. Out of this repo's reach.
 
@@ -202,8 +203,7 @@ those two paths to the new clone). Files are in `DEV-18a-artifacts/` (manager sc
 - scaling: `batch3.log` (`sx/BUILD.bazel` of one `dart_binary(compile_mode = "kernel")` per layer K, written by hand
   into the scratch workspace; removed afterwards); `batch5.log` (`--norun_validations`); `batch6.log` (no import-check aspect, a
   one-line edit of `dart_binary.bzl` in the clone, reverted)
-- JFR: `bazel --server_javabase=$JDK21 --host_jvm_args=-XX:FlightRecorderOptions:stackdepth=2048
-  --host_jvm_args=-XX:StartFlightRecording=filename=X.jfr,settings=profile build //bin:kernel`, then
+- JFR: `bazel --server_javabase=$JDK21 --host_jvm_args=-XX:FlightRecorderOptions:stackdepth=2048 --host_jvm_args=-XX:StartFlightRecording=filename=X.jfr,settings=profile build //bin:kernel`, then
   `jfr print --events jdk.ExecutionSample --stack-depth 2048 X.jfr` (the Bazel-embedded JDK has no `jdk.jfr` module)
 
 Limits: one cold profile run per kind plus two repeats (all within 1 s); the host stayed at load 13-26 with another
@@ -212,4 +212,3 @@ two it was fitted through; cut (1)'s gain is an upper bound from that fit and fr
 cut at 2,048 frames, so the name of the code that calls `NestedSet.walk` is inferred (`ActionCacheChecker` and
 `ActionExecutionFunction` are the frames that appear), not read; GC is from the stock server, the JFR numbers from a JDK
 21 server.
-
