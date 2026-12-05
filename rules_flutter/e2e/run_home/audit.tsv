@@ -122,6 +122,7 @@ e2e/drive_ios:drive_pass_test	flutter_drive_test on the iOS simulator; needs mac
 e2e/drive_ios:drive_fail_test	red-twin flutter_drive_test whose driver exits 1; needs macOS, Xcode and a simulator runtime, run by e2e/drive_ios
 @rules_flutter//flutter/private/android_model/testing:gradle_aar_test	Java unit test of the Gradle fallback tool; runs a fake gradlew shell script it writes, with GRADLE_USER_HOME and its other files under TEST_TMPDIR only; no Gradle, no network
 @rules_flutter//flutter/private/android_model/testing:host_paths_test	Java unit test of a path function (pure JDK); starts no program and writes no file
+@rules_flutter//flutter/private/android_model/testing:install_test	Java unit test of the install tool; runs a fake adb shell script it writes, with the device files and every other file under TEST_TMPDIR only; no adb, no device, no network
 @rules_flutter//flutter/private/android_model/testing:no_compress_test	Java unit test of the zip store list (pure JDK); starts no program and writes no file
 @rules_flutter//flutter/private/android_model/testing:pin_check_test	Java unit test of the stale-pin check (pure JDK); starts no program and writes files under TEST_TMPDIR only
 @rules_flutter//flutter/private/android_model/testing:pin_test	Java unit test of what the pin check compares (pure JDK); starts no program and writes no file
