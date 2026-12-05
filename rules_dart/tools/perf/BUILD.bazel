@@ -38,6 +38,7 @@ dart_binary(
         "bazel",
         "check",
         "daemon",
+        "dart_binary_flows",
         "flow",
         "generate",
         "host",

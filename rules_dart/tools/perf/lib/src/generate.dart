@@ -23,6 +23,7 @@ final class GraphSpec {
     this.flutter = false,
     this.methods = 0,
     this.packageTest = false,
+    this.binary = false,
   });
 
   /// Total libraries (rounded down to a whole number of layers).
@@ -42,6 +43,10 @@ final class GraphSpec {
   /// Tests use `package:test` (the Bazel side then needs a pub hub).
   final bool packageTest;
 
+  /// A `bin` package with `dart_binary` targets over the top layer is
+  /// written too ([binaryTargets]); Dart graphs only.
+  final bool binary;
+
   /// Libraries per layer.
   int get width => shape == Shape.deep ? 20 : libraries ~/ 4;
 
@@ -55,6 +60,7 @@ final class GraphSpec {
     if (methods > 0) 'm$methods',
     if (flutter) 'flutter',
     if (packageTest) 'pkgtest',
+    if (binary) 'bin',
   ].join('-');
 
   /// The package name of library [i] of layer [l].
@@ -79,6 +85,16 @@ final class GraphSpec {
     return m < 0 ? 0 : m;
   }
 }
+
+/// The `dart_binary` targets of a `binary` graph, in `bin/BUILD.bazel`, by
+/// name: the default `exe` compile from source, the same with
+/// `link_modules`, the kernel only, and the JIT snapshot.
+const binaryTargets = {
+  'exe_src': '',
+  'exe_link': '    link_modules = True,\n',
+  'kernel': '    compile_mode = "kernel",\n',
+  'jit': '    compile_mode = "jit-snapshot",\n',
+};
 
 /// The library edited by the edit flows: the leaf every top library reaches.
 const leafDir = 'l0/p0_0';
@@ -278,6 +294,7 @@ void writeBazelGraph(
       ..writeln(')');
   }
   if (!s.flutter) _write(out, 'tests/BUILD.bazel', tests.toString());
+  if (s.binary && !s.flutter) _writeBinaries(s, out);
   if (s.flutter) {
     _write(out, 'app/lib/main.dart', _main(s));
     _write(
@@ -296,6 +313,49 @@ void writeBazelGraph(
           ')\n',
     );
   }
+}
+
+/// `bin/main.dart` (calls the `f` of every top library, so the program
+/// reaches the whole graph) and `bin/BUILD.bazel` with [binaryTargets].
+void _writeBinaries(GraphSpec s, String out) {
+  final top = s.layers - 1;
+  final tops = [for (var i = 0; i < s.width; i++) GraphSpec.pkg(top, i)];
+  final main = StringBuffer();
+  for (final p in tops) {
+    main.writeln("import 'package:$p/x.dart' as $p;");
+  }
+  main
+    ..writeln()
+    ..writeln('void main() {')
+    ..writeln('  var sum = 0;');
+  for (final p in tops) {
+    main.writeln('  sum += $p.f(1);');
+  }
+  main
+    ..writeln("  print('\$sum');")
+    ..writeln('}');
+  _write(out, 'bin/main.dart', main.toString());
+  final build = StringBuffer(
+    'load("@rules_dart//dart:defs.bzl", "dart_binary")\n',
+  );
+  for (final MapEntry(:key, :value) in binaryTargets.entries) {
+    build
+      ..writeln()
+      ..writeln('dart_binary(')
+      ..writeln('    name = "$key",')
+      ..writeln('    main = "main.dart",')
+      ..write(value)
+      ..writeln('    deps = [')
+      ..writeln(
+        [
+          for (var i = 0; i < s.width; i++)
+            '        "//${GraphSpec.dir(top, i)}",',
+        ].join('\n'),
+      )
+      ..writeln('    ],')
+      ..writeln(')');
+  }
+  _write(out, 'bin/BUILD.bazel', build.toString());
 }
 
 String _test(GraphSpec s, int top, int i) {

@@ -14,6 +14,7 @@ import '../workspace.dart';
 import 'analysis.dart';
 import 'codegen.dart';
 import 'common.dart';
+import 'dart_binary.dart';
 import 'devloop.dart';
 import 'device.dart';
 import 'pub.dart';
@@ -375,6 +376,8 @@ List<Flow> catalogue() {
         edits: const [_leafBody],
       ),
     );
+
+  flows.addAll(binaryFlows());
 
   // Flutter debug app edits.
   BazelFlow flutterEdit(
