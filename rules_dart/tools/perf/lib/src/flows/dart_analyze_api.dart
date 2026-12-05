@@ -6,6 +6,7 @@ library;
 
 import '../flow.dart';
 import '../generate.dart';
+import 'analysis.dart' show graphWorkspace;
 import 'common.dart';
 import 'dart_binary.dart';
 
