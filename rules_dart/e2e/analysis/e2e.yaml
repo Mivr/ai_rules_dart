@@ -3,3 +3,42 @@ commands:
   - name: test
     run: bazel test --test_output=errors //...
     min_tests_executed: 1
+  # Package summaries cut off per dependency (ADR 0009). `//cutoff/top` uses
+  # `//cutoff/app`, which lists `//cutoff/other` and imports only
+  # `//cutoff/base`: an API edit of other summarizes other alone, and an edit
+  # of base summarizes base and the app, whose `total` takes its type from
+  # `base.count`, and the analysis reports the new error. The edits stay for
+  # the commands after them. The first command of the file has built all of it.
+  - name: an API edit of a dependency the app does not import leaves the app's summary
+    run: bazel test --subcommands //cutoff/top:top_analysis_test
+    replace_in_files:
+      cutoff/other/lib/other.dart:
+        - find: "int other() => 2;"
+          replace: "int other() => 2;\n\n/// Added.\nint another() => 3;"
+    expect:
+      output_contains:
+        - "Summarizing Dart library //cutoff/other:other"
+      output_not_contains:
+        - "Summarizing Dart library //cutoff/app:app"
+        - "Summarizing Dart library //cutoff/base:base"
+  - name: an API edit of a dependency the app resolves summarizes the app and reports the new error
+    run: bazel test --subcommands //cutoff/top:top_analysis_test
+    replace_in_files:
+      cutoff/base/lib/base.dart:
+        - find: "int count() => 1;"
+          replace: "String count() => '1';"
+    expect:
+      non_zero: true
+      output_contains:
+        - "Summarizing Dart library //cutoff/base:base"
+        - "Summarizing Dart library //cutoff/app:app"
+        - "argument_type_not_assignable"
+  - name: reverting the edit summarizes the app again and the analysis passes
+    run: bazel test --subcommands //cutoff/top:top_analysis_test
+    replace_in_files:
+      cutoff/base/lib/base.dart:
+        - find: "String count() => '1';"
+          replace: "int count() => 1;"
+    expect:
+      output_contains:
+        - "Summarizing Dart library //cutoff/app:app"

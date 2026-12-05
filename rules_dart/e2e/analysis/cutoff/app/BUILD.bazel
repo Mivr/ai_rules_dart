@@ -1,0 +1,14 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# Depends on `//cutoff/other` without importing it, so an edit to that library's
+# API must not summarize this package again. An edit to `//cutoff/base`, whose
+# `count` fixes the type of `total`, must.
+dart_library(
+    name = "app",
+    srcs = glob(["lib/**/*.dart"]),
+    visibility = ["//cutoff/top:__pkg__"],
+    deps = [
+        "//cutoff/base",
+        "//cutoff/other",
+    ],
+)

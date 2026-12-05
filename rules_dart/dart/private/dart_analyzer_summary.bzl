@@ -211,7 +211,7 @@ DartAnalyzerSummaryInfo = provider(
     doc = "A target's analyzer summaries, for `dart_analyze` in analyzer-summary mode.",
     fields = {
         "summary": "File or None: the summary of this target's own libraries. None when it has none, or the flag is off.",
-        "digest": "File or None: the per-library digests of `summary`'s public API (`<uri> TAB <sha256>` lines, sorted by URI), written by the action that writes `summary`. Changes when a library's summary does, and not for a body edit. Nothing consumes it yet.",
+        "digest": "File or None: the per-library digests of `summary`'s public API (`<uri> TAB <sha256>` lines, sorted by URI), written by the action that writes `summary`. Changes when a library's summary does, and not for a body edit.",
         "transitive_summaries": "depset[File]: the summaries of this target and of every target it depends on.",
         "packaged_summaries": "depset[(str, File)]: the same summaries as `transitive_summaries`, each paired with the name of the package it summarizes. A consumer drops the pairs of its own package, which it reads from source.",
         "embedder_sdk_summaries": "depset[File]: embedder SDK summaries built from `sky_engine`'s `lib/_embedder.yaml` in this target's closure. When a single one is present, `summarize` and `analyze` read it instead of the plain SDK summary so `dart:ui` resolves.",
@@ -976,9 +976,13 @@ def _summary_run_action(ctx, info, own_records, action, closure):
     sdk_summary = closure.embedder_sdk_summary or ctx.file._sdk_summary
     summary = ctx.actions.declare_file(action.name + ".sum")
 
-    # Per-library digests of the summary's public API, written by the same action. Nothing
-    # reads them yet: they are the substrate for a cut-off on the dependents' summaries.
+    # Per-library digests of the summary's public API, written by the same action.
     digest = ctx.actions.declare_file(action.name + ".summary.digest")
+
+    # The dependency summaries this action did not need: it lists every `--summary` input none of
+    # whose libraries the analyzer read, so Bazel reruns the action only when a summary it did
+    # resolve against changes (an API edit of a library the package does not use leaves it alone).
+    unused_inputs = ctx.actions.declare_file(action.name + ".summary.unused_inputs")
     args = ctx.actions.args()
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
@@ -989,6 +993,7 @@ def _summary_run_action(ctx, info, own_records, action, closure):
     args.add("--packages", "%s/%s.package_config.json" % (action.stage.path, action.name))
     args.add("--out", summary)
     args.add("--digest-out", digest)
+    args.add("--unused-inputs-out", unused_inputs)
     args.add("--sdk-summary", sdk_summary)
     for f, link in zip(action.srcs, action.staged):
         args.add("--source", link)
@@ -1018,7 +1023,8 @@ def _summary_run_action(ctx, info, own_records, action, closure):
             direct = launch.inputs,
             transitive = [dart_sdk_info.runtime_files],
         ),
-        outputs = [summary, digest, action.stage],
+        outputs = [summary, digest, unused_inputs, action.stage],
+        unused_inputs_list = unused_inputs,
         mnemonic = "DartAnalyzerSummary",
         progress_message = "Summarizing Dart library %{label}",
         env = writable_home_env(dart_sdk_info.dart, summary),
