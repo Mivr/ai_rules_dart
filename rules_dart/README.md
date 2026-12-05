@@ -749,8 +749,13 @@ Both run as persistent workers that keep state between requests:
   those), and writes the same bytes as a compile from scratch. Every input
   but the module's own sources must be as it was (the dependency outlines,
   the SDK, the options and the list of sources), or the module starts over.
-  The worker keeps one such module; `--evict-others-above-mb` leaves it,
-  `--max-rss-mb` drops it. Set another size with
+  The worker keeps several such modules, the least recently used going first
+  once their estimated cost (about 120 MB per 300 sources) passes 768 MB; the
+  module in use stays whatever it costs. Set another budget with
+  `--worker_extra_flag=DartKernel=--module-budget-mb=N` (`0` keeps one module;
+  `RULES_DART_MODULE_BUDGET_MB` sets it for a measurement, and the flag wins).
+  `--evict-others-above-mb` leaves them, `--max-rss-mb` drops them. Set
+  another size with
   `--worker_extra_flag=DartKernel=--keep-module-min-sources=N`, or keep none
   with `0`.
 - `kernel_link` keeps the `index.json`, base keys and `.dill` files it read,
@@ -793,7 +798,7 @@ kernel_link: timing bazel-out/darwin_arm64-fastbuild/bin/app.dill total=31ms ind
 - A module the worker keeps says `state=module-kept`, with the sources that
   `changed` and the libraries it `reused`, or `state=module-fresh` with a
   `reason`: `module-new`, `module-inputs` (an input other than its own
-  sources changed), `module-evicted` (another kept module came since),
+  sources changed), `module-evicted` (other kept modules came since, past the module budget),
   `max-rss`, `retry`, or `reused-wrong` (the front end reused a library whose
   source changed, and the module was compiled again from scratch).
 - `kernel_link` counts the inputs its caches served (`hits`), the ones it read
