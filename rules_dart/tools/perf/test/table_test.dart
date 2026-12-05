@@ -1,3 +1,4 @@
+import 'package:perf/src/flows/catalogue.dart';
 import 'package:perf/src/ledger.dart';
 import 'package:perf/src/table.dart';
 import 'package:test/test.dart';
@@ -57,6 +58,37 @@ void main() {
     expect(md, isNot(contains('KotlinCompile')));
     expect(md, contains('0.000 actions'));
     expect(md, contains('not run'));
+  });
+
+  test('the table shows the nightly edit rows of the 2,000-library tier', () {
+    final md = planTable([
+      _r('dart.bin_kernel.body.rules', [0.8, 0.8, 0.9]),
+      _r('dart.analyze_api.rules', [4, 5, 6]),
+    ]);
+    expect(
+      md,
+      contains(
+        '| Dart: leaf edit, warm, 2,000 libraries, kernel binary, body edit '
+        '| - | no same step | 0.800 s (0.800–0.900, n=3) |',
+      ),
+    );
+    expect(md, contains('analyze check, API edit | - | no same step | 5.00 s'));
+    expect(md, contains('auto binary, body edit | - | no same step | not run'));
+  });
+
+  test('the nightly edit flows exist in the catalogue', () {
+    final ids = {for (final f in catalogue()) f.id};
+    for (final id in [
+      'dart.bin_kernel.body.rules',
+      'dart.bin_kernel.api.rules',
+      'dart.bin_auto.body.rules',
+      'dart.test1.body.rules',
+      'dart.analyze_api.rules',
+      'dart.analyze_body.rules',
+    ]) {
+      expect(ids, contains(id));
+      expect(planTable([]), contains('| not run |'));
+    }
   });
 
   test('the table shows the latest quiet ok row of an id', () {
