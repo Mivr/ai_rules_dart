@@ -198,17 +198,17 @@ while true; do
     fi
     run="$(dispatch_run "$runs")"
     if [ -z "$run" ]; then
-      anc=""
+      from_ancestor=""
       if [ -z "${dispatched_at[i]}" ] && [[ "$wf" == *full.yaml ]]; then
         if [ -n "$(failed_on_sha "$runs")" ]; then
           echo "release_gate: $wf: no ancestor proof: a run on this commit failed ($(failed_on_sha "$runs"))"
         else
-          anc="$(ancestor_proof "$wf")"
+          from_ancestor="$(ancestor_proof "$wf")"
         fi
       fi
-      if [ -n "$anc" ]; then
-        echo "release_gate: $wf: no run on ${sha:0:12}; macOS proof from ancestor ${anc%% *} (${anc#* }): the diff to $sha is macOS-inert"
-        summary "macOS proof: ${anc%% *} (${anc#* }) for $wf; diff to $sha is macOS-inert (.github/macos_relevance.sh --module $module)"
+      if [ -n "$from_ancestor" ]; then
+        echo "release_gate: $wf: no run on ${sha:0:12}; macOS proof from ancestor ${from_ancestor%% *} (${from_ancestor#* }): the diff to $sha is macOS-inert"
+        summary "macOS proof: ${from_ancestor%% *} (${from_ancestor#* }) for $wf; diff to $sha is macOS-inert (.github/macos_relevance.sh --module $module)"
         passed[i]=1
         continue
       fi

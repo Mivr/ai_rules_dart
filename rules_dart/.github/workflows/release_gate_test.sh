@@ -355,8 +355,8 @@ commit_at rules_dart/dart/defs.bzl d >/dev/null
 c4="$(commit_at README.md e)"
 saved_sha="$sha"
 dp() { mkrun 21 workflow_dispatch "$tag" "$1" completed success; }
-anc_ci() { fixture "$D/ci.yaml.json" "$(mkrun 41 push main "$1" completed success)"; }
-anc_gate() { # anc_gate <sha> [VAR=value...]: gate on a commit of the fixture repository
+ancestor_ci() { fixture "$D/ci.yaml.json" "$(mkrun 41 push main "$1" completed success)"; }
+ancestor_gate() { # ancestor_gate <sha> [VAR=value...]: gate on a commit of the fixture repository
   sha="$1"
   shift
   GATE_CWD="$repo" run_gate RELEASE_GATE_RELEVANCE="$relevance" RELEASE_GATE_MODULE=dart "$@"
@@ -365,8 +365,8 @@ anc_gate() { # anc_gate <sha> [VAR=value...]: gate on a commit of the fixture re
 start_case ancestor_inert_diff_is_accepted
 fixture "$D/full.yaml.json" "$(mkrun 42 push main "$c2" completed cancelled)"
 fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
-anc_ci "$c2"
-anc_gate "$c2"
+ancestor_ci "$c2"
+ancestor_gate "$c2"
 want_exit 0
 want_dispatches 0
 want_output "macOS proof from ancestor $c0 (https://github.com/example/repo/actions/runs/43)"
@@ -375,8 +375,8 @@ finish_case
 start_case ancestor_summary_is_written
 fixture "$D/full.yaml.json"
 fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
-anc_ci "$c2"
-anc_gate "$c2" GITHUB_STEP_SUMMARY="$D/summary"
+ancestor_ci "$c2"
+ancestor_gate "$c2" GITHUB_STEP_SUMMARY="$D/summary"
 want_exit 0
 grep -qF "macOS proof: $c0" "$D/summary" || fail "summary lacks the macOS proof line"
 finish_case
@@ -385,8 +385,8 @@ start_case ancestor_after_a_relevant_diff_is_refused
 fixture "$D/full.yaml.json"
 fixture "$D/full.yaml.$c2.json" "$(mkrun 44 push main "$c2" completed success)"
 fixture "$D/full.yaml.dispatched.json" "$(dp "$c4")"
-anc_ci "$c4"
-anc_gate "$c4"
+ancestor_ci "$c4"
+ancestor_gate "$c4"
 want_exit 0
 want_dispatches 1
 want_dispatch "run full.yaml --repo example/repo --ref $tag"
@@ -398,8 +398,8 @@ fixture "$D/full.yaml.json"
 fixture "$D/full.yaml.$c0.json"
 fixture "$D/full.yaml.$c1.json" "$(mkrun 45 push main "$c1" completed failure)"
 fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
-anc_ci "$c2"
-anc_gate "$c2"
+ancestor_ci "$c2"
+ancestor_gate "$c2"
 want_exit 0
 want_dispatches 1
 want_output "no ancestor proof"
@@ -409,8 +409,8 @@ start_case failed_run_on_the_sha_blocks_the_ancestor_proof
 fixture "$D/full.yaml.json" "$(mkrun 46 push main "$c2" completed failure)"
 fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
 fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
-anc_ci "$c2"
-anc_gate "$c2"
+ancestor_ci "$c2"
+ancestor_gate "$c2"
 want_exit 0
 want_dispatches 1
 want_output "no ancestor proof: a run on this commit failed"
@@ -421,7 +421,7 @@ fixture "$D/ci.yaml.json"
 fixture "$D/ci.yaml.$c0.json" "$(mkrun 47 push main "$c0" completed success)"
 fixture "$D/ci.yaml.dispatched.json" "$(dp "$c2")"
 fixture "$D/full.yaml.json" "$(mkrun 48 push main "$c2" completed success)"
-anc_gate "$c2"
+ancestor_gate "$c2"
 want_exit 0
 want_dispatches 1
 want_dispatch "run ci.yaml --repo example/repo --ref $tag"
@@ -431,8 +431,8 @@ start_case ancestor_walk_is_bounded
 fixture "$D/full.yaml.json"
 fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
 fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
-anc_ci "$c2"
-anc_gate "$c2" RELEASE_GATE_ANCESTORS=1
+ancestor_ci "$c2"
+ancestor_gate "$c2" RELEASE_GATE_ANCESTORS=1
 want_exit 0
 want_dispatches 1
 want_output "no ancestor proof within 1 commits"
@@ -441,8 +441,8 @@ finish_case
 start_case missing_classifier_is_said
 fixture "$D/full.yaml.json"
 fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
-anc_ci "$c2"
-anc_gate "$c2" RELEASE_GATE_RELEVANCE="$work/none.sh"
+ancestor_ci "$c2"
+ancestor_gate "$c2" RELEASE_GATE_RELEVANCE="$work/none.sh"
 want_exit 0
 want_dispatches 1
 want_output "none.sh does not exist"
