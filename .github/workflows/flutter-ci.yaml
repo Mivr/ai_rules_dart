@@ -39,9 +39,9 @@
 #     `flutter.assets`/`flutter.fonts` sections and the unreadable
 #     `environment.sdk` constraints)
 #   e2e-linux-app:       hello_world, codegen
-#   e2e-linux-small:     two legs. `tools`: ffi_example, ffi_plugin_example,
+#   e2e-linux-small:     two legs. `tools`: ffi_plugin_example,
 #     web_example, build_hooks, build_runner, pub_sources, pub_hosted_escape. `apple`:
-#     smoke, dual_hub, pubspec_assets, and the Apple model's Linux half: e2e/ios_pods analysed
+#     smoke, dual_hub, pubspec_assets, ffi_example, and the Apple model's Linux half: e2e/ios_pods analysed
 #     (debug, and the device apps in release and profile) and its Dart
 #     program compiled, on both Flutter lines, e2e/apple_pin's pin in its
 #     container, e2e/ios_lock_refusals' Linux commands (apps beside
@@ -143,15 +143,18 @@ on:
         default: false
         type: boolean
 concurrency:
-  # Runs on main never share a group: each gets its own run-id suffix, so a
-  # push cannot cancel the nightly uncached run (or the reverse) and manual
-  # dispatches never queue behind each other. Branch pushes and PR runs still
-  # share one group per branch or PR and cancel the superseded run.
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}${{ github.ref == 'refs/heads/main' && format('::{0}', github.run_id) || '' }}
+  # On main, push runs share one group (`main-push`): at most one runs and one
+  # waits, and a newer push replaces the waiting one, so a burst of merges costs
+  # two runs, not one each (the hosted runners were saturated, runs queued for
+  # hours). Every other run on main (the nightly `schedule`, `workflow_dispatch`
+  # including the release gate's tag dispatches) keeps a run-id suffix: it never
+  # cancels or replaces another and is never cancelled. Branch pushes and PR runs
+  # still share one group per branch or PR and cancel the superseded run.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}${{ github.ref == 'refs/heads/main' && format('::{0}', github.event_name == 'push' && 'main-push' || github.run_id) || '' }}
   # Tag runs (release dispatches) gate releases: never cancel them, so a newer trigger cannot
-  # leave the release gate waiting on a cancelled run. Branch and PR pushes
-  # still cancel superseded runs.
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # leave the release gate waiting on a cancelled run. Runs on main are not
+  # cancelled in progress either. Branch and PR pushes still cancel superseded runs.
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref != 'refs/heads/main' }}
 env:
   BAZEL_REPOSITORY_CACHE_KEY_FILES: |
     - rules_flutter/MODULE.bazel
@@ -803,14 +806,6 @@ jobs:
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/dual_hub
-      - name: Run e2e/ffi_example
-        if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
-      - name: Disk report (after e2e/ffi_example)
-        if: always() && matrix.leg == 'tools'
-        uses: ./rules_flutter/.github/actions/disk-report
-        with:
-          label: after e2e/ffi_example
       - name: Run e2e/ffi_plugin_example
         if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
@@ -839,6 +834,14 @@ jobs:
       - name: Run e2e/pubspec_assets
         if: matrix.leg == 'apple'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
+      - name: Run e2e/ffi_example
+        if: matrix.leg == 'apple'
+        run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
+      - name: Disk report (after e2e/ffi_example)
+        if: always() && matrix.leg == 'apple'
+        uses: ./rules_flutter/.github/actions/disk-report
+        with:
+          label: after e2e/ffi_example
       # The Apple model on Linux (docs/ios-pods-from-model.md): nothing Apple builds here, but the
       # whole graph of e2e/ios_pods analyses with a macOS execution platform and a declared Xcode,
       # the debug apps and the device apps in release and profile, on both Flutter lines; the
@@ -1045,17 +1048,20 @@ jobs:
             shard: android-aar-host
             workspaces: aar_host
           # The Gradle-model workspaces were one leg of nine workspaces run one
-          # after another (1348 s median); three legs of three, one runner each.
-          # Each workspace runs in exactly one leg.
+          # after another (1348 s median); three legs, one runner each, balanced
+          # by the per-workspace times of run 47515421216 (s: plugins 474, template
+          # 400, other_line 377, fallback 248, modules ~180, stock_dev_loop 140,
+          # sharedprefs 131, model_red ~100, agp8 24). Each workspace runs in
+          # exactly one leg.
           - leg: gradle models 1
             shard: android-models-1
-            workspaces: android_agp8 android_modules android_plugins
+            workspaces: android_plugins android_sharedprefs android_agp8 android_model_red
           - leg: gradle models 2
             shard: android-models-2
-            workspaces: android_gradle_fallback android_sharedprefs android_template
+            workspaces: other_line android_modules stock_dev_loop
           - leg: gradle models 3
             shard: android-models-3
-            workspaces: android_model_red other_line stock_dev_loop
+            workspaces: android_template android_gradle_fallback
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}

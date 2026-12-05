@@ -50,9 +50,14 @@ on:
         type: boolean
 concurrency:
   # Cancel previous actions from the same PR or branch except 'main' branch.
-  # Tag runs (release dispatches) are never cancelled.
+  # Tag runs (release dispatches) are never cancelled. On main, push runs share
+  # one group (`main-push`) with cancel-in-progress off: at most one runs and one
+  # waits, and a newer push replaces the waiting one, so a burst of merges costs
+  # two runs, not one each (the hosted runners were saturated, runs queued for
+  # hours). Nightly `schedule` and `workflow_dispatch` runs (including the release
+  # gate's tag dispatches) keep a run-id group: never cancelled, never replaced.
   # See https://docs.github.com/en/actions/using-jobs/using-concurrency and https://docs.github.com/en/actions/learn-github-actions/contexts for more info.
-  group: concurrency-group::${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}${{ github.ref_name == 'main' && format('::{0}', github.run_id) || ''}}
+  group: concurrency-group::${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}${{ github.ref_name == 'main' && format('::{0}', github.event_name == 'push' && 'main-push' || github.run_id) || ''}}
   cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref_name != 'main' }}
 jobs:
   # A rehearsal, not a gate: the release's `tools` jobs (prebuilt-tools.yaml, the
@@ -851,12 +856,13 @@ jobs:
           # folders are guard_reuse, web_app, smoke, library_deps, dart_test,
           # sdk_coupling, other_sdk and build_hooks. Slowest first.
           - shard: 1
+            # ext_exemplar alone takes ~10 min (run 47505343619: finished at 15.9 min
+            # because it started last): listed first so it runs beside the others.
             folders: |
+              e2e/ext_exemplar
               e2e/guard_reuse
               e2e/web_app
               e2e/smoke
-              e2e/cross_compile
-              e2e/ext_exemplar
               e2e/pub_lock_git
           - shard: 2
             folders: |
@@ -888,6 +894,7 @@ jobs:
               e2e/pub_sources
               e2e/isolated_hub
               e2e/build_runner
+              e2e/cross_compile
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Enable and verify Linux user namespaces

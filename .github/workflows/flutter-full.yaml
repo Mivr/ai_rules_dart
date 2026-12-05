@@ -161,8 +161,8 @@ jobs:
           # every entry before the next run read it.
           cat > "$RUNNER_TEMP/legs.json" <<'LEGS_EOF'
           [
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app and app_signed)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed ","generic":"","timeout":75},
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant app_static ","generic":"","timeout":75},
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app, app_signed and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed app_static ","generic":"","timeout":75},
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant ","generic":"","timeout":75},
           {"tier":"core","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
           {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
           {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
