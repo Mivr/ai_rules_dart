@@ -20,7 +20,8 @@
 #      diff S0..sha is inert for the macOS legs (exit 0): no path of it can
 #      change what those legs build, by the default-deny list in
 #      .github/macos_inert_paths.txt. Both shas are logged and written to the
-#      job summary as "macOS proof". The walk stops at the first ancestor whose
+#      job summary as "macOS proof" and, when GITHUB_OUTPUT is set, as the
+#      step output `macos-proof=<S0> <run url>` (the release notes show it). The walk stops at the first ancestor whose
 #      diff is relevant, and never applies when a run on the sha itself failed.
 #      CI (Linux and Windows) is not covered by this: step a/b/c apply to it
 #      unchanged, exactly per sha.
@@ -93,6 +94,12 @@ dispatch_run() {
 # summary <line>: appends to the job summary when there is one.
 summary() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$1" >>"$GITHUB_STEP_SUMMARY"; fi
+}
+
+# step_output <key> <value>: appends to the step's outputs when there are any (the release job
+# reads `macos-proof` into its notes: "<S0> <run url>" of the ancestor proof).
+step_output() {
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1=$2" >>"$GITHUB_OUTPUT"; fi
 }
 
 # describe_run <url>: one line on the run's jobs (counts by status and the queued
@@ -209,6 +216,7 @@ while true; do
       if [ -n "$from_ancestor" ]; then
         echo "release_gate: $wf: no run on ${sha:0:12}; macOS proof from ancestor ${from_ancestor%% *} (${from_ancestor#* }): the diff to $sha is macOS-inert"
         summary "macOS proof: ${from_ancestor%% *} (${from_ancestor#* }) for $wf; diff to $sha is macOS-inert (.github/macos_relevance.sh --module $module)"
+        step_output macos-proof "${from_ancestor%% *} ${from_ancestor#* }"
         passed[i]=1
         continue
       fi

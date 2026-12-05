@@ -376,9 +376,10 @@ start_case ancestor_summary_is_written
 fixture "$D/full.yaml.json"
 fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
 ancestor_ci "$c2"
-ancestor_gate "$c2" GITHUB_STEP_SUMMARY="$D/summary"
+ancestor_gate "$c2" GITHUB_STEP_SUMMARY="$D/summary" GITHUB_OUTPUT="$D/output"
 want_exit 0
 grep -qF "macOS proof: $c0" "$D/summary" || fail "summary lacks the macOS proof line"
+grep -qxF "macos-proof=$c0 https://github.com/example/repo/actions/runs/43" "$D/output" || fail "the step output lacks macos-proof"
 finish_case
 
 start_case ancestor_after_a_relevant_diff_is_refused

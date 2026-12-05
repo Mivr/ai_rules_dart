@@ -223,35 +223,44 @@ jobs:
   # Each folder's log is streamed under a `===== <folder> =====` header the
   # moment that folder finishes (not after all waves), and uploaded as an
   # artifact `if: always()`, so a killed job still leaves its evidence.
-  # The nightly's macOS job duplicates a main-push run of this workflow when
-  # one has already passed on the same commit (Full runs on every push to
-  # main), and the account has only 5 macOS runners. The nightly then skips
-  # its macOS job; its Linux jobs still run cold. It skips only after a push
-  # run *passed*, so a nightly that skipped never stands in for macOS proof the
-  # push run did not give (the release gate and auto-release.yaml accept both).
+  # macOS runs only when it can tell something new (.github/workflows/macos_skip.sh, tested by
+  # macos_skip_test.sh). On a push to main it is skipped when the newest first-parent ancestor
+  # S0 whose push run passed `test-macos` differs from this commit only by paths
+  # .github/macos_relevance.sh calls inert for `--module dart` (floor commits, docs, the other
+  # module, e2e workspaces macOS does not run: see .github/macos_inert_paths.txt); the job
+  # summary says `proof-of: S0`. The release gate takes such a run as it takes any push run.
+  # The nightly's macOS job duplicates a main-push run of this workflow when one has already
+  # passed `test-macos` on the same commit (Full runs on every push to main), and the account
+  # has only 5 macOS runners. The nightly then skips its macOS job; its Linux jobs still run
+  # cold. It skips only behind a push run whose macOS job really passed, so a push run that
+  # skipped macOS as inert never lets the nightly skip too: the nightly is the coverage that
+  # never skips. Dispatches (the release gate's too) and calls always run macOS.
   dedupe:
     name: macOS already proven on this commit
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: read
+      contents: read
     outputs:
       skip-macos: ${{ steps.check.outputs.skip }}
+      proof-of: ${{ steps.check.outputs.proof-of }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          # The classifier diffs this commit against its ancestors.
+          fetch-depth: 0
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
-        run: |
-          skip=false
-          if [ "$EVENT" = schedule ]; then
-            n=$(gh run list --repo "$REPO" --workflow dart-full.yaml --commit "$SHA" --event push --status success --limit 20 \
-              --json headBranch --jq '[.[] | select(.headBranch == "main")] | length' || echo 0)
-            if [ "$n" -gt 0 ]; then skip=true; fi
-          fi
-          echo "skip=$skip" | tee -a "$GITHUB_OUTPUT"
+          MODULE: dart
+          WORKFLOW: dart-full.yaml
+          MACOS_JOBS: test-macos
+        run: bash .github/workflows/macos_skip.sh
   test-macos:
     defaults:
       run:

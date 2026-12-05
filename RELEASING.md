@@ -58,11 +58,19 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   `.github/macos_inert_paths.txt` (docs and Markdown, the other module, e2e workspaces no core macOS leg runs, and a
   floor commit of the exact shape `floor set` writes). The list is default-deny and derived from a Bazel query of what the
   macOS legs load: Android-only changes under `flutter/private/android_model` are NOT inert, because the rules load them.
-  The log and the job summary name both commits ("macOS proof: S0"). The gate never uses it when a run on `S` itself
+  The log and the job summary name both commits ("macOS proof: S0"), the gate writes them to its step output
+  `macos-proof` (`<S0> <run url>`), and `release_prep.sh` prints a "macOS proof: S0 (url)" line in the release notes when
+  it finds them in `.macos_proof` (or `RELEASE_MACOS_PROOF_FILE`). The gate never uses it when a run on `S` itself
   failed, when the checkout is shallow, or for CI (Linux and Windows CI stay exact per commit). What this moves: a macOS
   regression hidden in a commit the list calls inert is found by the nightly (which never skips), at most a day later. The
   consequence for `rules_flutter` after a `rules_dart` release: the floor commit only needs its own CI green, not a new
   Full run. Edit the inert list only with a query that shows the path is not an input of the legs.
+- **Inert pushes skip macOS (Dart Full).** The same classifier runs in `dart-full.yaml`'s `dedupe` job
+  (`.github/workflows/macos_skip.sh`): on a push to `main` it skips `test-macos` when the newest first-parent ancestor
+  `S0` whose push run passed `test-macos` differs from the pushed commit only by inert paths, and writes `proof-of: S0` to
+  the job summary. The nightly skips its macOS job only behind a push run whose macOS job really passed, so it never
+  rests on a skipped one. Dispatches and calls always run macOS. A gate that reuses such a push run therefore proves the
+  Linux legs on the sha and macOS through `S0`; a macOS regression hidden in an inert path is found by the nightly.
 - While the gate waits for a run it prints the run's job states (done, running, queued, and the queued job names), so a
   deadline hit (350 minutes) shows whether the run was stuck for a macOS runner; a timeout also writes a job summary line.
 - The tag job and the gate do not look at macOS or Windows: reading those jobs is a person's step.
