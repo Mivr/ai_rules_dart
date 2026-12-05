@@ -3,18 +3,17 @@
 # Runs repo-root tests (Starlark unit tests, buildifier lint) and e2e tests
 # on every push/PR.
 #
-# WHAT RUNS WHERE: branch and pull-request pushes run every job below with
-# warm caches (one repository cache per OS from setup-bazel plus one Bazel
-# disk cache per OS per shard, restored on pushes and re-saved only by pushes
-# to main: a branch restores main's keys, and a branch save (the gate's ci/
-# candidates) would only duplicate them and evict main's under the 10 GB
-# repository cache limit). The nightly
+# WHAT RUNS WHERE: branch and pull-request pushes run every job below (the
+# Windows job on a pull request only when `changes` finds a file it can read),
+# with the repository cache per OS from setup-bazel and a restore of the newest
+# Bazel disk-cache entry per shard (see CACHES: nothing saves one any more). The
+# nightly
 # schedule run executes the same jobs uncached (no disk-cache restore and no
 # save of any kind; the content-addressed repository cache still restores).
 # A release pushes no tag run. The release gate (release.yaml) reuses this
 # workflow's passing nightly run on the tagged commit when there is one.
 # Otherwise it dispatches this workflow on the tag, which runs every job below
-# with the same caches as a pull request (restore only, no save). Only the
+# with the same caches as a pull request. Only the
 # nightly and `uncached` dispatches run cold.
 #
 # One checkout holds both modules: every workspace below takes `rules_dart/`,
@@ -40,8 +39,9 @@
 #     `flutter.assets`/`flutter.fonts` sections and the unreadable
 #     `environment.sdk` constraints)
 #   e2e-linux-app:       hello_world, codegen
-#   e2e-linux-small:     smoke, dual_hub, ffi_example, ffi_plugin_example,
-#     web_example, and the Apple model's Linux half: e2e/ios_pods analysed
+#   e2e-linux-small:     two legs. `tools`: ffi_example, ffi_plugin_example,
+#     web_example, build_hooks, build_runner, pub_sources, pub_hosted_escape. `apple`:
+#     smoke, dual_hub, pubspec_assets, and the Apple model's Linux half: e2e/ios_pods analysed
 #     (debug, and the device apps in release and profile) and its Dart
 #     program compiled, on both Flutter lines, e2e/apple_pin's pin in its
 #     container, e2e/ios_lock_refusals' Linux commands (apps beside
@@ -54,17 +54,18 @@
 #     plus the Android leg against every declared dependency floor; the Apple
 #     legs skip themselves via target_compatible_with), and the run_home
 #     hermeticity gate
-#   e2e-linux-android:   three legs, one runner each: integration_android and
-#     aar_host, which boot the Android emulator (with KVM), and the Android
-#     workspaces that build from the Gradle model (android_agp8, android_model_red,
+#   e2e-linux-android:   five legs, one runner each: integration_android and
+#     aar_host, which boot the Android emulator (with KVM), and three legs of
+#     the Android workspaces that build from the Gradle model (android_agp8, android_model_red,
 #     android_modules, android_plugins, android_gradle_fallback, android_sharedprefs, android_template,
 #     stock_dev_loop) and other_line, the listed line that is not the default
 #     (the default is the customers' line, Flutter 3.47.7; it selects 3.50.1):
 #     its widget test, web build, debug and release APKs and Linux bundle
-#   repo-checks:         `bazel mod tidy` leaves the lockfile unchanged and
+#   quick:               pre-commit, the Dart tool tests, the reproducibility canary and
+#     the repo checks in one job. Repo checks: `bazel mod tidy` leaves the lockfile unchanged and
 #     //tools/repo_contents_cache (repos marked reproducible are shared through
 #     the repo contents cache)
-#   e2e-windows:         hello_world and windows_example (Windows), and other_line's
+#   e2e-windows:         (on pull requests only when `changes` finds a Windows-relevant file) hello_world and windows_example (Windows), and other_line's
 #     widget test and web build (its Android targets stay on Linux, as hello_world's)
 # android_example runs in full.yaml (nightly) only: its APK + Kotlin actions
 # would make a push job the longest one.
@@ -75,21 +76,19 @@
 # to run twice (matrix plus standalone job); now each runs once.
 #
 # CACHES: one repository cache per OS from setup-bazel (shared by every Bazel
-# job; downloads are content-addressed; the key includes the Android pins), plus one Bazel disk cache per OS per
-# shard managed below with actions/cache. setup-bazel's own disk cache never
-# re-saves an unchanged key, so a run that rebuilds actions would lose them;
-# instead each shard restores the newest entry under its prefix and, on main
-# pushes only, saves a new entry under its own run's key, then prunes the
-# shard's older entries. A restore never meets a deleted key mid-save, even
-# with several main runs in flight. Pull requests and dispatches only
-# restore. Each shard is the only writer of its prefix; the repository key
-# stays shared per OS with setup-bazel's first-finisher-wins save. Scheduled (nightly) and
-# `uncached` dispatches restore nothing and save nothing; the content-addressed
-# repository cache (and the bazelisk cache) still restore, since every fetch
-# through them is sha256-pinned and they never replay test results. Tag runs
-# (release dispatches) restore like a pull request and save nothing. Saves are
-# success-gated (no `always()`): a failed run must not persist its
-# half-populated cache over the last good one.
+# job; downloads are content-addressed; the key includes the Android pins),
+# saved by main pushes on Linux and Windows only. Each shard also restores the
+# newest Bazel disk-cache entry under its prefix, but nothing saves one any
+# more: every restore in the runs measured on 2026-12-05 missed (the entries
+# were evicted by the 10 GB repository cap before the next run), so the saves
+# cost a step per job and the prune calls, and crowded out the entries that do
+# help. The disk-cache restores stay until a remote cache replaces them. No
+# job here saves the macOS repository cache (the macOS jobs run on dispatches
+# only). Scheduled (nightly) and `uncached` dispatches restore no disk cache;
+# the content-addressed repository cache (and the bazelisk cache) still
+# restore, since every fetch through them is sha256-pinned and they never
+# replay test results. The `conclusion` job prints the repository's Actions
+# cache usage (it never fails the run).
 permissions:
   actions: write
   contents: read
@@ -279,12 +278,11 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
           repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached }}
+          cache-save: false
       - name: Restore disk cache
         if: github.event_name != 'schedule' && !inputs.uncached
         continue-on-error: true
@@ -329,35 +327,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   # The cheapest job in CI (a dozen actions): verifies that every Flutter
   # toolchain alias resolves, guarding the shared rule code all workspaces
   # load, on the OS whose toolchain is the most fragile.
@@ -382,12 +351,11 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
           repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached }}
+          cache-save: false
       - name: Restore disk cache
         if: github.event_name != 'schedule' && !inputs.uncached
         continue-on-error: true
@@ -410,35 +378,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   unit-tests:
     defaults:
       run:
@@ -456,7 +395,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -638,35 +576,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   # Pull requests only: every root test five times, uncached, failing on any
   # FLAKY. It ran inside unit-tests until 2026-11-16, where it added 7+ min to
   # that job's critical path; as its own job it runs beside unit-tests. It
@@ -690,7 +599,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -736,7 +644,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -806,45 +713,28 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   e2e-linux-small:
     defaults:
       run:
         working-directory: rules_flutter
-    name: E2E Linux small (smoke, dual_hub, ffi_example, ffi_plugin_example, web_example)
+    name: E2E Linux small (${{ matrix.leg }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Two legs, one runner each, by the measured step times (19 min as one
+    # job): `tools` runs the Dart/FFI/web/hook workspaces, `apple` the smoke
+    # workspace, the Apple model's Linux half, dual_hub and the asset check.
+    # Every workspace runs in exactly one leg.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: tools
+            shard: linux-small-tools
+          - leg: apple
+            shard: linux-small-apple
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
-      DISK_CACHE_SHARD: linux-small
+      DISK_CACHE_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./rules_flutter/.github/actions/android-ndk
@@ -853,7 +743,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -879,6 +768,7 @@ jobs:
       # license files aliased by @local_linux-x64//...) must succeed and leave
       # no flutter extension entry in the freshly written lockfile.
       - name: smoke offline fetch stays lazy and reproducible
+        if: matrix.leg == 'apple'
         working-directory: rules_flutter/e2e/smoke
         run: |
           empty_cache="$(mktemp -d)"
@@ -896,47 +786,56 @@ jobs:
         with:
           label: before first workspace
       - name: Run e2e/smoke
+        if: matrix.leg == 'apple'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/smoke --bazel=bazel
       - name: Disk report (after e2e/smoke)
-        if: always()
+        if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/smoke
       - name: Run e2e/dual_hub
+        if: matrix.leg == 'apple'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/dual_hub --bazel=bazel
       - name: Disk report (after e2e/dual_hub)
-        if: always()
+        if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/dual_hub
       - name: Run e2e/ffi_example
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
       - name: Disk report (after e2e/ffi_example)
-        if: always()
+        if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/ffi_example
       - name: Run e2e/ffi_plugin_example
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
       - name: Disk report (after e2e/ffi_plugin_example)
-        if: always()
+        if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/ffi_plugin_example
       - name: Run e2e/web_example
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/web_example --bazel=bazel
       - name: Disk report (after e2e/web_example)
-        if: always()
+        if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/web_example
       - name: Run e2e/build_hooks
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/build_hooks --bazel=bazel
       - name: Run e2e/build_runner
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/build_runner --bazel=bazel
       - name: Run e2e/pub_sources
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pub_sources --bazel=bazel
       - name: Run e2e/pubspec_assets
+        if: matrix.leg == 'apple'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
       # The Apple model on Linux (docs/ios-pods-from-model.md): nothing Apple builds here, but the
       # whole graph of e2e/ios_pods analyses with a macOS execution platform and a declared Xcode,
@@ -946,6 +845,7 @@ jobs:
       # link and launch, on Flutter Full's macOS legs. The 3.50.1 commands run after the first of
       # them, which moves MODULE.bazel to that line.
       - name: Run e2e/ios_pods (its Linux commands)
+        if: matrix.leg == 'apple'
         run: >
           bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
           "--command=the app and every pod analyse on Linux"
@@ -965,6 +865,7 @@ jobs:
       # their tests pass, and each refusal fires where a build reaches the plugin, on both
       # Flutter lines. The simulator builds run on Flutter Full's macOS leg.
       - name: Run e2e/ios_lock_refusals (its Linux commands)
+        if: matrix.leg == 'apple'
         run: >
           bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
           "--command=the apps without plugins analyse with a macOS execution platform"
@@ -987,6 +888,7 @@ jobs:
       # outside the workspace, with the pin target still building. Its builds, launches and edit
       # rounds are Flutter Full's macOS legs.
       - name: Run e2e/ios_path_plugin (its Linux commands)
+        if: matrix.leg == 'apple'
         run: >
           bazel run //tools/e2e_runner -- --workspace=e2e/ios_path_plugin --bazel=bazel
           "--command=the app and every pod analyse on Linux"
@@ -1008,11 +910,13 @@ jobs:
       # writes, so a stock Flutter of the app's line runs that first; the pin needs no iOS
       # artifacts in the container. Flutter Full's macOS legs pin the same app without Docker.
       - name: Stock Flutter 3.47.7 and flutter pub get (e2e/apple_pin)
+        if: matrix.leg == 'apple'
         working-directory: rules_flutter/e2e/apple_pin
         run: |
           git clone --quiet --depth 1 --branch 3.47.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics pub get --enforce-lockfile
       - name: Run e2e/apple_pin (the pin in its container)
+        if: matrix.leg == 'apple'
         env:
           TMPDIR: ${{ runner.temp }}
           APPLE_PIN_CACHE_DIR: ${{ runner.temp }}/apple_pin
@@ -1020,11 +924,13 @@ jobs:
       # The runner builds in a temp copy, so build in the tree here for the
       # check below to see writes through the dirlinks.
       - name: Build e2e/dual_hub in tree
+        if: matrix.leg == 'apple'
         working-directory: rules_flutter/e2e/dual_hub
         run: bazel test //... --test_output=errors
       # The build rewrites MODULE.bazel.lock; only the dirlink targets and the
       # trees they point at must stay untouched.
       - name: dual_hub source tree unchanged by the dirlink fetch
+        if: matrix.leg == 'apple'
         run: |
           paths="e2e/dual_hub/hub_a/dirlink_plugin e2e/dual_hub/hub_a/shared_android e2e/dual_hub/hub_a/shared_assets"
           if [ -n "$(git status --porcelain -- $paths)" ]; then
@@ -1036,39 +942,11 @@ jobs:
       # the ok app builds and each hostile archive is refused with its
       # per-package diagnostic.
       - name: Run e2e/pub_hosted_escape
+        if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pub_hosted_escape --bazel=bazel
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   e2e-linux-integration:
     defaults:
       run:
@@ -1087,7 +965,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -1141,35 +1018,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   # The two workspaces that boot the Android emulator (with KVM). They ran in
   # e2e-linux-integration until 2026-11-16, which made that job the longest in
   # CI at 12-16 min warm; split, each half is about 6 min.
@@ -1183,7 +1031,7 @@ jobs:
     # One leg per runner: the emulator legs lost their runner ("received a
     # shutdown signal", no log) in 4 of 8 runs at the first emulator test, and
     # a lost runner now costs one workspace and a rerun of one job. The
-    # Gradle-model workspaces boot no emulator and share a leg.
+    # Gradle-model workspaces boot no emulator and share three legs.
     strategy:
       fail-fast: false
       matrix:
@@ -1194,9 +1042,18 @@ jobs:
           - leg: aar_host
             shard: android-aar-host
             workspaces: aar_host
-          - leg: gradle models
-            shard: android-models
-            workspaces: android_agp8 android_gradle_fallback android_model_red android_modules android_plugins android_sharedprefs android_template other_line stock_dev_loop
+          # The Gradle-model workspaces were one leg of nine workspaces run one
+          # after another (1348 s median); three legs of three, one runner each.
+          # Each workspace runs in exactly one leg.
+          - leg: gradle models 1
+            shard: android-models-1
+            workspaces: android_agp8 android_modules android_plugins
+          - leg: gradle models 2
+            shard: android-models-2
+            workspaces: android_gradle_fallback android_sharedprefs android_template
+          - leg: gradle models 3
+            shard: android-models-3
+            workspaces: android_model_red other_line stock_dev_loop
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}
@@ -1208,7 +1065,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -1299,35 +1155,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   # The desktop examples whose targets all build on Linux: linux_example's
   # three Linux bundle approaches (plus its bundle-structure checks) and
   # cross_compile_example's LLVM-built Linux bundle. android_example also
@@ -1350,7 +1177,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -1392,35 +1218,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
   e2e-linux-pub-scc:
     defaults:
       run:
@@ -1438,7 +1235,6 @@ jobs:
       - name: Set disk cache key
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
@@ -1473,40 +1269,62 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
+  # Which of this pull request's changed files can affect the Windows job. The
+  # Windows runner is the slowest to start and one of the ~16 hosted jobs a pull
+  # request holds against a 20-slot limit, so a pull request that touches only
+  # files the Windows job cannot read skips it. Every other event (push to main,
+  # nightly, dispatch, release tag) runs it, so a miss here reaches main's own
+  # CI, not a release. Default is "relevant": only the listed paths are inert.
+  changes:
+    name: Changes (Windows relevance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.diff.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
         with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
+          fetch-depth: 2
+      - name: Does the pull request touch a Windows-relevant file
+        id: diff
         env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
+          set -eu
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "windows=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
+          # The checkout is the merge commit: parent 1 is the base, so this
+          # is the pull request's own diff. Without a second parent, assume the worst.
+          if ! git rev-parse --verify -q 'HEAD^2' > /dev/null; then
+            echo "::notice::no merge commit to diff; running Windows"
+            echo "windows=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          relevant=false
+          while IFS= read -r f; do
+            case "$f" in
+              # Shared e2e helpers and the three workspaces the Windows job builds.
+              rules_flutter/e2e/_*|rules_flutter/e2e/hello_world/*|rules_flutter/e2e/windows_example/*|rules_flutter/e2e/other_line/*)
+                echo "windows-relevant: $f"; relevant=true ;;
+              # Docs, agent notes, the other module's e2e workspaces and tests that run on
+              # no Windows job, the other workflows, and this module's other e2e workspaces.
+              *.md|docs/*|*/docs/*|.claude/*|*/.claude/*|LICENSE*|rules_dart/e2e/*|rules_flutter/e2e/*/*|\
+              .github/workflows/dart-*.yaml|.github/workflows/flutter-full.yaml|.github/workflows/*release*.yaml|.github/workflows/*tag.yaml|.github/workflows/*publish.yaml|.github/workflows/*commit-messages.yaml)
+                ;;
+              *) echo "windows-relevant: $f"; relevant=true ;;
+            esac
+          done < <(git diff --name-only HEAD^1 HEAD)
+          echo "windows=$relevant" >> "$GITHUB_OUTPUT"
   e2e-windows:
     defaults:
       run:
         working-directory: rules_flutter
     name: E2E (hello_world, windows-latest)
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -1519,7 +1337,6 @@ jobs:
         shell: bash
         run: |
           echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-          echo "DISK_CACHE_SAVE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
       # See the note above for the shared repository cache. The output base
       # setup-bazel sets (D:/_bazel) takes precedence over the Windows step's
       # --output_user_root and is as short.
@@ -1607,125 +1424,16 @@ jobs:
         if: always()
         shell: bash
         run: du -sh D:/_bazel-disk D:/_bazel-repo C:/_bazel-disk C:/_bazel-repo 2>/dev/null || true
-      - name: Save disk cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Each save gets its own key (run id and attempt), so a restore always
-      # finds a complete entry: deleting the key before re-saving it left a
-      # window in which concurrent runs restored nothing and built cold. Once
-      # this run's entry exists, drop this shard's entries created before it on
-      # this ref; a newer entry from a concurrent run is kept.
-      - name: Prune older disk cache entries
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-          REPO: ${{ github.repository }}
-        run: |
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at')
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
-          fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
-  # The hooks in .pre-commit-config.yaml, over every file. Nothing else runs
-  # them for a commit made without `prek install`.
-  pre-commit:
-    name: pre-commit
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - uses: j178/prek-action@v3.0.1
-        with:
-          # Keep in step with prek in multitool.lock.json
-          prek-version: 0.5.5
-  dart-tool-tests:
-    defaults:
-      run:
-        working-directory: rules_flutter
-    name: Dart tool tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dart-lang/setup-dart@v1
-      # `-x runfiles`: those tests read fixtures through the runfiles tree,
-      # which exists under `bazel test` only. These tools are Bazel scripts,
-      # and two of them import packages that arrive
-      # through their `dart_test` deps rather than through this pubspec
-      # (`flutter_test_runner` imports `package:runfiles`, `kernel_filter`'s
-      # guard imports `package:rules_dart_guard`). Excluded here, covered by
-      # //flutter/private/tools:flutter_test_runner_test and
-      # //flutter/private/tools:kernel_filter_test, which the `unit-tests`
-      # job runs via `bazel test //...`.
-      - name: Run private tool tests
-        working-directory: rules_flutter/flutter/private/tools
-        run: dart pub get && dart test -x runfiles
-  reproducibility:
-    defaults:
-      run:
-        working-directory: rules_flutter
-    name: Reproducibility canary
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Enable Linux sandbox user namespaces
-        run: .github/scripts/enable_linux_sandbox.sh
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
-        with:
-          module-root: rules_flutter
-          repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: false
-      - name: Verify canary output differs across distinct output bases
-        working-directory: rules_flutter/e2e/repro_canary
-        run: |
-          trap 'bazel --output_base="${RUNNER_TEMP}/repro_canary_a" shutdown; bazel --output_base="${RUNNER_TEMP}/repro_canary_b" shutdown' EXIT
-          bazel "--output_base=${RUNNER_TEMP}/repro_canary_a" build //:canary
-          if [ ! -s bazel-bin/canary.bin ]; then
-            echo "e2e/repro_canary: output missing or empty in run A" >&2
-            exit 1
-          fi
-          sum_a=$(sha256sum bazel-bin/canary.bin | awk '{print $1}')
-
-          bazel "--output_base=${RUNNER_TEMP}/repro_canary_b" build //:canary
-          if [ ! -s bazel-bin/canary.bin ]; then
-            echo "e2e/repro_canary: output missing or empty in run B" >&2
-            exit 1
-          fi
-          sum_b=$(sha256sum bazel-bin/canary.bin | awk '{print $1}')
-
-          if [ -z "$sum_a" ] || [ -z "$sum_b" ]; then
-            echo "e2e/repro_canary: sha256 checksum missing or empty" >&2
-            exit 1
-          fi
-
-          echo "Run A sha256: $sum_a"
-          echo "Run B sha256: $sum_b"
-
-          if [ "$sum_a" = "$sum_b" ]; then
-            echo "e2e/repro_canary: canary outputs are equal across distinct output bases ($sum_a)" >&2
-            exit 1
-          fi
-  # Repository checks that each take seconds to a minute of Bazel, run in one
-  # job so they share one runner, one setup and one Bazel server. Repository
-  # cache only (shared per OS, no disk-cache shard): this job restores what
-  # ci.yaml saves and never writes a cache, like commit-messages.yaml. The
-  # lockfile steps run first, on the clean checkout; every later step runs
-  # even when an earlier one failed, so one red check does not hide another.
+  # One runner for the small jobs that each took 0.4 to 3 min of work and paid a
+  # runner (and a hosted-concurrency slot) apiece: pre-commit, the Dart tool
+  # tests, the reproducibility canary and the repository checks (lockfile tidy,
+  # repo contents cache). Every step runs even when an earlier one failed
+  # (`!cancelled()`), so one red check does not hide another, and the job is red
+  # if any step is. pre-commit runs first and the lockfile steps next, on the clean checkout. The
+  # job's setup-bazel uses the repository cache only (shared per OS, no
+  # disk-cache shard): it restores what other jobs save and never writes one.
+  # - pre-commit: the hooks in .pre-commit-config.yaml, over every file.
+  #   Nothing else runs them for a commit made without `prek install`.
   # - Module lockfile is tidy: fails when `bazel mod tidy` would rewrite the
   #   root module files, so a stale MODULE.bazel.lock fails the run.
   # - Repo contents cache: fails when a repository that returns
@@ -1734,29 +1442,44 @@ jobs:
   #   or repo-escaping symlink. Each run of //tools/repo_contents_cache fetches
   #   into two fresh output bases that share the repository cache and one
   #   temporary repo contents cache.
-  repo-checks:
+  quick:
     defaults:
       run:
         working-directory: rules_flutter
-    name: Repo checks (lockfile tidy, e2e coverage, repo contents cache)
+    name: Quick checks (pre-commit, lockfile tidy, repo contents cache, Dart tool tests, reproducibility)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # First, on the clean checkout the hooks are written for: the Bazel steps
+      # below rewrite files.
+      - uses: j178/prek-action@v3.0.1
+        with:
+          # Keep in step with prek in multitool.lock.json
+          prek-version: 0.5.5
       - name: Enable Linux sandbox user namespaces
+        if: ${{ !cancelled() }}
         run: .github/scripts/enable_linux_sandbox.sh
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        if: ${{ !cancelled() }}
         with:
           module-root: rules_flutter
           repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
           cache-save: false
       - name: bazel mod tidy --lockfile_mode=refresh
+        if: ${{ !cancelled() }}
         run: bazel mod tidy --lockfile_mode=refresh
       - name: bazel build --nobuild --lockfile_mode=update //...
+        if: ${{ !cancelled() }}
         run: bazel build --nobuild --lockfile_mode=update //...
       - name: bazel build --nobuild --lockfile_mode=error //...
+        if: ${{ !cancelled() }}
         run: bazel build --nobuild --lockfile_mode=error //...
       - name: git diff --exit-code MODULE.bazel MODULE.bazel.lock
+        if: ${{ !cancelled() }}
         run: git diff --exit-code MODULE.bazel MODULE.bazel.lock
       - name: Host SDK, web SDK, sky_engine, dev_root, fonts, a tool_deps spoke, sysroot, Chrome and Linux runtime
         if: ${{ !cancelled() }}
@@ -1787,6 +1510,52 @@ jobs:
           @local_sky_engine
           @local_linux-x64
           @local_dev_root
+      - name: Verify canary output differs across distinct output bases
+        if: ${{ !cancelled() }}
+        working-directory: rules_flutter/e2e/repro_canary
+        run: |
+          trap 'bazel --output_base="${RUNNER_TEMP}/repro_canary_a" shutdown; bazel --output_base="${RUNNER_TEMP}/repro_canary_b" shutdown' EXIT
+          bazel "--output_base=${RUNNER_TEMP}/repro_canary_a" build //:canary
+          if [ ! -s bazel-bin/canary.bin ]; then
+            echo "e2e/repro_canary: output missing or empty in run A" >&2
+            exit 1
+          fi
+          sum_a=$(sha256sum bazel-bin/canary.bin | awk '{print $1}')
+
+          bazel "--output_base=${RUNNER_TEMP}/repro_canary_b" build //:canary
+          if [ ! -s bazel-bin/canary.bin ]; then
+            echo "e2e/repro_canary: output missing or empty in run B" >&2
+            exit 1
+          fi
+          sum_b=$(sha256sum bazel-bin/canary.bin | awk '{print $1}')
+
+          if [ -z "$sum_a" ] || [ -z "$sum_b" ]; then
+            echo "e2e/repro_canary: sha256 checksum missing or empty" >&2
+            exit 1
+          fi
+
+          echo "Run A sha256: $sum_a"
+          echo "Run B sha256: $sum_b"
+
+          if [ "$sum_a" = "$sum_b" ]; then
+            echo "e2e/repro_canary: canary outputs are equal across distinct output bases ($sum_a)" >&2
+            exit 1
+          fi
+      - uses: dart-lang/setup-dart@v1
+        if: ${{ !cancelled() }}
+      # `-x runfiles`: those tests read fixtures through the runfiles tree,
+      # which exists under `bazel test` only. These tools are Bazel scripts,
+      # and two of them import packages that arrive
+      # through their `dart_test` deps rather than through this pubspec
+      # (`flutter_test_runner` imports `package:runfiles`, `kernel_filter`'s
+      # guard imports `package:rules_dart_guard`). Excluded here, covered by
+      # //flutter/private/tools:flutter_test_runner_test and
+      # //flutter/private/tools:kernel_filter_test, which the `unit-tests`
+      # job runs via `bazel test //...`.
+      - name: Run private tool tests
+        if: ${{ !cancelled() }}
+        working-directory: rules_flutter/flutter/private/tools
+        run: dart pub get && dart test -x runfiles
   # Early warning, permanently non-blocking: runs the root tests on Bazel's
   # last release candidate so a break in the next Bazel release shows up before
   # it ships. An upstream release-candidate regression must never block a merge
@@ -1848,10 +1617,19 @@ jobs:
         run: bazel test --config=strict //... --test_output=errors
   conclusion:
     name: Conclusion
-    needs: [full, e2e-macos-apple, e2e-macos-toolchain, unit-tests, flake-sweep, e2e-linux-app, e2e-linux-small, e2e-linux-examples, e2e-linux-pub-scc, e2e-linux-integration, e2e-linux-android, e2e-windows, repo-checks, dart-tool-tests, pre-commit, reproducibility]
+    needs: [full, changes, e2e-macos-apple, e2e-macos-toolchain, unit-tests, flake-sweep, e2e-linux-app, e2e-linux-small, e2e-linux-examples, e2e-linux-pub-scc, e2e-linux-integration, e2e-linux-android, e2e-windows, quick]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Fail if any job failed
         run: echo '${{ toJSON(needs) }}' | jq -e 'with_entries(select(.value.result != "success" and .value.result != "skipped")) | length == 0'
+      # What the repository's Actions caches hold (they have a 10 GB cap): never fails the run.
+      - name: Actions cache usage
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/actions/cache/usage" --jq '"active caches: \(.active_caches_count), \(.active_caches_size_in_bytes / 1048576 | floor) MiB"'
