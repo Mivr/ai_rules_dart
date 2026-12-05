@@ -213,5 +213,34 @@ class HostFilesTest(unittest.TestCase):
             self.assertIn(flag, warm)
 
 
+class WorkflowWiringTest(unittest.TestCase):
+    """CI-17: the routed jobs call the cache script on the Xeon runners only; the nightly sweep stays cold."""
+    WF = OPS.parent.parent / ".github" / "workflows"
+
+    @staticmethod
+    def job(text, name):
+        m = re.search(r"^  %s:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)" % re.escape(name), text, re.S | re.M)
+        assert m, name
+        return m.group(1)
+
+    def test_routed_jobs_call_the_cache_script_and_report(self):
+        ci = (self.WF / "dart-ci.yaml").read_text()
+        for name in ("test", "e2e-floor", "flake-sweep"):
+            body = self.job(ci, name)
+            self.assertIn("ci_remote_cache.sh rules_dart", body, name)
+            self.assertIn("ci_cache_report.sh", body, name)
+            for step in re.findall(r"- name: (?:Point Bazel at the Xeon remote cache|Bazel cache report[^\n]*)\n\s+if: ([^\n]+)", body):
+                self.assertIn("runner.environment != 'github-hosted'", step, name)
+        full = (self.WF / "dart-full.yaml").read_text()
+        self.assertIn("ci_remote_cache.sh rules_dart", self.job(full, "coverage"))
+
+    def test_the_nightly_sweep_and_the_canaries_do_not_use_the_cache(self):
+        full = (self.WF / "dart-full.yaml").read_text()
+        self.assertNotIn("ci_remote_cache", self.job(full, "flake-sweep-nightly"))
+        ci = (self.WF / "dart-ci.yaml").read_text()
+        for name in ("quick-a", "quick-b"):
+            self.assertNotIn("ci_remote_cache", self.job(ci, name))
+
+
 if __name__ == "__main__":
     unittest.main()
