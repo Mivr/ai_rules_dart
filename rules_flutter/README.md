@@ -2214,6 +2214,11 @@ The stock tool must be the Flutter release the rules build with. See
 configurations, and a table that maps the old `flutter_bazel` command's flags to their
 replacements.
 
+The Bazel half of the loop has a preset: rules_dart's `dart/dev.bazelrc` (`--config=dev`), which
+`rules_flutter` consumers already have through `rules_dart`. See "The edit-loop preset" under
+"Recommended Bazel settings" in rules_dart's README. Its measurements are of Dart edits; an
+Android or iOS edit was not measured with it.
+
 ### Driving the app from a script
 
 Coding agents and end-to-end tests drive a running app through the stock tool's `--machine`

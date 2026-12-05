@@ -1,0 +1,23 @@
+# Bazel settings for the edit loop (edit a file, rebuild or retest, repeat).
+# They are opt-in: each applies only under `--config=dev`, and none of them
+# changes what a build produces.
+#
+# Import it from your own `.bazelrc` next to `consumer.bazelrc`:
+#
+#   import %workspace%/path/to/rules_dart/dart/consumer.bazelrc
+#   import %workspace%/path/to/rules_dart/dart/dev.bazelrc
+#
+# and build with `bazel build --config=dev //app`, or put `build --config=dev`
+# in your `.bazelrc.user`. Do not use it on CI: a fresh checkout has no edit
+# loop to speed up. The README's "Recommended Bazel settings" section lists
+# what each line saves and the measurement that admits it.
+#
+# Only a setting with a paired A/B measurement (`bench run --arm=`) against
+# the same command without it is listed here; `dart/tests/dev_bazelrc_test`
+# keeps the file to those.
+
+# Ask the operating system which files changed (inotify on Linux, FSEvents on
+# macOS) instead of stat-ing every source file of the workspace at the start
+# of each command. On Linux it needs enough inotify watches
+# (`fs.inotify.max_user_watches`, see the README).
+common:dev --watchfs
