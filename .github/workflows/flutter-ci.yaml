@@ -39,9 +39,9 @@
 #     `flutter.assets`/`flutter.fonts` sections and the unreadable
 #     `environment.sdk` constraints)
 #   e2e-linux-app:       hello_world, codegen
-#   e2e-linux-small:     two legs. `tools`: ffi_example, ffi_plugin_example,
+#   e2e-linux-small:     two legs. `tools`: ffi_plugin_example,
 #     web_example, build_hooks, build_runner, pub_sources, pub_hosted_escape. `apple`:
-#     smoke, dual_hub, pubspec_assets, and the Apple model's Linux half: e2e/ios_pods analysed
+#     smoke, dual_hub, pubspec_assets, ffi_example, and the Apple model's Linux half: e2e/ios_pods analysed
 #     (debug, and the device apps in release and profile) and its Dart
 #     program compiled, on both Flutter lines, e2e/apple_pin's pin in its
 #     container, e2e/ios_lock_refusals' Linux commands (apps beside
@@ -803,14 +803,6 @@ jobs:
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/dual_hub
-      - name: Run e2e/ffi_example
-        if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
-      - name: Disk report (after e2e/ffi_example)
-        if: always() && matrix.leg == 'tools'
-        uses: ./rules_flutter/.github/actions/disk-report
-        with:
-          label: after e2e/ffi_example
       - name: Run e2e/ffi_plugin_example
         if: matrix.leg == 'tools'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
@@ -839,6 +831,14 @@ jobs:
       - name: Run e2e/pubspec_assets
         if: matrix.leg == 'apple'
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
+      - name: Run e2e/ffi_example
+        if: matrix.leg == 'apple'
+        run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
+      - name: Disk report (after e2e/ffi_example)
+        if: always() && matrix.leg == 'apple'
+        uses: ./rules_flutter/.github/actions/disk-report
+        with:
+          label: after e2e/ffi_example
       # The Apple model on Linux (docs/ios-pods-from-model.md): nothing Apple builds here, but the
       # whole graph of e2e/ios_pods analyses with a macOS execution platform and a declared Xcode,
       # the debug apps and the device apps in release and profile, on both Flutter lines; the
@@ -1045,17 +1045,20 @@ jobs:
             shard: android-aar-host
             workspaces: aar_host
           # The Gradle-model workspaces were one leg of nine workspaces run one
-          # after another (1348 s median); three legs of three, one runner each.
-          # Each workspace runs in exactly one leg.
+          # after another (1348 s median); three legs, one runner each, balanced
+          # by the per-workspace times of run 47505128935 (s: plugins 506,
+          # other_line 382, template ~300, modules 251, fallback 193, stock_dev_loop
+          # ~143, sharedprefs 102, agp8 26, model_red 22). Each workspace runs in
+          # exactly one leg.
           - leg: gradle models 1
             shard: android-models-1
-            workspaces: android_agp8 android_modules android_plugins
+            workspaces: android_plugins android_sharedprefs android_agp8
           - leg: gradle models 2
             shard: android-models-2
-            workspaces: android_gradle_fallback android_sharedprefs android_template
+            workspaces: other_line android_modules
           - leg: gradle models 3
             shard: android-models-3
-            workspaces: android_model_red other_line stock_dev_loop
+            workspaces: android_template android_gradle_fallback stock_dev_loop android_model_red
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}
