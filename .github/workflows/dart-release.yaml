@@ -19,6 +19,8 @@ permissions:
   id-token: write
   attestations: write
   contents: write
+  # The floor-pr job below opens a pull request.
+  pull-requests: write
   # The gate dispatches dart-ci.yaml and dart-full.yaml on the tag, and polls
   # their runs.
   actions: write
@@ -128,3 +130,16 @@ jobs:
       mount_bazel_caches: false
       prerelease: false
       tag_name: ${{ inputs.tag_name || github.ref_name }}
+  # After the release is published: the pull request that moves the floor of rules_flutter to
+  # it (RELEASING.md step 7). It opens a pull request and never merges. A failure here leaves
+  # this run red after a good release: nothing is wrong with the release, read the job.
+  floor-pr:
+    if: vars.RELEASES_ENABLED == 'true'
+    needs: release
+    uses: ./.github/workflows/dart-floor-pr.yaml
+    with:
+      version: ${{ inputs.tag_name || github.ref_name }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write

@@ -54,11 +54,14 @@ inert both rules_flutter/cliff.toml
 inert both .github/release.json
 inert both .github/workflows/*-commit-messages.yaml
 inert both .github/workflows/*-release.yaml
+inert both .github/workflows/*-floor-pr.yaml
 inert both .github/workflows/*-tag.yaml
 inert both .github/workflows/*-publish.yaml
 inert both .github/workflows/dart-perf-*.yaml
 inert both .github/workflows/release_prep.sh
 inert both .github/workflows/release_prep_test.sh
+inert both .github/workflows/floor_pr.sh
+inert both .github/workflows/floor_pr_test.sh
 inert both rules_dart/.github/workflows/release_gate.sh
 inert both rules_dart/.github/workflows/release_gate_test.sh
 inert both rules_flutter/.github/workflows/release_gate.sh

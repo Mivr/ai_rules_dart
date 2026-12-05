@@ -1,0 +1,74 @@
+# Opens the floor pull request after a rules_dart release (RELEASING.md step 7): the floor
+# of rules_flutter on ai_rules_dart moves to the released version. dart-release.yaml calls this
+# as its last job, so it runs only when the `release` job of the same run succeeded (a final
+# job, not a `workflow_run`: it gets the exact tag, runs on every route to a release - tag
+# push, dart-tag.yaml, dart-auto-release.yaml - and needs no event parsing). Run it by hand
+# (Actions > "Dart Floor PR" > Run workflow on main) to retry, or with `dry_run` to see the verdict.
+#
+# The work is .github/workflows/floor_pr.sh (tested by floor_pr_test.sh). It never merges: a
+# person merges the pull request. It uses the workflow's GITHUB_TOKEN with job-level
+# permissions only; no personal access token exists for this. Two consequences of that token:
+#  - a pull request opened with it starts no `pull_request` workflow, and neither does the push
+#    of its branch, so the script dispatches flutter-ci.yaml on the branch (hence `actions:
+#    write`). The run belongs to the branch's head sha and shows on the pull request.
+#  - the repository setting "Allow GitHub Actions to create and approve pull requests"
+#    (Settings > Actions > General) must be on. When it is off the job pushes the branch,
+#    dispatches CI, says so and fails: open the pull request by hand from the compare link in the log.
+name: Dart Floor PR
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The released rules_dart version or tag (0.41.0, v0.41.0 or rules_dart-v0.41.0)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The released rules_dart version (0.41.0)
+        required: true
+        type: string
+      dry_run:
+        description: Verify only; push and open nothing
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  # One floor at a time; a second run for another version waits, none is cancelled.
+  group: dart-floor-pr
+  cancel-in-progress: false
+jobs:
+  floor-pr:
+    if: vars.RELEASES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # push release/floor-<version>
+      pull-requests: write # open the pull request
+      actions: write # dispatch flutter-ci.yaml on the branch
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          # `git push` takes the token checkout stores; the script fetches main itself.
+          persist-credentials: true
+      - name: Enable Linux sandbox user namespaces
+        run: rules_dart/.github/scripts/enable_linux_sandbox.sh
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_dart/tools
+          bazelisk-cache: true
+          repository-cache: true
+          cache-save: false
+      - name: Open the floor pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          [ "$DRY_RUN" != true ] || args+=(--dry-run)
+          bash .github/workflows/floor_pr.sh "${args[@]}" "$VERSION"

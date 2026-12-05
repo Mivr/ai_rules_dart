@@ -197,14 +197,38 @@ must then hold `<tag>/<file>`.
 
 ## The floor of `rules_flutter`
 
-7. On `main`, in `rules_dart/tools`: `bazel run //release:release -- floor set 0.29.0`. It writes the version in
-   `rules_flutter/MODULE.bazel` (`bazel_dep` on `ai_rules_dart`), the floor table
+7. **Automatic: the floor pull request.** The last job of `dart-release.yaml` (`floor-pr`, which calls
+   `dart-floor-pr.yaml`) runs once the `release` job has published `rules_dart-v0.29.0`. It runs
+   `.github/workflows/floor_pr.sh 0.29.0`: `floor set 0.29.0` on `main`, a commit `chore(flutter): require
+   ai_rules_dart 0.29.0` with the trailer `Changelog: Requires `ai_rules_dart` 0.29.0 or newer`, a check by
+   `floor verify` that the commit is exactly that change, the branch `release/floor-0.29.0`, the pull request, and a
+   dispatch of `flutter-ci.yaml` on the branch. **A person merges the pull request; the workflow never does.**
+   - `floor verify --base=REF --head=REF X.Y.Z` writes the floor on a copy of `rules_flutter/` as REF has it and
+     demands that the head changes exactly those files, as ordinary modified files, with exactly those bytes. A stray
+     line or file fails it, the job refuses before it pushes anything, and nothing is opened.
+   - It uses the workflow's `GITHUB_TOKEN` (job permissions `contents`, `pull-requests`, `actions`: `write`); there is
+     no personal access token. A pull request opened with that token starts no `pull_request` workflow, and neither
+     does its branch's push, so the job dispatches Flutter CI on the branch itself; the run shows on the pull request.
+     Flutter Full is not dispatched: the merge commit's push to `main` runs it, and a floor commit is macOS-inert
+     (`.github/macos_inert_paths.txt`, shape `floor`), so the release gate takes the ancestor's Full proof. The
+     repository setting Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests" must be on.
+     If it is off, the job pushes the branch, dispatches CI and fails with a compare link: open the pull request there.
+   - A rerun does nothing and says so when `main` already has that floor (or a newer one) or the pull request is open;
+     a branch left without a pull request is checked again and reused.
+   - A failed `floor-pr` job turns the run of a good release red; read the job, the release is not affected.
+   - Retry or preview: Actions > "Dart Floor PR" > Run workflow on `main` with the version (`dry_run` verifies and
+     pushes nothing). Only while `RELEASES_ENABLED` is `true`.
+
+   **By hand (the fallback).** On `main`, in `rules_dart/tools`: `bazel run //release:release -- floor set 0.29.0`. It
+   writes the version in `rules_flutter/MODULE.bazel` (`bazel_dep` on `ai_rules_dart`), the floor table
    (`flutter/tests/dependency_floors.json`), `docs/dependencies.md`, `docs/ARCHITECTURE.md`, the README and every
    e2e workspace that names a floor; `bazel run //release:release -- floor check` fails, listing the places, when they
    differ. Inside the repository the number is inert (`local_path_override`), and a rehearsal showed the lockfiles
-   identical before and after (`bazel run //refresh_locks -- --check rules_flutter` confirms). Commit it with a trailer
-   such as `Changelog: Requires `ai_rules_dart` 0.29.0 or newer`, and get `Flutter CI` and `Flutter Full` green on
-   that commit: it is the commit `S` of the next tag.
+   identical before and after (`bazel run //refresh_locks -- --check rules_flutter` confirms). Commit it as
+   `chore(flutter): require ai_rules_dart 0.29.0` with the trailer `Changelog: Requires `ai_rules_dart` 0.29.0 or
+   newer`, check it with `floor verify --base=origin/main --head=HEAD 0.29.0`, and get `Flutter CI` green on the
+   branch (`gh workflow run flutter-ci.yaml --ref <branch>`). After the merge, `Flutter CI` and `Flutter Full` run on the
+   merge commit `S` of the next tag.
 
 ## Release `rules_flutter`
 

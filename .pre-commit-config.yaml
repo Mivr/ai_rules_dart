@@ -78,6 +78,16 @@ repos:
         language: system
         files: ^\.github/workflows/release_prep(_test)?\.sh$
         pass_filenames: false
+  # The floor pull request script: a fake gh and release tool, a real git repository with a
+  # local origin, no network, seconds.
+  - repo: local
+    hooks:
+      - id: floor-pr-test
+        name: floor pr tests
+        entry: bash .github/workflows/floor_pr_test.sh
+        language: system
+        files: ^\.github/workflows/floor_pr(_test)?\.sh$
+        pass_filenames: false
   # The macOS classifier and the Full workflows' `dedupe` step that uses it: temporary git
   # repositories and a fake `gh`, no network, seconds. The classifier's history part needs a
   # full clone; the `pre-commit` job of dart-ci.yaml checks out one commit, so the hook leaves

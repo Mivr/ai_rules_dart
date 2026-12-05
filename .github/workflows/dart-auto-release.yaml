@@ -109,3 +109,5 @@ jobs:
       id-token: write
       attestations: write
       actions: write
+      # dart-release.yaml's floor-pr job opens the floor pull request.
+      pull-requests: write
