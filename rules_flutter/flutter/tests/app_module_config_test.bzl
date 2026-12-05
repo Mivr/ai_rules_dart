@@ -3,13 +3,15 @@
 An application reaches its closure twice: `deps` (native code, plugins, assets,
 the layering check) with no Dart environment, and `module_deps`, where its
 debug modules compile, with the app's environment and, for an Apple platform,
-the host platform in place of the app's. Bazel keys an action by its outputs,
+the host platform in place of the app's (so does an Android ABI's platform). Bazel keys an action by its outputs,
 and a module's outputs live in its configuration's output directory, so equal
 module output paths are one set of module actions. The tests pin, in a debug
 build:
 
 - the iOS simulator, iOS device and macOS builds of one flavour compile the
   same modules;
+- the three ABIs of an Android app compile the same modules (a debug kernel names no ABI), while native code
+  keeps each ABI's platform;
 - every flavour configures `deps` once (one plugin and one native target),
   while native code keeps each app's own platform;
 - two flavours compile the same modules, without their environment (each
@@ -196,6 +198,59 @@ _opt_test = analysistest.make(
     config_settings = {"//command_line_option:compilation_mode": "opt"},
 )
 
+# What `flutter_android_bundle`'s transition sets for one ABI: the platform (the rest is the caller's).
+def _android_platform_impl(_settings, attr):
+    return {"//command_line_option:platforms": [attr.platform]}
+
+_android_platform = transition(
+    implementation = _android_platform_impl,
+    inputs = [],
+    outputs = ["//command_line_option:platforms"],
+)
+
+_on_android = rule(
+    implementation = _on_platform_impl,
+    attrs = {
+        "probe": attr.label(cfg = _android_platform, providers = [_ProbeInfo]),
+        "platform": attr.label(),
+    },
+)
+
+_ANDROID_PLATFORMS = {
+    "arm": "//flutter/platforms:android_arm",
+    "arm64": "//flutter/platforms:android_arm64",
+    "x64": "//flutter/platforms:android_x64",
+}
+
+def _android_debug_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    b = analysistest.target_under_test(env)[_CompareInfo].builds
+    native = str(Label(_NATIVE))
+    arm64 = b["_app_module_config_dev_android_arm64"]
+    asserts.true(env, len(arm64.kmods) > 0, "the probe's closure must compile modules")
+    for abi in ["arm", "x64"]:
+        other = b["_app_module_config_dev_android_" + abi]
+        asserts.equals(env, arm64.kmods, other.kmods, "the %s build must compile the modules of the arm64 build" % abi)
+        asserts.false(env, arm64.deps_dirs[native] == other.deps_dirs[native], "%s: native code must keep the ABI's own platform" % abi)
+    return analysistest.end(env)
+
+_android_debug_test = analysistest.make(
+    _android_debug_test_impl,
+    config_settings = {"//command_line_option:compilation_mode": "dbg"},
+)
+
+def _android_opt_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    b = analysistest.target_under_test(env)[_CompareInfo].builds
+    for name, build in b.items():
+        asserts.equals(env, build.deps_dirs, build.module_dirs, "%s: with no module to compile, `module_deps` must be configured as `deps`" % name)
+    return analysistest.end(env)
+
+_android_opt_test = analysistest.make(
+    _android_opt_test_impl,
+    config_settings = {"//command_line_option:compilation_mode": "opt"},
+)
+
 _APPLE_PLATFORMS = {
     "ios": struct(platform = "@apple_support//platforms:ios_arm64", cpu = "ios_arm64", platform_type = "ios", split_cpu = "arm64", min_os = "15.0"),
     "ios_sim": struct(platform = "@apple_support//platforms:ios_sim_arm64", cpu = "ios_sim_arm64", platform_type = "ios", split_cpu = "sim_arm64", min_os = "15.0"),
@@ -229,6 +284,14 @@ def app_module_config_test_suite(name):
                 tags = ["manual"],
             )
             builds.append(":" + build)
+    android = []
+    for abi, platform in _ANDROID_PLATFORMS.items():
+        build = "_app_module_config_dev_android_" + abi
+        _on_android(name = build, probe = ":_app_module_config_dev", platform = platform, tags = ["manual"])
+        android.append(":" + build)
+    _compare(name = "_app_module_config_android_compare", builds = android, tags = ["manual"])
+    _android_debug_test(name = name + "_android_debug_shares_modules", target_under_test = ":_app_module_config_android_compare")
+    _android_opt_test(name = name + "_android_opt_one_closure", target_under_test = ":_app_module_config_android_compare")
     _compare(name = "_app_module_config_compare", builds = builds, tags = ["manual"])
     _debug_test(name = name + "_debug_shares_modules", target_under_test = ":_app_module_config_compare")
     _unshared_debug_test(name = name + "_debug_unshared", target_under_test = ":_app_module_config_compare")
@@ -237,4 +300,6 @@ def app_module_config_test_suite(name):
         ":" + name + "_debug_shares_modules",
         ":" + name + "_debug_unshared",
         ":" + name + "_opt_one_closure",
+        ":" + name + "_android_debug_shares_modules",
+        ":" + name + "_android_opt_one_closure",
     ])

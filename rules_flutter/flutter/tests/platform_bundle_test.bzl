@@ -8,6 +8,7 @@ load("//flutter:providers.bzl", "FlutterApplicationInfo")
 load("//flutter/private:common.bzl", "ANDROID_ABIS", "android_elf_machine_for_abi", "android_platform_for_abi", "compute_desktop_bundle_copies", "make_desktop_bundle_artifacts", "make_desktop_bundle_libs")
 load("//flutter/private:flutter_android_application.bzl", "flutter_android_bundle")
 load("//flutter/private:flutter_linux_application.bzl", "flutter_linux_bundle_rule")
+load("//flutter/private/android_model:rules.bzl", "rdf_apk")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
 
 visibility(["//flutter/tests/..."])
@@ -244,6 +245,31 @@ _fake_android_bundle_app = rule(
     },
 )
 
+def _fake_assets_tree_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name + "_assets")
+    ctx.actions.run_shell(outputs = [out], command = "echo asset > %s/a.txt" % out.path, toolchain = None)
+    return [DefaultInfo(files = depset([out]))]
+
+_fake_assets_tree = rule(implementation = _fake_assets_tree_impl)
+
+def _split_dart_payload_test_impl(ctx):
+    """A debug split's `rdf_apk` packs the payload from its files: one action, none to copy or zip it first."""
+    env = analysistest.begin(ctx)
+    actions = analysistest.target_actions(env)
+    asserts.equals(env, ["RdfApk"], [a.mnemonic for a in actions])
+    argv = actions[0].argv
+    asserts.true(env, "--stored-file" in argv and "--stored-tree" in argv and "--stored-overlay" in argv, "stored payload flags in %s" % argv)
+    asserts.true(env, "--zip" not in argv, "no zip part in %s" % argv)
+    flags = [argv[i] + " " + argv[i + 1] for i in range(len(argv) - 1) if argv[i].startswith("--stored-")]
+    asserts.equals(env, 3, len(flags), "one flag per file and tree: %s" % flags)
+    asserts.true(env, [f for f in flags if f.startswith("--stored-overlay assets/flutter_assets/kernel_blob.bin=") and f.endswith("_split_kernel.dill")], "the kernel is read where it is built: %s" % flags)
+    inputs = [f.path for f in actions[0].inputs.to_list()]
+    asserts.true(env, [p for p in inputs if p.endswith("_assets")], "the assets directory is an input: %s" % inputs)
+    asserts.false(env, [p for p in inputs if p.endswith(".zip") or p.endswith("_debug_flutter_assets")], "no zip part or assets copy is an input: %s" % inputs)
+    return analysistest.end(env)
+
+_split_dart_payload_test = analysistest.make(_split_dart_payload_test_impl)
+
 def _fake_runner_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + "_runner")
     ctx.actions.write(out, "", is_executable = True)
@@ -281,6 +307,12 @@ def _android_bundle_debug_actions_test_impl(ctx):
     asserts.true(env, "--output-dir" in debug_action.argv)
     asserts.true(env, "--kernel" in debug_action.argv)
 
+    # What a debug split packs without that action: the application's assets and the files it adds to them.
+    groups = ctx.attr.target_under_test[OutputGroupInfo]
+    asserts.equals(env, 1, len(groups.app_flutter_assets.to_list()))
+    asserts.true(env, groups.app_flutter_assets.to_list()[0].path.endswith("_fake_bundle_debug_app_assets"), "the assets before the copy")
+    asserts.equals(env, ["_fake_bundle_debug_app.dill"], [f.basename for f in groups.debug_kernel_blob.to_list()])
+
     for action in actions:
         _assert_no_host_bin_paths(env, action)
     return analysistest.end(env)
@@ -293,6 +325,8 @@ def _android_bundle_release_actions_test_impl(ctx):
     actions = analysistest.target_actions(env)
     by_mnemonic = {a.mnemonic: a for a in actions}
     asserts.false(env, "FlutterNativeLibsJar" in by_mnemonic)
+    asserts.false(env, "FlutterAndroidDebugAssets" in by_mnemonic)
+    asserts.equals(env, [], ctx.attr.target_under_test[OutputGroupInfo].debug_kernel_blob.to_list())
     for action in actions:
         _assert_no_host_bin_paths(env, action)
     return analysistest.end(env)
@@ -338,6 +372,21 @@ def platform_bundle_test_suite(name):
         target_under_test = ":_bundle_debug_under_test",
     )
 
+    native.genrule(name = "_split_kernel", outs = ["_split_kernel.dill"], cmd = "echo kernel > $@", tags = ["manual"])
+    native.genrule(name = "_split_manifest", outs = ["_split_na.json"], cmd = "echo '{}' > $@", tags = ["manual"])
+    _fake_assets_tree(name = "_split_assets", tags = ["manual"])
+    rdf_apk(
+        name = "_split_dart_under_test",
+        min_sdk = 24,
+        stored_files = {":_split_manifest": "assets/flutter_assets/NativeAssetsManifest.json"},
+        stored_trees = {":_split_assets": "assets/flutter_assets"},
+        stored_overlays = {
+            ":_split_kernel": "assets/flutter_assets/kernel_blob.bin",
+        },
+        tool = "//flutter/private/tools:android_bundle",
+        tags = ["manual"],
+    )
+
     _fake_android_bundle_app(
         name = "_fake_bundle_release_app",
         with_aot = True,
@@ -354,6 +403,11 @@ def platform_bundle_test_suite(name):
     _android_bundle_release_actions_test(
         name = name + "_android_bundle_release_actions",
         target_under_test = ":_bundle_release_under_test",
+    )
+
+    _split_dart_payload_test(
+        name = name + "_split_dart_payload",
+        target_under_test = ":_split_dart_under_test",
     )
 
     _fake_runner(
@@ -393,6 +447,7 @@ def platform_bundle_test_suite(name):
             ":" + name + "_unit",
             ":" + name + "_android_bundle_debug_actions",
             ":" + name + "_android_bundle_release_actions",
+            ":" + name + "_split_dart_payload",
             ":" + name + "_linux_bundle_no_host_bin",
         ],
     )

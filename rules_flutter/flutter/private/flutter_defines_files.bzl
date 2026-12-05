@@ -275,6 +275,9 @@ _APPLE_PLATFORM_OPTIONS = {
 _HOST_PLATFORM = "//command_line_option:host_platform"
 _HOST_CPU = "//command_line_option:host_cpu"
 
+# The Android ABIs' platforms: a debug kernel names no ABI either, so the three ABIs of a split APK share every module.
+_ANDROID_PLATFORMS = [Label("//flutter/platforms:" + n) for n in ("android_arm", "android_arm64", "android_x64")]
+
 def _is_apple_platform(settings):
     platforms = settings[_PLATFORMS]
     if len(platforms) != 1:
@@ -282,11 +285,19 @@ def _is_apple_platform(settings):
     p = platforms[0]
     return p.repo_name.startswith("apple_support") and p.package == "platforms" and p.name.startswith(("ios", "macos"))
 
+def _is_android_platform(settings):
+    platforms = settings[_PLATFORMS]
+    if len(platforms) != 1:
+        return False
+    return platforms[0] in _ANDROID_PLATFORMS
+
 def _platform_unchanged(settings):
     return {_PLATFORMS: settings[_PLATFORMS]} | {k: settings[k] for k in _APPLE_PLATFORM_OPTIONS}
 
 def _module_platform(settings):
-    """The platform options of the module graph: the host platform for every Apple platform, else unchanged."""
+    """The platform options of the module graph: the host platform for every Apple and Android platform, else unchanged."""
+    if _is_android_platform(settings):
+        return _platform_unchanged(settings) | {_PLATFORMS: [settings[_HOST_PLATFORM]]}
     if not _is_apple_platform(settings):
         return _platform_unchanged(settings)
     neutral = {_PLATFORMS: [settings[_HOST_PLATFORM]]} | _APPLE_PLATFORM_OPTIONS
@@ -306,7 +317,8 @@ def _app_modules_impl(settings, attr):
 # without the app's defines, flavor and `dart_defines`, so every flavour shares them, and the app fixes each up
 # for its own (`flavour_module_kernels`); with `//flutter:share_flavour_modules` false they are the configuration
 # of the closure, and every module compiles with them. An Apple app's platform is replaced by the host platform,
-# so the iOS, iOS simulator and macOS apps share every module. In profile and release no module compiles, and the
+# so the iOS, iOS simulator and macOS apps share every module; an Android app's platform likewise, so the
+# split APKs' three ABIs share them. In profile and release no module compiles, and the
 # edge keeps the configuration of `deps`.
 app_modules_transition = transition(
     implementation = _app_modules_impl,
