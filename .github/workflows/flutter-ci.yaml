@@ -94,10 +94,12 @@ permissions:
   contents: read
 name: Flutter CI
 on:
+  # Push runs only on main: a branch with a PR gets the pull_request run, and
+  # a stacked PR (based on another branch) gets one too, so a branch push run
+  # would only duplicate it on the shared hosted runners.
   push:
-    branches: [main, "ci/**"]
-  pull_request:
     branches: [main]
+  pull_request:
   # Nightly uncached run: every job rebuilds and re-executes everything with
   # no disk-cache restore and no save, so a green push run cannot be warm
   # cache replay alone. The repository cache (content-addressed downloads
