@@ -1099,6 +1099,34 @@ def _outline_publish_test_impl(ctx):
 
 _outline_publish_test = analysistest.make(_outline_publish_test_impl)
 
+def _closed_outline_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    kernel_actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "DartKernel"]
+    asserts.equals(env, 1, len(kernel_actions), "dart_library registers one DartKernel module action")
+    argv = kernel_actions[0].argv
+    pkg = "dart/tests/closed_outline_fixture"
+    kmods = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "--input-kmod"]
+    declared = [f.short_path for f in kernel_actions[0].inputs.to_list()]
+    closed = ctx.attr.closed
+    asserts.equals(env, closed, "--write-closure" in argv, "the compile writes a closed outline exactly when the flag is on")
+    asserts.true(env, [k for k in kmods if k.endswith(pkg + "/mid.koutline")], "the module compiles against its direct dependency's outline")
+    asserts.equals(env, not closed, bool([k for k in kmods if k.endswith(pkg + "/base.koutline")]), "the transitive outline is an argument only without closed outlines")
+    asserts.equals(env, not closed, pkg + "/base.koutline" in declared, "the transitive outline is declared only without closed outlines")
+    asserts.true(env, pkg + "/mid.koutline" in declared, "the direct dependency's outline is declared")
+    return analysistest.end(env)
+
+_closed_outline_test = analysistest.make(
+    _closed_outline_test_impl,
+    attrs = {"closed": attr.bool()},
+    config_settings = pruned_inputs_settings({str(Label("//dart:closed_outlines")): True}),
+)
+
+_open_outline_test = analysistest.make(
+    _closed_outline_test_impl,
+    attrs = {"closed": attr.bool()},
+    config_settings = pruned_inputs_settings(),
+)
+
 def _assert_vm_product(env, action, expected, what):
     """Asserts `action` passes `-Ddart.vm.product=<expected>` and not its opposite."""
     want = "-Ddart.vm.product=" + ("true" if expected else "false")
@@ -1491,6 +1519,18 @@ def kernel_test_suite(name):
         target_under_test = "//dart/tests/part_sources_fixture/same_pkg:part_lib",
         size = "small",
     )
+    _closed_outline_test(
+        name = name + "_closed_outline_test",
+        target_under_test = "//dart/tests/closed_outline_fixture:top",
+        closed = True,
+        size = "small",
+    )
+    _open_outline_test(
+        name = name + "_open_outline_test",
+        target_under_test = "//dart/tests/closed_outline_fixture:top",
+        closed = False,
+        size = "small",
+    )
     _part_sources_inputs_test(
         name = name + "_part_sources_inputs_test",
         target_under_test = "//dart/tests/part_sources_fixture/same_pkg:part_lib",
@@ -1538,6 +1578,8 @@ def kernel_test_suite(name):
             ":" + name + "_entry_unused_inputs_test",
             ":" + name + "_library_unused_inputs_test",
             ":" + name + "_library_digests_test",
+            ":" + name + "_closed_outline_test",
+            ":" + name + "_open_outline_test",
             ":" + name + "_part_sources_inputs_test",
             "//dart/tests/cross_pkg_cycle_fixture:cross_pkg_cycle_test",
             "//dart/tests/legacy_mixin_fixture:legacy_mixin_test",

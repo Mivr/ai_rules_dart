@@ -295,6 +295,7 @@ jobs:
               e2e/root_sdk_pin
               e2e/other_sdk
               e2e/kernel_dep_shape
+              e2e/closed_outlines
           - os: ubuntu-latest
             shard: 5
             parallelism: 3
@@ -934,6 +935,7 @@ jobs:
               e2e/build_hooks
               e2e/fix
               e2e/kernel_dep_shape
+              e2e/closed_outlines
           - shard: 3
             xeon: true
             folders: |

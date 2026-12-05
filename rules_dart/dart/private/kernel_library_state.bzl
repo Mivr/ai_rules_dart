@@ -305,6 +305,10 @@ def lib_kernel_closures(ctx, deps, dep_kernels, own_srcs):
             order = "postorder",
             transitive = [k.transitive_koutlines for k in dep_kernels],
         ),
+        dep_outline_inputs = depset(
+            order = "postorder",
+            transitive = [getattr(k, "outline_inputs", None) or k.transitive_koutlines for k in dep_kernels],
+        ),
         upstream_excluded = depset(transitive = [k.closure_excluded for k in dep_kernels]),
         owned = depset(
             [(str(ctx.label), f.short_path) for f in own_srcs],
@@ -339,6 +343,7 @@ def _lib_kernel_graph_fast(ctx, deps, dep_kernels, own_srcs, has_upstream):
     return struct(
         dep_closure = closures.dep_closure,
         dep_outline_closure = closures.dep_outline_closure,
+        dep_outline_inputs = closures.dep_outline_inputs,
         upstream_excluded = closures.upstream_excluded,
         owned = closures.owned,
         edges = closures.edges,
@@ -373,6 +378,7 @@ def lib_kernel_graph(ctx, deps, dep_kernels, own_srcs, records, pkgs):
     return struct(
         dep_closure = closures.dep_closure,
         dep_outline_closure = closures.dep_outline_closure,
+        dep_outline_inputs = closures.dep_outline_inputs,
         upstream_excluded = closures.upstream_excluded,
         owned = closures.owned,
         edges = closures.edges,
@@ -541,6 +547,7 @@ def lib_kernel_facade(graph, bases, cross_pkg_srcs):
         koutline = None,
         transitive_kmods = graph.dep_closure,
         transitive_koutlines = graph.dep_outline_closure,
+        outline_inputs = graph.dep_outline_inputs,
         modular = True,
         closure_excluded = graph.upstream_excluded,
         cross_pkg_srcs = cross_pkg_srcs,

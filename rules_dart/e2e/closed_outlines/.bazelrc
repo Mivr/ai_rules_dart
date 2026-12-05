@@ -1,0 +1,3 @@
+# Library modules write closed outlines and a dependent declares only its
+# direct dependencies' outlines (see README.md).
+common --@rules_dart//dart:closed_outlines

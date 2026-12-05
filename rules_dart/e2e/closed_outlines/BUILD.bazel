@@ -1,0 +1,3 @@
+# Closed outlines: `//app` declares the outline of `//mid` only, not that of
+# `//base` below it, and still reruns for every edit to `//base` that
+# reaches it. See README.md.

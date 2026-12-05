@@ -1,0 +1,50 @@
+schema: mivr-e2e-spec/1
+# `.bazelrc` turns on closed outlines: a library's outline carries the outlines
+# it names and a dependent module declares its direct dependencies' only.
+# `//app` compiles against `//mid`'s outline, and reaches `//base` through
+# the copy `//mid`'s outline carries. Every edit to `//base` that reaches
+# `//app` must still rerun it. See README.md.
+commands:
+  - name: a program over a chain of modules
+    run: bazel run //app
+    expect:
+      output_contains:
+        - "closed base 42"
+  - name: an edit to a body of the base module reaches the program
+    run: bazel run //app
+    replace_in_files:
+      base/lib/base.dart:
+        - find: "String describe() => 'base';"
+          replace: "String describe() => 'base2';"
+    expect:
+      output_contains:
+        - "closed base2 42"
+  - name: an edit to a super class's const constructor reaches the constant
+    run: bazel run //app
+    replace_in_files:
+      base/lib/base.dart:
+        - find: "final int value = 42;"
+          replace: "final int value = 43;"
+    expect:
+      output_contains:
+        - "closed base2 43"
+  - name: an edit to a function nothing uses keeps the program
+    run: bazel run //app
+    replace_in_files:
+      base/lib/base.dart:
+        - find: "String greeting() => 'hello';"
+          replace: "String greeting() => 'hello';\n\nString farewell() => 'bye';"
+    expect:
+      output_contains:
+        - "closed base2 43"
+  # Last: the edit stays for the commands after it.
+  - name: deleting a symbol the program uses through the base module fails
+    run: bazel build //app
+    replace_in_files:
+      base/lib/base.dart:
+        - find: "  String describe() => 'base2';\n"
+          replace: ""
+    expect:
+      non_zero: true
+      output_contains:
+        - "describe"
