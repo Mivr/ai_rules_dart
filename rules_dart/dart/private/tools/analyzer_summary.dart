@@ -21,6 +21,7 @@ import 'package:analyzer/dart/analysis/analysis_options.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/sdk/build_sdk_summary.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/error/error.dart';
@@ -47,6 +48,9 @@ import 'package:analyzer/src/generated/source.dart'
 import 'package:analyzer/src/summary/package_bundle_reader.dart'
     show InSummaryUriResolver;
 import 'package:analyzer/src/summary2/bundle_writer.dart' show BundleWriter;
+// ignore: implementation_imports
+import 'package:analyzer/src/summary2/package_bundle_format.dart'
+    show PackageBundleReader;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 
@@ -591,6 +595,9 @@ Future<int> _summarizeStaged(
     collection,
     libraryUris: libUris,
     digestOut: args.optional('digest-out'),
+    unusedOut: args.optional('unused-inputs-out'),
+    summaryArgs: args.all('summary'),
+    summaryProvider: boundedProvider,
   );
   File(args.single('out')).writeAsBytesSync(bytes);
   return 0;
@@ -699,10 +706,16 @@ BoundedResourceProvider _summarizeResourceProvider(_SummarizeRoots roots) =>
     );
 
 /// Builds the package bundle, releasing the collection afterwards.
+///
+/// With [unusedOut], also writes the unused-inputs list (see
+/// [unusedSummaryInputs]) for the `--summary` arguments [summaryArgs].
 Future<Uint8List> _buildBundle(
   AnalysisContextCollectionImpl collection, {
   required List<String> libraryUris,
   String? digestOut,
+  String? unusedOut,
+  List<String> summaryArgs = const [],
+  fs.ResourceProvider? summaryProvider,
 }) async {
   try {
     final AnalysisDriver driver = collection.contexts.single.driver;
@@ -713,10 +726,90 @@ Future<Uint8List> _buildBundle(
       File(digestOut)
           .writeAsStringSync(await libraryDigests(driver, libraryUris));
     }
+    if (unusedOut != null) {
+      File(unusedOut).writeAsStringSync(
+        await unusedSummaryInputs(
+          driver,
+          libraryUris,
+          summaryArgs,
+          summaryProvider!,
+        ),
+      );
+    }
     return bytes;
   } finally {
     await disposeContextCollection(collection);
   }
+}
+
+/// The unused-inputs list of one `summarize` request: one line for each of the
+/// `--summary` arguments [summaryArgs] none of whose libraries the analyzer
+/// loaded while it summarized [libraryUris], so Bazel does not rerun the
+/// action when only such a summary changes.
+///
+/// The summary of a package is made from its own sources and from the
+/// declarations of the dependency libraries those sources resolve, and the
+/// analyzer reads a library of a dependency summary into an element only when
+/// something resolves to it (an import, an export, a supertype, a member
+/// type, an inferred type). A summary file none of whose libraries was read
+/// cannot have shaped the output. A library that did get read keeps its file
+/// in the list of used inputs, even when only one of its declarations was
+/// needed.
+///
+/// The list is empty, so every input counts as used, when the request cannot
+/// vouch for that: a directive of one of the libraries resolved to nothing
+/// (a later summary may supply it), or a `--summary` file holds no library.
+Future<String> unusedSummaryInputs(
+  AnalysisDriver driver,
+  List<String> libraryUris,
+  List<String> summaryArgs,
+  fs.ResourceProvider provider,
+) async {
+  for (final uri in libraryUris) {
+    final SomeLibraryElementResult result = await driver.getLibraryByUri(uri);
+    if (result is! LibraryElementResult) continue;
+    if (_hasUnresolvedDirective(result.element)) return '';
+  }
+  final Set<String> loaded = {
+    for (final reference
+        in driver.libraryContext.elementFactory.rootReference.children)
+      if (reference.element case final LibraryElementImpl e) e.uri.toString(),
+  };
+  final lines = <String>[];
+  for (final arg in summaryArgs) {
+    final reader = PackageBundleReader(
+      provider.getFile(p.normalize(p.absolute(arg))).readAsBytesSync(),
+    );
+    if (reader.libraries.isEmpty) return '';
+    final bool used = reader.libraries.any(
+      (l) =>
+          loaded.contains(l.uriStr) ||
+          l.units.any((u) => loaded.contains(u.uriStr)),
+    );
+    if (!used) lines.add('$arg\n');
+  }
+  return lines.join();
+}
+
+/// Whether the target of a directive is missing: the analyzer stands in an
+/// empty synthetic library for a URI that names no file.
+bool _unresolved(LibraryElement? target) =>
+    target == null || (target is LibraryElementImpl && target.isSynthetic);
+
+/// Whether an import, export or part of [library] resolved to nothing.
+bool _hasUnresolvedDirective(LibraryElement library) {
+  for (final LibraryFragment f in library.fragments) {
+    for (final LibraryImport i in f.libraryImports) {
+      if (_unresolved(i.importedLibrary)) return true;
+    }
+    for (final LibraryExport e in f.libraryExports) {
+      if (_unresolved(e.exportedLibrary)) return true;
+    }
+    for (final PartInclude i in f.partIncludes) {
+      if (i.uri is! DirectiveUriWithUnit) return true;
+    }
+  }
+  return false;
 }
 
 /// The public-API digest of each of [libraryUris], one `<uri>\t<sha256>` line

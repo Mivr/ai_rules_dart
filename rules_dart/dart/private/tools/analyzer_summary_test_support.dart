@@ -252,7 +252,12 @@ void defineSummaryTripleQuotedImportGuardTest(Directory Function() currentTmp) {
 }
 
 /// What one `summarize` request wrote: the `.sum` bytes and each library's digest.
-typedef _Summarized = ({Uint8List sum, Map<String, String> digests});
+typedef _Summarized = ({
+  Uint8List sum,
+  Map<String, String> digests,
+  // The `--summary` arguments the request's unused-inputs list names.
+  List<String> unused,
+});
 
 /// Summarizes package [name] with the library [files] (path below `lib/` to
 /// text) against the summaries [deps], and returns its `.sum` bytes and its
@@ -296,6 +301,7 @@ Future<_Summarized> _summarizeWithDigests(
     );
   final sum = File(p.join(dir.path, '$name.sum'));
   final digest = File(p.join(dir.path, '$name.summary.digest'));
+  final unusedFile = File(p.join(dir.path, '$name.summary.unused_inputs'));
   final errSink = StringBuffer();
   final int code = await runSingleRequest(
     [
@@ -313,6 +319,8 @@ Future<_Summarized> _summarizeWithDigests(
       sum.path,
       '--digest-out',
       digest.path,
+      '--unused-inputs-out',
+      unusedFile.path,
     ],
     outSink: StringBuffer(),
     errSink: errSink,
@@ -325,6 +333,7 @@ Future<_Summarized> _summarizeWithDigests(
       for (final line in digest.readAsLinesSync())
         line.split('\t')[0]: line.split('\t')[1],
     },
+    unused: unusedFile.readAsLinesSync(),
   );
 }
 
@@ -441,5 +450,147 @@ void defineSummaryDigestTests(Directory Function() currentTmp) {
         expect(apiEdit.sum, first.sum);
       },
     );
+  });
+}
+
+/// Registers the tests of `summarize --unused-inputs-out`: a dependency summary
+/// the package did not resolve against is listed as unused, one it did is not,
+/// and an edit of a listed summary leaves the package's own summary alone.
+void defineSummaryUnusedInputsTests(Directory Function() currentTmp) {
+  group('summarize --unused-inputs-out', () {
+    late File sdkSummary;
+    late Directory root;
+    var n = 0;
+
+    setUp(() async {
+      final Directory sdkDir = File(Platform.resolvedExecutable).parent.parent;
+      root = Directory(p.join(currentTmp().path, 'unused${n++}'))..createSync();
+      sdkSummary = File(p.join(root.path, 'sdk.sum'));
+      final errSink = StringBuffer();
+      expect(
+        await runSingleRequest(
+          ['sdk', '--sdk', sdkDir.path, '--out', sdkSummary.path],
+          outSink: StringBuffer(),
+          errSink: errSink,
+          resourceProvider: PhysicalResourceProvider.INSTANCE,
+        ),
+        0,
+        reason: errSink.toString(),
+      );
+    });
+
+    /// Summarizes package [name] (`lib/<name>.dart` is [text]) against the
+    /// summaries of [deps] (package name to source), written in order.
+    Future<_Summarized> summarize(
+      String name,
+      String text,
+      Map<String, String> deps, {
+      String tag = '',
+    }) async {
+      final sums = <File>[];
+      for (final MapEntry(key: String d, value: String src) in deps.entries) {
+        await _summarizeWithDigests(
+          Directory(p.join(root.path, tag, d))..createSync(recursive: true),
+          d,
+          {'$d.dart': src},
+          sdkSummary: sdkSummary,
+          deps: [
+            for (final String other in deps.keys)
+              if (other == 'base' && d == 'mid')
+                File(p.join(root.path, tag, other, '$other.sum')),
+          ],
+          depPackages: [
+            for (final String other in deps.keys)
+              if (other == 'base' && d == 'mid') other,
+          ],
+        );
+        sums.add(File(p.join(root.path, tag, d, '$d.sum')));
+      }
+      return await _summarizeWithDigests(
+        Directory(p.join(root.path, tag, name))..createSync(recursive: true),
+        name,
+        {'$name.dart': text},
+        sdkSummary: sdkSummary,
+        deps: sums,
+        depPackages: deps.keys.toList(),
+      );
+    }
+
+    List<String> names(_Summarized r) => [
+      for (final String line in r.unused) p.basename(line),
+    ];
+
+    const used = {'used': 'int u() => 1;\n'};
+    const other = {'other': 'int o() => 1;\n'};
+    const app = "import 'package:used/used.dart';\nfinal x = u();\n";
+
+    test('lists a dependency summary no import resolves to', () async {
+      final _Summarized r = await summarize('app', app, {...used, ...other});
+      expect(names(r), ['other.sum']);
+    });
+
+    test('keeps a dependency summary the package imports', () async {
+      final _Summarized r = await summarize('app', app, used);
+      expect(r.unused, isEmpty);
+    });
+
+    test(
+      'an API edit of a listed summary leaves the summary unchanged',
+      () async {
+        final _Summarized before = await summarize('app', app, {
+          ...used,
+          ...other,
+        }, tag: 'before');
+        final _Summarized after = await summarize('app', app, {
+          ...used,
+          'other': 'int o() => 1;\nclass Added {}\nint o2(Added a) => 2;\n',
+        }, tag: 'after');
+        expect(names(before), ['other.sum']);
+        expect(after.sum, before.sum);
+        expect(after.digests, before.digests);
+      },
+    );
+
+    test('an API edit of a used summary changes the summary', () async {
+      final _Summarized before = await summarize('app', app, {
+        ...used,
+        ...other,
+      }, tag: 'before');
+      final _Summarized after = await summarize('app', app, {
+        'used': "String u() => '';\n",
+        ...other,
+      }, tag: 'after');
+      expect(names(after), ['other.sum']);
+      expect(after.sum, isNot(before.sum));
+    });
+
+    test('a library reached only through a dependency stays used', () async {
+      // `App` extends `Mid`, which extends `Base`, and `App.f` takes its
+      // return type from `Base.f`: a change of base's summary changes app's.
+      const mid =
+          "import 'package:base/base.dart';\nclass Mid extends Base {}\n";
+      const appText =
+          "import 'package:mid/mid.dart';\nclass App extends Mid {\n  f() => throw 0;\n}\n";
+      Future<_Summarized> run(String baseSrc, String tag) =>
+          summarize('app', appText, {'base': baseSrc, 'mid': mid}, tag: tag);
+      final List<_Summarized> both = [
+        await run('class Base { int f() => 1; }\n', 'a'),
+        await run("class Base { String f() => ''; }\n", 'b'),
+      ];
+      final _Summarized before = both[0];
+      final _Summarized after = both[1];
+      expect(after.sum, isNot(before.sum));
+      expect(names(before), isNot(contains('base.sum')));
+      expect(names(after), isNot(contains('base.sum')));
+    });
+
+    test('an unresolved import leaves every summary used', () async {
+      final _Summarized r = await summarize(
+        'app',
+        "import 'package:used/missing.dart';\n",
+        {...used, ...other},
+      );
+      expect(r.unused, isEmpty);
+    });
   });
 }

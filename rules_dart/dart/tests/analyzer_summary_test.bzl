@@ -100,6 +100,19 @@ def _summary_file_test_impl(ctx):
             digest.dirname,
             "%s: the digest sits beside the summary it digests" % target.label,
         )
+    if has_summary:
+        # The action writes the list of dependency summaries it did not read, which Bazel
+        # takes out of the action's inputs, so an edit of one of them does not rerun it.
+        actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "DartAnalyzerSummary"]
+        asserts.true(env, len(actions) == 1, "%s: one DartAnalyzerSummary action, got %d" % (target.label, len(actions)))
+        for action in actions:
+            listed = [o.basename for o in action.outputs.to_list() if o.basename.endswith(".summary.unused_inputs")]
+            asserts.equals(
+                env,
+                [summary.basename[:-len(".sum")] + ".summary.unused_inputs"],
+                listed,
+                "%s: the summary action writes its unused-inputs list" % target.label,
+            )
     checks = depset([summary] if summary != None else [])
     return analysistest.end(env) + [OutputGroupInfo(_validation = checks, dart_analyze = checks)]
 
