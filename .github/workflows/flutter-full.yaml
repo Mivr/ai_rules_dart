@@ -13,8 +13,8 @@
 # The macOS legs run on GitHub-hosted `macos-latest` (about 3 cores and 7 GB,
 # cold, and at most 5 macOS jobs at once for the whole account), so they come
 # in three tiers, listed in the `dedupe` job:
-#   core    6 legs of at most about 25 minutes each (about 110 macOS slot-minutes
-#           in all) cold: every push to main, every tag dispatch (the release
+#   core    6 legs of at most about 30 minutes each (about 128 macOS slot-minutes
+#           in all, measured) cold: every push to main, every tag dispatch (the release
 #           proof) and every plain dispatch. Newest Flutter line (3.50.1) for
 #           the Apple model legs, simulator stages only; ios_pods is two legs,
 #           each building two of its four apps.
@@ -161,8 +161,8 @@ jobs:
           # every entry before the next run read it.
           cat > "$RUNNER_TEMP/legs.json" <<'LEGS_EOF'
           [
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app, app_signed and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed app_static ","generic":"","timeout":75},
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant ","generic":"","timeout":75},
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app and app_signed)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed ","generic":"","timeout":75},
+          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant app_static ","generic":"","timeout":75},
           {"tier":"core","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
           {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
           {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
