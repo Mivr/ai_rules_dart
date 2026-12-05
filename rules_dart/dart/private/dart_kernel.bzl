@@ -54,6 +54,7 @@ load(
     "REFUSED_DART_LIBRARIES_ATTR",
     "canonical_dart_defines",
     "executable_dart_defines",
+    "resolve_compile_mode",
     "validate_dart_defines",
     _global_dart_defines = "global_dart_defines",
 )
@@ -111,7 +112,7 @@ EXEC_TOOLS_TOOLCHAIN = Label("//dart:exec_tools_toolchain_type")
 DartKernelInfo = _DartKernelInfo
 
 def _kernel_link_for_mode(compile_mode, modular_kernel):
-    if compile_mode in ("kernel", "exe", "aot-snapshot") and modular_kernel:
+    if compile_mode in ("kernel", "exe", "aot-snapshot", "auto") and modular_kernel:
         return Label("@rules_dart_tools//:kernel_link")
     return None
 
@@ -1989,7 +1990,12 @@ def library_kernel_info(ctx, library, compile, options):
 def _dart_kernel_module_aspect_impl(target, ctx):
     if DartKernelInfo in target:
         return []
-    linked = ctx.attr.compile_mode == "kernel" or (ctx.attr.link_modules and ctx.attr.compile_mode in ("exe", "aot-snapshot"))
+    mode = resolve_compile_mode(
+        ctx.attr.compile_mode,
+        ctx.attr._auto_binary_mode[BuildSettingInfo].value,
+        ctx.var["COMPILATION_MODE"],
+    )
+    linked = mode == "kernel" or (ctx.attr.link_modules and mode in ("exe", "aot-snapshot"))
     if DartInfo not in target or not linked or not ctx.attr.modular_kernel:
         return [no_kernel_module()]
     library = getattr(ctx.rule.attr, "library", None)
@@ -2024,7 +2030,12 @@ dart_kernel_module_aspect = aspect(
         "compile_mode": attr.string(
             doc = "The originating executable's `compile_mode` (`kernel` for `dart_test`). Defaults to `kernel`.",
             default = "kernel",
-            values = ["exe", "aot-snapshot", "kernel", "jit-snapshot"],
+            values = ["exe", "aot-snapshot", "kernel", "jit-snapshot", "auto"],
+        ),
+        "_auto_binary_mode": attr.label(
+            doc = "The `//dart:auto_binary_mode` setting, which resolves an originating `compile_mode` of `auto`.",
+            default = Label("//dart:auto_binary_mode"),
+            providers = [BuildSettingInfo],
         ),
         "modular_kernel": attr.bool(
             doc = "Whether the originating executable compiles modularly against dependency `.kmod` outputs. Defaults to `True`.",

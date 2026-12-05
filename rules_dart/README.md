@@ -236,6 +236,13 @@ version has no module compiler. `modular_kernel = False` on a `dart_binary`
 compiles the whole program with `gen_kernel` instead; only the rule set's own
 tools need it.
 
+`dart_binary(compile_mode = "auto")` takes its mode from the build. With
+`--@rules_dart//dart:auto_binary_mode=kernel` (default `exe`) it is a linked
+kernel in `fastbuild` and `dbg`, and an `exe` in `opt`; with the default setting
+it is an `exe` everywhere, so a repo can set `auto` in its binary macro and let
+each developer opt in from `.bazelrc.user`. The resolved mode names the output
+(`app.dill` or `app`), `DartCompileInfo.compile_mode`, and which refusals apply.
+
 `exe` and `aot-snapshot` binaries compile from sources by default, whatever
 `modular_kernel` says: modules compile against the JIT platform, and at SDK
 3.13.5 a module compile has no AOT target. Probed at that SDK, only
