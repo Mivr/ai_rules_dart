@@ -81,6 +81,13 @@ def compile_quiet_flags(compile_mode):
         return ["--verbosity=error"]
     return []
 
+# `gen_snapshot` runs inlining to depth 6 by default, and it is about 55% of
+# its precompile. In `fastbuild` an `exe` or `aot-snapshot` skips it: that
+# stage is 3.4 s -> 2.3 s on a 2,000-library closure, the compiled program is
+# the same, with about 30% more code and no inlining across calls. `dbg` and
+# `opt` keep the SDK's defaults. A `dart_compile_flags` entry after it wins.
+FASTBUILD_AOT_FLAGS = ["--extra-gen-snapshot-options=--inlining_depth_threshold=0"]
+
 def get_compilation_mode_flags(ctx, compile_mode):
     """Returns compiler flags for the current Bazel compilation mode.
 
@@ -106,8 +113,7 @@ def get_compilation_mode_flags(ctx, compile_mode):
         else:
             return []
     else:
-        # fastbuild: no extra flags
-        return []
+        return FASTBUILD_AOT_FLAGS if compile_mode in ("exe", "aot-snapshot") else []
 
 # `dart_compile_flags` that the Dart front end consumes. A source compile runs
 # the front end in `gen_kernel`, so these go there; the rest go to `dart compile`.
