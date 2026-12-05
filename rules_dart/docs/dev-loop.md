@@ -61,10 +61,10 @@ bench run --flows=dart.bin_auto.body.rules --runs=5 --scratch=DIR \
   --arm=exe: --arm=kernel:--@rules_dart//dart:auto_binary_mode=kernel
 ```
 
-| Arm | Median of 5 edits | Range |
-|---|---|---|
-| `exe` (default) | 14.5 s | 13.9-15.0 s |
-| `kernel` (`auto_binary_mode=kernel`) | 0.854 s | 0.756-0.937 s |
+| Arm                                  | Median of 5 edits | Range         |
+| ------------------------------------ | ----------------- | ------------- |
+| `exe` (default)                      | 14.5 s            | 13.9-15.0 s   |
+| `kernel` (`auto_binary_mode=kernel`) | 0.854 s           | 0.756-0.937 s |
 
 The paired ratio (geometric mean over 5 pairs, order alternating) is 0.058x
 (0.052-0.063): 14.5 s to 0.85 s. Xeon rbe-0fa1de, Bazel 9.3.0, Dart 3.13.5,
