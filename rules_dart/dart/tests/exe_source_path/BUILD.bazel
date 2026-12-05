@@ -3,8 +3,9 @@ load(":exe_source_path_test.bzl", "exe_source_path_test_suite")
 
 # `dart.library.*` answers must be those of the AOT target, as `dart compile
 # exe` gives: `stub false`. Per-library modules compile against the JIT
-# platform, so `exe` and `aot-snapshot` take the source path whatever
-# `modular_kernel` says.
+# platform, so `exe` and `aot-snapshot` take the source path when
+# `link_modules = False`, whatever `modular_kernel` says. (Linking is the
+# default; a closure naming `dart.library.mirrors` fails its check instead.)
 
 [
     dart_binary(
@@ -14,6 +15,7 @@ load(":exe_source_path_test.bzl", "exe_source_path_test_suite")
             "stub.dart",
         ],
         compile_mode = "exe",
+        link_modules = False,
         main = "main.dart",
         modular_kernel = modular,
         tags = ["manual"],

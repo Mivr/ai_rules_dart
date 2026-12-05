@@ -64,6 +64,7 @@ dart_binary(
 dart_binary(
     name = "exe_a",
     defines = ["A=1"],
+    link_modules = False,
     main = "main.dart",
     tags = ["manual"],
     deps = [":env_lib"],
@@ -71,6 +72,7 @@ dart_binary(
 
 dart_binary(
     name = "exe_plain",
+    link_modules = False,
     main = "main.dart",
     tags = ["manual"],
     deps = [":env_lib"],

@@ -2,7 +2,7 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
 load("//dart/private:build_hooks.bzl", "native_assets_manifest")
-load("//dart/private:build_settings.bzl", "merge_dart_defines")
+load("//dart/private:build_settings.bzl", "binary_link_modules", "merge_dart_defines")
 load(
     "//dart/private:common.bzl",
     "collect_transitive_srcs",
@@ -77,10 +77,10 @@ def _modular_kernel_mode(ctx, compile_mode):
     """Whether `compile_mode` may take the modular path, before the eligibility facts.
 
     `kernel` links per-library modules, which are compiled against the JIT
-    platform. `exe` and `aot-snapshot` compile from sources unless the target
-    sets `link_modules`: at SDK 3.13.5 a module compile has no AOT target, so
+    platform. `exe` and `aot-snapshot` compile from sources when the target
+    sets `link_modules = False` (or `//dart:link_modules` is false): at SDK 3.13.5 a module compile has no AOT target, so
     conditional imports and `dart.library.*` constants inside a module keep the
-    JIT answers and the `dart:mirrors` diagnostic is lost. An opted-in target
+    JIT answers and the `dart:mirrors` diagnostic is lost. A linking target
     links the modules and runs the AOT whole-program steps over that kernel,
     unless the build sets `--enable-asserts` (the `dbg` compilation mode: the
     front end drops `assert`s while it builds a module) or the modules were
@@ -99,7 +99,7 @@ def _modular_kernel_mode(ctx, compile_mode):
         return False
     if compile_mode == "kernel":
         return True
-    if compile_mode not in ("exe", "aot-snapshot") or not ctx.attr.link_modules:
+    if compile_mode not in ("exe", "aot-snapshot") or not binary_link_modules(ctx):
         return False
     if not library_vm_product(ctx):
         return False
@@ -232,8 +232,8 @@ def binary_compile(ctx, run):
     A `kernel` binary compiles as modules and links them: that is its one path,
     and a shape it cannot take fails here. `modular_kernel = False` compiles
     from sources (only the rule set's own tools set it). `exe` and
-    `aot-snapshot` compile from sources, or link their modules with
-    `link_modules` when they can.
+    `aot-snapshot` compile by linking their modules (the default of
+    `link_modules`) when they can, else from sources.
 
     Args:
       ctx: The rule context.

@@ -1,8 +1,8 @@
 load("//dart:defs.bzl", "dart_library")
 load(":link_modules_test.bzl", "link_check_refusal_test", "link_modules_test_suite")
 
-# Tests of `dart_binary(link_modules = True)`: the linked compile path of `exe`
-# and `aot-snapshot`, the default source path, and the validation that refuses
+# Tests of `dart_binary(link_modules)`: the linked compile path of `exe`
+# and `aot-snapshot` (the default), the source path of `link_modules = False`, and the validation that refuses
 # a closure asking `dart.library.mirrors`.
 
 # A dependency package whose conditional import names `dart.library.mirrors`.
@@ -27,8 +27,8 @@ link_check_refusal_test(
     size = "small",
     expect = [
         "lib/mirrors_dep.dart:3: dart.library.mirrors is a configuration key",
-        "link_modules = True refuses",
-        "Unset link_modules",
+        "linking modules refuses",
+        "link_modules = False",
     ],
     main = "//dart/private/tools:noop.dart",
     # The rule writes a `.sh` test executable, which Windows cannot launch; the

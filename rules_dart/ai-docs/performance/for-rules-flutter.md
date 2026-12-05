@@ -108,11 +108,12 @@ normal for any rule-set bump, but it bit this repository once.
 - Workers: `DartKernel` actions run in a persistent worker by default (peak
   ~400 MB RSS each).
 
-### `dart_binary(link_modules = True)` (item 380)
+### `dart_binary(link_modules)` (item 380)
 
-- `exe` and `aot-snapshot` compile from sources by default (item 313); the
-  attribute `link_modules` (default `False`) sends one target through the linked
-  per-library kernel path again (`dart/private/binary_compile.bzl`). It is a
+- `exe` and `aot-snapshot` compiled from sources by default (item 313); the
+  attribute `link_modules` (default `True` since DEV-11b; `False`, or
+  `--@rules_dart//dart:link_modules=false`, takes the source path) sends a target
+  through the linked per-library kernel path (`dart/private/binary_compile.bzl`). It is a
   `dart_binary` attribute and an attribute of `dart_kernel_module_aspect`, so a
   rule set that wraps `dart_binary`'s deps with that aspect sees the modules only
   for an opted-in binary.
@@ -120,7 +121,7 @@ normal for any rule-set bump, but it bit this repository once.
   `dart.library.mirrors` differs between the JIT VM and AOT; `dart.vm.product`
   differs only for modules compiled with it false (`dart_test`'s transition).
   A module compile has no AOT target at that SDK. Revisit at the next SDK pin.
-- Opting in adds a `DartLinkCheck` action (tool `dart/private/tools/link_check.dart`)
+- A linking binary adds a `DartLinkCheck` action (tool `dart/private/tools/link_check.dart`)
   in `_validation` over the closure's `.dart` files; it refuses `dart:mirrors`
   imports and exports, `dart.library.mirrors` configuration keys and
   `bool.fromEnvironment('dart.library.mirrors')`, one `path:line: what` line each.

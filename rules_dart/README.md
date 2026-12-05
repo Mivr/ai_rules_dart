@@ -243,24 +243,26 @@ it is an `exe` everywhere, so a repo can set `auto` in its binary macro and let
 each developer opt in from `.bazelrc.user`. The resolved mode names the output
 (`app.dill` or `app`), `DartCompileInfo.compile_mode`, and which refusals apply.
 
-`exe` and `aot-snapshot` binaries compile from sources by default, whatever
-`modular_kernel` says: modules compile against the JIT platform, and at SDK
-3.13.5 a module compile has no AOT target. Probed at that SDK, only
+`exe` and `aot-snapshot` binaries link per-library kernel modules by default
+(`link_modules = True`; `link_modules = False` on a target, or
+`build --@rules_dart//dart:link_modules=false` in `.bazelrc` for all of them,
+compiles from sources as before). Modules compile against the JIT platform,
+and at SDK 3.13.5 a module compile has no AOT target. Probed at that SDK, only
 `dart.library.mirrors` differs (true on the JIT VM, false in AOT); `io`, `html`,
 `js_interop`, `ffi`, `isolate`, `developer` and the other `dart.library.*` keys
 agree, and `dart.vm.product` differs only for a module compiled with it false,
-which only `dart_test` does. `dart_binary(link_modules = True)` opts an
-individual `exe` or `aot-snapshot` target into the linked per-library kernel
-path (modules, one link, then the whole-program steps over the linked kernel
-with no `.dart` source as an input), so a body edit recompiles one module. It
+which only `dart_test` does. An `exe` or `aot-snapshot` target takes the linked
+per-library kernel path (modules, one link, then the whole-program steps over
+the linked kernel with no `.dart` source as an input), so a body edit
+recompiles one module (14.5 s to 7.5 s on a 2,000-library closure). It
 applies to a target whose closure compiles as modules, with `dart.vm.product`
-true and not the `dbg` compilation mode; any other target takes the source path. An opted-in target also runs one validation action over every `.dart`
+true and not the `dbg` compilation mode; any other target takes the source path. A linking target also runs one validation action over every `.dart`
 file of its dependency closure, other repositories' packages included. The build
 fails with one `<path>:<line>: <what>` line per `import` or `export` of
 `dart:mirrors`, per `dart.library.mirrors` key of an `if (...)` configuration and
 per `bool.fromEnvironment` call naming it; comments are skipped and a name built
-at run time is out of reach. Unset `link_modules` to compile such a closure from
-sources. The default stays the source path; revisit at the next SDK pin.
+at run time is out of reach. Set `link_modules = False` on the target to compile
+such a closure from sources. Revisit at the next SDK pin.
 
 A `dart_test` or kernel-mode `dart_binary` embeds its closure's native code
 assets in its entry module, as `gen_kernel --native-assets` does in a whole
@@ -271,7 +273,7 @@ closure and its entry compile with them, followed by the
 build, naming the target and the flag. Executables with equal `defines` share every
 module; another set compiles the closure's modules once more. A `dart_binary`
 carries its `defines` this way only when it can link modules (`kernel`, or
-`link_modules = True`).
+`link_modules`, on by default).
 
 ### Running snapshots and split debug info
 

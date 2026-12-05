@@ -59,7 +59,7 @@ dart_binary(
     ],
 )
 
-# The opted-in linked path (`link_modules`) for each mode that takes it.
+# The linked path (`link_modules`, the default) for each mode that takes it.
 [
     dart_binary(
         name = "linked_bin_" + mode.replace("-", "_"),

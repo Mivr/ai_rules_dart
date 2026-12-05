@@ -196,7 +196,7 @@ void main() {
     test('the summary names the target and the way out', () {
       final String line = summaryLine('//a:b', 2);
       expect(line, contains('//a:b'));
-      expect(line, contains('Unset link_modules'));
+      expect(line, contains('link_modules = False'));
     });
 
     test('a missing value or flag is a usage error', () {

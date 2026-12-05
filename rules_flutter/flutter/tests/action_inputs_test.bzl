@@ -1098,8 +1098,9 @@ def _setup_fixtures():
     )
     dart_binary(
         name = "_inputs_dart_binary",
-        package_name = _PACKAGE,
+        link_modules = False,
         main = _MAIN,
+        package_name = _PACKAGE,
         tags = ["manual"],
         target_compatible_with = HOST_COMPATIBLE,
     )

@@ -158,6 +158,20 @@ def global_dart_defines(ctx):
 # `extra_dart_defines` flags are never written: modules take them after these.
 AUTO_BINARY_MODE_SETTING = str(Label("//dart:auto_binary_mode"))
 
+LINK_MODULES_SETTING = str(Label("//dart:link_modules"))
+
+def resolve_link_modules(link_modules, setting_value):
+    """Whether a binary links per-library modules: its attribute and the build setting.
+
+    Args:
+      link_modules: A `dart_binary`'s `link_modules` attribute value.
+      setting_value: What the `//dart:link_modules` build setting holds, or `True` when it is not read.
+
+    Returns:
+      True only when both are true: `--@rules_dart//dart:link_modules=false` turns the linked path off for every binary.
+    """
+    return link_modules and setting_value
+
 def resolve_compile_mode(compile_mode, auto_binary_mode, compilation_mode):
     """Resolves a `dart_binary`'s `compile_mode`, which may be `auto`.
 
@@ -191,6 +205,18 @@ def auto_binary_setting_for_mode(compile_mode):
       The setting's label, or `None`.
     """
     return Label("//dart:auto_binary_mode") if compile_mode == "auto" else None
+
+def binary_link_modules(ctx):
+    """Whether a `dart_binary` links per-library modules in its `exe` and `aot-snapshot` modes.
+
+    Args:
+      ctx: The `dart_binary` rule context (or an aspect context carrying the same two attributes).
+
+    Returns:
+      The `link_modules` attribute, unless `//dart:link_modules` is false.
+    """
+    setting = ctx.attr._link_modules_setting
+    return resolve_link_modules(ctx.attr.link_modules, setting[BuildSettingInfo].value if setting else True)
 
 def binary_compile_mode(ctx):
     """The resolved `compile_mode` of a `dart_binary` (see `resolve_compile_mode`).

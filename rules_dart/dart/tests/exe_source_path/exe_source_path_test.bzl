@@ -54,6 +54,7 @@ def exe_source_path_test_suite(name):
         dart_binary(
             name = fixture,
             compile_mode = mode,
+            link_modules = False,
             main = "//dart/private/tools:noop.dart",
             deps = _CHAIN,
             tags = ["manual"],

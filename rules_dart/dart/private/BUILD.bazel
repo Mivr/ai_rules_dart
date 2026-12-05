@@ -301,6 +301,7 @@ bzl_library(
     srcs = ["dart_link_check.bzl"],
     visibility = ["//visibility:public"],
     deps = [
+        ":build_settings",
         ":common",
         ":dart_kernel",
         "@bazel_skylib//rules:common_settings",

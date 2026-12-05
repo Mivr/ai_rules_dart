@@ -198,10 +198,11 @@ String hitLine(LinkHit hit) => '${hit.path}:${hit.line}: ${hit.what}';
 
 /// The line that names [label] and the way out, after [count] hits.
 String summaryLine(String label, int count) =>
-    '$label: link_modules = True refuses the $count use(s) of dart:mirrors '
+    '$label: linking modules refuses the $count use(s) of dart:mirrors '
     'or dart.library.mirrors above: a module compiles against the JIT platform '
-    'and answers that key differently from an AOT build. Unset link_modules '
-    'on $label to compile from sources.';
+    'and answers that key differently from an AOT build. Set link_modules = '
+    'False on $label (or build with --@rules_dart//dart:link_modules=false) '
+    'to compile from sources.';
 
 /// The parsed command line.
 typedef LinkCheckArgs = ({String label, String output, List<String> srcs});
