@@ -1,0 +1,18 @@
+load("@rules_dart//dart:defs.bzl", "dart_analysis_test", "dart_library")
+
+# Depends on the app, whose summary it needs and whose own sources the same
+# test analyzes.
+dart_library(
+    name = "top",
+    srcs = glob(["lib/**/*.dart"]),
+    deps = ["//cutoff/app"],
+)
+
+dart_analysis_test(
+    name = "top_analysis_test",
+    size = "small",
+    targets = [
+        ":top",
+        "//cutoff/app",
+    ],
+)

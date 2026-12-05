@@ -27,6 +27,12 @@ for on every `bazel run`, and Bazel and the IDE must agree on which
   all are staged at their workspace paths and the SDK's nearest-file rule picks
   one per file.
 - Targets in other repositories are skipped.
+- With analyzer summaries (`//dart:analyzer_summaries`), a package's summary
+  action lists the dependency summaries whose libraries the analyzer never read
+  (`<name>.summary.unused_inputs`, the action's `unused_inputs_list`), so an
+  API edit reruns the summaries of the packages that resolved the edited
+  library, not every summary above it. The list is empty, and every summary
+  counts as used, when a directive of the package resolved to nothing.
 - `dart_analysis_test` applies the same aspect through an attribute to targets
   a wildcard cannot name.
 
@@ -38,6 +44,11 @@ for on every `bazel run`, and Bazel and the IDE must agree on which
 - One options file chosen by rules_dart rather than by the SDK's own lookup.
 
 ## Consequences
+
+- An API edit of a leaf summarizes the edited package and the packages that
+  resolved a library of it, and no others: a package's summary can only change
+  through a library it read. The analysis of a target still reruns on any
+  change of a summary in its closure.
 
 - A repository chooses the checks it runs by the output groups its `.bazelrc`
   requests.
