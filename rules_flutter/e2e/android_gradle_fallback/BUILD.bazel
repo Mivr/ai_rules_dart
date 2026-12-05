@@ -1,0 +1,81 @@
+"""E2e: an Android app whose plugin projects are built by Gradle itself (`gradle_fallback`).
+
+`android_model.json` is the one of `e2e/android_sharedprefs` with two projects listed in the pin's
+`gradle_fallback`, which is what `flutter_android_pin(gradle_fallback = [...])` writes:
+
+- `:shared_preferences_android`: an AAR with `classes.jar`, a bundled `libs/vendor.jar` and native
+  libraries for four ABIs (the app ships two of them);
+- `:jni`: an AAR with native libraries only, no code at all.
+
+Gradle is not run: `android/gradlew` stands in for it and hands out the AARs of `android/fixtures/`
+(made with the JDK's `javac` and the NDK's `clang`: one stub plugin class and one vendor class in the
+bundled jar, and a library that returns a number). The GeneratedPluginRegistrant of the pin has no
+`JniPlugin`, as the project has no code. How Gradle is run is checked by
+`flutter/private/android_model/testing:gradle_aar_test`. The stand-in needs the local.properties file,
+which Gradle's template ignores and this workspace checks in.
+"""
+
+load("@android_model//:defs.bzl", "flutter_android_apk_test", "flutter_android_app")
+load("@rules_flutter//flutter:defs.bzl", "flutter_application")
+
+flutter_application(
+    name = "app_flutter",
+    package_name = "android_gradle_fallback",
+    srcs = glob(["lib/**/*.dart"]),
+    main = "lib/main.dart",
+    deps = [
+        "@deps//:flutter",
+        "@deps//:shared_preferences",
+    ],
+)
+
+# The debug app, for two of the four ABIs of the AARs' native libraries.
+flutter_android_app(
+    name = "app_android",
+    abis = [
+        "arm64-v8a",
+        "x86_64",
+    ],
+    application = ":app_flutter",
+)
+
+# What the AARs gave:
+# - the plugin's class and the class of its bundled jar (merged into its classes) are in the base APK
+#   with the Maven code, and no project has a split of its own: one of them has no code at all, and a
+#   split that claims code it lacks is refused at install ("code is missing");
+# - the native libraries of the two ABIs the app ships are packaged as `lib/<abi>/*.so`, those of
+#   the other ABIs are not.
+flutter_android_apk_test(
+    name = "app_apk_test",
+    absent_entries = [
+        "lib/x86/**",
+        "lib/armeabi-v7a/**",
+        "META-INF/MANIFEST.MF",
+    ],
+    app = "app_android",
+    classes = [
+        "Lcom/vendor/sdk/Other;",
+        "Lcom/vendor/sdk/Vendor;",
+        "Lio/flutter/plugins/GeneratedPluginRegistrant;",
+        "Lio/flutter/plugins/sharedpreferences/SharedPreferencesPlugin;",
+    ],
+    entries = [
+        "lib/arm64-v8a/libflutter.so",
+        "lib/arm64-v8a/libnative_only.so",
+        "lib/arm64-v8a/libvendor.so",
+        "lib/x86_64/libnative_only.so",
+        "lib/x86_64/libvendor.so",
+    ],
+    split_classes = {
+        "app": "Lcom/example/flutterapp/MainActivity;",
+        "base": "Lcom/vendor/sdk/Vendor;",
+    },
+    split_entries = {
+        "base": "lib/arm64-v8a/libnative_only.so",
+        "dart": "assets/flutter_assets/kernel_blob.bin",
+    },
+    splits = [
+        "app",
+        "dart",
+    ],
+)

@@ -69,3 +69,18 @@ java_test(
     main_class = "rules_flutter.android.PinTest",
     use_testrunner = False,
 )
+
+# The Gradle fallback's tool against a fake `gradlew`: bundled jars merged, native libraries per ABI,
+# no code, one run at a time without a daemon; checked on every host with a Unix shell.
+java_test(
+    name = "gradle_aar_test",
+    size = "small",
+    srcs = [
+        "GradleAarTest.java",
+        "//flutter/private/android_model/tools:GradleAar.java",
+        "//flutter/private/android_model/tools:ToolArgs.java",
+    ],
+    javacopts = ["-XepDisableAllChecks"],
+    main_class = "rules_flutter.android.GradleAarTest",
+    use_testrunner = False,
+)

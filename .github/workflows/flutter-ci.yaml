@@ -57,7 +57,7 @@
 #   e2e-linux-android:   three legs, one runner each: integration_android and
 #     aar_host, which boot the Android emulator (with KVM), and the Android
 #     workspaces that build from the Gradle model (android_agp8, android_model_red,
-#     android_modules, android_plugins, android_sharedprefs, android_template,
+#     android_modules, android_plugins, android_gradle_fallback, android_sharedprefs, android_template,
 #     stock_dev_loop) and other_line, the listed line that is not the default
 #     (the default is the customers' line, Flutter 3.47.7; it selects 3.50.1):
 #     its widget test, web build, debug and release APKs and Linux bundle
@@ -1196,7 +1196,7 @@ jobs:
             workspaces: aar_host
           - leg: gradle models
             shard: android-models
-            workspaces: android_agp8 android_model_red android_modules android_plugins android_sharedprefs android_template other_line stock_dev_loop
+            workspaces: android_agp8 android_gradle_fallback android_model_red android_modules android_plugins android_sharedprefs android_template other_line stock_dev_loop
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}

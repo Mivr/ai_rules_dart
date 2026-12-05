@@ -1,0 +1,11 @@
+schema: mivr-e2e-spec/1
+commands:
+  - name: the app builds with the AARs Gradle gave (bundled jar, native libraries, a project without code) and the APK test passes
+    run: bazel test //... --test_output=errors
+    min_tests_executed: 1
+  - name: a project Gradle builds has no split of its own
+    run: bazel build //:app_android_split_p_jni__debug
+    expect:
+      non_zero: true
+      output_contains:
+        - 'no such target'

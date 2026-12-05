@@ -1039,6 +1039,13 @@ def _rdf_gradle_aar_impl(ctx):
     args.add("--rtxt", rtxt)
     args.add("--res", res.path)
     args.add("--assets", assets.path)
+
+    # The AAR's native libraries (`jni/<abi>/*.so`), one directory per ABI of the app. Their names are
+    # known only once Gradle has built them, so the app packages the directories as it does the
+    # libraries of build hooks.
+    jni = {abi: ctx.actions.declare_directory(ctx.label.name + "/jni/" + abi) for abi in ctx.attr.abis}
+    for abi, d in jni.items():
+        args.add("--jni", "%s=%s" % (abi, d.path))
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
     ctx.actions.run(
@@ -1046,7 +1053,7 @@ def _rdf_gradle_aar_impl(ctx):
         executable = ctx.executable.tool,
         arguments = [args],
         inputs = ctx.files.srcs + [ctx.file.init],
-        outputs = [classes, manifest, rtxt, res, assets],
+        outputs = [classes, manifest, rtxt, res, assets] + jni.values(),
         mnemonic = "RdfGradleAar",
         progress_message = "Gradle builds project %s (gradle_fallback) for %%{label}" % ctx.attr.project,
         execution_requirements = GRADLE_AAR_EXECUTION_REQUIREMENTS,
@@ -1060,6 +1067,7 @@ def _rdf_gradle_aar_impl(ctx):
             manifest = depset([manifest]),
             res = depset([res]),
             rtxt = depset([rtxt]),
+            **{"jni_" + abi.replace("-", "_"): depset([d]) for abi, d in jni.items()}
         ),
     ]
 
@@ -1070,6 +1078,7 @@ rdf_gradle_aar = rule(
     machine that builds, and `flutter pub get` done in the app.""",
     implementation = _rdf_gradle_aar_impl,
     attrs = {
+        "abis": attr.string_list(doc = "The ABIs whose `jni/<abi>` libraries of the AAR are kept, each in its own directory in the output group `jni_<abi>` (dashes as underscores)."),
         "android_dir": attr.string(mandatory = True, doc = "The app's Gradle root, relative to the workspace."),
         "init": attr.label(allow_single_file = True, mandatory = True),
         "project": attr.string(mandatory = True, doc = "The Gradle path of the project."),
