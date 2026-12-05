@@ -1509,6 +1509,49 @@ class UsesM with M {}
       ]);
     });
 
+    test('keeps several modules within --module-budget-mb, and one with 0, '
+        'each answering for itself', () async {
+      // `kdep` has two sources, so a bar of 2 keeps it too.
+      const both = '--keep-module-min-sources=2';
+      final _Worker several = await _Worker.start(
+        flags: ['--worker-timing', both],
+      );
+      final _Worker single = await _Worker.start(
+        flags: ['--worker-timing', both, '--module-budget-mb=0'],
+      );
+      _compile(big('cold'));
+      _compile(_moduleArgs('kdep', out: 'cold'));
+      for (final worker in [several, single]) {
+        for (final List<String> args in [
+          big('kept'),
+          _moduleArgs('kdep', out: 'between'),
+          big('kept'),
+          _moduleArgs('kdep', out: 'between'),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            args,
+          );
+          expect(result.exitCode, 0, reason: result.output);
+        }
+        expect(await worker.close(), 0);
+        expect(_sameTree('cold/kbig.kmod', 'kept/kbig.kmod'), isTrue);
+        expect(_sameTree('cold/kdep.kmod', 'between/kdep.kmod'), isTrue);
+      }
+      expect(bigLines(several), [
+        matches(' state=module-fresh '),
+        matches(' state=module-kept '),
+      ]);
+      expect(bigLines(single), [
+        matches(' state=module-fresh '),
+        matches(
+          RegExp(
+            ' state=module-fresh .* reason=module-evicted: other kept '
+            r'modules came since and the worker keeps up to 0 MB of modules$',
+          ),
+        ),
+      ]);
+    });
+
     test('keeps no module with --keep-module-min-sources=0', () async {
       final _Worker worker = await _Worker.start(
         flags: ['--worker-timing', '--keep-module-min-sources=0'],

@@ -144,6 +144,15 @@ dart_test(
     ],
 )
 
+# The cache of kept modules: least recently used out first, within a budget.
+dart_test(
+    name = "module_lru_test",
+    size = "small",
+    srcs = ["module_lru.dart"],
+    main = "module_lru_test.dart",
+    deps = ["@ext_pub_deps//:test"],
+)
+
 # The worker loop the module compiler serves with: concurrent requests keep
 # their own ids, and a cancelled request is answered as cancelled.
 dart_test(
@@ -671,6 +680,7 @@ filegroup(
         "library_names.dart",
         "module_compiler.dart",
         "module_env.dart",
+        "module_lru.dart",
         "module_outline.dart",
         "package_config.dart",
     ],

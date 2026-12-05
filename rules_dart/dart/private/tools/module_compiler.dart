@@ -80,6 +80,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:_fe_analyzer_shared/src/messages/diagnostic_message.dart'
@@ -113,6 +114,7 @@ import 'lib/worker_serve.dart';
 import 'lib/worker_timing.dart';
 import 'library_names.dart';
 import 'module_env.dart';
+import 'module_lru.dart';
 import 'module_outline.dart';
 import 'package_config.dart' show materializePackageConfig;
 
@@ -441,7 +443,17 @@ class Compiler {
     this.evictOthersAboveMb,
     this.timing = false,
     this.keepModuleMinSources = defaultKeepModuleMinSources,
-  });
+    int moduleBudgetMb = defaultModuleBudgetMb,
+  }) : _modules = ModuleLru<_ModuleState>(moduleBudgetMb << 20);
+
+  /// What the kept modules of a worker may cost together, in megabytes
+  /// (`--module-budget-mb=N`, or `RULES_DART_MODULE_BUDGET_MB`; 0 keeps one
+  /// module). The module in use is always kept, however much it costs.
+  static const defaultModuleBudgetMb = 768;
+
+  /// What a kept module costs at least, per source, in bytes: a 300-file
+  /// module held 100 to 150 MB.
+  static const _moduleBytesPerSource = 360 << 10;
 
   /// The fewest sources a library module has for the worker to keep it
   /// (`--keep-module-min-sources=N`; 0 keeps none). See [_ModuleState].
@@ -493,9 +505,8 @@ class Compiler {
   static const _maxDropped = 16;
 
   /// The modules the worker keeps, by their `--output`, least recently
-  /// used first. See [_ModuleState].
-  final Map<String, _ModuleState> _modules = {};
-  static const _maxModules = 1;
+  /// used first, within the module budget. See [_ModuleState].
+  final ModuleLru<_ModuleState> _modules;
 
   /// The module of the request being compiled, when the worker keeps it.
   String? _moduleInUse;
@@ -850,6 +861,8 @@ class Compiler {
     String? moduleKey;
     Map<String, String>? sourceDigests;
     _ModuleState? module;
+    var moduleBytes = 0;
+    var rssBefore = 0;
     final changed = <Uri>{};
     var changedSources = 0;
     if (moduleId != null) {
@@ -865,13 +878,17 @@ class Compiler {
         for (final String path in r.inputSources)
           _posix(path): _hex(_digest(path, digests)),
       };
-      final _ModuleState? previous = _modules.remove(moduleId);
+      final LruEntry<_ModuleState>? taken = _modules.take(moduleId);
+      final _ModuleState? previous = taken?.value;
+      moduleBytes = taken?.bytes ?? 0;
+      rssBefore = ProcessInfo.currentRss;
       String? why = _droppedModules.remove(moduleId);
       if (previous != null && previous.key != moduleKey) {
         why =
             "module-inputs: an input other than the module's own sources "
             'changed (a dependency, the SDK, an option or the list of '
             'sources)';
+        moduleBytes = 0;
       } else if (previous != null) {
         module = previous;
         for (final MapEntry(key: String path, value: String digest)
@@ -896,7 +913,7 @@ class Compiler {
           timing.reason(
             why ??
                 'module-new: the first request for this module (the worker '
-                    'keeps $_maxModules)',
+                    'keeps up to ${_modules.budgetBytes >> 20} MB of modules)',
           );
         }
       }
@@ -1380,7 +1397,16 @@ class Compiler {
               path,
       ]);
       if (moduleId != null) {
-        _modules[moduleId] = _ModuleState(
+        // What a module costs: what its compile added to the process when
+        // it started over, at least what its sources are worth; a kept
+        // module costs what it did.
+        final int cost = moduleBytes > 0
+            ? moduleBytes
+            : max(
+                ProcessInfo.currentRss - rssBefore,
+                sourceDigests!.length * _moduleBytesPerSource,
+              );
+        final dropped = _modules.put(moduleId, _ModuleState(
           moduleKey!,
           state,
           sourceDigests!,
@@ -1390,15 +1416,19 @@ class Compiler {
           written,
           usesOf ?? const {},
           EnvReads()..add(_envReads),
-        );
-        while (_modules.length > _maxModules) {
+        ), cost);
+        for (final String id in dropped) {
           _dropModule(
-            _modules.keys.first,
-            'module-evicted: requests for $_maxModules other kept modules '
-            'came since (the worker keeps $_maxModules)',
+            id,
+            'module-evicted: other kept modules came since and the worker '
+            'keeps up to ${_modules.budgetBytes >> 20} MB of modules',
           );
           timing?.count('evicted');
         }
+        timing?.fact(
+          'modules',
+          '${_modules.length}/${_modules.totalBytes >> 20}MB',
+        );
       }
       timing?.lap('write');
       return 0;
@@ -3226,10 +3256,22 @@ int? _megabytes(String arg) {
   return megabytes > 0 ? megabytes : null;
 }
 
+/// The module budget `RULES_DART_MODULE_BUDGET_MB` sets, for measuring; a
+/// `--module-budget-mb` flag overrides it.
+int _moduleBudgetFromEnvironment() {
+  final String? text = Platform.environment['RULES_DART_MODULE_BUDGET_MB'];
+  if (text == null || text.isEmpty) return Compiler.defaultModuleBudgetMb;
+  return int.tryParse(text) ??
+      (throw FormatException(
+        'RULES_DART_MODULE_BUDGET_MB is not a number of megabytes: $text',
+      ));
+}
+
 Future<void> main(List<String> argv) async {
   int? maxRssMb;
   int? evictOthersAboveMb;
   int keepModuleMinSources = Compiler.defaultKeepModuleMinSources;
+  int moduleBudgetMb = _moduleBudgetFromEnvironment();
   var persistent = false;
   final rest = <String>[];
   final args = argv.toList();
@@ -3244,6 +3286,8 @@ Future<void> main(List<String> argv) async {
       evictOthersAboveMb = _megabytes(arg);
     } else if (arg.startsWith('--keep-module-min-sources=')) {
       keepModuleMinSources = int.parse(arg.substring(arg.indexOf('=') + 1));
+    } else if (arg.startsWith('--module-budget-mb=')) {
+      moduleBudgetMb = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else {
       rest.add(arg);
     }
@@ -3254,6 +3298,7 @@ Future<void> main(List<String> argv) async {
     evictOthersAboveMb: evictOthersAboveMb,
     timing: timing,
     keepModuleMinSources: keepModuleMinSources,
+    moduleBudgetMb: moduleBudgetMb,
   );
   if (persistent) {
     await serveWorker(
@@ -3323,9 +3368,12 @@ enum _Mode { auto, shared }
 /// library out (it compiles twice) is compiled on the shared state while its
 /// key holds.
 ///
-/// The worker keeps one module, beside its shared states. The budget of
-/// `--max-rss-mb` drops it as it drops a shared state; the budget of
-/// `--evict-others-above-mb` does not, so the module outlives the requests
+/// The worker keeps several modules, beside its shared states, the least
+/// recently used going first once their estimated cost passes
+/// `--module-budget-mb` (see [ModuleLru]); each is a front-end state of its
+/// own, so a request never sees another module's. The budget of
+/// `--max-rss-mb` drops them as it drops a shared state; the budget of
+/// `--evict-others-above-mb` does not, so a module outlives the requests
 /// for its dependants and the executable between two of its own.
 class _ModuleState {
   _ModuleState(
