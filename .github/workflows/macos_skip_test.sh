@@ -176,6 +176,118 @@ passing_flutter "$c5" 25 "$legs_ok"
 c7="$(commit_at rules_flutter/flutter/defs.bzl h)"
 flutter flutter_relevant_path_runs_legs false "" "is relevant" "$c7" push
 
+# Flutter Full, per leg (MACOS_LEGS_JSON): each core leg is judged on its own, by the repository's
+# own macos_relevance_legs.sh and macos_relevance_legs.txt (which workspace feeds which leg).
+legs_json='[{"id":"ios_pods_signed","job":"macOS core (ios pods signed)"},{"id":"ios_pods_static","job":"macOS core (ios pods static)"},{"id":"hello_world","job":"macOS core (hello world)"},{"id":"ios_path_plugin","job":"macOS core (ios path plugin)"},{"id":"plugin_example","job":"macOS core (plugin example)"},{"id":"toolchains","job":"macOS core (toolchains)"}]'
+all_legs="ios_pods_signed ios_pods_static hello_world ios_path_plugin plugin_example toolchains"
+legs_helper="$(cd "$here/.." && pwd)/macos_relevance_legs.sh"
+jobs_of() { # jobs_of <conclusion> <leg job label>...: the jobs array of a run (plus the plan job)
+  local c="$1" j out='{"name": "macOS plan (legs)", "conclusion": "success"}'
+  shift
+  for j in "$@"; do out="$out, {\"name\": \"macOS core ($j)\", \"conclusion\": \"$c\"}"; done
+  echo "[$out]"
+}
+every_job="$(jobs_of success 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
+sorted() { tr ' ' '\n' <<<"$1" | sort | tr '\n' ' ' | sed 's/ $//'; }
+# perleg <name> <want skip> <want run-legs> <want proof-of shas, space separated or ""> <want summary text> <sha> <event> [VAR=value...]
+perleg() {
+  local name="$1" want_skip="$2" want_run="$3" want_proofs="$4" text="$5" sha="$6" event="$7" out="$work/out" sum="$work/sum" rc=0 got
+  shift 7
+  : >"$out"
+  : >"$sum"
+  (cd "${CASE_DIR:-$repo}" && env MODULE=flutter WORKFLOW=flutter-full.yaml MACOS_JOBS="macOS core (" EVENT="$event" SHA="$sha" REPO=o/r \
+    MACOS_SKIP_RELEVANCE="$relevance" MACOS_LEGS_JSON="$legs_json" MACOS_LEG_PATHS="$legs_helper" \
+    GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" "$@" bash "$script" >"$work/log" 2>&1) || rc=$?
+  got="$({ grep '^proof-of=' "$out" || true; } | sed 's/^proof-of=//' | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+  want_proofs="$(tr ' ' '\n' <<<"$want_proofs" | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [ "$rc" -ne 0 ]; then bad "$name: exit $rc: $(cat "$work/log")"
+  elif ! grep -qx "skip=$want_skip" "$out"; then bad "$name: want skip=$want_skip, got $(tr '\n' ' ' <"$out") / $(cat "$sum")"
+  elif [ "$(sorted "$(grep '^run-legs=' "$out" | sed 's/^run-legs=//')")" != "$(sorted "$want_run")" ]; then bad "$name: want run-legs='$want_run', got $(tr '\n' ' ' <"$out") / $(cat "$sum")"
+  elif [ "$got" != "$want_proofs" ]; then bad "$name: want proof-of '$want_proofs', got '$got'"
+  elif ! grep -qF -- "$text" "$sum"; then bad "$name: summary lacks '$text': $(cat "$sum")"
+  else ok; fi
+}
+# A history of its own: p0 shared code, p1 hello_world's workspace, p2 inert, p3 ios_pods' workspace,
+# p4 shared code again, p5 inert.
+p0="$(commit_at rules_flutter/flutter/defs2.bzl 1)"
+p1="$(commit_at rules_flutter/e2e/hello_world/a.txt 2)"
+p2="$(commit_at README.md p2)"
+p3="$(commit_at rules_flutter/e2e/ios_pods/a.txt 4)"
+p4="$(commit_at rules_dart/dart/defs3.bzl 5)"
+p5="$(commit_at README.md p5)"
+# Only the touched leg runs; the other five rest on p0, where they really passed.
+reset
+passing_flutter "$p0" 31 "$every_job"
+perleg leg_only_touched_leg_runs false "hello_world" "$p0" "macOS leg ios_pods_signed skipped, proof-of: $p0" "$p1" push
+# Two workspaces since the proof: p1 (hello_world) and p3 (ios_pods, both its legs) run three legs.
+reset
+passing_flutter "$p0" 31 "$every_job"
+perleg leg_three_legs_run false "ios_pods_signed ios_pods_static hello_world" "$p0" "macOS runs: ios_pods_signed ios_pods_static hello_world" "$p3" push MACOS_SKIP_ANCESTORS=10
+# The hello_world edit at p1 is behind p2's head too: hello_world runs, the rest rest on p0.
+reset
+passing_flutter "$p0" 31 "$every_job"
+perleg leg_walk_continues_past_inert_commit false "hello_world" "$p0" "macOS leg toolchains skipped" "$p2" push
+# A partial run at p1 (only hello_world ran) proves hello_world there and nothing else: the other
+# legs' proof stays p0, so the skipped legs are not read from a run that never ran them.
+reset
+passing_flutter "$p0" 31 "$every_job"
+passing_flutter "$p1" 32 "$(jobs_of success 'hello world')"
+perleg leg_partial_run_proves_only_its_legs true "" "$p0 $p1" "macOS skipped: every leg rests on a proof" "$p2" push
+# A leg whose job failed at the only proof runs, with nothing older to rest on.
+reset
+passing_flutter "$p0" 31 "$(jobs_of success 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' toolchains)"
+perleg leg_missing_job_is_no_proof false "hello_world plugin_example" "$p0" "macOS runs: hello_world plugin_example" "$p1" push
+reset
+passing_flutter "$p0" 31 "$(jobs_of failure 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
+perleg leg_failed_jobs_are_no_proof false "$all_legs" "" "macOS runs: " "$p2" push
+# A skipped job is no proof either.
+reset
+passing_flutter "$p0" 31 "$(jobs_of skipped 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
+perleg leg_skipped_jobs_are_no_proof false "$all_legs" "" "macOS runs: " "$p1" push
+# Shared code in the diff runs every leg and names no proof.
+reset
+passing_flutter "$p3" 33 "$every_job"
+perleg leg_shared_code_runs_all false "$all_legs" "" "macOS runs: $all_legs" "$p4" push
+# An inert head after a proof: every leg skips (the old whole-matrix result).
+reset
+passing_flutter "$p4" 34 "$every_job"
+perleg leg_inert_head_skips_all true "" "$p4" "macOS skipped: every leg rests on a proof" "$p5" push
+# The walk is bounded.
+reset
+passing_flutter "$p0" 35 "$every_job"
+perleg leg_walk_limit false "$all_legs" "" "no ancestor within 1 commits" "$p5" push MACOS_SKIP_ANCESTORS=1
+# The nightly: a leg is skipped only behind a push run on the same commit that passed that leg.
+reset
+passing_flutter "$p1" 36 "$(jobs_of success 'hello world' 'ios pods signed')"
+perleg leg_nightly_runs_the_legs_no_push_passed false "ios_pods_static ios_path_plugin plugin_example toolchains" "" "macOS leg hello_world skipped: a push run on $p1" "$p1" schedule
+reset
+passing_flutter "$p1" 37 "$every_job"
+perleg leg_nightly_skips_when_all_passed true "" "" "macOS leg toolchains skipped: a push run" "$p1" schedule
+reset
+passing_flutter "$p1" 38 "$legs_none"
+perleg leg_nightly_after_empty_matrix_runs_all false "$all_legs" "" "macOS legs without a push pass" "$p1" schedule
+# Dispatches run every leg.
+perleg leg_dispatch_runs_all false "$all_legs" "" "a workflow_dispatch run always runs it" "$p1" workflow_dispatch
+# Doubt runs every leg: a failing API, a missing classifier, a missing per-leg classifier, a shallow checkout.
+reset
+passing_flutter "$p0" 31 "$every_job"
+: >"$work/data/fail"
+perleg leg_api_failure_runs_all false "$all_legs" "" "failed" "$p2" push
+rm -f "$work/data/fail"
+perleg leg_missing_leg_classifier_runs_all false "$all_legs" "" "does not exist" "$p2" push MACOS_LEG_PATHS="$work/nope.sh"
+perleg leg_missing_classifier_runs_all false "$all_legs" "" "does not exist" "$p2" push MACOS_SKIP_RELEVANCE="$work/nope.sh"
+printf '#!/usr/bin/env bash\necho boom >&2\nexit 2\n' >"$work/broken_legs.sh"
+perleg leg_classifier_error_runs_all false "$all_legs" "" "failed (exit 2): boom" "$p2" push MACOS_LEG_PATHS="$work/broken_legs.sh"
+git clone -q --depth 1 "file://$repo" "$work/shallow_legs"
+CASE_DIR="$work/shallow_legs" perleg leg_shallow_checkout_runs_all false "$all_legs" "" "checkout is shallow" "$p5" push
+# The leg list is checked: not JSON, or empty.
+for bad_json in 'nope' '[]'; do
+  rc=0
+  (cd "$repo" && env MODULE=flutter WORKFLOW=flutter-full.yaml MACOS_JOBS=x EVENT=push SHA="$p5" REPO=o/r MACOS_LEGS_JSON="$bad_json" \
+    bash "$script" >"$work/log" 2>&1) || rc=$?
+  if [ "$rc" -eq 2 ] && grep -q "MACOS_LEGS_JSON" "$work/log"; then ok; else bad "bad MACOS_LEGS_JSON '$bad_json': exit $rc: $(cat "$work/log")"; fi
+done
+
 # Errors never skip: a failing API, a missing classifier, a shallow checkout.
 reset
 passing "$c1" 20

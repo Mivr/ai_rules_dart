@@ -1,0 +1,41 @@
+# Which core leg of flutter-full.yaml a changed path belongs to. Read by macos_relevance_legs.sh;
+# see its header for the CLI and RELEASING.md ("Per-leg runs") for the policy. DEFAULT-DENY: a
+# path no line here names belongs to EVERY leg, so a new directory, a new workflow, a renamed
+# workspace and all shared code (rules_flutter/flutter/**, rules_dart/dart/**, the module root
+# files, rules_flutter/tools/e2e_runner, the workflow itself) run all six legs. A path this file
+# does not name is only ever narrowed by the line below; paths macos_inert_paths.txt calls inert
+# for the flutter legs never reach this file.
+#
+# Format, one rule per line (blank lines and # comments are ignored):
+#   own <pattern> <leg>[,<leg>...]   the path changes only what these legs build or run
+# <leg>: an `id` of a core leg in the `dedupe` job of flutter-full.yaml. A leg that is not there
+# is an error (macos_relevance_legs_test.sh and the script both fail), so renaming a leg cannot
+# leave a path owned by nobody.
+# <pattern>: a bash `case` pattern over the repo-relative path; `*` also matches `/`. When
+# several lines match a path, the legs are the union.
+#
+# Evidence (bazel query run on 2026-12-05 at the commit that added this file, in each workspace
+# of the core tier): `buildfiles(deps(//...)) + kind("source file", deps(//...))` (--keep_going).
+# Across ios_pods, hello_world, ios_path_plugin, plugin_example, ios_plugin_matrix, smoke,
+# other_line, min_versions, pub_scc and apple_pin, no label of any graph is in another
+# workspace's e2e directory: each reaches its own tree, rules_flutter/flutter/**,
+# rules_dart/dart/** and rules_dart/third_party/dart_linter, and only ios_pods, ios_path_plugin
+# and apple_pin reach rules_flutter/tools/apple_pin. A grep of the workspaces finds no path
+# reference to a sibling workspace (two comments only). The workflow's steps for each leg work
+# in the leg's own workspace directories (`working-directory:` and `--workspace=`); the steps
+# that name tools/e2e_runner (smoke, apple_pin) read it for every leg, so it stays unlisted.
+
+# --- a workspace's own tree -------------------------------------------------------------
+own rules_flutter/e2e/ios_pods/* ios_pods_signed,ios_pods_static
+own rules_flutter/e2e/hello_world/* hello_world
+own rules_flutter/e2e/ios_path_plugin/* ios_path_plugin
+own rules_flutter/e2e/plugin_example/* plugin_example
+own rules_flutter/e2e/ios_plugin_matrix/* plugin_example
+own rules_flutter/e2e/smoke/* toolchains
+own rules_flutter/e2e/other_line/* toolchains
+own rules_flutter/e2e/min_versions/* toolchains
+own rules_flutter/e2e/pub_scc/* toolchains
+own rules_flutter/e2e/apple_pin/* toolchains
+
+# --- the one shared tool only some legs reach -------------------------------------------
+own rules_flutter/tools/apple_pin/* ios_pods_signed,ios_pods_static,ios_path_plugin,toolchains

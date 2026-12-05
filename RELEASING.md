@@ -73,6 +73,25 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   passed them on. The nightly skips its macOS job only behind a push run whose macOS job really passed, so it never
   rests on a skipped one. Dispatches and calls always run macOS. A gate that reuses such a push run therefore proves the
   Linux legs on the sha and macOS through `S0`; a macOS regression hidden in an inert path is found by the nightly.
+- **Per-leg runs (Flutter Full).** A relevant push does not run all six `core` legs. The `dedupe` job judges each leg on its
+  own (`macos_skip.sh` in per-leg mode with `.github/macos_relevance_legs.sh`): the classifier first drops what no core
+  leg can see, then `.github/macos_relevance_legs.txt` names which leg a remaining path feeds (a workspace's own tree
+  `rules_flutter/e2e/<workspace>/**`; `rules_flutter/tools/apple_pin/**` for the four legs that reach it). A path that file
+  does not name, which includes all shared code (`rules_flutter/flutter/**`, `rules_dart/dart/**`), the runner, the module
+  root files and the workflow itself, runs every leg. A leg the diff does not touch is skipped only when the nearest
+  first-parent ancestor (at most 50) whose push run passed THAT leg's own job differs from the commit by paths inert for it;
+  a leg an ancestor skipped is not passed there, so the walk goes on to an older run where the job really ran. The job
+  summary lists `proof-of: <sha>` per skipped leg. The nightly runs every core leg no push run on the commit passed, so a
+  partial push run never lets it skip a leg. Edit `macos_relevance_legs.txt` only with the `bazel query` that shows the
+  workspace's graph does not reach the path (the header names the query).
+- **The gate and a partial push run.** `release_gate.sh` reuses any successful push run on the tagged commit and judges it
+  as a whole, as it already does for a run whose matrix `macos_skip.sh` emptied. That stays correct with per-leg runs:
+  every leg a push run skipped rests on an ancestor run where that leg's job passed and whose diff to the commit is inert
+  for the leg, chained through earlier partial runs (inertness composes along the chain, and a leg no run ever executed has
+  no proof, so it runs). What it adds to the delta-proof risk is only the finer list: a leg-specific regression hidden in a
+  path `macos_relevance_legs.txt` assigns to other legs is found by the nightly. Step d (the ancestor proof) is unchanged:
+  it accepts a partial ancestor run because the diff from it to the tag is inert for every leg. If you do not want the gate
+  to rest on a partial run, dispatch Flutter Full on the tag (it always runs every leg).
 - **The notes name the proof.** `dart-release.yaml` and `flutter-release.yaml` pass the gate's `macos-proof` output
   (`<S0> <run url>`, empty when the gate used the commit's own run) to the reusable release workflow's
   `bazel_test_command`, which writes it to `.macos_proof` in the checkout root before `release_prep.sh` runs.
