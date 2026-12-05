@@ -23,13 +23,13 @@ public function appended. Every arm has its own output base and server, arm and 
 (order flipped each round), one edit stream. Wall = client wall of `bazel build` (warm server). `load1` is
 `/proc/loadavg` at the run; the host is shared, so absolute values carry noise, pairs are compared.
 
-| arm | body edit (steady runs) | API edit (steady runs) | clean `//bin:kernel` | what it is |
-|---|---|---|---|---|
-| baseline | 5.7-7.4 s, median 6.0 (n=9, load 18-44) | 5.6-7.5 s, median 5.9 (n=14, load 17-30) | 1113 s (load 9-28) | `main` |
-| (a) no `.unused_inputs` for dependents | 13.3-15.7 s (DEV-15a) | **1000 s** (one run; 9,901 recompiles) | 1018 s | dependents declare the closure, list nothing unused |
-| (b) closure not declared | 2.0-2.3 s, median 2.1 (n=5, load 18-21) | 2.1-2.5 s, median 2.4 (n=5) | 1751 s | direct deps only; NOT hermetic, floor only |
-| **S1 stable outline copy** | **2.1-2.5 s, median 2.36 (n=5, load 30-40)** | 5.9-7.0 s, medians 6.1 (n=7, load 24-30) and 6.7 (n=3, load 16-23) | 1085 s (load 27-23) | closure declared in full, through `.koutline.stable` |
-| (d) `closure_excluded`/digests to direct | no effect, by construction | | | not an input of any compile |
+| arm                                      | body edit (steady runs)                      | API edit (steady runs)                                             | clean `//bin:kernel` | what it is                                           |
+| ---------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ | -------------------- | ---------------------------------------------------- |
+| baseline                                 | 5.7-7.4 s, median 6.0 (n=9, load 18-44)      | 5.6-7.5 s, median 5.9 (n=14, load 17-30)                           | 1113 s (load 9-28)   | `main`                                               |
+| (a) no `.unused_inputs` for dependents   | 13.3-15.7 s (DEV-15a)                        | **1000 s** (one run; 9,901 recompiles)                             | 1018 s               | dependents declare the closure, list nothing unused  |
+| (b) closure not declared                 | 2.0-2.3 s, median 2.1 (n=5, load 18-21)      | 2.1-2.5 s, median 2.4 (n=5)                                        | 1751 s               | direct deps only; NOT hermetic, floor only           |
+| **S1 stable outline copy**               | **2.1-2.5 s, median 2.36 (n=5, load 30-40)** | 5.9-7.0 s, medians 6.1 (n=7, load 24-30) and 6.7 (n=3, load 16-23) | 1085 s (load 27-23)  | closure declared in full, through `.koutline.stable` |
+| (d) `closure_excluded`/digests to direct | no effect, by construction                   |                                                                    |                      | not an input of any compile                          |
 
 Same-run baseline for each row is in `DEV-15b-artifacts/alt_*.log` (every run has its load). The first one or two runs
 after a server starts are warm-up outliers (12-21 s) and are left out of the ranges; they are in the logs.
@@ -50,10 +50,10 @@ after a server starts are warm-up outliers (12-21 s) and are left out of the ran
 
 ### Where the baseline time goes (profile, body edit, same build)
 
-| | Skyframe evaluation | `Compiling Dart kernel` nodes on the critical path | link |
-|---|---|---|---|
-| baseline | 4.40 s | 501 nodes, 2.26 s | 0.90 s |
-| S1 | 0.90 s | 2 nodes, 0.05 s | 0.55 s |
+|          | Skyframe evaluation | `Compiling Dart kernel` nodes on the critical path | link   |
+| -------- | ------------------- | -------------------------------------------------- | ------ |
+| baseline | 4.40 s              | 501 nodes, 2.26 s                                  | 0.90 s |
+| S1       | 0.90 s              | 2 nodes, 0.05 s                                    | 0.55 s |
 
 In the baseline the 501 chained dependents are re-evaluated and answer from the action cache (9,900 action-cache
 hits, one worker compile). With S1 the build shows 4 action-cache hits and one worker compile, and the rest of
@@ -90,18 +90,18 @@ because the per-outline pruning of `.unused_inputs` is lost.
 
 ## Candidates
 
-| # | Candidate | Hermetic | Body edit | API edit | Cost / risk | Verdict |
-|---|---|---|---|---|---|---|
-| 1 | `.unused_inputs` for entry modules only | yes | 15 s | recompile | measured (a) | refuted |
-| 2 | direct-only declared inputs | no | 2.1 s | 2.4 s | unsound, remote exec breaks, clean +57% | floor only |
-| 3 | closure digest seal as the declared input | key only | ~2 s | recompile of the cone | loses per-outline pruning | rejected |
-| 4 | **stable outline copy (S1)** | yes | 2.36 s | +0.3-0.65 s | one extra action and tree per library; RSS +15% | **build** |
-| 5 | per-package / coarser modules | yes | fewer edges | fewer edges | changes module granularity; T2 has one library per package so cannot be measured on it | not now |
-| 6 | pack the closure in few big artifacts | yes | | | needs the closure copied or linked per library: O(N x closure) files on a clean build | rejected |
-| 7 | closed (ABI-closure) outlines: a library's outline carries what its signatures expose, so dependents declare direct dependencies only | yes | 2 s | about 2.4 s | worker and outline format change; Go-style export data; the only sound way to cut the API sweep | follow-up research |
-| 8 | worker-served copy (the compiler worker publishes the stable copy, no process spawn) | yes | as S1 | as S1 | removes 10,000 spawns; clean showed none to remove | optional |
-| 9 | hardlink instead of copy (`cp -al`) | yes | as S1 | as S1 | matters for multi-MB outlines | try in 15c |
-| 10 | upstream Bazel: equal tree contents must cut off | | | | needs the repro above | file after 15c |
+| #   | Candidate                                                                                                                             | Hermetic | Body edit   | API edit              | Cost / risk                                                                                     | Verdict            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------- | --------------------- | ----------------------------------------------------------------------------------------------- | ------------------ |
+| 1   | `.unused_inputs` for entry modules only                                                                                               | yes      | 15 s        | recompile             | measured (a)                                                                                    | refuted            |
+| 2   | direct-only declared inputs                                                                                                           | no       | 2.1 s       | 2.4 s                 | unsound, remote exec breaks, clean +57%                                                         | floor only         |
+| 3   | closure digest seal as the declared input                                                                                             | key only | ~2 s        | recompile of the cone | loses per-outline pruning                                                                       | rejected           |
+| 4   | **stable outline copy (S1)**                                                                                                          | yes      | 2.36 s      | +0.3-0.65 s           | one extra action and tree per library; RSS +15%                                                 | **build**          |
+| 5   | per-package / coarser modules                                                                                                         | yes      | fewer edges | fewer edges           | changes module granularity; T2 has one library per package so cannot be measured on it          | not now            |
+| 6   | pack the closure in few big artifacts                                                                                                 | yes      |             |                       | needs the closure copied or linked per library: O(N x closure) files on a clean build           | rejected           |
+| 7   | closed (ABI-closure) outlines: a library's outline carries what its signatures expose, so dependents declare direct dependencies only | yes      | 2 s         | about 2.4 s           | worker and outline format change; Go-style export data; the only sound way to cut the API sweep | follow-up research |
+| 8   | worker-served copy (the compiler worker publishes the stable copy, no process spawn)                                                  | yes      | as S1       | as S1                 | removes 10,000 spawns; clean showed none to remove                                              | optional           |
+| 9   | hardlink instead of copy (`cp -al`)                                                                                                   | yes      | as S1       | as S1                 | matters for multi-MB outlines                                                                   | try in 15c         |
+| 10  | upstream Bazel: equal tree contents must cut off                                                                                      |          |             |                       | needs the repro above                                                                           | file after 15c     |
 
 ## The pick: S1 (stable outline copy)
 
@@ -124,7 +124,7 @@ The prototype (diff in the appendix, 13 changed lines) is the starting point. Fo
   for the publish action belongs in `dart_kernel.bzl` next to `declare_library_digests`.
 - `library_digests.koutline` and the `--input-library-digests` pairing must name the published directory, because the
   worker pairs a digest root with the `--input-kmod` entry of the same path (prototype: `declare_library_digests(ctx,
-  name, stable, srcs)`).
+name, stable, srcs)`).
 - `kernel_library_state.bzl:lib_kernel_facade` and `lib_kernel_closures`: no change (they only forward
   `transitive_koutlines`); check the facade case (no sources) still passes the closure through.
 - `dart/providers.bzl`: the `transitive_koutlines` and `koutline` docs.
@@ -141,13 +141,13 @@ The prototype (diff in the appendix, 13 changed lines) is the starting point. Fo
 
 ### Expected numbers (T2, same host, alternation, load 20-40)
 
-| | before | after S1 | basis |
-|---|---|---|---|
-| body edit | 5.9-6.0 s | 2.3-2.4 s | measured 2.36 s median, 5 pairs |
-| API edit | 5.8-6.0 s | 6.1-6.7 s (+5-11%) | measured, 7 and 5 pairs |
-| clean | 1113 s | no visible change (1085 s) | one run each, loads differ |
-| T1 body / API | 0.77 / 0.80 s | 0.60 / 0.89 s | 6 pairs |
-| server RSS | 2.25 GB | 2.60 GB | one pair |
+|               | before        | after S1                   | basis                           |
+| ------------- | ------------- | -------------------------- | ------------------------------- |
+| body edit     | 5.9-6.0 s     | 2.3-2.4 s                  | measured 2.36 s median, 5 pairs |
+| API edit      | 5.8-6.0 s     | 6.1-6.7 s (+5-11%)         | measured, 7 and 5 pairs         |
+| clean         | 1113 s        | no visible change (1085 s) | one run each, loads differ      |
+| T1 body / API | 0.77 / 0.80 s | 0.60 / 0.89 s              | 6 pairs                         |
+| server RSS    | 2.25 GB       | 2.60 GB                    | one pair                        |
 
 The card's target (5.7 -> 2-3 s) is met for the body edit; the API edit is not improved. The 15c acceptance should say
 that: body edit <= 3 s at T2, API edit within +15% of baseline, clean within +5%, T1 within noise, `kmod`/`koutline`
@@ -174,7 +174,7 @@ byte-identical.
 - `_compile_main_kmod` (line ~781): declares `koutline`, passes it to `declare_library_digests` and the module action;
   `shared.koutline` and `shared.library_digests.koutline` in `part` (lines ~827-832) repeat it for the per-flavour fix-up.
 - `_compile_target_kernels` (~954, ~973-976): the twin's `koutline` and `transitive_koutlines = depset(direct = [koutline],
-  transitive = [job.dep_outline_closure])`.
+transitive = [job.dep_outline_closure])`.
 - `_flavour_fixup` (~1425-1455) declares a `koutline` per flavour, and `flavour_module_kernels` (~1488-1503) builds
   `transitive_koutlines = depset(direct = [plain.koutline], ...)`: the fix-up copies the plain module, so it should publish
   once per flavour module or reuse the plain module's published copy; decide with the byte-identity tests on
@@ -215,12 +215,12 @@ index 3455f194..add60041 100644
 --- a/rules_dart/dart/private/dart_kernel.bzl
 +++ b/rules_dart/dart/private/dart_kernel.bzl
 @@ -1932,12 +1932,13 @@ def library_kernel_info(ctx, library, compile, options):
- 
+
      kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
      koutline = ctx.actions.declare_directory(ctx.label.name + ".koutline")
 +    stable = ctx.actions.declare_directory(ctx.label.name + ".koutline.stable")  # DEV-15b probe S1
      sources = _lib_kernel_sources(library.package_name, library.lib_root, library.own_srcs, own_records, graph.pkgs)
- 
+
      # Only the rule's own module, which writes an unused-inputs list, writes
      # and reads library digests: the aspect's fallback compile is registered
      # by several evaluations, which must declare the same outputs.
