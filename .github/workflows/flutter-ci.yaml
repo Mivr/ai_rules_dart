@@ -1046,19 +1046,19 @@ jobs:
             workspaces: aar_host
           # The Gradle-model workspaces were one leg of nine workspaces run one
           # after another (1348 s median); three legs, one runner each, balanced
-          # by the per-workspace times of run 47505128935 (s: plugins 506,
-          # other_line 382, template ~300, modules 251, fallback 193, stock_dev_loop
-          # ~143, sharedprefs 102, agp8 26, model_red 22). Each workspace runs in
+          # by the per-workspace times of run 47515421216 (s: plugins 474, template
+          # 400, other_line 377, fallback 248, modules ~180, stock_dev_loop 140,
+          # sharedprefs 131, model_red ~100, agp8 24). Each workspace runs in
           # exactly one leg.
           - leg: gradle models 1
             shard: android-models-1
-            workspaces: android_plugins android_sharedprefs android_agp8
+            workspaces: android_plugins android_sharedprefs android_agp8 android_model_red
           - leg: gradle models 2
             shard: android-models-2
-            workspaces: other_line android_modules
+            workspaces: other_line android_modules stock_dev_loop
           - leg: gradle models 3
             shard: android-models-3
-            workspaces: android_template android_gradle_fallback stock_dev_loop android_model_red
+            workspaces: android_template android_gradle_fallback
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}

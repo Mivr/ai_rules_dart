@@ -851,7 +851,10 @@ jobs:
           # folders are guard_reuse, web_app, smoke, library_deps, dart_test,
           # sdk_coupling, other_sdk and build_hooks. Slowest first.
           - shard: 1
+            # ext_exemplar alone takes ~10 min (run 47505343619: finished at 15.9 min
+            # because it started last): listed first so it runs beside the others.
             folders: |
+              e2e/ext_exemplar
               e2e/guard_reuse
               e2e/web_app
               e2e/smoke
@@ -887,7 +890,6 @@ jobs:
               e2e/isolated_hub
               e2e/build_runner
               e2e/cross_compile
-              e2e/ext_exemplar
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Enable and verify Linux user namespaces
