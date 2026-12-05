@@ -12,8 +12,22 @@
 #   c. otherwise the newest `workflow_dispatch` run on the tag and sha. When
 #      there is none, the workflow is dispatched on the tag, which runs every
 #      job with caches (only the nightly and `uncached` dispatches run cold).
+#   d. for the Full workflow only, before step c dispatches: a proof on an
+#      ancestor. The gate walks the first-parent history of the tagged commit
+#      (at most RELEASE_GATE_ANCESTORS, default 50 commits) to the nearest
+#      commit S0 whose Full run (nightly or main push) passed, and accepts it
+#      when `.github/macos_relevance.sh S0 <sha> --module <module>` says the
+#      diff S0..sha is inert for the macOS legs (exit 0): no path of it can
+#      change what those legs build, by the default-deny list in
+#      .github/macos_inert_paths.txt. Both shas are logged and written to the
+#      job summary as "macOS proof". The walk stops at the first ancestor whose
+#      diff is relevant, and never applies when a run on the sha itself failed.
+#      CI (Linux and Windows) is not covered by this: step a/b/c apply to it
+#      unchanged, exactly per sha.
 # Every poll judges the run's current status, so a rerun of failed jobs can
-# turn a failed run into a pass. Exits 0 only when both workflows passed.
+# turn a failed run into a pass. Exits 0 only when both workflows passed. While it
+# waits for a run it prints the run's job states (how many queued, running,
+# done, and which are queued), so a long wait shows where it is stuck.
 #
 # Usage: release_gate.sh <tag> <sha>
 # Env: GH_TOKEN (for gh) and REPO (owner/name). Tests shorten the waits with:
@@ -21,12 +35,16 @@
 #   RELEASE_GATE_DEADLINE_MINUTES (default 350)
 #   RELEASE_GATE_APPEAR_SECONDS   (default 300: how long a new dispatch may take
 #                                  to show up in the run list)
+#   RELEASE_GATE_ANCESTORS        (default 50: commits step d walks back)
+#   RELEASE_GATE_MODULE           (default dart: the --module of the classifier)
+#   RELEASE_GATE_RELEVANCE        (default <repository>/.github/macos_relevance.sh)
 set -o errexit -o nounset -o pipefail
 
 # The module's CI and Full workflow files: this repository holds both modules,
 # so the names carry the module's prefix. A test names its own through
 # RELEASE_GATE_WORKFLOWS (space separated).
 read -r -a workflows <<<"${RELEASE_GATE_WORKFLOWS:-flutter-ci.yaml flutter-full.yaml}"
+module="${RELEASE_GATE_MODULE:-flutter}"
 # A dispatch of the CI workflow with its `full` input set carries the Full
 # workflow's jobs as `full / ...` jobs of that one run. Such a run is judged
 # as a CI run (its conclusion includes them, as the workflow's `conclusion` job
@@ -44,9 +62,10 @@ poll_seconds="${RELEASE_GATE_POLL_SECONDS:-60}"
 appear_seconds="${RELEASE_GATE_APPEAR_SECONDS:-300}"
 deadline=$(( $(date +%s) + ${RELEASE_GATE_DEADLINE_MINUTES:-350} * 60 ))
 
-# list_runs <workflow>: the workflow's runs on the sha, as a JSON array.
+# list_runs <workflow> [commit]: the workflow's runs on the commit (default: the
+# tagged sha), as a JSON array.
 list_runs() {
-  gh run list --repo "$REPO" --workflow "$1" --commit "$sha" --limit 50 \
+  gh run list --repo "$REPO" --workflow "$1" --commit "${2:-$sha}" --limit 50 \
     --json databaseId,createdAt,status,conclusion,event,headBranch,headSha,url
 }
 
@@ -69,6 +88,75 @@ main_in_progress() {
 # tag may be reported bare or as a full ref; either names the same dispatch.
 dispatch_run() {
   jq -c --arg tag "$tag" --arg sha "$sha" '[.[] | select(.event == "workflow_dispatch" and (.headBranch == $tag or .headBranch == ("refs/tags/" + $tag)) and .headSha == $sha)] | sort_by(.createdAt) | last // empty' <<<"$1"
+}
+
+# summary <line>: appends to the job summary when there is one.
+summary() {
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$1" >>"$GITHUB_STEP_SUMMARY"; fi
+}
+
+# describe_run <url>: one line on the run's jobs (counts by status and the queued
+# ones), so a long wait shows whether the run is stuck for a runner. Failing to
+# read the jobs is said, not hidden, and never fails the gate.
+describe_run() {
+  local id="${1##*/}" jobs
+  if ! jobs="$(gh run view "$id" --repo "$REPO" --json jobs 2>/dev/null)"; then
+    echo "release_gate:   run $id: job states unavailable (gh run view failed)"
+    return 0
+  fi
+  jq -r --arg id "$id" '
+    .jobs as $j
+    | ([$j[] | select(.status == "queued")] | map(.name)) as $q
+    | "release_gate:   run \($id): \([$j[] | select(.status == "completed")] | length) jobs done, \([$j[] | select(.status == "in_progress")] | length) running, \($q | length) queued"
+      + (if ($q | length) > 0 then " (queued: \($q | join(", ")))" else "" end)' <<<"$jobs"
+}
+
+# failed_on_sha <runs>: URL of a completed main-push or nightly run on the sha that
+# failed (not cancelled), or empty: a real failure on the commit itself is not
+# overridden by an ancestor's proof.
+failed_on_sha() {
+  jq -r --arg sha "$sha" '[.[] | select(.headSha == $sha and .status == "completed" and .conclusion == "failure" and (.event == "schedule" or (.event == "push" and .headBranch == "main")))] | sort_by(.createdAt) | last | .url // empty' <<<"$1"
+}
+
+# ancestor_proof <workflow>: for the Full workflow, "<S0> <url>" of the nearest
+# first-parent ancestor with a passing nightly or main-push run whose diff to the
+# sha is macOS-inert; empty when there is none. Says why on stdout lines starting
+# with "release_gate:" through stderr so the caller's capture stays clean.
+ancestor_proof() {
+  local wf="$1" relevance max s n=0 rc out runs url
+  relevance="${RELEASE_GATE_RELEVANCE:-$(git rev-parse --show-toplevel)/.github/macos_relevance.sh}"
+  max="${RELEASE_GATE_ANCESTORS:-50}"
+  if [ ! -f "$relevance" ]; then
+    echo "release_gate: $wf: no ancestor proof: $relevance does not exist at this commit" >&2
+    return 0
+  fi
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    echo "release_gate: $wf: no ancestor proof: the checkout is shallow (the gate job needs fetch-depth: 0)" >&2
+    return 0
+  fi
+  while read -r s; do
+    [ "$s" = "$sha" ] && continue
+    n=$((n + 1))
+    rc=0
+    out="$(bash "$relevance" "$s" "$sha" --module "$module" 2>&1)" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      echo "release_gate: $wf: no ancestor proof: the diff from ${s:0:12} to ${sha:0:12} is relevant to the macOS legs ($(grep -c . <<<"$out") paths, first: $(head -n 1 <<<"$out"))" >&2
+      return 0
+    elif [ "$rc" -ne 0 ]; then
+      echo "release_gate: $wf: no ancestor proof: macos_relevance.sh failed (exit $rc): $out" >&2
+      return 0
+    fi
+    if ! runs="$(list_runs "$wf" "$s")"; then
+      echo "release_gate: $wf: listing runs of ancestor ${s:0:12} failed; no ancestor proof this poll" >&2
+      return 0
+    fi
+    url="$(jq -r --arg sha "$s" '[.[] | select(.headSha == $sha and .conclusion == "success" and (.event == "schedule" or (.event == "push" and .headBranch == "main")))] | sort_by(.createdAt) | last | .url // empty' <<<"$runs")"
+    if [ -n "$url" ]; then
+      echo "$s $url"
+      return 0
+    fi
+  done < <(git rev-list --first-parent --max-count="$((max + 1))" "$sha")
+  echo "release_gate: $wf: no ancestor proof within $n commits of $sha" >&2
 }
 
 passed=()
@@ -104,11 +192,26 @@ while true; do
     busy="$(main_in_progress "$runs")"
     if [ -n "$busy" ]; then
       echo "release_gate: $wf: waiting for run $busy on this commit"
+      describe_run "$busy"
       waiting="$waiting $wf"
       continue
     fi
     run="$(dispatch_run "$runs")"
     if [ -z "$run" ]; then
+      anc=""
+      if [ -z "${dispatched_at[i]}" ] && [[ "$wf" == *full.yaml ]]; then
+        if [ -n "$(failed_on_sha "$runs")" ]; then
+          echo "release_gate: $wf: no ancestor proof: a run on this commit failed ($(failed_on_sha "$runs"))"
+        else
+          anc="$(ancestor_proof "$wf")"
+        fi
+      fi
+      if [ -n "$anc" ]; then
+        echo "release_gate: $wf: no run on ${sha:0:12}; macOS proof from ancestor ${anc%% *} (${anc#* }): the diff to $sha is macOS-inert"
+        summary "macOS proof: ${anc%% *} (${anc#* }) for $wf; diff to $sha is macOS-inert (.github/macos_relevance.sh --module $module)"
+        passed[i]=1
+        continue
+      fi
       if [ -z "${dispatched_at[i]}" ]; then
         gh workflow run "$wf" --repo "$REPO" --ref "$tag"
         echo "release_gate: $wf: dispatched run on $tag ($sha)"
@@ -140,6 +243,7 @@ while true; do
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "release_gate: timed out waiting for:$waiting (tag $tag, $sha)"
+    summary "release gate timed out for:$waiting (tag $tag, $sha); see the job log for the awaited runs' job states"
     exit 1
   fi
   echo "release_gate: waiting for:$waiting ..."

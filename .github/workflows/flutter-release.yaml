@@ -51,6 +51,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The gate walks the tagged commit's first-parent history for an
+          # ancestor's Full proof (release_gate.sh, step d); a shallow
+          # checkout has no ancestors, and the gate says so and skips that step.
+          fetch-depth: 0
       - name: Reuse a nightly proof or run the uncached CI and Full workflows
         env:
           GH_TOKEN: ${{ github.token }}
