@@ -660,6 +660,67 @@ Each setting, and what it saves:
 
 None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 
+#### The edit-loop preset
+
+`dart/dev.bazelrc` holds settings for the edit loop only. Import it after
+`consumer.bazelrc` and pass `--config=dev` (or put `build --config=dev` in
+`.bazelrc.user`):
+
+```
+# .bazelrc
+import %workspace%/third_party/rules_dart/dart/consumer.bazelrc
+import %workspace%/third_party/rules_dart/dart/dev.bazelrc
+```
+
+- `--watchfs` has Bazel ask the operating system which files changed rather
+  than stat every source file at the start of a command. On a leaf edit of a
+  generated 500k-line, 2,000-library workspace (Linux x86_64, Bazel 9.3.0, one
+  warm server, paired against the same command without it) the command took
+  0.77-0.89 of the time of the command without it (0.15 s on a 0.75 s kernel
+  edit), 0.87-0.97 on a one-test run and 0.84 on an analyze check after a body
+  edit; a command that spends
+  its time compiling (an executable, or an analyze check after an API edit,
+  134 s) did not change (1.00 and 1.01). Watching needs inotify watches: check
+  `cat /proc/sys/fs/inotify/max_user_watches` and, when a large workspace
+  (about one watch per directory) exhausts it, raise it with
+  `sudo sysctl fs.inotify.max_user_watches=1048576`. macOS was not measured.
+
+Measured and left out, so that you do not have to repeat the runs (the same
+workspace, the same pairing; a ratio under 1 is faster than the command
+without the flag, and identical commands paired against each other ranged
+0.96-1.04):
+
+- `--noexperimental_check_output_files` with
+  `--noexperimental_check_external_repository_files` ranged 0.92-0.96 alone and
+  0.90-0.97 over `--watchfs` on the kernel edits, a gain of 0.05 s. Bazel
+  then does not notice a changed or deleted file in `bazel-out`, which is not
+  worth that.
+- `--worker_max_instances=DartKernel=2` and `=8` were 1.1-1.25 slower:
+  a leaf edit recompiles a handful of modules, and a different pool size
+  starts or loses workers. `--noexperimental_shrink_worker_pool` was no
+  faster (1.07-1.08, 0.84-1.34 over repeats) and keeps the idle workers' memory.
+- VM flags for `dart_test` gain about 5% (a separate measurement), within the
+  noise of one run.
+
+Analysis and format checks do not belong in the loop of a test run. A
+`.bazelrc` with `test --aspects=//dart:analyze.bzl%dart_analyze` and
+`test --output_groups=+dart_analyze` (the setup above asks for it) makes
+`bazel test` of one test after a leaf body edit 1.03-1.17 times as slow in
+three paired runs (1.11 in the quietest, 1.72 s against 1.93 s). `--config` cannot remove a flag, so put those lines
+under a config of their own and run it as its own step:
+
+```
+# .bazelrc
+test:lint --aspects=//dart:analyze.bzl%dart_analyze
+test:lint --output_groups=+dart_analyze
+test:lint --output_groups=+dart_format
+```
+
+```
+bazel test //app/... --config=dev   # the loop
+bazel test //app/... --config=lint  # before you push, and on CI
+```
+
 ### Diagnosing slow incremental builds
 
 An executable's debug kernel is compiled one library at a time (`DartKernel`

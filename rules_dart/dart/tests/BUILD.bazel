@@ -436,6 +436,18 @@ dart_test(
     ],
 )
 
+# `dart/dev.bazelrc` holds only flags with a paired A/B row.
+dart_test(
+    name = "dev_bazelrc_test",
+    args = ["$(rlocationpath //dart:dev.bazelrc)"],
+    data = ["//dart:dev.bazelrc"],
+    main = "dev_bazelrc_test.dart",
+    deps = [
+        "//dart/runfiles",
+        "@ext_pub_deps//:test",
+    ],
+)
+
 # `//dart:refused_dart_libraries`: the check actions of an executable and of a
 # source-set library carry `--refused-library` only when the setting is set, and
 # a malformed entry fails analysis.

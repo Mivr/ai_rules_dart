@@ -7,7 +7,10 @@ load("//dart/private:resolved_toolchain.bzl", "resolved_toolchain")
 
 # The Bazel settings a consumer imports with one `import` line; see README.md.
 exports_files(
-    ["consumer.bazelrc"],
+    [
+        "consumer.bazelrc",
+        "dev.bazelrc",
+    ],
     visibility = ["//visibility:public"],
 )
 
