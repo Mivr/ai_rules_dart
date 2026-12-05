@@ -200,6 +200,13 @@ jobs:
   # shard 3 and Windows shard 3, and in `full.yaml`'s macOS leg: those are the
   # three hosts whose 3.14.1 archives only a run there fetches.
   # No e2e workspace is left without a job.
+  # Job map after the CI-09 merge: `expected-failure`, `run-home` and `coverage`
+  # are steps of `quick-a`; `hermetic-strict`, `dbg-mode` and `reproducibility`
+  # are steps of `quick-b` (each step is named `<old job> / <old step>`); the
+  # five Windows `test` shards are the job `test-windows`, which a pull request
+  # that touches only the files `changes` lists as inert skips. Where the
+  # comments above and below say "job `X`" for one of the merged names, read
+  # "the steps of X".
   # A tag run (release dispatch) runs every job, matrix entry and step below
   # (with caches): no job skips work on a tag run that the nightly run does.
   test:
@@ -208,9 +215,7 @@ jobs:
         working-directory: rules_dart
     name: test (${{ matrix.os }}, shard ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
-    # actions: write lets the prune step delete superseded cache entries.
     permissions:
-      actions: write
       contents: read
     # A hung folder fails fast instead of burning the runner for hours.
     # Healthy shards finish well inside this; cold nightly and `uncached` runs
@@ -269,66 +274,8 @@ jobs:
               e2e/sdk_coupling
               e2e/other_sdk
               e2e/build_hooks
-          - os: windows-latest
-            shard: 1
-            parallelism: 3
-            cache: test-windows-1
-            # The root workspace alone: with other folders running beside it
-            # on the same runner its 19k actions take 3x longer, which sets
-            # the whole run's wall time. Alone it only competes with itself.
-            folders: |
-              .
-          - os: windows-latest
-            shard: 2
-            parallelism: 3
-            cache: test-windows-2
-            # e2e/link_hook alone, for the same reason as the root workspace.
-            folders: |
-              e2e/link_hook
-          - os: windows-latest
-            shard: 3
-            parallelism: 3
-            cache: test-windows-3
-            folders: |
-              e2e/ext_exemplar
-              e2e/web_app
-              e2e/gazelle
-              e2e/smoke
-              e2e/library_deps
-              e2e/dart_test
-              e2e/pub_lock_git
-              e2e/pub_lock_cross_module
-              e2e/pub_lock_dedup
-              e2e/guard_reuse
-              e2e/root_sdk_pin
-              e2e/sdk_coupling
-              e2e/other_sdk
-          - os: windows-latest
-            shard: 4
-            parallelism: 3
-            cache: test-windows-4
-            folders: |
-              e2e/fix
-              e2e/codegen
-              e2e/analyze_composition
-              e2e/cross_compile
-              tools
-              e2e/pub_deps
-              e2e/pub_lock_upgrade
-              dev
-          - os: windows-latest
-            shard: 5
-            parallelism: 3
-            cache: test-windows-5
-            folders: |
-              .github/workflows
-              e2e/pub_lock_scc
-              e2e/pub_lock
-              e2e/dart_test_pkg
-              e2e/hello_world
-              e2e/isolated_hub
-              e2e/analysis
-    steps:
+    # The steps are shared with `test-windows` below (YAML anchor): they branch on `matrix.os`.
+    steps: &test-steps
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Enable and verify Linux user namespaces
         if: matrix.os == 'ubuntu-latest'
@@ -400,6 +347,13 @@ jobs:
       # setup-bazel entries (same path, so same cache version) are the last
       # fallback until the first main push saves. Schedule and `uncached`
       # runs neither restore nor save.
+      # 2026-12-05 (CI-01): the main-push save and prune steps are gone. Every
+      # restore of the latest main runs missed (the ~30 entries one push wrote
+      # were evicted by the 10 GB repository cap before the next run read them,
+      # measured on the runs of 2026-12-02 and 2026-12-05), so the saves cost a
+      # step per job and pushed the entries that do help out. The restore stays
+      # (it costs seconds and finds an entry if a remote cache job writes one
+      # later).
       - name: Set disk cache key
         if: github.event_name != 'schedule' && !inputs.uncached
         shell: bash
@@ -741,43 +695,138 @@ jobs:
         if: always() && matrix.os == 'ubuntu-latest'
         shell: bash
         run: .github/scripts/ci_disk_report.sh "end of job"
-      # Success-gated (no `always()`): a failed run must not replace the last
-      # good entry with a half-populated one.
-      - name: Save disk cache
-        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.uncached
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ matrix.os == 'windows-latest' && 'D:/_bazel-disk' || '/home/runner/.cache/bazel-disk' }}
-          key: ${{ env.DISK_CACHE_SAVE_KEY }}
-      # Once this run's entry exists, drop the shard's entries created before
-      # it on this ref (a newer entry from a concurrent run is kept), and the
-      # shard's legacy setup-bazel entries.
-      - name: Prune older disk cache entries
-        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.uncached
-        shell: bash
+  # Which PRs need Windows. A pull request whose every changed file is on the
+  # inert list below skips the five `test-windows` shards (CI-09: hosted
+  # concurrency); pushes to main, tag runs, the nightly and dispatches always
+  # run them, so a Windows-only regression from a path missing here reaches
+  # main and fails the push run of the same hour. The list is default-deny:
+  # a path not listed runs Windows. Inert means no rules_dart test on any host
+  # reads the path: the other module, the Bazel Central Registry metadata, and
+  # the workflows and docs of the release, publish and Flutter pipelines.
+  changes:
+    name: changes (does Windows need to run?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      windows: ${{ steps.classify.outputs.windows }}
+    steps:
+      - id: classify
         env:
           GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
           REPO: ${{ github.repository }}
-          LEGACY: setup-bazel-3-${{ matrix.os == 'windows-latest' && 'win32' || 'linux' }}-x64-disk-${{ matrix.cache }}-
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        shell: bash
         run: |
-          # Pruning is housekeeping: no failure here may fail the job.
-          prefix="${DISK_CACHE_KEY%-*}-"
-          list="repos/$REPO/actions/caches?per_page=100&key=$prefix"
-          created=$(gh api "$list" --jq '.actions_caches[] | select(.key == env.DISK_CACHE_SAVE_KEY and .ref == env.REF) | .created_at' || true)
-          if [ -z "$created" ]; then
-            echo "::warning::$DISK_CACHE_SAVE_KEY was not saved; keeping the older entries"
-            exit 0
+          windows=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+            if [ -z "$files" ]; then
+              echo "::error::the pull request lists no changed files"
+              exit 1
+            fi
+            windows=false
+            while IFS= read -r f; do
+              case "$f" in
+                rules_flutter/*|.bcr/*|LICENSE|renovate.json|README.md|RELEASING.md) ;;
+                .github/workflows/flutter-*.yaml|.github/workflows/dart-release.yaml|.github/workflows/dart-tag.yaml) ;;
+                .github/workflows/dart-publish.yaml|.github/workflows/dart-auto-release.yaml) ;;
+                .github/workflows/dart-commit-messages.yaml|.github/workflows/dart-perf-*.yaml) ;;
+                .github/workflows/release_prep.sh|.github/workflows/release_prep_test.sh) ;;
+                rules_dart/.github/workflows/release_gate.sh|rules_dart/.github/workflows/release_gate_test.sh) ;;
+                *) echo "Windows runs: $f is not on the inert list"; windows=true; break ;;
+              esac
+            done <<< "$files"
           fi
-          ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.DISK_CACHE_SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id' || true)
-          ids="$ids $(gh api "repos/$REPO/actions/caches?per_page=100&key=$LEGACY" --jq '.actions_caches[] | select(.ref == env.REF) | .id' || true)"
-          for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" >/dev/null || true; done
+          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
+  test-windows:
+    defaults:
+      run:
+        working-directory: rules_dart
+    name: test (${{ matrix.os }}, shard ${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    # A hung folder fails fast instead of burning the runner for hours.
+    # Healthy shards finish well inside this; cold nightly and `uncached` runs
+    # need the headroom. GitHub caps jobs at 6 h.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            shard: 1
+            parallelism: 3
+            cache: test-windows-1
+            # The root workspace alone: with other folders running beside it
+            # on the same runner its 19k actions take 3x longer, which sets
+            # the whole run's wall time. Alone it only competes with itself.
+            folders: |
+              .
+          - os: windows-latest
+            shard: 2
+            parallelism: 3
+            cache: test-windows-2
+            # e2e/link_hook alone, for the same reason as the root workspace.
+            folders: |
+              e2e/link_hook
+          - os: windows-latest
+            shard: 3
+            parallelism: 3
+            cache: test-windows-3
+            folders: |
+              e2e/ext_exemplar
+              e2e/web_app
+              e2e/gazelle
+              e2e/smoke
+              e2e/library_deps
+              e2e/dart_test
+              e2e/pub_lock_git
+              e2e/pub_lock_cross_module
+              e2e/pub_lock_dedup
+              e2e/guard_reuse
+              e2e/root_sdk_pin
+              e2e/sdk_coupling
+              e2e/other_sdk
+          - os: windows-latest
+            shard: 4
+            parallelism: 3
+            cache: test-windows-4
+            folders: |
+              e2e/fix
+              e2e/codegen
+              e2e/analyze_composition
+              e2e/cross_compile
+              tools
+              e2e/pub_deps
+              e2e/pub_lock_upgrade
+              dev
+          - os: windows-latest
+            shard: 5
+            parallelism: 3
+            cache: test-windows-5
+            folders: |
+              .github/workflows
+              e2e/pub_lock_scc
+              e2e/pub_lock
+              e2e/dart_test_pkg
+              e2e/hello_world
+              e2e/isolated_hub
+              e2e/analysis
+    steps: *test-steps
   # The e2e workspaces again, under the oldest Bazel the module supports
-  # (`bazel_compatibility` in MODULE.bazel). Each shard takes the folders of
-  # the matching Linux `test` shard from that job's matrix above, so no second
-  # folder list exists, and runs in parallel with it: the merge critical path
-  # is one shard of either job. Only folders with an `e2e.yaml` run: the
-  # others have no runner pass to repeat. The `test` job's pass (the
+  # (`bazel_compatibility` in MODULE.bazel). The four shards below split the
+  # Linux `test` shards' folders that have an `e2e.yaml` (the others have no
+  # runner pass to repeat) by measured cost, not by the `test` shard they sit
+  # in: with one floor shard per `test` shard the third took 20 min against 5
+  # and 7 for the other two. The first step fails when a Linux `test` folder
+  # with an `e2e.yaml` is in no floor shard or in two. The `test` job's pass (the
   # `.bazelversion` version) is not repeated here. The runner's own build
   # stays on the tools module's Bazel; the staged copy of each workspace takes
   # the version pinned in its `.bazelversion`. The pinned version is printed
@@ -795,7 +844,49 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include:
+          # Weights from the step timestamps of the 2026-12-05 run (about 57
+          # folder-minutes in all at three folders at a time): the slow
+          # folders are guard_reuse, web_app, smoke, library_deps, dart_test,
+          # sdk_coupling, other_sdk and build_hooks. Slowest first.
+          - shard: 1
+            folders: |
+              e2e/guard_reuse
+              e2e/web_app
+              e2e/smoke
+              e2e/cross_compile
+              e2e/ext_exemplar
+              e2e/pub_lock_git
+          - shard: 2
+            folders: |
+              e2e/library_deps
+              e2e/dart_test
+              e2e/sdk_coupling
+              e2e/build_hooks
+              e2e/fix
+          - shard: 3
+            folders: |
+              e2e/other_sdk
+              e2e/root_sdk_pin
+              e2e/gazelle
+              e2e/link_hook
+              e2e/codegen
+              e2e/analyze_composition
+              e2e/pub_deps
+              e2e/pub_lock_dedup
+              e2e/pub_lock_cross_module
+          - shard: 4
+            folders: |
+              e2e/pub_lock_upgrade
+              e2e/pub_workspace
+              e2e/pub_lock
+              e2e/pub_lock_scc
+              e2e/dart_test_pkg
+              e2e/analysis
+              e2e/hello_world
+              e2e/pub_sources
+              e2e/isolated_hub
+              e2e/build_runner
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Enable and verify Linux user namespaces
@@ -804,9 +895,9 @@ jobs:
         with:
           module-root: rules_dart
           bazelisk-cache: true
-          # Same cache policy as the `test` job; the disk cache has its own
-          # key per shard.
-          disk-cache: ${{ github.event_name != 'schedule' && !inputs.uncached && format('floor-linux-{0}', matrix.shard) || false }}
+          # No disk cache (CI-01): the per-shard entries a main push saved
+          # were evicted before the next run read them.
+          disk-cache: false
           external-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
           repository-cache: ${{ github.event_name != 'schedule' && (github.ref_type == 'tag' || !inputs.uncached) }}
           cache-save: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.uncached }}
@@ -825,7 +916,7 @@ jobs:
       - name: Run the e2e workspaces under the floor version
         env:
           SHARD: ${{ matrix.shard }}
-          SHARD_TOTAL: ${{ strategy.job-total }}
+          FOLDERS: ${{ matrix.folders }}
         shell: bash
         run: |
           ws="$GITHUB_WORKSPACE/rules_dart"
@@ -834,18 +925,29 @@ jobs:
           rm -rf "$logdir"
           mkdir -p "$logdir"
           matrix="$(yq -o=json . ../.github/workflows/dart-ci.yaml)"
-          # A new Linux `test` shard needs a matching entry in this job's matrix.
-          linux="$(jq '[.jobs.test.strategy.matrix.include[] | select(.os == "ubuntu-latest")] | length' <<< "$matrix")"
-          if [ "$linux" != "$SHARD_TOTAL" ]; then
-            echo "::error::the test job has $linux Linux shards but this job has $SHARD_TOTAL"
+          # Every Linux `test` folder with an e2e.yaml is in exactly one floor
+          # shard: a folder added to `test` needs an entry in this matrix.
+          want="$(jq -r '.jobs.test.strategy.matrix.include[] | select(.os == "ubuntu-latest") | .folders' <<< "$matrix" |
+            while IFS= read -r folder; do
+              if [ -n "$folder" ] && [ -f "$ws/$folder/e2e.yaml" ]; then echo "$folder"; fi
+            done | sort)"
+          have="$(jq -r '.jobs["e2e-floor"].strategy.matrix.include[].folders' <<< "$matrix" | grep -v '^$' | sort || true)"
+          if [ "$want" != "$have" ]; then
+            echo "::error::the e2e-floor matrix and the Linux test shards disagree on the e2e.yaml folders (< test only, > floor only):"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true
             exit 1
           fi
           folders=""
           while IFS= read -r folder; do
-            [ -f "$ws/$folder/e2e.yaml" ] && folders="$folders$folder"$'\n'
-          done < <(jq -r --argjson shard "$SHARD" '.jobs.test.strategy.matrix.include[] | select(.os == "ubuntu-latest" and .shard == $shard) | .folders' <<< "$matrix")
+            [ -z "$folder" ] && continue
+            if [ ! -f "$ws/$folder/e2e.yaml" ]; then
+              echo "::error::$folder has no e2e.yaml"
+              exit 1
+            fi
+            folders="$folders$folder"$'\n'
+          done <<< "$FOLDERS"
           if [ -z "$folders" ]; then
-            echo "::error::shard $SHARD has no folder with an e2e.yaml"
+            echo "::error::shard $SHARD lists no folder"
             exit 1
           fi
           expected_label="Build label: $FLOOR_VERSION"
@@ -1014,49 +1116,75 @@ jobs:
   # stays out of the matrix so the job names do not change); `--strategy=DartAnalyze=sandboxed` runs
   # the analyzer as a one-shot sandboxed action.
   format-hermeticity:
+    name: format-hermeticity (${{ matrix.name }})
     defaults:
       run:
         working-directory: rules_dart
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Eight combinations of runfiles layout and execution strategy, as two
+    # jobs of four (each combination takes about 2 min, and one job apiece
+    # cost the runner start and checkout eight times). Each combination is
+    # attempted even when an earlier one failed.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: forest runfiles, unsandboxed worker
+          - name: forest runfiles
             flags: ""
-          - name: forest runfiles, standalone
-            flags: "--spawn_strategy=standalone"
-          - name: forest runfiles, worker-sandboxed
-            flags: "--worker_sandboxing"
-          - name: forest runfiles, analyze sandboxed
-            flags: "--strategy=DartAnalyze=sandboxed"
-          - name: manifest runfiles, unsandboxed worker
+          - name: manifest runfiles
             flags: "--noenable_runfiles"
-          - name: manifest runfiles, standalone
-            flags: "--noenable_runfiles --spawn_strategy=standalone"
-          - name: manifest runfiles, worker-sandboxed
-            flags: "--noenable_runfiles --worker_sandboxing"
-          - name: manifest runfiles, analyze sandboxed
-            flags: "--noenable_runfiles --strategy=DartAnalyze=sandboxed"
     steps:
       - uses: actions/checkout@v7
       - name: Enable and verify Linux user namespaces
         run: .github/scripts/enable_linux_sandbox.sh
-      - name: analysis — ${{ matrix.name }}
-        working-directory: rules_dart/e2e/analysis
-        run: bazel test ${{ matrix.flags }} ${{ contains(matrix.flags, '--worker_sandboxing') && '--noworker_multiplex' || '' }} --test_output=errors //...
-      - name: analysis_failure canary — ${{ matrix.name }}
-        working-directory: rules_dart/e2e/analysis_failure
-        run: bazel build ${{ matrix.flags }} ${{ contains(matrix.flags, '--worker_sandboxing') && '--noworker_multiplex' || '' }} --aspects=@rules_dart//dart:analyze.bzl%dart_analyze --output_groups=+dart_analyze,+dart_format //:clean_lib
-  # Every runnable entry point (`bazel run` on every public target, plus one
-  # instance of every public rule whose target it accepts) keeps its HOME
-  # policy: `e2e/run_home/run_home_test.sh` checks the registry against
-  # `bazel query` both ways, runs every entry under a fresh canary HOME, and
-  # fails naming entries that write into a canary or exit other than
-  # expected. A new entry point must be registered in `e2e/run_home`
-  # (see `registry.sh`) or this job goes red.
-  run-home:
+      - name: Let idle Bazel servers exit after a minute
+        run: echo "startup --max_idle_secs=60" >> ~/.bazelrc
+      - name: analysis and the analysis_failure canary under every execution strategy
+        env:
+          RUNFILES_FLAGS: ${{ matrix.flags }}
+        shell: bash
+        run: |
+          fail=0
+          for variant in "unsandboxed worker|" "standalone|--spawn_strategy=standalone" "worker-sandboxed|--worker_sandboxing" "analyze sandboxed|--strategy=DartAnalyze=sandboxed"; do
+            label="${variant%%|*}"
+            flags="$RUNFILES_FLAGS ${variant#*|}"
+            read -r -a flag_args <<< "$flags"
+            case "$flags" in
+              *--worker_sandboxing*) flag_args+=(--noworker_multiplex) ;;
+            esac
+            echo "::group::analysis - $label"
+            (cd e2e/analysis && bazel test "${flag_args[@]}" --test_output=errors //...) || { echo "::error::analysis failed: $label"; fail=1; }
+            echo "::endgroup::"
+            echo "::group::analysis_failure canary - $label"
+            (cd e2e/analysis_failure && bazel build "${flag_args[@]}" --aspects=@rules_dart//dart:analyze.bzl%dart_analyze --output_groups=+dart_analyze,+dart_format //:clean_lib) || { echo "::error::analysis_failure canary failed: $label"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit "$fail"
+  # Quick checks, A: the former `expected-failure`, `run-home` and `coverage` jobs
+  # as steps of one job (CI-09: ~16 hosted jobs per PR queued behind the 20-slot
+  # limit, and each paid ~1 min of runner start and checkout). Every step keeps its
+  # own pass/fail: `if: ${{ !cancelled() }}` runs it after an earlier red step, so
+  # one failure does not hide the others, and the job is red if any step is. The
+  # step names carry the old job name. Their comments follow, from the old jobs:
+  #
+  # - expected-failure: workspaces that are expected to fail at module resolution;
+  #   validates that rules_dart produces the correct error messages. The analyzer red
+  #   path (`e2e/analysis_failure`) runs on both operating systems: Linux in these
+  #   steps and macOS in `mac-smoke`.
+  # - run-home: every runnable entry point (`bazel run` on every public target, plus
+  #   one instance of every public rule whose target it accepts) keeps its HOME
+  #   policy: `e2e/run_home/run_home_test.sh` checks the registry against `bazel
+  #   query` both ways, runs every entry under a fresh canary HOME, and fails naming
+  #   entries that write into a canary or exit other than expected. A new entry point
+  #   must be registered in `e2e/run_home` (see `registry.sh`) or this goes red.
+  # - coverage: `bazel coverage` of e2e/coverage's fixture and of the ruleset's own
+  #   //dart/runfiles tests, each report checked for executed and unexecuted lines,
+  #   `FNDA:0` records, `BRDA:` records and workspace-relative `SF:` paths. Each
+  #   report is copied (a later Bazel command may replace `bazel-out`) and checked by
+  #   its own `bazel run` step. A failing run, check or missing report fails the job.
+  quick-a:
+    name: quick-a (expected-failure, run-home, coverage)
     defaults:
       run:
         working-directory: rules_dart
@@ -1066,64 +1194,17 @@ jobs:
       - uses: actions/checkout@v7
       - name: Enable and verify Linux user namespaces
         run: .github/scripts/enable_linux_sandbox.sh
-      - name: run_home canary sweep
-        working-directory: rules_dart/e2e/run_home
-        run: ./run_home_test.sh
-  # Coverage: `bazel coverage` of e2e/coverage's fixture and of the ruleset's own
-  # //dart/runfiles tests, each report checked for executed and unexecuted lines,
-  # `FNDA:0` records, `BRDA:` records and workspace-relative `SF:` paths.
-  # `bazel coverage` writes the combined report only after every test of the
-  # invocation has finished, so each report is copied (a later Bazel command may
-  # replace `bazel-out`) and checked by its own `bazel run` step afterwards. A
-  # failing coverage run, a failing check or a missing report fails the job:
-  # no step tolerates failure and no instrumentation filter is empty.
-  coverage:
-    defaults:
-      run:
-        working-directory: rules_dart
-    runs-on: ubuntu-latest
-    # A cold e2e/coverage coverage run, then a cold root-workspace coverage run
-    # of //dart/runfiles; healthy runs finish well inside this.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - name: Enable and verify Linux user namespaces
-        run: .github/scripts/enable_linux_sandbox.sh
-      - name: e2e/coverage - coverage run, then the fixture report check
-        working-directory: rules_dart/e2e/coverage
-        run: |
-          bazel --max_idle_secs=60 coverage --combined_report=lcov --instrumentation_filter='^//' --instrument_test_targets=false //...
-          report="$(mktemp)"
-          cp bazel-out/_coverage/_coverage_report.dat "$report"
-          bazel --max_idle_secs=60 run //:lcov_check -- "$report"
-          bazel --max_idle_secs=60 test --test_output=errors //...
-      - name: Root workspace - coverage of the runfiles test
-        run: |
-          bazel --max_idle_secs=60 coverage --combined_report=lcov --instrumentation_filter='^//dart[/:]' --instrument_test_targets=false //dart/runfiles/...
-          cp bazel-out/_coverage/_coverage_report.dat "$RUNNER_TEMP/ruleset_coverage_report.dat"
-          bazel --max_idle_secs=60 shutdown
-      - name: e2e/coverage - ruleset report check
-        working-directory: rules_dart/e2e/coverage
-        run: bazel --max_idle_secs=60 run //:lcov_check_ruleset -- "$RUNNER_TEMP/ruleset_coverage_report.dat"
-  # Workspaces that are expected to fail at module resolution.
-  # Validates that rules_dart produces the correct error messages. The analyzer
-  # red path (`e2e/analysis_failure`) runs on both operating systems: Linux in
-  # this job (`expected-failure`) and macOS in `mac-smoke`.
-  expected-failure:
-    defaults:
-      run:
-        working-directory: rules_dart
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - name: Enable and verify Linux user namespaces
-        run: .github/scripts/enable_linux_sandbox.sh
-      - name: pub_lock_conflict — expect version conflict error
+      # Several workspaces share this runner one after another: idle Bazel
+      # servers exit after a minute instead of holding the 16 GB until the job ends.
+      - name: Let idle Bazel servers exit after a minute
+        run: echo "startup --max_idle_secs=60" >> ~/.bazelrc
+      - name: expected-failure / pub_lock_conflict — expect version conflict error
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_lock_conflict
       # A hosted lock entry without a sha256 fails module resolution: the
       # extension reports both the lock-level error and the spoke-level one.
-      - name: pub_lock_unpinned — expect a missing sha256 to fail resolution
+      - name: expected-failure / pub_lock_unpinned — expect a missing sha256 to fail resolution
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_lock_unpinned
       # One runner run per remaining pub fetch path. Each red workspace below
       # instantiates a single fetch rule with unpinned coordinates through a
@@ -1131,15 +1212,20 @@ jobs:
       # deleting the site's check turns its step red instead of surfacing a
       # neighbouring site's message. Each fails before any download, so the
       # steps stay cheap.
-      - name: pub_package_unpinned — expect an explicit package without sha256 to fail its fetch
+      - name: expected-failure / pub_package_unpinned — expect an explicit package without sha256 to fail its fetch
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_package_unpinned
-      - name: pub_spoke_blank_sha — expect a blank sha256 to fail the spoke fetch
+      - name: expected-failure / pub_spoke_blank_sha — expect a blank sha256 to fail the spoke fetch
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_spoke_blank_sha
-      - name: pub_spoke_malformed_sha — expect a malformed sha256 to fail the spoke fetch
+      - name: expected-failure / pub_spoke_malformed_sha — expect a malformed sha256 to fail the spoke fetch
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_spoke_malformed_sha
-      - name: pub_git_unpinned_ref — expect a branch resolved-ref to fail the git fetch
+      - name: expected-failure / pub_git_unpinned_ref — expect a branch resolved-ref to fail the git fetch
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_git_unpinned_ref
-      - name: pub_scc_unpinned_member — expect an unpinned merged-cycle member to fail its fetch
+      - name: expected-failure / pub_scc_unpinned_member — expect an unpinned merged-cycle member to fail its fetch
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_scc_unpinned_member
       # Each `e2e/digest_mismatch` case fetches the committed fixture over a
       # local file:// URL through `pinned_download` with a different digest
@@ -1147,7 +1233,8 @@ jobs:
       # own message (which names the URL, so only its stable half is grepped);
       # the wrong digest fails on Bazel's checksum comparison; the correct
       # digest succeeds. No network is involved.
-      - name: digest_mismatch — expect an empty digest to fail the fetch
+      - name: expected-failure / digest_mismatch — expect an empty digest to fail the fetch
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           fail_with_output() {
@@ -1163,7 +1250,8 @@ jobs:
           printf '%s\n' "$out" | grep -F -q 'pinned_download: refusing to fetch' || fail_with_output "refusing-to-fetch error"
           printf '%s\n' "$out" | grep -F -q '"sha256" must be exactly 64 lowercase hex digits, got "".' || fail_with_output "empty-digest error"
           echo "OK: expected empty-digest error detected"
-      - name: digest_mismatch — expect a short digest to fail the fetch
+      - name: expected-failure / digest_mismatch — expect a short digest to fail the fetch
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           fail_with_output() {
@@ -1179,7 +1267,8 @@ jobs:
           printf '%s\n' "$out" | grep -F -q 'pinned_download: refusing to fetch' || fail_with_output "refusing-to-fetch error"
           printf '%s\n' "$out" | grep -F -q '"sha256" must be exactly 64 lowercase hex digits, got "86bea300d6701fb6c1fddc33b21235231d108b44a9793db9dcd48940fa46a6a".' || fail_with_output "short-digest error"
           echo "OK: expected short-digest error detected"
-      - name: digest_mismatch — expect an uppercase digest to fail the fetch
+      - name: expected-failure / digest_mismatch — expect an uppercase digest to fail the fetch
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           fail_with_output() {
@@ -1195,7 +1284,8 @@ jobs:
           printf '%s\n' "$out" | grep -F -q 'pinned_download: refusing to fetch' || fail_with_output "refusing-to-fetch error"
           printf '%s\n' "$out" | grep -F -q '"sha256" must be exactly 64 lowercase hex digits, got "86BEA300D6701FB6C1FDDC33B21235231D108B44A9793DB9DCD48940FA46A6A6".' || fail_with_output "uppercase-digest error"
           echo "OK: expected uppercase-digest error detected"
-      - name: digest_mismatch — expect an SRI digest to fail the fetch
+      - name: expected-failure / digest_mismatch — expect an SRI digest to fail the fetch
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           fail_with_output() {
@@ -1211,7 +1301,8 @@ jobs:
           printf '%s\n' "$out" | grep -F -q 'pinned_download: refusing to fetch' || fail_with_output "refusing-to-fetch error"
           printf '%s\n' "$out" | grep -F -q '"sha256" must be exactly 64 lowercase hex digits, got "sha256-hr6jANZwH7bB/dwzshI1Ix0Qi0SpeT253NSJQPpGpqY=".' || fail_with_output "SRI-digest error"
           echo "OK: expected SRI-digest error detected"
-      - name: digest_mismatch — expect a conditional blank digest to fail the fetch
+      - name: expected-failure / digest_mismatch — expect a conditional blank digest to fail the fetch
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           fail_with_output() {
@@ -1227,7 +1318,8 @@ jobs:
           printf '%s\n' "$out" | grep -F -q 'pinned_download: refusing to fetch' || fail_with_output "refusing-to-fetch error"
           printf '%s\n' "$out" | grep -F -q '"sha256" must be exactly 64 lowercase hex digits, got "".' || fail_with_output "conditional-blank-digest error"
           echo "OK: expected conditional-blank-digest error detected"
-      - name: digest_mismatch — expect a wrong digest to fail the fetch
+      - name: expected-failure / digest_mismatch — expect a wrong digest to fail the fetch
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           fail_with_output() {
@@ -1245,7 +1337,8 @@ jobs:
           printf '%s\n' "$out" | grep -F -q 'Checksum was' || fail_with_output "checksum-mismatch error"
           printf '%s\n' "$out" | grep -F -q 'but wanted 86bea300d6701fb6c1fddc33b21235231d108b44a9793db9dcd48940fa46a6a7' || fail_with_output "wanted-digest error"
           echo "OK: expected checksum-mismatch error detected"
-      - name: digest_mismatch — a correct digest on the same fixture succeeds
+      - name: expected-failure / digest_mismatch — a correct digest on the same fixture succeeds
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/digest_mismatch
         run: |
           if out=$(bazel build @good//... 2>&1); then
@@ -1261,7 +1354,8 @@ jobs:
       # the refusal naming the `package:` URI to use, under the persistent
       # worker and under the local strategy; the `package:` shape of the
       # same edges still compiles. See e2e/kernel_dep_shape/README.md.
-      - name: kernel_dep_shape — expect a multi-root import of a dep source to fail the library
+      - name: expected-failure / kernel_dep_shape — expect a multi-root import of a dep source to fail the library
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/kernel_dep_shape
         run: |
           if out=$(bazel build //pkg:bad_lib_app 2>&1); then
@@ -1277,7 +1371,8 @@ jobs:
           fi
           printf '%s\n' "$out" | grep -F -q "reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
           echo "OK: expected import-shape refusal detected"
-      - name: kernel_dep_shape — expect a relative import of a dep source to fail the entry
+      - name: expected-failure / kernel_dep_shape — expect a relative import of a dep source to fail the entry
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/kernel_dep_shape
         run: |
           if out=$(bazel build //pkg:bad_bin 2>&1); then
@@ -1293,7 +1388,8 @@ jobs:
           fi
           printf '%s\n' "$out" | grep -F -q "reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
           echo "OK: expected import-shape refusal detected"
-      - name: "kernel_dep_shape — the package: shape of the same edges succeeds"
+      - name: "expected-failure / kernel_dep_shape — the package: shape of the same edges succeeds"
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/kernel_dep_shape
         run: |
           bazel build //pkg:good_app || exit 1
@@ -1302,7 +1398,8 @@ jobs:
       # module, naming the error, before any module or entry that imports it
       # compiles: never a dependent that "left it out". The edit is restored
       # on exit.
-      - name: kernel_dep_shape — expect a syntax error in a dependency to fail the dependency's own module
+      - name: expected-failure / kernel_dep_shape — expect a syntax error in a dependency to fail the dependency's own module
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/kernel_dep_shape
         run: |
           trap 'git checkout -- dep/lib/d.dart' EXIT
@@ -1330,7 +1427,8 @@ jobs:
       # default build fails naming the target, the file and the package; the
       # `dart_layering_check` feature turns the check off, and adding the
       # package's target to `deps` satisfies it. See e2e/layering_check/README.md.
-      - name: layering_check — expect a transitive-only import to fail, and the opt-out and the direct dep to pass
+      - name: expected-failure / layering_check — expect a transitive-only import to fail, and the opt-out and the direct dep to pass
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/layering_check
         run: |
           if out=$(bazel build //:user 2>&1); then
@@ -1358,7 +1456,8 @@ jobs:
           echo "OK: layering refusal detected, opt-out and direct deps build"
       # An SDK version outside the pinned toolchain table must fail instead
       # of downloading an SDK release with no recorded checksum.
-      - name: sdk_unknown_version — expect an unpinned SDK version to fail resolution
+      - name: expected-failure / sdk_unknown_version — expect an unpinned SDK version to fail resolution
+        if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/sdk_unknown_version
       # `e2e/pub_symlink` exercises the tar header scan
       # (`dart/pub/private/pub_archive_scan.bzl`) over a local file://
@@ -1375,7 +1474,8 @@ jobs:
       # hostile hubs and every hostile spoke still scans its own archive and
       # refuses. No planning verdict ever reaches a spoke, so no lockfile entry
       # can weaken the spoke scan. All locks are restored on exit.
-      - name: pub_symlink — header scan stays green on clean packages, refuses hostile entries
+      - name: expected-failure / pub_symlink — header scan stays green on clean packages, refuses hostile entries
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/pub_symlink
         run: |
           trap 'git checkout -- pubspec.lock pubspec.ok.lock pubspec.evil_hard_out.lock pubspec.evil_hard_in.lock pubspec.evil_abs.lock pubspec.evil_esc.lock pubspec.evil_path_abs.lock pubspec.evil_path_dotdot.lock' EXIT
@@ -1446,7 +1546,8 @@ jobs:
       # points the lock's FIXTURES_ROOT placeholder at the parent
       # fixtures directory, expects the planning failure, and restores the
       # lock on exit.
-      - name: pub_symlink_scc — expect a hostile cycle member to fail planning
+      - name: expected-failure / pub_symlink_scc — expect a hostile cycle member to fail planning
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/pub_symlink/cycle
         run: |
           trap 'git checkout -- pubspec.cycle.lock' EXIT
@@ -1477,7 +1578,8 @@ jobs:
       # on exit. On the base commit the corrupted facts heal when the
       # extension re-evaluates, so the red builds pass and the step fails
       # there.
-      - name: pub_lock_scc_spoke_facts — expect wrong planning facts to fail the spoke fetches
+      - name: expected-failure / pub_lock_scc_spoke_facts — expect wrong planning facts to fail the spoke fetches
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/pub_lock_scc/spoke_facts
         run: |
           fail_with_output() {
@@ -1552,7 +1654,8 @@ jobs:
       # from a repository that does not exist. The step builds the app (the
       # toolchain works in an intruder graph) and the scanner itself (the
       # scanner repository materializes from the mapping-based SDK address).
-      - name: pub_scanner_intruder — scanner SDK resolution survives an intruder module
+      - name: expected-failure / pub_scanner_intruder — scanner SDK resolution survives an intruder module
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/pub_scanner_intruder
         run: |
           bazel build //:hello
@@ -1561,7 +1664,8 @@ jobs:
           echo "OK: scanner repository materializes with an intruder module ahead of rules_dart"
       # A link hook that refuses the program's recorded uses fails the build,
       # and its own message reaches the user.
-      - name: link_hook — expect a hook's refusal to fail the build, with its message
+      - name: expected-failure / link_hook — expect a hook's refusal to fail the build, with its message
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/link_hook
         run: |
           if bazel build //:dynamic_app_assets 2>/dev/null; then
@@ -1574,7 +1678,8 @@ jobs:
       # `dart_analyze` aspect, which its `.bazelrc` applies under `bazel test`.
       # `check` builds one, expects the build to fail, and greps its output
       # for the one diagnostic only that target produces.
-      - name: analysis_failure — expect analyzer diagnostics to fail the build, at workspace paths
+      - name: expected-failure / analysis_failure — expect analyzer diagnostics to fail the build, at workspace paths
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //:bad_lib 2>/dev/null; then
@@ -1589,7 +1694,8 @@ jobs:
       # The baseline fixture package: a group at its ceiling passes in both
       # analysis modes, while a group above its ceiling and an unkeyed group
       # fail naming the code and the observed/ceiling counts.
-      - name: analysis_failure — expect a baselined target to pass in both analysis modes
+      - name: expected-failure / analysis_failure — expect a baselined target to pass in both analysis modes
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           for mode in "" "--@rules_dart//dart:analyzer_summaries=false"; do
@@ -1598,7 +1704,8 @@ jobs:
             bazel test "${args[@]}" //baseline:baselined_lib
           done
           echo "OK: baselined target passed in both analysis modes"
-      - name: analysis_failure — expect an over-baseline target to fail in both analysis modes
+      - name: expected-failure / analysis_failure — expect an over-baseline target to fail in both analysis modes
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           for mode in "" "--@rules_dart//dart:analyzer_summaries=false"; do
@@ -1614,7 +1721,8 @@ jobs:
             echo "$out" | grep -q "observed 3, ceiling 2"
           done
           echo "OK: over-ceiling group failed with its observed count and ceiling"
-      - name: analysis_failure — expect an unkeyed target to fail in both analysis modes
+      - name: expected-failure / analysis_failure — expect an unkeyed target to fail in both analysis modes
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           for mode in "" "--@rules_dart//dart:analyzer_summaries=false"; do
@@ -1630,7 +1738,8 @@ jobs:
             echo "$out" | grep -q "observed 1, ceiling 0"
           done
           echo "OK: unkeyed group failed with its observed count and ceiling"
-      - name: analysis_failure — expect one target's baseline entry to leave another's action key alone
+      - name: expected-failure / analysis_failure — expect one target's baseline entry to leave another's action key alone
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           aquery_text() {
@@ -1663,7 +1772,8 @@ jobs:
             exit 1
           fi
           echo "OK: cache_a's DartAnalyze action key is unchanged"
-      - name: analysis_failure — expect a malformed baseline config to fail naming config, file, and entry
+      - name: expected-failure / analysis_failure — expect a malformed baseline config to fail naming config, file, and entry
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel build //baseline:bad_baseline_config 2>/dev/null; then
@@ -1675,7 +1785,8 @@ jobs:
           echo "$out" | grep -q "baseline/bad_baseline.json"
           echo "$out" | grep -q "avoid_print"
           echo "OK: malformed baseline config failed naming config, file, and entry"
-      - name: analysis_failure — expect a binary's entrypoint to be analyzed too
+      - name: expected-failure / analysis_failure — expect a binary's entrypoint to be analyzed too
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //:bad_bin 2>/dev/null; then
@@ -1686,7 +1797,8 @@ jobs:
           echo "OK: expected analyzer failure detected"
       # A `flutter_library` lists its files in `DefaultInfo` and leaves
       # `DartAnalyzableInfo.srcs` empty; they are its own files all the same.
-      - name: analysis_failure — expect a flutter_library-shaped target to be analyzed
+      - name: expected-failure / analysis_failure — expect a flutter_library-shaped target to be analyzed
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //flutter_shaped 2>/dev/null; then
@@ -1695,7 +1807,8 @@ jobs:
           fi
           bazel test //flutter_shaped 2>&1 | grep -q "unused_element"
           echo "OK: package-only target analyzed"
-      - name: analysis_failure — expect a bundle-shaped target's package sources to be analyzed
+      - name: expected-failure / analysis_failure — expect a bundle-shaped target's package sources to be analyzed
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //bundle_shaped 2>/dev/null; then
@@ -1707,7 +1820,8 @@ jobs:
       # Each file is judged by the nearest options file above it, as in the
       # IDE: `nested/lib/quiet.dart` breaks `nested/`'s `avoid_print`, and
       # `nested/lib/loud/loud.dart` prints under nearer options that allow it.
-      - name: analysis_failure — expect the nearest options file to govern each file
+      - name: expected-failure / analysis_failure — expect the nearest options file to govern each file
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //nested 2>/dev/null; then
@@ -1726,7 +1840,8 @@ jobs:
       # codebase look identical. These two steps pin both halves: a broken
       # include is reported, and a working one really does bring its lints to
       # bear. Both are SDK behaviour that nothing else here asserts.
-      - name: analysis_failure — expect an unresolvable ruleset include to fail
+      - name: expected-failure / analysis_failure — expect an unresolvable ruleset include to fail
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //unresolved_ruleset:clean_lib 2>/dev/null; then
@@ -1735,7 +1850,8 @@ jobs:
           fi
           bazel test //unresolved_ruleset:clean_lib 2>&1 | grep -q "include_file_not_found"
           echo "OK: expected unresolved include detected"
-      - name: analysis_failure — expect an included ruleset's lints to be applied
+      - name: expected-failure / analysis_failure — expect an included ruleset's lints to be applied
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //vga:double_quoted_lib 2>/dev/null; then
@@ -1748,7 +1864,8 @@ jobs:
       # nearest-pubspec walk roots the file's package at its true lib_root,
       # which the per-package stub pubspecs staged by `stage_dart_project`
       # provide. If they go missing this build silently turns green.
-      - name: analysis_failure — expect package-root-gated lints to be applied
+      - name: expected-failure / analysis_failure — expect package-root-gated lints to be applied
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //vga:undocumented_lib 2>/dev/null; then
@@ -1759,7 +1876,8 @@ jobs:
           echo "OK: package-root-gated lint reached the code"
       # A ruleset shared by another Bazel module is included from an options
       # file of this one; the module's own options file cannot govern here.
-      - name: analyze_composition — expect another module's ruleset to apply
+      - name: expected-failure / analyze_composition — expect another module's ruleset to apply
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analyze_composition
         run: |
           if bazel test //bad 2>/dev/null; then
@@ -1768,7 +1886,8 @@ jobs:
           fi
           bazel test //bad 2>&1 | grep -q "avoid_print"
           echo "OK: included ruleset from another module applied"
-      - name: analyze_composition — expect another repository's options to be refused
+      - name: expected-failure / analyze_composition — expect another repository's options to be refused
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analyze_composition
         run: |
           if bazel build //:cross_repo_config 2>/dev/null; then
@@ -1785,7 +1904,8 @@ jobs:
       # escalates. These also pin the SDK's warning text, which that escalation
       # matches on. Each target is tagged `no-dart-analyze`, so the format check
       # is the only thing that can fail it.
-      - name: analysis_failure — expect a formatting violation to fail
+      - name: expected-failure / analysis_failure — expect a formatting violation to fail
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //fmt 2>/dev/null; then
@@ -1794,7 +1914,8 @@ jobs:
           fi
           bazel test //fmt 2>&1 | grep -q "Changed fmt/lib/misformatted.dart"
           echo "OK: expected formatting failure detected, at the workspace path"
-      - name: analysis_failure — expect an unresolvable format ruleset to fail
+      - name: expected-failure / analysis_failure — expect an unresolvable format ruleset to fail
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           if bazel test //fmt_unresolved 2>/dev/null; then
@@ -1808,7 +1929,8 @@ jobs:
       # unsandboxed action could — would go green or fail differently. Both
       # checks must fail on the unreadable include, naming it at its workspace
       # path, under the sandbox and without one alike.
-      - name: analysis_failure — expect an undeclared relative include to fail both checks
+      - name: expected-failure / analysis_failure — expect an undeclared relative include to fail both checks
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           for strategy in "" "--spawn_strategy=standalone"; do
@@ -1831,7 +1953,8 @@ jobs:
       # The format check runs only when its output group is asked for: with
       # `dart_format` removed from the groups requested, the
       # misformatted target builds green.
-      - name: analysis_failure — expect the format check to run only when requested
+      - name: expected-failure / analysis_failure — expect the format check to run only when requested
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           bazel build --aspects=@rules_dart//dart:analyze.bzl%dart_analyze --output_groups=+dart_analyze,-dart_format //fmt
@@ -1839,7 +1962,8 @@ jobs:
       # A `manual` target is out of `//...`'s reach; `dart_analysis_test` names
       # it and must fail to build on its violation, whatever output groups the
       # command line asks for.
-      - name: analysis_failure — expect dart_analysis_test to fail on a manual target's violation
+      - name: expected-failure / analysis_failure — expect dart_analysis_test to fail on a manual target's violation
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/analysis_failure
         run: |
           flags="--output_groups=-dart_analyze,-dart_format"
@@ -1852,7 +1976,8 @@ jobs:
       # A `manual` target is out of `//...`'s reach; the lint baseline fixture
       # asserts that an unbaselined diagnostic fails the build under the root
       # analysis options in both analysis modes.
-      - name: lint_baseline_fixture — expect an unbaselined diagnostic to fail
+      - name: expected-failure / lint_baseline_fixture — expect an unbaselined diagnostic to fail
+        if: ${{ !cancelled() }}
         run: |
           for mode in "" "--//dart:analyzer_summaries=false"; do
             args=()
@@ -1871,7 +1996,8 @@ jobs:
           echo "OK: expected unbaselined diagnostic detected"
       # A hung test is diagnosed from what it printed before Bazel killed it, so
       # that output has to be in test.log rather than held back by the launcher.
-      - name: dart_test — expect a timed-out test's output in its log
+      - name: expected-failure / dart_test — expect a timed-out test's output in its log
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/dart_test
         run: |
           if bazel test --test_timeout=5 //:hangs_until_killed_test; then
@@ -1892,7 +2018,8 @@ jobs:
       # The job-start step enables user namespaces so Bazel keeps
       # `linux-sandbox`; keep `--output_base` under `RUNNER_TEMP` (not `/tmp`,
       # which `-w /tmp` bind-mounts over before `pivot_root`).
-      - name: e2e/hermetic_canary — expect the undeclared /usr/bin/env read to fail under the strict sandbox
+      - name: expected-failure / e2e/hermetic_canary — expect the undeclared /usr/bin/env read to fail under the strict sandbox
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/hermetic_canary
         run: |
           bazel build //:canary || { echo "ERROR: default build should succeed"; exit 1; }
@@ -1904,73 +2031,36 @@ jobs:
           fi
           printf '%s\n' "$out" | grep -F -q "/usr/bin/env" || { echo "ERROR: strict output must name /usr/bin/env"; printf '%s\n' "$out"; exit 1; }
           echo "OK: strict build failed naming /usr/bin/env"
-  # `dart compile kernel` rejects `--enable-asserts`, so dbg-mode flags are
-  # chosen per compile mode. hello_world builds all four dart_binary modes;
-  # dart_test exercises the kernel test path end-to-end.
-  dbg-mode:
-    defaults:
-      run:
-        working-directory: rules_dart
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - name: Enable and verify Linux user namespaces
-        run: .github/scripts/enable_linux_sandbox.sh
-      - name: hello_world — build all compile modes under -c dbg
-        working-directory: rules_dart/e2e/hello_world
-        run: bazel build -c dbg //...
-      - name: dart_test — run tests under -c dbg
-        working-directory: rules_dart/e2e/dart_test
-        run: bazel test -c dbg --test_output=errors //...
-  reproducibility:
-    defaults:
-      run:
-        working-directory: rules_dart
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - name: Enable and verify Linux user namespaces
-        run: .github/scripts/enable_linux_sandbox.sh
-      - name: e2e/repro_canary — verify non-deterministic outputs differ across distinct output bases
-        working-directory: rules_dart/e2e/repro_canary
+      - name: run-home / run_home canary sweep
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/e2e/run_home
+        run: ./run_home_test.sh
+      - name: coverage / e2e/coverage - coverage run, then the fixture report check
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/e2e/coverage
         run: |
-          trap 'bazel "--output_base=${RUNNER_TEMP}/repro_canary_a" shutdown; bazel "--output_base=${RUNNER_TEMP}/repro_canary_b" shutdown' EXIT
-          bazel "--output_base=${RUNNER_TEMP}/repro_canary_a" build //:canary
-          sha_a=$(sha256sum bazel-bin/canary | awk '{print $1}')
-          bazel "--output_base=${RUNNER_TEMP}/repro_canary_b" build //:canary
-          sha_b=$(sha256sum bazel-bin/canary | awk '{print $1}')
-          if [ -z "$sha_a" ] || [ -z "$sha_b" ]; then
-            echo "ERROR: e2e/repro_canary sha256sum missing or empty (a='$sha_a', b='$sha_b')"
-            exit 1
-          fi
-          if [ "$sha_a" = "$sha_b" ]; then
-            echo "ERROR: e2e/repro_canary outputs are identical ($sha_a); expected non-deterministic builds"
-            exit 1
-          fi
-          echo "OK: e2e/repro_canary outputs differ across distinct output bases ($sha_a != $sha_b)"
-      - name: Verify repository contents cache reproducibility
-        working-directory: rules_dart/tools
+          bazel --max_idle_secs=60 coverage --combined_report=lcov --instrumentation_filter='^//' --instrument_test_targets=false //...
+          report="$(mktemp)"
+          cp bazel-out/_coverage/_coverage_report.dat "$report"
+          bazel --max_idle_secs=60 run //:lcov_check -- "$report"
+          bazel --max_idle_secs=60 test --test_output=errors //...
+      - name: coverage / Root workspace - coverage of the runfiles test
+        if: ${{ !cancelled() }}
         run: |
-          trap 'bazel --max_idle_secs=60 shutdown' EXIT
-          bazel --max_idle_secs=60 run //repo_contents_cache:check -- .. \
-            dart_linux-x64 \
-            dart_linux-x64_cross_linux-arm64 \
-            dart_toolchains \
-            dart_pub_scanner \
-            ext_pub_deps \
-            ext_pub_deps__args
-          bazel --max_idle_secs=60 run //repo_contents_cache:check -- .. --scanner
-          bazel --max_idle_secs=60 run //repo_contents_cache:check -- ../e2e/pub_lock_scc \
-            pub_deps \
-            dart_pub__scc__dio__dio_web_adapter \
-            very_good_analysis
-          bazel --max_idle_secs=60 run //repo_contents_cache:check -- ../e2e/pub_lock_git \
-            fmtpkg \
-            pub_deps \
-            --probe probe
-  hermetic-strict:
+          bazel --max_idle_secs=60 coverage --combined_report=lcov --instrumentation_filter='^//dart[/:]' --instrument_test_targets=false //dart/runfiles/...
+          cp bazel-out/_coverage/_coverage_report.dat "$RUNNER_TEMP/ruleset_coverage_report.dat"
+          bazel --max_idle_secs=60 shutdown
+      - name: coverage / e2e/coverage - ruleset report check
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/e2e/coverage
+        run: bazel --max_idle_secs=60 run //:lcov_check_ruleset -- "$RUNNER_TEMP/ruleset_coverage_report.dat"
+  # Quick checks, B: the former `hermetic-strict`, `dbg-mode` and `reproducibility`
+  # jobs as steps of one job, for the reasons given at `quick-a`.
+  # - dbg-mode: `dart compile kernel` rejects `--enable-asserts`, so dbg-mode flags
+  #   are chosen per compile mode. hello_world builds all four dart_binary modes;
+  #   dart_test exercises the kernel test path end-to-end.
+  quick-b:
+    name: quick-b (hermetic-strict, dbg-mode, reproducibility)
     defaults:
       run:
         working-directory: rules_dart
@@ -1980,10 +2070,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Enable and verify Linux user namespaces
         run: .github/scripts/enable_linux_sandbox.sh
+      # Several workspaces share this runner one after another: idle Bazel
+      # servers exit after a minute instead of holding the 16 GB until the job ends.
+      - name: Let idle Bazel servers exit after a minute
+        run: echo "startup --max_idle_secs=60" >> ~/.bazelrc
       # Default strategy selection in the root workspace must pick
       # `linux-sandbox`: an uncached sandboxed test run records no
       # `processwrapper-sandbox` spawn and at least one `linux-sandbox` spawn.
-      - name: Prove linux-sandbox runs root-workspace actions
+      - name: hermetic-strict / Prove linux-sandbox runs root-workspace actions
+        if: ${{ !cancelled() }}
         run: |
           base="${RUNNER_TEMP}/linux_sandbox_proof"
           bep="${RUNNER_TEMP}/linux_sandbox_proof.json"
@@ -2003,7 +2098,8 @@ jobs:
             echo "ERROR: expected processwrapper-sandbox == 0 and linux-sandbox >= 1"
             exit 1
           fi
-      - name: Create blocked-tool shims
+      - name: hermetic-strict / Create blocked-tool shims
+        if: ${{ !cancelled() }}
         run: |
           SHIM_DIR="${RUNNER_TEMP}/hermetic_shims"
           mkdir -p "$SHIM_DIR"
@@ -2018,7 +2114,8 @@ jobs:
           test ! -e "$SHIM_DIR/git"
           test -x /usr/bin/git
           echo "OK: shims ready in $SHIM_DIR"
-      - name: Phase 1 hello_world — build under the strict H1 flags
+      - name: hermetic-strict / Phase 1 hello_world — build under the strict H1 flags
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/hello_world
         run: |
           SHIM_DIR="${RUNNER_TEMP}/hermetic_shims"
@@ -2042,7 +2139,8 @@ jobs:
       # the sandbox this job claims to test. A fresh output base and an empty
       # disk cache make every worker get created, and --worker_verbose prints
       # one `Created new [non-]sandboxed ...` line for each.
-      - name: Worker sandbox proof — every worker runs sandboxed
+      - name: hermetic-strict / Worker sandbox proof — every worker runs sandboxed
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/hello_world
         run: |
           SHIM_DIR="${RUNNER_TEMP}/hermetic_shims"
@@ -2078,7 +2176,8 @@ jobs:
             echo "ERROR: no sandboxed worker was created; the build was empty or cached"
             exit 1
           fi
-      - name: Phase 1 codegen — build resolved targets under the strict H1 flags
+      - name: hermetic-strict / Phase 1 codegen — build resolved targets under the strict H1 flags
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/codegen
         run: |
           SHIM_DIR="${RUNNER_TEMP}/hermetic_shims"
@@ -2102,7 +2201,8 @@ jobs:
             --repo_env=PATH="$SHIM_DIR:/usr/bin:/bin" \
             --skip_incompatible_explicit_targets \
             --build_event_json_file="$RUNNER_TEMP/bep_codegen_build.json"
-      - name: Phase 2 hello_world — test with the worker H1 flags
+      - name: hermetic-strict / Phase 2 hello_world — test with the worker H1 flags
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/hello_world
         run: |
           SHIM_DIR="${RUNNER_TEMP}/hermetic_shims"
@@ -2126,7 +2226,8 @@ jobs:
               --repo_env=PATH="$SHIM_DIR:/usr/bin:/bin" \
               --build_event_json_file="$RUNNER_TEMP/bep_hello_test.json"
           fi
-      - name: Phase 2 codegen — test with the worker H1 flags
+      - name: hermetic-strict / Phase 2 codegen — test with the worker H1 flags
+        if: ${{ !cancelled() }}
         working-directory: rules_dart/e2e/codegen
         run: |
           SHIM_DIR="${RUNNER_TEMP}/hermetic_shims"
@@ -2151,7 +2252,8 @@ jobs:
               --skip_incompatible_explicit_targets \
               --build_event_json_file="$RUNNER_TEMP/bep_codegen_test.json"
           fi
-      - name: Assert no --action_env in the strict command lines
+      - name: hermetic-strict / Assert no --action_env in the strict command lines
+        if: ${{ !cancelled() }}
         run: |
           python3 - <<'PY'
           import json
@@ -2221,6 +2323,53 @@ jobs:
               sys.exit(1)
           print("OK: no --action_env in the strict command lines")
           PY
+      - name: dbg-mode / hello_world — build all compile modes under -c dbg
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/e2e/hello_world
+        run: bazel build -c dbg //...
+      - name: dbg-mode / dart_test — run tests under -c dbg
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/e2e/dart_test
+        run: bazel test -c dbg --test_output=errors //...
+      - name: reproducibility / e2e/repro_canary — verify non-deterministic outputs differ across distinct output bases
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/e2e/repro_canary
+        run: |
+          trap 'bazel "--output_base=${RUNNER_TEMP}/repro_canary_a" shutdown; bazel "--output_base=${RUNNER_TEMP}/repro_canary_b" shutdown' EXIT
+          bazel "--output_base=${RUNNER_TEMP}/repro_canary_a" build //:canary
+          sha_a=$(sha256sum bazel-bin/canary | awk '{print $1}')
+          bazel "--output_base=${RUNNER_TEMP}/repro_canary_b" build //:canary
+          sha_b=$(sha256sum bazel-bin/canary | awk '{print $1}')
+          if [ -z "$sha_a" ] || [ -z "$sha_b" ]; then
+            echo "ERROR: e2e/repro_canary sha256sum missing or empty (a='$sha_a', b='$sha_b')"
+            exit 1
+          fi
+          if [ "$sha_a" = "$sha_b" ]; then
+            echo "ERROR: e2e/repro_canary outputs are identical ($sha_a); expected non-deterministic builds"
+            exit 1
+          fi
+          echo "OK: e2e/repro_canary outputs differ across distinct output bases ($sha_a != $sha_b)"
+      - name: reproducibility / Verify repository contents cache reproducibility
+        if: ${{ !cancelled() }}
+        working-directory: rules_dart/tools
+        run: |
+          trap 'bazel --max_idle_secs=60 shutdown' EXIT
+          bazel --max_idle_secs=60 run //repo_contents_cache:check -- .. \
+            dart_linux-x64 \
+            dart_linux-x64_cross_linux-arm64 \
+            dart_toolchains \
+            dart_pub_scanner \
+            ext_pub_deps \
+            ext_pub_deps__args
+          bazel --max_idle_secs=60 run //repo_contents_cache:check -- .. --scanner
+          bazel --max_idle_secs=60 run //repo_contents_cache:check -- ../e2e/pub_lock_scc \
+            pub_deps \
+            dart_pub__scc__dio__dio_web_adapter \
+            very_good_analysis
+          bazel --max_idle_secs=60 run //repo_contents_cache:check -- ../e2e/pub_lock_git \
+            fmtpkg \
+            pub_deps \
+            --probe probe
   # Flake sweep for pull requests: every non-`manual` test in the root
   # workspace runs five times, uncached and with no retry, so a test that
   # passes in some runs and fails in others is reported FLAKY instead of
@@ -2239,9 +2388,11 @@ jobs:
         working-directory: rules_dart
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    # A cold build of the root workspace plus five runs of every test fits
-    # well inside this; a hung test still fails the job instead of holding
-    # the runner for GitHub's 6 h cap.
+    # Two runs of every test on a pull request (CI-04: five runs took 19 of
+    # this job's 20-25 min and set the pull request's wall time). Pushes to
+    # main run no sweep; the nightly and tag runs of dart-full.yaml sweep ten
+    # times. A hung test still fails the job instead of holding the runner for
+    # GitHub's 6 h cap.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -2251,22 +2402,25 @@ jobs:
         with:
           module-root: rules_dart
           bazelisk-cache: true
-          disk-cache: ${{ github.event_name != 'schedule' && !inputs.uncached && 'flake-sweep-linux' || false }}
+          # No disk cache and no save (CI-01): `--nocache_test_results` runs
+          # every test anyway, and a pull request's saved entries only evicted
+          # the entries of main.
+          disk-cache: false
           external-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
           repository-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
-          cache-save: ${{ github.event_name != 'schedule' && github.ref_type != 'tag' && !inputs.uncached }}
+          cache-save: false
           cache-version: "3"
           bazelrc: |
             common --announce_rc
             common --color=yes
             common --enable_bzlmod=true
-      - name: Sweep every test five times
+      - name: Sweep every test twice
         shell: bash
         run: |
           set +e
           bazel test //... \
             --flaky_test_attempts=1 \
-            --runs_per_test=5 \
+            --runs_per_test=2 \
             --runs_per_test_detects_flakes \
             --nocache_test_results \
             --test_tag_filters=-manual \
@@ -2307,7 +2461,7 @@ jobs:
               print("ERROR: FLAKY: " + label)
           if flaky:
               sys.exit(1)
-          print("OK: %d tests, none FLAKY over five runs" % summaries)
+          print("OK: %d tests, none FLAKY over two runs" % summaries)
           PY
   pre-commit:
     runs-on: ubuntu-latest
@@ -2433,17 +2587,15 @@ jobs:
   conclusion:
     needs:
       - full
+      - changes
       - test
+      - test-windows
       - e2e-floor
       - mac-smoke
       - format-hermeticity
-      - run-home
-      - coverage
-      - expected-failure
-      - dbg-mode
-      - hermetic-strict
+      - quick-a
+      - quick-b
       - pre-commit
-      - reproducibility
       - mod-tidy
       - flake-sweep
     runs-on: ubuntu-latest

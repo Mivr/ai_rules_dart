@@ -23,7 +23,8 @@ name: Dart Full matrix
 # One job is not macOS: `flake-sweep-nightly` runs every test in the root
 # workspace ten times on Linux, the cases in random order, to catch a test
 # that fails only now and then or only in some order. It is not push coverage
-# repeated, so it lives here, on the nightly schedule and tag pushes only.
+# repeated, so it lives here, on the nightly schedule and dispatches only.
+# The `coverage` job's last_green step is nightly and dispatch only too.
 on:
   push:
     branches: [main]
@@ -108,7 +109,11 @@ jobs:
       # and neither this step nor the job fails because of it. The folders are
       # the Linux `test` shards' of ci.yaml that have an `e2e.yaml`; each
       # staged copy takes the version written to its `.bazelversion`.
+      # Nightly and dispatched runs only (CI-05): the step took 24 of this
+      # job's 31 min on every push to main and nothing waited on its result.
+      # A red workspace is now first seen by the nightly (at most a day later).
       - name: e2e workspaces on last_green (never blocking)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         timeout-minutes: 150
         shell: bash
@@ -310,10 +315,11 @@ jobs:
           disk-cache: ${{ github.event_name != 'schedule' && !inputs.uncached && matrix.cache || false }}
           external-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
           repository-cache: ${{ github.event_name != 'schedule' && (github.ref_type == 'tag' || !inputs.uncached) }}
-          # Only main saves: a branch restores main's keys, and the gate's ci/
-          # candidate saves duplicated them (7 GB on 2026-11-04), evicting main's
-          # under the 10 GB repository cache limit.
-          cache-save: ${{ github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.uncached }}
+          # No saves (CI-01): the 6.3 GB darwin repository entry and the disk
+          # cache entry a main push wrote filled the 10 GB repository cap and
+          # evicted the Linux entries, and `Post Run setup-bazel` took 152 s
+          # (median) of every macOS job to write them. Restores stay.
+          cache-save: false
           cache-version: "1"
           bazelrc: |
             common --announce_rc
@@ -486,15 +492,17 @@ jobs:
   # p95 is over half of its timeout (its `size`, or its `timeout` where it
   # states one), and on an unsharded test whose p95 is over 120 s, which
   # needs a `shard_count`. Exit code 4 (no test ran) fails the sweep. It runs
-  # on the nightly schedule, on pushes to main (release proof for
-  # auto-release.yaml) and on tag runs like every other job here, never on a
-  # pull request; its cache inputs follow `test-macos`', so nightly runs
-  # restore no disk or external cache.
+  # on the nightly schedule and on dispatches (tag runs included), never on a
+  # push to main or a pull request; its cache inputs follow `test-macos`', so
+  # nightly runs restore no disk or external cache.
   flake-sweep-nightly:
     defaults:
       run:
         working-directory: rules_dart
-    if: inputs.legs != 'macos' && (github.event_name == 'schedule' || github.event_name == 'push' || github.ref_type == 'tag')
+    # Not on pushes to main (CI-05): ten sweeps took 28 min of a runner on
+    # every push and no gate waits on them. A flaky test is first seen by the
+    # nightly (at most a day later) or by a pull request's sweep (dart-ci.yaml).
+    if: inputs.legs != 'macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     # A cold build of the root workspace plus ten runs of every test, with
     # headroom for a slow night. GitHub caps jobs at 6 h.
@@ -507,10 +515,10 @@ jobs:
         with:
           module-root: rules_dart
           bazelisk-cache: true
-          disk-cache: ${{ github.event_name != 'schedule' && !inputs.uncached && 'flake-sweep-nightly' || false }}
+          disk-cache: false
           external-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
           repository-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
-          cache-save: ${{ github.event_name != 'schedule' && github.ref_type != 'tag' && !inputs.uncached }}
+          cache-save: false
           cache-version: "1"
           bazelrc: |
             common --announce_rc
