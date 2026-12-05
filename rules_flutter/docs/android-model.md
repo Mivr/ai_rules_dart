@@ -145,7 +145,7 @@ register_toolchains("@androidndk//:all")
 | Maven artifact | its own repository, fetched by sha256 (an AAR is unpacked at fetch time); an import, a dex archive, compiled resources | `RdfDex`, `RdfResCompile` |
 | Plugin project, library module of the app | one `kt_jvm_library` or `java_library` on the project's own compile classpath in Gradle's order; `BuildConfig`; the R class it compiles against; its manifest; dex; compiled resources | `KotlinCompile`, `Javac`, `RdfSymbols`, `RdfRJar`, `RdfManifestMerge`, `RdfDex`, `RdfResCompile` |
 | App | the same, the merged manifest, the linked resources, the R classes of the app and of every library | `RdfManifestMerge`, `RdfAapt2Link`, `RdfRJar` |
-| `//:app` | split APKs: `base` (manifest, resources, R classes, Maven code, native libraries, assets), one split per Gradle project (its dex), `dart` (`flutter_assets`) | `RdfDexMerge` for the Maven code, one `RdfApk` per split |
+| `//:app` | split APKs: `base` (manifest, resources, R classes, Maven code, native libraries, assets), one split per Gradle project (its dex), `dart` (`flutter_assets`) | `RdfDexMerge` for the Maven code, one `RdfApk` per split (the `dart` split packs its payload itself) |
 | `//:app_apk` | the whole app as one APK, as `flutter build apk --debug` gives | `RdfDexMerge` per scope, one `RdfApk` |
 
 A plugin of the pub cache is built from its archive, fetched by the hash pub recorded. A project of
@@ -176,6 +176,17 @@ that version's engine. A build whose Flutter SDK has another engine fails and sa
 An edit rebuilds its own part: a Kotlin edit in the app compiles the app's library, dexes one jar and
 packages one split; a Dart edit builds the kernel and packages the `dart` split, and runs no compile,
 dex, resource or signing action of native code.
+
+A Dart edit of a debug build does that work once, whatever the ABIs: the kernel is the same for every ABI, so
+the modules of the application compile for the host platform and are shared by the app's ABIs (the same
+replacement of the platform that an iOS and a macOS app get, see `app_modules_transition`), and only the first
+ABI's `flutter_android_bundle` links the kernel. The other ABIs' bundles are read for their native libraries and
+the targets of their native-assets manifest, from the application's assets, and never copy the kernel. The
+`dart` split is then packed by one `RdfApk` that reads the application's `flutter_assets` directory, the
+native-assets manifest, `kernel_blob.bin` and the VM snapshots where they are built (`stored_files`,
+`stored_trees` and `stored_overlays` of `rdf_apk`, written uncompressed and in the order of the zip part
+they replace), without the `FlutterAndroidDebugAssets` copy and the `RdfZip` part. `//:app_apk` is
+unchanged: its `dart` part is a zip as before.
 
 `versionCode` and `versionName` are the pubspec's (`version: 1.2.3+4`), as in a stock build: where the
 app's Gradle file takes them from Flutter (`flutter.versionCode`, `flutter.versionName`), the pin holds

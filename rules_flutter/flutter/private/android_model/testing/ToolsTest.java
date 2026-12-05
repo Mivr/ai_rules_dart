@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -238,6 +239,48 @@ public final class ToolsTest {
     }
   }
 
+  /** A debug split's payload packed from where its files are is the APK of the zip part it replaces, byte for byte. */
+  private static void storedPayload(Path tmp) throws Exception {
+    Path assets = Files.createDirectories(tmp.resolve("sp/assets"));
+    Files.createDirectories(assets.resolve("fonts"));
+    Files.writeString(assets.resolve("AssetManifest.bin"), "manifest");
+    Files.writeString(assets.resolve("zz.txt"), "last");
+    Files.writeString(assets.resolve("fonts/a.ttf"), "font");
+    Files.writeString(assets.resolve("NativeAssetsManifest.json"), "{\"one\":1}");
+    Files.writeString(assets.resolve("kernel_blob.bin"), "stale kernel the overlay replaces");
+    Path na = Files.writeString(tmp.resolve("sp/na.json"), "{\"all\":3}");
+    Path kernel = Files.writeString(tmp.resolve("sp/kernel"), "the kernel");
+    Path vm = Files.writeString(tmp.resolve("sp/vm"), "vm snapshot");
+    Path merged = Files.createDirectories(tmp.resolve("sp/merged"));
+    for (String f : List.of("AssetManifest.bin", "zz.txt", "fonts/a.ttf", "NativeAssetsManifest.json")) {
+      Files.createDirectories(merged.resolve(f).getParent());
+      Files.copy(assets.resolve(f), merged.resolve(f));
+    }
+    Files.copy(kernel, merged.resolve("kernel_blob.bin"));
+    Files.copy(vm, merged.resolve("vm_snapshot_data"));
+    String prefix = "assets/flutter_assets";
+    Path part = tmp.resolve("sp/part.zip");
+    Apk.zip(List.of("--store", "--out", part.toString(), prefix + "/NativeAssetsManifest.json=" + na, prefix + "=" + merged));
+    Path viaZip = tmp.resolve("sp/via-zip.apk");
+    Apk.pack(List.of("--unsigned", "--out", viaZip.toString(), "--zip", part.toString()));
+    Path direct = tmp.resolve("sp/direct.apk");
+    Apk.pack(List.of("--unsigned", "--out", direct.toString(),
+        "--stored-file", prefix + "/NativeAssetsManifest.json=" + na,
+        "--stored-tree", prefix + "=" + assets,
+        "--stored-overlay", prefix + "/kernel_blob.bin=" + kernel,
+        "--stored-overlay", prefix + "/vm_snapshot_data=" + vm));
+    check(Arrays.equals(Files.readAllBytes(viaZip), Files.readAllBytes(direct)),
+        "the payload packed directly is the zip part's, byte for byte: " + names(viaZip) + " against " + names(direct));
+    check(names(direct).equals(List.of(prefix + "/NativeAssetsManifest.json", prefix + "/AssetManifest.bin", prefix + "/fonts/a.ttf",
+        prefix + "/kernel_blob.bin", prefix + "/vm_snapshot_data", prefix + "/zz.txt")),
+        "the files of a payload are the files first, then the rest by name: " + names(direct));
+    try (ZipFile z = new ZipFile(direct.toFile())) {
+      check(z.stream().allMatch(e -> e.getMethod() == ZipEntry.STORED), "every file of a payload is stored");
+      check(new String(z.getInputStream(z.getEntry(prefix + "/kernel_blob.bin")).readAllBytes(), StandardCharsets.UTF_8).equals("the kernel"),
+          "an overlay replaces the tree's file of its name");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     String verbose = args.length == 2 && args[0].equals("--verbose-synthetic-names") ? args[1] : null;
     Path tmp = Files.createTempDirectory("tools-test");
@@ -249,6 +292,7 @@ public final class ToolsTest {
     dexing(tmp);
     strip(tmp);
     nativeAssets(tmp);
+    storedPayload(tmp);
     if (!failures.isEmpty()) {
       for (String f : failures) System.err.println("FAIL: " + f);
       System.exit(1);

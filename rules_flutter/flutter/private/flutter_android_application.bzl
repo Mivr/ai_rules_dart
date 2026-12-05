@@ -154,6 +154,7 @@ def _flutter_android_bundle_impl(ctx):
             have = flutter_sdk_info.engine_revision,
         ))
     flutter_assets = app_info.flutter_assets
+    app_assets = flutter_assets
     native_libs = list(app_info.native_libs)
 
     # The code assets' bundle directories (build hooks, `flutter_native_asset`): their libraries
@@ -163,8 +164,14 @@ def _flutter_android_bundle_impl(ctx):
     kernel_dill = app_info.kernel_dill
 
     # Debug mode: include kernel_blob.bin in flutter_assets for JIT execution.
+    debug_files = {"kernel_blob": [], "vm_snapshot": [], "isolate_snapshot": []}
     if kernel_dill and not app_info.aot_output:
         flutter_assets = _copy_assets_with_kernel(ctx, flutter_assets, kernel_dill, flutter_sdk_info)
+        debug_files = {
+            "kernel_blob": [kernel_dill],
+            "vm_snapshot": [flutter_sdk_info.vm_isolate_snapshot] if flutter_sdk_info.vm_isolate_snapshot else [],
+            "isolate_snapshot": [flutter_sdk_info.isolate_snapshot] if flutter_sdk_info.isolate_snapshot else [],
+        }
 
     # The AOT output is the libapp.so for Android.
     aot_output = app_info.aot_output
@@ -197,6 +204,14 @@ def _flutter_android_bundle_impl(ctx):
         # libraries of build hooks).
         "native_lib_dirs": depset(code_asset_dirs),
         "flutter_assets": depset([flutter_assets]),
+        # The application's assets before a debug build adds the kernel and the snapshots: what the
+        # native-assets manifest of every ABI reads, so only the packaged payload's ABI links and copies the kernel.
+        "app_flutter_assets": depset([app_assets]),
+        # What that action adds to them, each as it is (`kernel_blob.bin`, `vm_snapshot_data`,
+        # `isolate_snapshot_data`), so a debug split packs the payload without the copy.
+        "debug_kernel_blob": depset(debug_files["kernel_blob"]),
+        "debug_vm_snapshot": depset(debug_files["vm_snapshot"]),
+        "debug_isolate_snapshot": depset(debug_files["isolate_snapshot"]),
     }
 
     size_depset = _bundle_size_depset(ctx)

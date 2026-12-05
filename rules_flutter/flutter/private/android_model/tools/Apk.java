@@ -32,6 +32,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
@@ -618,6 +619,39 @@ final class Apk {
   }
 
   /**
+   * The files that go in uncompressed, from where they are, with no zip part between: `--stored-file
+   * NAME=FILE` in the order given, then every file of the directories of `--stored-tree NAME=DIR` and the
+   * `--stored-overlay NAME=FILE` files, sorted by entry name (an overlay replaces a tree file of its name).
+   * The same entries, in the same order and stored the same way, as a `zip --store` part of the same
+   * arguments (`files`, then `trees`) that `--zip` would copy.
+   */
+  static void writeStoredFiles(ZipWriter z, AndroidTool.Args a) throws IOException {
+    for (String spec : a.all("--stored-file")) {
+      int eq = spec.indexOf('=');
+      String name = spec.substring(0, eq);
+      if (!z.has(name)) z.store(name, Paths.get(spec.substring(eq + 1)), 4);
+    }
+    TreeMap<String, Path> tree = new TreeMap<>();
+    for (String spec : a.all("--stored-tree")) {
+      int eq = spec.indexOf('=');
+      String name = spec.substring(0, eq);
+      Path dir = Paths.get(spec.substring(eq + 1));
+      try (Stream<Path> s = Files.walk(dir, java.nio.file.FileVisitOption.FOLLOW_LINKS)) {
+        for (Path f : s.filter(Files::isRegularFile).toList()) {
+          tree.putIfAbsent(name + "/" + dir.relativize(f).toString().replace(File.separatorChar, '/'), f);
+        }
+      }
+    }
+    for (String spec : a.all("--stored-overlay")) {
+      int eq = spec.indexOf('=');
+      tree.put(spec.substring(0, eq), Paths.get(spec.substring(eq + 1)));
+    }
+    for (Map.Entry<String, Path> e : tree.entrySet()) {
+      if (!z.has(e.getKey())) z.store(e.getKey(), e.getValue(), 4);
+    }
+  }
+
+  /**
    * `pack`: one APK (the whole app, the base or a split) from its parts, in the order AGP writes them:
    * literal entries, dex, native libraries, zip parts (assets), the linked resources, Java resources.
    */
@@ -689,6 +723,7 @@ final class Apk {
             z.store(n.getKey(), n.getValue(), pageAlign);
           }
         }
+        writeStoredFiles(z, a);
         List<String> abis = a.all("--abi");
         for (String part : a.all("--zip")) {
           ZipIn in = new ZipIn(Paths.get(part));

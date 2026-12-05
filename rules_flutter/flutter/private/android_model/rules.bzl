@@ -779,6 +779,12 @@ def _rdf_apk_impl(ctx):
     for target, name in ctx.attr.stored_entries.items():
         args.add_all(target.files, before_each = "--stored-entry", format_each = name + "=%s")
         entries.append(target.files)
+    stored = []
+    for attr_name, flag in (("stored_files", "--stored-file"), ("stored_trees", "--stored-tree"), ("stored_overlays", "--stored-overlay")):
+        for target, name in getattr(ctx.attr, attr_name).items():
+            # A directory is passed as it is; the tool walks it.
+            args.add_all(target.files, before_each = flag, format_each = name + "=%s", expand_directories = False)
+            stored.append(target.files)
     args.add_all(ctx.files.dex, before_each = "--dex")
     if ctx.attr.dex_store:
         args.add("--dex-store")
@@ -817,7 +823,7 @@ def _rdf_apk_impl(ctx):
         if ctx.attr.v3_signing == "true":
             args.add("--v3")
         inputs.append(ctx.file._debug_keystore)
-    _tool(ctx, args, depset(inputs, transitive = entries), [out], "RdfApk", "Packaging and signing %{label}", worker = True)
+    _tool(ctx, args, depset(inputs, transitive = entries + stored), [out], "RdfApk", "Packaging and signing %{label}", worker = True)
     providers = [
         DefaultInfo(files = depset([out])),
         OutputGroupInfo(_validation = depset(ctx.files.validations)),
@@ -847,6 +853,9 @@ rdf_apk = rule(
         "release": attr.bool(doc = "Compress as a release build does."),
         "resources": attr.label_list(allow_files = True),
         "stored_entries": attr.label_keyed_string_dict(allow_files = True, doc = "File to its name in the APK, never compressed."),
+        "stored_files": attr.label_keyed_string_dict(allow_files = True, doc = "File to its name in the APK, never compressed, where a zip part's files go (the first of a name wins)."),
+        "stored_overlays": attr.label_keyed_string_dict(allow_files = True, doc = "File to its name in the APK, never compressed, as part of `stored_trees`: it replaces the tree's file of that name."),
+        "stored_trees": attr.label_keyed_string_dict(allow_files = True, doc = "Directory to its path in the APK: its files, never compressed, sorted by name together with `stored_overlays`. What `rdf_zip_part(store = True, trees = ...)` packs, without the zip."),
         "signing": attr.string(
             default = "debug",
             values = ["debug", "none"],
