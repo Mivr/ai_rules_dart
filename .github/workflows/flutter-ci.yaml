@@ -1143,11 +1143,25 @@ jobs:
           free -m
       # The sampler prints host memory, load and the largest processes every
       # 15 s into this step's log: the only record of a runner that is lost.
+      #
+      # A leg takes 5-16 min. On 2026-12-04/05 five runs of `integration_android`
+      # (145211127767, 145652990275, 145720792555, plus two cancelled by hand
+      # after 40 and 53 min) sat in this step for 50+ min: the runner was
+      # "lost communication with the server", i.e. starved, and the log ends
+      # without a trace. The step is now bounded at 30 min, each workspace at
+      # 25 min, and the sampler kills the emulator when available memory stays
+      # under 250 MB for 15 s (with a diagnostic dump: memory pressure, process
+      # list, `adb devices`, a logcat tail), so a starved host fails fast with
+      # the evidence in the log. The emulator boot itself is already bounded
+      # (120 s) in the launcher, and each test by its Bazel `size`.
       - name: Run the workspaces (${{ matrix.workspaces }})
+        timeout-minutes: 30
         env:
           WORKSPACES: ${{ matrix.workspaces }}
+          GUARD_MIN_AVAIL_MB: "250"
+          WITH_TIMEOUT: "1500"
         run: |
-          bazel build //tools/e2e_runner
+          timeout --kill-after=30 900 bazel build //tools/e2e_runner
           runner="$PWD/bazel-bin/tools/e2e_runner/e2e_runner"
           bazel shutdown
           for ws in $WORKSPACES; do
