@@ -52,7 +52,7 @@ void main() {
   });
 
   test(
-    '--binary writes bin/BUILD.bazel with the four targets over the top layer',
+    '--binary writes bin/BUILD.bazel with its targets over the top layer',
     () {
       const s = GraphSpec(libraries: 60, binary: true);
       expect(s.name, 'deep-60-bin');
@@ -60,14 +60,15 @@ void main() {
       final build = File('${dir.path}/bin/BUILD.bazel').readAsStringSync();
       expect(
         RegExp(r'name = "(\w+)"').allMatches(build).map((m) => m[1]).toList(),
-        ['exe_src', 'exe_link', 'kernel', 'jit'],
+        ['exe_src', 'exe_link', 'kernel', 'jit', 'auto'],
       );
       expect('link_modules = True'.allMatches(build), hasLength(1));
       expect(build, contains('compile_mode = "kernel"'));
       expect(build, contains('compile_mode = "jit-snapshot"'));
+      expect(build, contains('compile_mode = "auto"'));
       expect(build, contains('main = "main.dart"'));
       // Every top library is a dependency, so the program reaches the graph.
-      expect(RegExp(r'"//l2/p2_\d+",').allMatches(build), hasLength(4 * 20));
+      expect(RegExp(r'"//l2/p2_\d+",').allMatches(build), hasLength(5 * 20));
       final main = File('${dir.path}/bin/main.dart').readAsStringSync();
       expect(RegExp("import 'package:p2_").allMatches(main), hasLength(20));
       expect(main, contains('sum += p2_19.f(1);'));

@@ -15,6 +15,8 @@ void main() {
       'dart.bin_exe_link.api.rules',
       'dart.bin_kernel.body.rules',
       'dart.bin_kernel.api.rules',
+      'dart.bin_auto.body.rules',
+      'dart.bin_auto.api.rules',
       'dart.test1.body.rules',
     ]);
   });
@@ -34,6 +36,7 @@ void main() {
       'dart.bin_exe': '//bin:exe_src',
       'dart.bin_exe_link': '//bin:exe_link',
       'dart.bin_kernel': '//bin:kernel',
+      'dart.bin_auto': '//bin:auto',
     };
     for (final MapEntry(:key, :value) in targets.entries) {
       final body = flows['$key.body.rules']!;

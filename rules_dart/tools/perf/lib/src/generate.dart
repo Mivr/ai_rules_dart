@@ -88,12 +88,14 @@ final class GraphSpec {
 
 /// The `dart_binary` targets of a `binary` graph, in `bin/BUILD.bazel`, by
 /// name: the default `exe` compile from source, the same with
-/// `link_modules`, the kernel only, and the JIT snapshot.
+/// `link_modules`, the kernel only, the JIT snapshot, and `auto` (an `exe`
+/// until `--@rules_dart//dart:auto_binary_mode=kernel` makes it a kernel).
 const binaryTargets = {
   'exe_src': '',
   'exe_link': '    link_modules = True,\n',
   'kernel': '    compile_mode = "kernel",\n',
   'jit': '    compile_mode = "jit-snapshot",\n',
+  'auto': '    compile_mode = "auto",\n',
 };
 
 /// The library edited by the edit flows: the leaf every top library reaches.

@@ -40,6 +40,15 @@ True` (default `False`); otherwise they take the source path whatever
   refuses a closure importing `dart:mirrors` or naming `dart.library.mirrors`
   as an `if` key or a `bool.fromEnvironment` name, with `path:line`. The
   default stays the source path. Revisit at the next SDK pin.
+- `dart_binary(compile_mode = "auto")` picks the mode from the build: `kernel`
+  when `--@rules_dart//dart:auto_binary_mode=kernel` is set and the Bazel
+  compilation mode is not `opt`, `exe` otherwise. The setting defaults to
+  `exe`, so nothing changes until a developer opts in (see `docs/dev-loop.md`).
+  The kernel path is the same linked per-library kernel as above, so a body
+  edit recompiles one module; the native `exe` stays for `-c opt`. The
+  resolved mode names the output and decides which refusals apply, and
+  `launcher = True` gives a kernel-resolved binary a native entry for
+  `bazel run`.
 - The other VM modes compile in two actions: the front end (`gen_kernel`)
   produces a kernel, and `dart compile` turns it into the requested output.
   The front end reads sources through a file system rooted at
