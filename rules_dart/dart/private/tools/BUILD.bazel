@@ -297,6 +297,7 @@ dart_binary(
         "//dart/lints:rules_dart_project_lints",
         "//third_party/dart_linter:linter",
         "@ext_pub_deps//:analyzer",
+        "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
     ],
 )
@@ -324,6 +325,7 @@ dart_binary(
         "//dart/lints:rules_dart_project_lints",
         "//third_party/dart_linter:linter",
         "@ext_pub_deps//:analyzer",
+        "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
     ],
 )
@@ -865,6 +867,7 @@ dart_test(
         "//dart/lints:rules_dart_project_lints",
         "//third_party/dart_linter:linter",
         "@ext_pub_deps//:analyzer",
+        "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
         "@ext_pub_deps//:test",
     ],

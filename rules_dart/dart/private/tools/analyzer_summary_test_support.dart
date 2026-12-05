@@ -1,4 +1,5 @@
 // Fakes and summary-cache / tear-down test helpers for `analyzer_summary_test`.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -246,6 +247,199 @@ void defineSummaryTripleQuotedImportGuardTest(Directory Function() currentTmp) {
     expect(
       errSink.toString(),
       contains("import '   \n/secret/s.dart' is not a declared input"),
+    );
+  });
+}
+
+/// What one `summarize` request wrote: the `.sum` bytes and each library's digest.
+typedef _Summarized = ({Uint8List sum, Map<String, String> digests});
+
+/// Summarizes package [name] with the library [files] (path below `lib/` to
+/// text) against the summaries [deps], and returns its `.sum` bytes and its
+/// digests by library URI. [dir] is a fresh directory for this request.
+Future<_Summarized> _summarizeWithDigests(
+  Directory dir,
+  String name,
+  Map<String, String> files, {
+  required File sdkSummary,
+  List<File> deps = const [],
+  List<String> depPackages = const [],
+}) async {
+  final Directory sdkDir = File(Platform.resolvedExecutable).parent.parent;
+  final srcs = <File>[];
+  final uris = <String>[];
+  for (final MapEntry(key: String rel, value: String text) in files.entries) {
+    srcs.add(
+      File(p.join(dir.path, 'lib', rel))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(text),
+    );
+    uris.add('package:$name/$rel');
+  }
+  final config = File(p.join(dir.path, 'package_config.json'))
+    ..writeAsStringSync(
+      jsonEncode({
+        'configVersion': 2,
+        'packages': [
+          for (final (n, root) in [
+            (name, dir.path),
+            for (final d in depPackages) (d, p.join(dir.parent.path, d)),
+          ])
+            {
+              'name': n,
+              'rootUri': p.toUri(root).toString(),
+              'packageUri': 'lib/',
+              'languageVersion': '3.0',
+            },
+        ],
+      }),
+    );
+  final sum = File(p.join(dir.path, '$name.sum'));
+  final digest = File(p.join(dir.path, '$name.summary.digest'));
+  final errSink = StringBuffer();
+  final int code = await runSingleRequest(
+    [
+      'summarize',
+      '--sdk',
+      sdkDir.path,
+      '--sdk-summary',
+      sdkSummary.path,
+      '--packages',
+      config.path,
+      for (final f in srcs) ...['--source', f.path],
+      for (final u in uris) ...['--uri', u],
+      for (final d in deps) ...['--summary', d.path],
+      '--out',
+      sum.path,
+      '--digest-out',
+      digest.path,
+    ],
+    outSink: StringBuffer(),
+    errSink: errSink,
+    resourceProvider: PhysicalResourceProvider.INSTANCE,
+  );
+  expect(code, 0, reason: errSink.toString());
+  return (
+    sum: sum.readAsBytesSync(),
+    digests: {
+      for (final line in digest.readAsLinesSync())
+        line.split('\t')[0]: line.split('\t')[1],
+    },
+  );
+}
+
+/// Registers the per-library digest tests of `summarize --digest-out`.
+void defineSummaryDigestTests(Directory Function() currentTmp) {
+  group('summarize --digest-out', () {
+    late File sdkSummary;
+
+    setUp(() async {
+      final Directory sdkDir = File(Platform.resolvedExecutable).parent.parent;
+      sdkSummary = File(p.join(currentTmp().path, 'sdk.sum'));
+      final errSink = StringBuffer();
+      expect(
+        await runSingleRequest(
+          ['sdk', '--sdk', sdkDir.path, '--out', sdkSummary.path],
+          outSink: StringBuffer(),
+          errSink: errSink,
+          resourceProvider: PhysicalResourceProvider.INSTANCE,
+        ),
+        0,
+        reason: errSink.toString(),
+      );
+    });
+
+    Future<_Summarized> run(String dirName, Map<String, String> files) =>
+        _summarizeWithDigests(
+          Directory(p.join(currentTmp().path, dirName))..createSync(),
+          'dg',
+          files,
+          sdkSummary: sdkSummary,
+        );
+
+    const base = {
+      'a.dart': 'int a() => 1;\n',
+      'b.dart': "import 'a.dart';\nint b() => a() + 1;\n",
+    };
+
+    test('writes one sorted line per library', () async {
+      final _Summarized r = await run('one', base);
+      expect(
+        <String>[...r.digests.keys],
+        ['package:dg/a.dart', 'package:dg/b.dart'],
+      );
+      for (final String v in r.digests.values) {
+        expect(v, matches(RegExp(r'^[0-9a-f]{64}$')));
+      }
+    });
+
+    test('is stable across runs and under a body edit', () async {
+      final _Summarized first = await run('first', base);
+      final _Summarized again = await run('again', base);
+      expect(again.digests, first.digests);
+      expect(again.sum, first.sum);
+      final _Summarized edited = await run('edited', {
+        ...base,
+        'a.dart': 'int a() => 12345 + 6;\n',
+      });
+      expect(edited.digests, first.digests);
+      expect(edited.sum, first.sum);
+    });
+
+    test(
+      'changes for the library whose API changed, and only for it',
+      () async {
+        final _Summarized first = await run('api_first', base);
+        final _Summarized edited = await run('api_edited', {
+          ...base,
+          'a.dart': 'int a() => 1;\nint extra() => 2;\n',
+        });
+        expect(
+          edited.digests['package:dg/a.dart'],
+          isNot(first.digests['package:dg/a.dart']),
+        );
+        expect(
+          edited.digests['package:dg/b.dart'],
+          first.digests['package:dg/b.dart'],
+        );
+      },
+    );
+
+    test(
+      'a dependent package digest follows its own API, not a dep body',
+      () async {
+        final root = Directory(p.join(currentTmp().path, 'two'))..createSync();
+        Future<_Summarized> pair(String depSrc, String tag) async {
+          final _Summarized dep = await _summarizeWithDigests(
+            Directory(p.join(root.path, 'dep'))..createSync(recursive: true),
+            'dep',
+            {'dep.dart': depSrc},
+            sdkSummary: sdkSummary,
+          );
+          expect(dep.digests, isNotEmpty, reason: tag);
+          return await _summarizeWithDigests(
+            Directory(p.join(root.path, 'app'))..createSync(recursive: true),
+            'app',
+            {'app.dart': "import 'package:dep/dep.dart';\nint f() => d();\n"},
+            sdkSummary: sdkSummary,
+            deps: [File(p.join(root.path, 'dep', 'dep.sum'))],
+            depPackages: ['dep'],
+          );
+        }
+
+        final _Summarized first = await pair('int d() => 1;\n', 'first');
+        final _Summarized bodyEdit = await pair('int d() => 99;\n', 'body');
+        expect(bodyEdit.digests, first.digests);
+        expect(bodyEdit.sum, first.sum);
+        final _Summarized apiEdit = await pair(
+          'int d() => 1;\nint more() => 2;\n',
+          'api',
+        );
+        // The dependent's own summary does not carry the dependency's new name,
+        // which is why a cut-off on these digests can stop an API edit.
+        expect(apiEdit.digests, first.digests);
+        expect(apiEdit.sum, first.sum);
+      },
     );
   });
 }

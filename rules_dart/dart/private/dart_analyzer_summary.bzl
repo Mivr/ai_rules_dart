@@ -211,6 +211,7 @@ DartAnalyzerSummaryInfo = provider(
     doc = "A target's analyzer summaries, for `dart_analyze` in analyzer-summary mode.",
     fields = {
         "summary": "File or None: the summary of this target's own libraries. None when it has none, or the flag is off.",
+        "digest": "File or None: the per-library digests of `summary`'s public API (`<uri> TAB <sha256>` lines, sorted by URI), written by the action that writes `summary`. Changes when a library's summary does, and not for a body edit. Nothing consumes it yet.",
         "transitive_summaries": "depset[File]: the summaries of this target and of every target it depends on.",
         "packaged_summaries": "depset[(str, File)]: the same summaries as `transitive_summaries`, each paired with the name of the package it summarizes. A consumer drops the pairs of its own package, which it reads from source.",
         "embedder_sdk_summaries": "depset[File]: embedder SDK summaries built from `sky_engine`'s `lib/_embedder.yaml` in this target's closure. When a single one is present, `summarize` and `analyze` read it instead of the plain SDK summary so `dart:ui` resolves.",
@@ -626,6 +627,7 @@ def _empty_summary_info():
     """The empty summary provider for targets that build no summary."""
     return DartAnalyzerSummaryInfo(
         summary = None,
+        digest = None,
         transitive_summaries = depset(),
         packaged_summaries = depset(),
         embedder_sdk_summaries = depset(),
@@ -736,6 +738,7 @@ def _summary_embedder_info(ctx, info, deps, files, sums, own, state):
     embedder_sdk = _build_embedder_sdk_summary(ctx, info, files, sums.embedder_yaml)
     return DartAnalyzerSummaryInfo(
         summary = None,
+        digest = None,
         transitive_summaries = sums.dependencies,
         packaged_summaries = sums.packaged,
         embedder_sdk_summaries = depset([embedder_sdk], transitive = [sums.inherited_embedder_sdks]),
@@ -766,6 +769,7 @@ def _summary_disabled_info(ctx, info, files, embedder_yaml, inherited_embedder_s
     own_embedder_sdk = [_build_embedder_sdk_summary(ctx, info, files, embedder_yaml)] if embedder_yaml != None else []
     return DartAnalyzerSummaryInfo(
         summary = None,
+        digest = None,
         transitive_summaries = depset(),
         packaged_summaries = depset(),
         embedder_sdk_summaries = depset(own_embedder_sdk, transitive = [inherited_embedder_sdks]),
@@ -971,6 +975,10 @@ def _summary_run_action(ctx, info, own_records, action, closure):
     launch = aot_tool_launch(ctx, "_tool", dart_sdk_info, dart_sdk_info.analyze_files)
     sdk_summary = closure.embedder_sdk_summary or ctx.file._sdk_summary
     summary = ctx.actions.declare_file(action.name + ".sum")
+
+    # Per-library digests of the summary's public API, written by the same action. Nothing
+    # reads them yet: they are the substrate for a cut-off on the dependents' summaries.
+    digest = ctx.actions.declare_file(action.name + ".summary.digest")
     args = ctx.actions.args()
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
@@ -980,6 +988,7 @@ def _summary_run_action(ctx, info, own_records, action, closure):
     args.add("--summary-root", closure.stage_root)
     args.add("--packages", "%s/%s.package_config.json" % (action.stage.path, action.name))
     args.add("--out", summary)
+    args.add("--digest-out", digest)
     args.add("--sdk-summary", sdk_summary)
     for f, link in zip(action.srcs, action.staged):
         args.add("--source", link)
@@ -1009,7 +1018,7 @@ def _summary_run_action(ctx, info, own_records, action, closure):
             direct = launch.inputs,
             transitive = [dart_sdk_info.runtime_files],
         ),
-        outputs = [summary, action.stage],
+        outputs = [summary, digest, action.stage],
         mnemonic = "DartAnalyzerSummary",
         progress_message = "Summarizing Dart library %{label}",
         env = writable_home_env(dart_sdk_info.dart, summary),
@@ -1024,6 +1033,7 @@ def _summary_run_action(ctx, info, own_records, action, closure):
     )
     return DartAnalyzerSummaryInfo(
         summary = summary,
+        digest = digest,
         transitive_summaries = depset([summary], transitive = [closure.dependencies]),
         packaged_summaries = depset(
             [(record.package_name, summary) for record in own_records] or [(info.package_name, summary)],
@@ -1041,6 +1051,7 @@ def _summary_uncovered_info(dependencies, packaged, inherited_embedder_sdks, pac
     """Returns the summary provider for a target that builds no summary of its own."""
     return DartAnalyzerSummaryInfo(
         summary = None,
+        digest = None,
         transitive_summaries = dependencies,
         packaged_summaries = packaged,
         embedder_sdk_summaries = inherited_embedder_sdks,
@@ -1176,6 +1187,7 @@ def _summary_forwarded_info(forwarded, inherited_embedder_sdks):
     dep = forwarded[DartAnalyzerSummaryInfo]
     return DartAnalyzerSummaryInfo(
         summary = None,
+        digest = None,
         transitive_summaries = dep.transitive_summaries,
         packaged_summaries = dep.packaged_summaries,
         embedder_sdk_summaries = inherited_embedder_sdks,
