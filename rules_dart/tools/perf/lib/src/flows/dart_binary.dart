@@ -28,6 +28,7 @@ const binaryFlowTargets = {
   'bin_exe': 'exe_src',
   'bin_exe_link': 'exe_link',
   'bin_kernel': 'kernel',
+  'bin_auto': 'auto',
 };
 
 BazelFlow _flow(
@@ -54,8 +55,10 @@ BazelFlow _flow(
   );
 }
 
-/// `dart.bin_{exe,exe_link,kernel}.{body,api}.rules` (a warm `bazel build`
-/// of one `//bin` target after a leaf edit) and `dart.test1.body.rules`
+/// `dart.bin_{exe,exe_link,kernel,auto}.{body,api}.rules` (a warm
+/// `bazel build` of one `//bin` target after a leaf edit; `bin_auto` is an
+/// `exe` unless an arm sets `--@rules_dart//dart:auto_binary_mode=kernel`:
+/// `--arm=exe: --arm=kernel:--@rules_dart//dart:auto_binary_mode=kernel`) and `dart.test1.body.rules`
 /// (`bazel test //tests:t0_test` after a leaf body edit: one test, not the
 /// twenty of `dart.test.500k.rules`).
 List<Flow> binaryFlows() => [

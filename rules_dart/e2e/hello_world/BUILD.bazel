@@ -42,12 +42,23 @@ dart_binary(
     main = "hello.dart",
 )
 
+# `auto` takes its mode from `--@rules_dart//dart:auto_binary_mode`: an `exe`
+# by default, a linked kernel behind a native launcher with `kernel` outside `-c opt`.
+# e2e.yaml builds and runs it both ways and expects the same stdout.
+dart_binary(
+    name = "hello_auto",
+    compile_mode = "auto",
+    launcher = True,
+    main = "hello.dart",
+)
+
 dart_analysis_test(
     name = "analysis_test",
     size = "small",
     targets = [
         ":hello",
         ":hello_aot",
+        ":hello_auto",
         ":hello_jit",
         ":hello_kernel",
     ],
