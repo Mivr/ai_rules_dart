@@ -29,6 +29,7 @@ final class Row {
     this.workers,
     this.extra = const {},
     this.commit,
+    this.arm,
   });
 
   /// Reads a row written by [toJson]; rows of other writers keep what
@@ -63,6 +64,7 @@ final class Row {
     workers: (j['workers'] as Map?)?.cast<String, Object?>(),
     extra: ((j['extra'] as Map?) ?? const {}).cast<String, Object?>(),
     commit: j['commit'] as String?,
+    arm: j['arm'] as String?,
   );
 
   /// ISO-8601 local time the row was written.
@@ -122,6 +124,11 @@ final class Row {
   /// The repository commit measured, for the rules.
   final String? commit;
 
+  /// The arm of a paired run (`--arm=NAME:FLAGS`) these runs belong to, or
+  /// null for a run without arms. Run i of every arm of one flow was
+  /// measured in the same repeat.
+  final String? arm;
+
   /// The median of [runs], or null.
   double? get median {
     if (runs.isEmpty) return null;
@@ -155,6 +162,7 @@ final class Row {
       if (workers != null) 'workers': workers,
       if (extra.isNotEmpty) 'extra': extra,
       if (commit != null) 'commit': commit,
+      if (arm != null) 'arm': arm,
       'harness': 'rules_dart/tools/perf',
       'notes': notes,
     };

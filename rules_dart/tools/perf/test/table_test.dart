@@ -8,6 +8,7 @@ Row _r(
   bool noisy = false,
   Map<String, int> m = const {},
   String status = 'ok',
+  String? arm,
 }) => Row(
   date: '',
   tool: 'rules_dart',
@@ -22,6 +23,7 @@ Row _r(
   noisy: noisy,
   mnemonics: m,
   status: status,
+  arm: arm,
 );
 
 void main() {
@@ -64,5 +66,49 @@ void main() {
       _r('dart.body.small.rules', [], status: 'failed'),
     ]);
     expect(rows['dart.body.small.rules']!.median, 0.2);
+  });
+
+  test('the paired table gives each arm its median and the geomean of ratios', () {
+    final md = pairedTable([
+      _r('dart.body.500k.rules', [10, 10, 10, 10], arm: 'a'),
+      _r('dart.body.500k.rules', [5, 20, 10, 10], arm: 'b'),
+    ]);
+    expect(
+      md,
+      contains(
+        '| dart.body.500k.rules | a | 10.0 s (10.0–10.0, n=4) | baseline | - |',
+      ),
+    );
+    // ratios 0.5, 2, 1, 1: geometric mean 1.000, four pairs.
+    expect(
+      md,
+      contains(
+        '| dart.body.500k.rules | b | 10.0 s (5.00–20.0, n=4) | 1.000x (0.500–2.00) | 4 |',
+      ),
+    );
+  });
+
+  test('a table of unpaired rows shows no paired section, and paired rows stay out of the plan table', () {
+    expect(
+      pairedTable([
+        _r('dart.body.500k.rules', [1, 2]),
+      ]),
+      '',
+    );
+    final md = planTable([
+      _r('dart.body.500k.rules', [9, 9, 9], arm: 'a'),
+      _r('dart.body.500k.rules', [1, 1, 1], arm: 'b'),
+    ]);
+    expect(md, isNot(contains('9.00 s')));
+  });
+
+  test('the latest rows of each arm are the ones compared', () {
+    final md = pairedTable([
+      _r('f.rules', [100, 100], arm: 'a'),
+      _r('f.rules', [200, 200], arm: 'b'),
+      _r('f.rules', [1, 1], arm: 'a'),
+      _r('f.rules', [2, 2], arm: 'b'),
+    ]);
+    expect(md, contains('2.000x (2.00–2.00)'));
   });
 }

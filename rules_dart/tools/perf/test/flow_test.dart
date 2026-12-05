@@ -31,6 +31,7 @@ final class _Fake extends Flow {
   @override
   final bool warm;
   final calls = <String>[];
+  final armsUsed = <String?>[];
   String? log;
 
   @override
@@ -47,6 +48,10 @@ final class _Fake extends Flow {
   Set<String> get tags => const {'cheap'};
   @override
   String describe(Ctx c) => 'fake';
+  @override
+  bool get takesArms => true;
+  @override
+  void useArm(Arm? arm) => armsUsed.add(arm?.name);
 
   @override
   Future<void> setUp(Ctx c) async {
@@ -79,17 +84,24 @@ final class _Fake extends Flow {
   Future<void> tearDown(Ctx c) async => calls.add('tearDown');
 }
 
-Ctx _ctx(String proc, {double noisy = 8, Duration settle = Duration.zero}) =>
-    Ctx(
-      repo: '/repo',
-      scratch: Directory.systemTemp.createTempSync('scratch').path,
-      bazel: const ['bazel'],
-      stockEnv: const {},
-      runs: 5,
-      noisyLoad: noisy,
-      settle: settle,
-      host: Host(procRoot: proc),
-    );
+Ctx _ctx(
+  String proc, {
+  double noisy = 8,
+  Duration settle = Duration.zero,
+  List<String> bazel = const ['bazel'],
+  List<Arm> arms = const [],
+  int runs = 5,
+}) => Ctx(
+  repo: '/repo',
+  scratch: Directory.systemTemp.createTempSync('scratch').path,
+  bazel: bazel,
+  arms: arms,
+  stockEnv: const {},
+  runs: runs,
+  noisyLoad: noisy,
+  settle: settle,
+  host: Host(procRoot: proc),
+);
 
 void main() {
   group('adding a dependency', () {
@@ -212,6 +224,153 @@ packages:
       ]);
     },
   );
+
+  test(
+    'with arms, each repeat measures every arm, the order alternating',
+    () async {
+      final f = _Fake([for (var i = 1; i <= 8; i++) i.toDouble()]);
+      final rows = await measureArms(
+        f,
+        _ctx(
+          proc.path,
+          runs: 4,
+          arms: const [
+            Arm('a', []),
+            Arm('b', ['--watchfs']),
+          ],
+        ),
+      );
+      expect(rows.map((r) => r.arm), ['a', 'b']);
+      expect(rows.map((r) => r.id).toSet(), {'fake.flow.rules'});
+      // Slots: a b / b a / a b / b a, run numbers 1..8 in that order.
+      expect(f.armsUsed, ['a', 'b', 'b', 'a', 'a', 'b', 'b', 'a']);
+      expect(rows[0].runs, [1, 4, 5, 8]);
+      expect(rows[1].runs, [2, 3, 6, 7]);
+      expect(rows[0].extra['position'], [0, 1, 0, 1]);
+      expect(rows[1].extra['position'], [1, 0, 1, 0]);
+      expect(rows[0].notes, contains('arms: a=[], b=[--watchfs], alternating'));
+      expect(f.calls.where((c) => c == 'setUp'), hasLength(1));
+      expect(f.calls.last, 'tearDown');
+    },
+  );
+
+  test(
+    'without arms a flow is never told about an arm and has no arm',
+    () async {
+      final f = _Fake([1, 2, 3, 4, 5]);
+      final row = await measureFlow(f, _ctx(proc.path));
+      expect(f.armsUsed, isEmpty);
+      expect(row.arm, isNull);
+      expect(row.toJson().containsKey('arm'), isFalse);
+      expect(row.extra.containsKey('position'), isFalse);
+    },
+  );
+
+  test('a failed run of a paired flow fails the rows of every arm', () async {
+    final f = _Fake([1, 2, 3, 4, 5, 6], failAt: 2);
+    final rows = await measureArms(
+      f,
+      _ctx(proc.path, runs: 3, arms: const [Arm('a', []), Arm('b', [])]),
+    );
+    expect(rows.map((r) => r.status), ['failed', 'failed']);
+    expect(rows.map((r) => r.runs.length), [1, 1]);
+  });
+
+  test(
+    'a Bazel flow adds the arm flags after its command and warms on a switch',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('armflow');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final log = '${dir.path}/calls.log';
+      final f = BazelFlow(
+        id: 'x.y.rules',
+        tool: 'rules_dart',
+        corpus: 'c',
+        flow: 'f',
+        state: 's',
+        tags: const {'cheap'},
+        workspace: (_) async => dir.path,
+        command: const ['build', '-c', 'dbg'],
+        targets: const ['//x'],
+        warmUp: false,
+      );
+      final rows = await measureArms(
+        f,
+        _ctx(
+          proc.path,
+          runs: 2,
+          bazel: [
+            'sh',
+            '-c',
+            'echo "\$@" >> $log; echo "Elapsed time: 1.5s" >&2',
+            'bazel',
+          ],
+          arms: const [
+            Arm('a', ['--x']),
+            Arm('b', ['--y', '--z=1']),
+          ],
+        ),
+      );
+      expect(rows.map((r) => r.status), ['ok', 'ok']);
+      expect(rows.map((r) => r.runs), [
+        [1.5, 1.5],
+        [1.5, 1.5],
+      ]);
+      final lines = [
+        for (final l in File(log).readAsLinesSync())
+          if (!l.startsWith('info '))
+            l.replaceAll(RegExp(r'--execution_log_json_file=\S+'), '--LOG'),
+      ];
+      // a, b | b, a: an untimed build at each switch, then the timed one.
+      expect(lines, [
+        'build -c dbg --x //x',
+        'build -c dbg --x --LOG //x',
+        'build -c dbg --y --z=1 //x',
+        'build -c dbg --y --z=1 --LOG //x',
+        'build -c dbg --y --z=1 --LOG //x',
+        'build -c dbg --x //x',
+        'build -c dbg --x --LOG //x',
+      ]);
+    },
+    // The fake Bazel is a POSIX `sh` script.
+    skip: Platform.isWindows ? 'the harness is POSIX' : null,
+  );
+
+  group('--arm', () {
+    test('NAME:FLAGS gives arms with their flags split on spaces', () {
+      final arms = parseArms(['a:', 'b:--watchfs  --@r//:f=on']);
+      expect(arms.map((a) => a.name), ['a', 'b']);
+      expect(arms[0].flags, isEmpty);
+      expect(arms[1].flags, ['--watchfs', '--@r//:f=on']);
+      expect(parseArms([]), isEmpty);
+    });
+
+    test('a bad option is rejected by name', () {
+      String msg(List<String> a) {
+        try {
+          parseArms(a);
+        } on FormatException catch (e) {
+          return e.message;
+        }
+        fail('accepted $a');
+      }
+
+      expect(msg(['x']), allOf(contains('--arm=x'), contains('NAME:FLAGS')));
+      expect(
+        msg(['a:', 'b:watchfs']),
+        contains('"watchfs" is not a Bazel flag'),
+      );
+      expect(msg(['a:', 'a:-c']), contains('"a" is given twice'));
+      expect(msg([':--x', 'b:']), contains('the name ""'));
+      expect(msg(['a:']), contains('at least two arms'));
+    });
+
+    test('the slots alternate the order and number every position', () {
+      expect(armSlots(1, 2), [(0, 0), (0, 0)]);
+      expect(armSlots(2, 3), [(0, 0), (1, 1), (1, 0), (0, 1), (0, 0), (1, 1)]);
+      expect(armSlots(3, 2).skip(3).map((s) => s.$1), [2, 1, 0]);
+    });
+  });
 
   test('a run waits for the load its own preparation left to settle', () async {
     // The load is above the threshold until a second after the start.

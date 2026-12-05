@@ -153,6 +153,20 @@ final class BazelFlow extends Flow {
   late String _ws;
   Bazel? _bazel;
   final _edits = Edits();
+  Arm? _arm;
+  bool _armSwitched = false;
+
+  @override
+  bool get takesArms => true;
+
+  @override
+  void useArm(Arm? arm) {
+    _armSwitched = arm?.name != _arm?.name;
+    _arm = arm;
+  }
+
+  /// The flags of the arm in use, added after the command's own so they win.
+  List<String> get _armFlags => _arm?.flags ?? const [];
 
   @override
   Bazel? get server => _bazel;
@@ -192,6 +206,12 @@ final class BazelFlow extends Flow {
   @override
   Future<void> prepare(Ctx c, int run) async {
     if (clean) await _bazel!.must(['clean']);
+    if (_arm != null && _armSwitched && !clean) {
+      // A new arm's flags may change the configuration: build once, untimed,
+      // so the timed run is an edit in the arm's own warm state.
+      _armSwitched = false;
+      await _bazel!.must([...command, ..._armFlags, ...targets]);
+    }
     for (final e in edits) {
       _edits.apply(_ws, e, c.fresh());
     }
@@ -203,6 +223,7 @@ final class BazelFlow extends Flow {
     final execLog = '${c.scratch}/logs/$id.exec.json';
     final done = await _bazel!.run([
       ...command,
+      ..._armFlags,
       if (clean) ...cleanArgs,
       '--execution_log_json_file=$execLog',
       ...targets,
@@ -218,7 +239,10 @@ final class BazelFlow extends Flow {
   }
 
   @override
-  Future<void> tearDown(Ctx c) async => _edits.restore();
+  Future<void> tearDown(Ctx c) async {
+    _arm = null;
+    _edits.restore();
+  }
 }
 
 /// A stock-tool command in the stock copy of a project, timed by its wall

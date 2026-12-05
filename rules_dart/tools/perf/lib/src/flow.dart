@@ -42,6 +42,62 @@ final class NotAvailable implements Exception {
   String toString() => 'not available here: $reason';
 }
 
+/// One side of a paired run: a name and the Bazel flags it adds to the
+/// timed command of each flow.
+final class Arm {
+  /// An arm named [name] with [flags].
+  const Arm(this.name, this.flags);
+
+  /// The arm's name in rows and the table.
+  final String name;
+
+  /// Bazel command flags (`--watchfs`, `--@repo//:flag=on`), each one word.
+  final List<String> flags;
+}
+
+/// The arms of `--arm=NAME:FLAGS` options. Throws a [FormatException]
+/// naming the bad option for a missing colon, a bad or repeated name, a word
+/// that is not a flag, or fewer than two arms (a ratio needs two). No
+/// options give no arms.
+List<Arm> parseArms(List<String> specs) {
+  final arms = <Arm>[];
+  for (final spec in specs) {
+    final colon = spec.indexOf(':');
+    if (colon < 0) {
+      throw FormatException('--arm=$spec is not NAME:FLAGS (no ":")');
+    }
+    final name = spec.substring(0, colon);
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$').hasMatch(name)) {
+      throw FormatException(
+        '--arm=$spec: the name "$name" must be letters, digits, "_", "." '
+        'and "-", starting with a letter or digit',
+      );
+    }
+    if (arms.any((a) => a.name == name)) {
+      throw FormatException('--arm=$spec: the arm "$name" is given twice');
+    }
+    final flags = spec
+        .substring(colon + 1)
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    for (final w in flags) {
+      if (!w.startsWith('-') || w == '--') {
+        throw FormatException(
+          '--arm=$spec: "$w" is not a Bazel flag (a flag starts with "-")',
+        );
+      }
+    }
+    arms.add(Arm(name, flags));
+  }
+  if (arms.length == 1) {
+    throw FormatException(
+      '--arm needs at least two arms for a ratio, got only "${arms.first.name}"',
+    );
+  }
+  return arms;
+}
+
 /// Everything a flow may use.
 final class Ctx {
   /// The harness's settings.
@@ -59,6 +115,7 @@ final class Ctx {
     this.host = const Host(),
     this.commit,
     this.sdk = 'unknown',
+    this.arms = const [],
   });
 
   /// The repository root, holding `rules_dart/` and `rules_flutter/`.
@@ -107,6 +164,11 @@ final class Ctx {
 
   /// The SDK named in rows.
   final String sdk;
+
+  /// The arms of a paired run (`--arm=NAME:FLAGS`), or none: every run of a
+  /// flow is then measured once per repeat for each arm, in alternating
+  /// order, and the flow's rows carry the arm's name.
+  final List<Arm> arms;
 
   /// The log file of [flowId].
   File log(String flowId) {
@@ -163,6 +225,13 @@ abstract class Flow {
   /// set), `heavy`, `android`, `emulator`, `mirror`, `stock`.
   Set<String> get tags;
 
+  /// Whether the flow can run with the flags of an [Arm] (a Bazel command).
+  bool get takesArms => false;
+
+  /// Makes the following [prepare] and [measure] use [arm]'s flags; null
+  /// for a run without arms.
+  void useArm(Arm? arm) {}
+
   /// The Bazel workspace whose server the flow measures, once set up.
   Bazel? get server => null;
 
@@ -186,86 +255,66 @@ abstract class Flow {
 /// before the flow fails.
 const maxDiscarded = 2;
 
-/// Measures [flow] [Ctx.runs] times and returns its row.
-Future<Row> measureFlow(Flow flow, Ctx c, {void Function(String)? say}) async {
+/// Measures [flow] [Ctx.runs] times and returns its row; without arms.
+Future<Row> measureFlow(Flow flow, Ctx c, {void Function(String)? say}) async =>
+    (await measureArms(flow, c, say: say)).first;
+
+/// The runs of one arm (or of a run without arms) while it is measured.
+final class _Acc {
+  _Acc(this.arm);
+
+  final Arm? arm;
   final runs = <double>[];
   final loads = <double>[];
   final servers = <int>[];
-  var mnemonics = <String, int>{};
   final extras = <Map<String, Object?>>[];
+  var mnemonics = <String, int>{};
+}
+
+/// The order of the measurements: [runs] repeats, each running every one of
+/// [arms] arms once, in alternating order (0,1 then 1,0 ...). Each slot is
+/// the arm's index and its position in the repeat.
+List<(int, int)> armSlots(int arms, int runs) => [
+  for (var r = 0; r < runs; r++)
+    for (final (pos, idx) in [
+      for (var i = 0; i < arms; i++) r.isEven ? i : arms - 1 - i,
+    ].indexed)
+      (idx, pos),
+];
+
+/// Measures [flow] [Ctx.runs] times for each of [Ctx.arms] (once without
+/// arms) and returns a row per arm. Run i of every arm is measured in the
+/// same repeat, and the arms' order alternates from repeat to repeat.
+Future<List<Row>> measureArms(
+  Flow flow,
+  Ctx c, {
+  void Function(String)? say,
+}) async {
+  final accs = [
+    for (final a in c.arms.isEmpty ? [null] : c.arms) _Acc(a),
+  ];
   Map<String, Object?>? workers;
   var status = 'ok';
   final notes = StringBuffer(flow.describe(c));
+  if (c.arms.isNotEmpty) {
+    notes.write(
+      '; arms: ${c.arms.map((a) => '${a.name}=[${a.flags.join(' ')}]').join(', ')}, '
+      'alternating order',
+    );
+  }
   try {
     await flow.setUp(c);
-    final ob = await flow.server?.outputBase();
-    final killedBefore = ob == null ? null : killedUnknown(ob);
-    var killed = killedBefore;
-    var workersBefore = 0;
-    var workersLost = 0;
-    var discarded = 0;
-    for (var i = 0; runs.length < c.runs; i++) {
-      await flow.prepare(c, i);
-      final settleBy = DateTime.now().add(c.settle);
-      while ((c.host.load1() ?? 0) > c.noisyLoad &&
-          DateTime.now().isBefore(settleBy)) {
-        await Future<void>.delayed(const Duration(seconds: 1));
-      }
-      final load = c.host.load1() ?? -1;
-      loads.add(load);
-      servers.add(c.host.otherBazelServers(ob));
-      final spid = ob == null ? null : serverPid(ob);
-      final before = spid == null ? <int>{} : c.host.workers(spid);
-      if (i == 0) workersBefore = before.length;
-      final m = await flow.measure(c, i);
-      final after = spid == null ? <int>{} : c.host.workers(spid);
-      if (i > 0) workersLost += before.difference(after).length;
-      if (flow.warm && ob != null) {
-        final now = killedUnknown(ob);
-        if (now > killed!) {
-          // The workers did not stay warm: this run fails and is not kept.
-          final why =
-              'run ${i + 1} discarded: KILLED_UNKNOWN in the server log grew '
-              'from $killed to $now (${m.value.toStringAsFixed(3)} ${flow.unit})';
-          say?.call('  $why');
-          notes.write('; $why');
-          killed = now;
-          loads.removeLast();
-          servers.removeLast();
-          if (++discarded > maxDiscarded) {
-            throw StateError(
-              'more than $maxDiscarded runs lost their warm workers',
-            );
-          }
-          continue;
-        }
-      }
-      runs.add(round3(m.value));
-      mnemonics = m.mnemonics;
-      extras.add(m.extra);
-      say?.call(
-        '  run ${runs.length}/${c.runs}: ${m.value.toStringAsFixed(3)} ${flow.unit}'
-        ' (load $load, ${servers.last} other Bazel servers)',
-      );
-    }
-    if (flow.warm && ob != null) {
-      workers = {
-        'killed_unknown': [killedBefore, killed],
-        'runs_discarded': discarded,
-        'workers_at_first_run': workersBefore,
-        'workers_lost': workersLost,
-      };
-    }
+    workers = await _runSlots(flow, c, accs, notes, say);
   } on NotAvailable catch (e) {
     status = 'not_available';
     notes.write('; NOT AVAILABLE HERE: ${e.reason}');
   } on Exceeded catch (e) {
     status = 'exceeded';
-    notes.write('; EXCEEDED after ${runs.length} runs: $e');
+    notes.write('; EXCEEDED after ${accs.first.runs.length} runs: $e');
     say?.call('  EXCEEDED: $e');
   } on Object catch (e) {
     status = 'failed';
-    notes.write('; FAILED after ${runs.length} runs: $e');
+    notes.write('; FAILED after ${accs.first.runs.length} runs: $e');
     say?.call('  FAILED: $e');
   } finally {
     try {
@@ -274,11 +323,103 @@ Future<Row> measureFlow(Flow flow, Ctx c, {void Function(String)? say}) async {
       notes.write('; tear-down failed: $e');
     }
   }
-  if (status == 'ok' && runs.length < c.runs) status = 'failed';
-  final noisy = loads.any((l) => l > c.noisyLoad);
-  if (loads.isNotEmpty) {
-    final lo = loads.reduce((a, b) => a < b ? a : b);
-    final hi = loads.reduce((a, b) => a > b ? a : b);
+  if (status == 'ok' && accs.any((a) => a.runs.length < c.runs)) {
+    status = 'failed';
+  }
+  return [
+    for (final a in accs) _row(flow, c, a, notes.toString(), status, workers),
+  ];
+}
+
+/// Runs every slot of the schedule; returns the workers evidence of a warm
+/// flow, or null.
+Future<Map<String, Object?>?> _runSlots(
+  Flow flow,
+  Ctx c,
+  List<_Acc> accs,
+  StringBuffer notes,
+  void Function(String)? say,
+) async {
+  final slots = armSlots(accs.length, c.runs);
+  final ob = await flow.server?.outputBase();
+  final killedBefore = ob == null ? null : killedUnknown(ob);
+  var killed = killedBefore;
+  var workersBefore = 0;
+  var workersLost = 0;
+  var discarded = 0;
+  var slot = 0;
+  for (var i = 0; slot < slots.length; i++) {
+    final (idx, pos) = slots[slot];
+    final acc = accs[idx];
+    if (c.arms.isNotEmpty) flow.useArm(acc.arm);
+    await flow.prepare(c, i);
+    final settleBy = DateTime.now().add(c.settle);
+    while ((c.host.load1() ?? 0) > c.noisyLoad &&
+        DateTime.now().isBefore(settleBy)) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    final load = c.host.load1() ?? -1;
+    final others = c.host.otherBazelServers(ob);
+    acc.loads.add(load);
+    acc.servers.add(others);
+    final spid = ob == null ? null : serverPid(ob);
+    final before = spid == null ? <int>{} : c.host.workers(spid);
+    if (i == 0) workersBefore = before.length;
+    final m = await flow.measure(c, i);
+    final after = spid == null ? <int>{} : c.host.workers(spid);
+    if (i > 0) workersLost += before.difference(after).length;
+    if (flow.warm && ob != null) {
+      final now = killedUnknown(ob);
+      if (now > killed!) {
+        // The workers did not stay warm: this run fails and is not kept.
+        final why =
+            'run ${i + 1} discarded: KILLED_UNKNOWN in the server log grew '
+            'from $killed to $now (${m.value.toStringAsFixed(3)} ${flow.unit})';
+        say?.call('  $why');
+        notes.write('; $why');
+        killed = now;
+        acc.loads.removeLast();
+        acc.servers.removeLast();
+        if (++discarded > maxDiscarded) {
+          throw StateError(
+            'more than $maxDiscarded runs lost their warm workers',
+          );
+        }
+        continue;
+      }
+    }
+    acc.runs.add(round3(m.value));
+    acc.mnemonics = m.mnemonics;
+    acc.extras.add({...m.extra, if (acc.arm != null) 'position': pos});
+    slot++;
+    say?.call(
+      '  ${acc.arm == null ? '' : 'arm ${acc.arm!.name} '}run ${acc.runs.length}/${c.runs}: '
+      '${m.value.toStringAsFixed(3)} ${flow.unit}'
+      ' (load $load, $others other Bazel servers)',
+    );
+  }
+  if (!flow.warm || ob == null) return null;
+  return {
+    'killed_unknown': [killedBefore, killed],
+    'runs_discarded': discarded,
+    'workers_at_first_run': workersBefore,
+    'workers_lost': workersLost,
+  };
+}
+
+Row _row(
+  Flow flow,
+  Ctx c,
+  _Acc a,
+  String baseNotes,
+  String status,
+  Map<String, Object?>? workers,
+) {
+  final notes = StringBuffer(baseNotes);
+  final noisy = a.loads.any((l) => l > c.noisyLoad);
+  if (a.loads.isNotEmpty) {
+    final lo = a.loads.reduce((x, y) => x < y ? x : y);
+    final hi = a.loads.reduce((x, y) => x > y ? x : y);
     notes.write('; load1 $lo-$hi');
     if (noisy) notes.write(' (noisy: above ${c.noisyLoad})');
   }
@@ -291,16 +432,17 @@ Future<Row> measureFlow(Flow flow, Ctx c, {void Function(String)? say}) async {
     state: flow.state,
     id: flow.id,
     unit: flow.unit,
-    runs: runs,
+    runs: a.runs,
     notes: notes.toString(),
-    load1: loads,
-    bazelServers: servers,
+    load1: a.loads,
+    bazelServers: a.servers,
     noisy: noisy,
     status: status,
-    mnemonics: mnemonics,
+    mnemonics: a.mnemonics,
     workers: workers,
-    extra: _mergeExtras(extras),
+    extra: _mergeExtras(a.extras),
     commit: flow.tool == 'stock' ? null : c.commit,
+    arm: a.arm?.name,
   );
 }
 
