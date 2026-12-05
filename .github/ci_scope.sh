@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Which module's CI does a pull request's diff need to run?
+#
+# Usage: ci_scope.sh dart|flutter < changed-paths
+#   stdin   the pull request's changed paths, one per line, repository-relative (renames
+#           listed as a delete and an add, so both paths are judged)
+#   dart    can the diff change anything a job of dart-ci.yaml builds or reads (every host)?
+#   flutter the same for flutter-ci.yaml
+# Output: `inert` or `relevant <first relevant path>` on stdout.
+# Exit:   0  inert (every path is on the module's inert list)
+#         1  relevant
+#         2  usage error or an empty path list (never a silent "relevant" or "inert")
+#
+# DEFAULT-DENY: a path no pattern below names is relevant, so a new directory, a new
+# workflow or a renamed file runs the module's jobs until a line is added with its
+# evidence. Patterns are bash `case` patterns over the path; `*` also matches `/`.
+#
+# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml, which skip the module's
+# jobs on a pull request that is inert for it. Push, nightly, dispatch and tag runs never
+# call it: they run everything. Editing this file, its test or the two CI workflows is
+# never inert, so a change to the classifier runs both modules in full.
+set -o errexit -o nounset -o pipefail
+
+die() {
+  echo "ci_scope: $*" >&2
+  exit 2
+}
+
+# Paths no job of either module reads: the release, publish, tag and perf workflows, the
+# macOS classifiers (read by the Full workflows only), the floor pull request, the runner
+# image sources (ops/ci-runner is built and tested by its own tooling), the Bazel Central
+# Registry metadata, and repository-level notes.
+inert_both() {
+  case "$1" in
+    .bcr/* | LICENSE | renovate.json | README.md | RELEASING.md) return 0 ;;
+    ops/*) return 0 ;;
+    .github/workflows/*-release.yaml | .github/workflows/*-tag.yaml | .github/workflows/*-publish.yaml) return 0 ;;
+    .github/workflows/*-auto-release.yaml | .github/workflows/*-commit-messages.yaml) return 0 ;;
+    .github/workflows/dart-perf-*.yaml | .github/workflows/flutter-perf-*.yaml) return 0 ;;
+    .github/workflows/dart-floor-pr.yaml | .github/workflows/floor_pr.sh | .github/workflows/floor_pr_test.sh) return 0 ;;
+    .github/workflows/release_prep.sh | .github/workflows/release_prep_test.sh) return 0 ;;
+    .github/workflows/macos_skip.sh | .github/workflows/macos_skip_test.sh) return 0 ;;
+    .github/macos_relevance.sh | .github/macos_relevance_test.sh | .github/macos_inert_paths.txt) return 0 ;;
+    .github/macos_relevance_legs.sh | .github/macos_relevance_legs_test.sh | .github/macos_relevance_legs.txt) return 0 ;;
+    rules_dart/.github/workflows/release_gate.sh | rules_dart/.github/workflows/release_gate_test.sh) return 0 ;;
+    rules_flutter/.github/workflows/release_gate.sh | rules_flutter/.github/workflows/release_gate_test.sh) return 0 ;;
+  esac
+  return 1
+}
+
+# dart-ci.yaml: no rules_dart test on any host reads the other module or the Flutter
+# workflows (the same list that skipped the Windows shards since CI-09).
+inert_dart() {
+  case "$1" in
+    rules_flutter/* | .github/workflows/flutter-*.yaml) return 0 ;;
+  esac
+  return 1
+}
+
+# flutter-ci.yaml: rules_flutter loads `@rules_dart//dart/...` labels only (445 loads, none
+# of another rules_dart package), through the sibling-directory local_path_override. So
+# rules_dart's docs, e2e and dev workspaces, its release/perf/inventory tools and the Dart
+# workflows cannot change a Flutter job. Markdown is no label of any rules_flutter graph
+# (the evidence of macos_inert_paths.txt); rules_flutter/docs is NOT inert as a directory: it has a
+# BUILD.bazel whose doc-extract tests `bazel test //...` runs. rules_dart/tools/{e2e_runner,vm,
+# repo_contents_cache} and preset.bazelrc are NOT listed: Flutter jobs read them.
+inert_flutter() {
+  case "$1" in
+    *.md | rules_dart/LICENSE | rules_flutter/LICENSE | rules_dart/cliff.toml | rules_flutter/cliff.toml) return 0 ;;
+    .github/release.json) return 0 ;;
+    rules_dart/docs/* | rules_dart/ai-docs/*) return 0 ;;
+    rules_dart/e2e/* | rules_dart/dev/* | rules_dart/tool/*) return 0 ;;
+    rules_dart/tools/changelog/* | rules_dart/tools/conformance/* | rules_dart/tools/e2e_sweep/*) return 0 ;;
+    rules_dart/tools/inventory/* | rules_dart/tools/perf/* | rules_dart/tools/refresh_locks/*) return 0 ;;
+    rules_dart/tools/release/*) return 0 ;;
+    .github/workflows/dart-*.yaml | .github/workflows/flutter-full.yaml) return 0 ;;
+  esac
+  return 1
+}
+
+[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter < changed-paths"
+module="$1"
+case "$module" in
+  dart | flutter) ;;
+  *) die "module '$module' is not dart or flutter" ;;
+esac
+
+seen=0
+while IFS= read -r path || [ -n "$path" ]; do
+  [ -n "$path" ] || continue
+  seen=$((seen + 1))
+  if inert_both "$path" || "inert_$module" "$path"; then
+    continue
+  fi
+  echo "relevant $path"
+  exit 1
+done
+[ "$seen" -gt 0 ] || die "the path list is empty"
+echo inert
