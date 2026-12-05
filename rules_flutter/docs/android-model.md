@@ -388,6 +388,15 @@ not debuggable, and a debuggable build is packaged from per-project dex files); 
 CMake or ndk-build. For the last, `flutter_android_app(native_built_elsewhere = [":jni"])` says that Bazel builds
 that library on the Dart side.
 
+The pin also fails, naming each, when Gradle cannot resolve something the app needs: a dependency no
+repository has, or a module whose file Gradle looks for under a name it does not have (a `flatDir` AAR
+remapped to a Maven coordinate with `resolutionStrategy.eachDependency { useTarget(...) }` is looked up
+as `<requested name>-<version>.aar`). Gradle's own artifact views hide such failures, and the pin used
+to finish without the artifact.
+
+A package of the pub cache that comes from git has no archive to pin, so the pin refuses it, unless
+the project is in `gradle_fallback`: Gradle builds that project itself and the hub reads nothing of it.
+
 A plugin project the model cannot express can be built by Gradle itself, as one action:
 `flutter_android_pin(gradle_fallback = [":the_plugin"])`, then pin again. The build prints which
 projects take this path. That one action is not hermetic: it runs the app's Gradle wrapper where the
