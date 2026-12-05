@@ -32,8 +32,8 @@
 # targets and the smoke spec here; codegen's --update-goldens check and
 # pub_scc's portable targets in e2e-linux-app and e2e-linux-pub-scc), so a push
 # CI run plus a Full run on the same commit prove as much as a dispatch of both.
-# Triggered on every push to main (one run at a time, newest commit wins:
-# see `concurrency`), nightly, or manually. A release reuses a passing main
+# Triggered on every push to main (each commit has its own run, none is
+# cancelled: see `concurrency`), nightly, or manually. A release reuses a passing main
 # push or nightly run of this workflow on the tagged commit, or dispatches it
 # on the tag (with caches) before publishing (see the gate job in
 # release.yaml); auto-release.yaml releases each main commit both pass on. The
@@ -103,16 +103,17 @@ on:
         default: all
         type: string
 concurrency:
-  # Pushes to main share one group with no cancel-in-progress: the running
-  # Full finishes, at most one newer push waits, and a later push replaces the
-  # waiting one, so main is proven continuously without a backlog. Every other
-  # run on main gets its own run-id suffix, so the nightly run, a manual
-  # dispatch and a tag dispatch never cancel or queue behind each other or
-  # the pushes. Full never cancels a run in progress: every Full run may be
-  # gating a release or a merge.
+  # Every push to main has its own group (its sha) and none is cancelled or replaced, so each main
+  # commit a release could tag has its own Full run (a shared group keeps one pending run and
+  # cancels it when a third push arrives). Runs of a burst of pushes go in parallel; the `dedupe`
+  # job keeps them from each taking macOS slots: it waits for an in-flight ancestor run and skips
+  # each core leg behind its pass (macos_skip.sh). Every other run on main gets its own run-id
+  # suffix, so the nightly run, a manual dispatch and a tag dispatch never cancel or queue behind
+  # each other or the pushes. Full never cancels a run in progress: every Full run may be gating a
+  # release or a merge.
   # Not `github.workflow`: in a call that is the caller's name, and the caller's
   # group is the same string, which GitHub reports as a deadlock.
-  group: Flutter Full-${{ github.event_name == 'push' && 'main-push' || format('{0}{1}', github.head_ref || github.ref, github.ref == 'refs/heads/main' && format('::{0}', github.run_id) || '') }}
+  group: Flutter Full-${{ github.event_name == 'push' && format('main-push::{0}', github.sha) || format('{0}{1}', github.head_ref || github.ref, github.ref == 'refs/heads/main' && format('::{0}', github.run_id) || '') }}
   cancel-in-progress: false
 env:
   BAZEL_REPOSITORY_CACHE_KEY_FILES: |
@@ -156,7 +157,8 @@ jobs:
   dedupe:
     name: macOS plan (legs to run, already proven on this commit)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Up to MACOS_SKIP_WAIT_MINUTES (120) waiting for an in-flight ancestor run, then a minute of work.
+    timeout-minutes: 130
     permissions:
       actions: read
       contents: read

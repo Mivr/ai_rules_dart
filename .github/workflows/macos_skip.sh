@@ -29,6 +29,14 @@
 #   Outputs: `skip=true` only when every leg is skipped; `run-legs=<ids>` (space separated; always
 #   set in this mode: every doubt lists all legs); `proof-of=<shas>` (the distinct ancestors the
 #   skipped legs rest on, when any leg is skipped); a job summary line per skipped leg.
+# WAITING FOR AN IN-FLIGHT ANCESTOR (push, both modes): every push to main has its own Full run
+#   (the workflows' concurrency group is per sha), so the nearest ancestor's push run may still be
+#   running when this one judges it. Where the diff to that ancestor is inert and the run is not yet
+#   a proof, the script waits for it to finish (it polls `gh run list`, MACOS_SKIP_POLL_SECONDS,
+#   default 60; at most MACOS_SKIP_WAIT_MINUTES, default 120), then judges it as usual. It does
+#   not wait for a run whose macOS job(s) are already skipped, failed or cancelled (no proof can
+#   come from it). A wait that times out or an API failure runs macOS. This keeps a burst of pushes
+#   from each taking a macOS slot for a proof its predecessor is about to provide.
 # Env: MODULE (dart|flutter), WORKFLOW (e.g. dart-full.yaml), MACOS_JOBS (job name prefix, e.g.
 #      test-macos), EVENT, SHA, REPO, GH_TOKEN. Optional: MACOS_SKIP_RELEVANCE (classifier path,
 #      default <repository>/.github/macos_relevance.sh), MACOS_SKIP_ANCESTORS, and the per-leg
@@ -94,6 +102,45 @@ passed_legs() {
     jobs="$(gh run view "$id" --repo "$REPO" --json jobs)" || return 2
     jq -r --argjson legs "$MACOS_LEGS_JSON" '.jobs as $j | $legs[] | select(.job as $n | any($j[]; .name == $n and .conclusion == "success")) | "\(.id)"' <<<"$jobs"
   done | sort -u
+}
+
+# await_ancestor <commit>: wait for the in-flight push runs of <commit> that may still become a proof.
+# Returns 0 when none is left, 2 when the API fails, 3 when MACOS_SKIP_WAIT_MINUTES ran out.
+await_ancestor() {
+  local limit=$(( $(date +%s) + ${MACOS_SKIP_WAIT_MINUTES:-120} * 60 )) runs id jobs waiting said=""
+  while true; do
+    runs="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --commit "$1" --event push --limit 20 \
+      --json databaseId,headBranch,status \
+      --jq '[.[] | select(.headBranch == "main" and ((.status // "completed") != "completed"))] | .[].databaseId')" || return 2
+    waiting=""
+    for id in $runs; do
+      jobs="$(gh run view "$id" --repo "$REPO" --json jobs)" || return 2
+      # A run whose macOS job(s) all skipped, or one failed or cancelled, never becomes a proof.
+      if jq -e --arg p "$MACOS_JOBS" '[.jobs[] | select(.name | startswith($p))] as $m
+          | ($m | length) > 0 and (any($m[]; .conclusion == "failure" or .conclusion == "cancelled") or all($m[]; .conclusion == "skipped"))' <<<"$jobs" >/dev/null; then
+        continue
+      fi
+      waiting="$waiting $id"
+    done
+    [ -n "$waiting" ] || return 0
+    if [ -z "$said" ]; then
+      summary "waiting for the in-flight push run(s)$waiting on ${1:0:12}: its macOS result decides whether this run needs macOS"
+      said=1
+    fi
+    [ "$(date +%s)" -lt "$limit" ] || return 3
+    sleep "${MACOS_SKIP_POLL_SECONDS:-60}"
+  done
+}
+
+# wait_or_run <commit>: await_ancestor, with macOS running on any doubt.
+wait_or_run() {
+  local rc=0
+  await_ancestor "$1" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) run_macos "the in-flight run on ${1:0:12} did not finish within ${MACOS_SKIP_WAIT_MINUTES:-120} minutes" ;;
+    *) run_macos "listing the in-flight runs of ancestor ${1:0:12} failed" ;;
+  esac
 }
 
 # in_list <word> <words...>: is the word one of the rest?
@@ -165,6 +212,7 @@ push_legs() {
       if in_list "$id" ${sel[@]+"${sel[@]}"}; then run="${run:+$run }$id"; else cand+=("$id"); fi
     done
     if [ "${#cand[@]}" -gt 0 ]; then
+      wait_or_run "$s"
       rc=0
       passed="$(passed_legs "$s")" || rc=$?
       [ "$rc" -eq 0 ] || run_macos "listing the runs of ancestor ${s:0:12} failed"
@@ -222,6 +270,7 @@ while read -r s; do
     1) run_macos "the diff from ${s:0:12} to ${SHA:0:12} is relevant ($(grep -c . <<<"$out") paths, first: $(head -n 1 <<<"$out"))" ;;
     *) run_macos "macos_relevance.sh failed (exit $rc): $out" ;;
   esac
+  wait_or_run "$s"
   rc=0
   id="$(passing_push_run "$s")" || rc=$?
   [ "$rc" -eq 0 ] || run_macos "listing the runs of ancestor ${s:0:12} failed"

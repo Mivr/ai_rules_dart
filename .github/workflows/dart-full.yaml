@@ -6,7 +6,7 @@ name: Dart Full matrix
 # A release passes on a main push or nightly run of this workflow on the
 # tagged commit, or on a dispatch of it on the tag (see release.yaml); auto-release.yaml releases each main commit that
 # both this and ci.yaml pass on.
-# Triggers: every push to main (one run at a time, newest commit wins: see
+# Triggers: every push to main (each commit gets its own run and none is cancelled: see
 # `concurrency`), the nightly schedule and manual dispatch (the release gate
 # dispatches it on a tag, with caches).
 # `schedule` runs and `uncached` dispatches are UNCACHED (see the cache inputs below): no
@@ -56,13 +56,15 @@ on:
         default: all
         type: string
 concurrency:
-  # Pushes to main share one group: the running Full finishes, at most one
-  # newer push waits, and a later push replaces the waiting one, so main is
-  # proven continuously without a backlog. Other runs on main (nightly,
-  # dispatches) get their own run-id suffix.
+  # Every push to main has its own group (its sha) and none is cancelled or replaced, so each main
+  # commit a release could tag has its own Full run (a shared group keeps one pending run and
+  # cancels it when a third push arrives, and a release on that commit waited for a Full dispatch
+  # on the tag). Runs of a burst of pushes go in parallel; the `dedupe` job keeps them from each
+  # taking a macOS slot: it waits for an in-flight ancestor run and skips macOS behind its pass
+  # (macos_skip.sh). Other runs on main (nightly, dispatches) get their own run-id suffix.
   # Not `github.workflow`: in a call that is the caller's name, and the caller's
   # group is the same string, which GitHub reports as a deadlock.
-  group: concurrency-group::Dart Full matrix::${{ github.event_name == 'push' && 'main-push' || format('{0}{1}', github.ref_name, github.ref_name == 'main' && format('::{0}', github.run_id) || '') }}
+  group: concurrency-group::Dart Full matrix::${{ github.event_name == 'push' && format('main-push::{0}', github.sha) || format('{0}{1}', github.ref_name, github.ref_name == 'main' && format('::{0}', github.run_id) || '') }}
   # Tag runs (release dispatches) and runs on main are never cancelled.
   cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref_name != 'main' }}
 jobs:
@@ -241,7 +243,8 @@ jobs:
   dedupe:
     name: macOS already proven on this commit
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Up to MACOS_SKIP_WAIT_MINUTES (120) waiting for an in-flight ancestor run, then a minute of work.
+    timeout-minutes: 130
     permissions:
       actions: read
       contents: read

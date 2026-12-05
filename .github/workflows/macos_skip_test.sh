@@ -46,6 +46,8 @@ if [ "$verb" = view ]; then cat "$d/jobs.$id"; else
   f="$d/runs.$commit"
   [ -f "$f" ] || f="$d/empty"
   jq -r "$jq_expr" "$f"
+  # data/runs.X.next replaces runs.X after one listing: a run list that changes between polls.
+  if [ -f "$f.next" ]; then mv "$f.next" "$f"; fi
 fi
 FAKE
 chmod +x "$work/bin/gh"
@@ -76,6 +78,9 @@ c3="$(commit_at rules_dart/dart/private/x.bzl d)"   # relevant
 c4="$(commit_at README.md e)"                       # inert
 c5="$(commit_at docs/readme.md f)"                  # inert
 c6="$(commit_at some/unknown/path.txt g)"           # unknown: relevant (default deny)
+c7="$(commit_at README.md h)"                       # inert
+c8="$(commit_at README.md i)"                       # inert
+c9="$(commit_at README.md j)"                       # inert
 
 # case_ <name> <want skip> <want proof-of or ""> <want summary text> <sha> <event> [VAR=value...]
 case_() {
@@ -100,6 +105,11 @@ case_() {
   else ok; fi
 }
 reset() { rm -f "$work"/data/runs.* "$work"/data/jobs.* "$work/data/fail"; }
+# in_flight <sha> <run id> <macOS conclusion or null>: a push run on main of <sha> that has not completed.
+in_flight() {
+  printf '[{"databaseId": %s, "headBranch": "main", "status": "in_progress"}]\n' "$2" >"$work/data/runs.$1"
+  printf '{"jobs": [{"name": "dedupe", "conclusion": "success"}, {"name": "test-macos (shard 1)", "conclusion": %s}]}\n' "$3" >"$work/data/jobs.$2"
+}
 
 # A push on a commit whose only change since the proven one is inert: macOS skipped, S0 named.
 reset
@@ -131,6 +141,32 @@ case_ walk_limit_runs_macos false "" "no ancestor within 1 commits" "$c4" push M
 # No proof within a short walk.
 reset
 case_ no_proof_runs_macos false "" "no ancestor within 1 commits" "$c2" push MACOS_SKIP_ANCESTORS=1
+
+# Every push has its own Full run, so the nearest ancestor's run may still be running: the push
+# waits for it (per-sha concurrency groups, no cancellation) and then judges it as usual.
+reset
+in_flight "$c8" 61 '"success"'
+printf '[{"databaseId": 61, "headBranch": "main", "status": "completed"}]\n' >"$work/data/runs.$c8.next"
+case_ inflight_ancestor_is_awaited_then_proves true "$c8" "waiting for the in-flight push run" "$c9" push MACOS_SKIP_POLL_SECONDS=0
+# The wait is bounded: a run that never finishes runs macOS.
+reset
+in_flight "$c8" 62 null
+case_ inflight_ancestor_timeout_runs_macos false "" "did not finish within 0 minutes" "$c9" push MACOS_SKIP_POLL_SECONDS=0 MACOS_SKIP_WAIT_MINUTES=0
+# An in-flight run whose macOS job is already skipped can never be a proof: no wait, the walk goes on.
+reset
+passing "$c7" 63
+in_flight "$c8" 64 '"skipped"'
+case_ inflight_skipped_ancestor_is_not_awaited true "$c7" "proof-of: $c7" "$c9" push MACOS_SKIP_WAIT_MINUTES=0
+# A relevant diff never waits (the walk stops at the first relevant diff before it looks at runs).
+reset
+in_flight "$c5" 65 null
+case_ relevant_diff_does_not_wait false "" "is relevant" "$c6" push MACOS_SKIP_WAIT_MINUTES=0
+# A failing run listing while awaiting runs macOS.
+reset
+in_flight "$c8" 66 null
+: >"$work/data/fail"
+case_ inflight_listing_failure_runs_macos false "" "failed" "$c9" push
+rm -f "$work/data/fail"
 
 # Nightly, dispatch and workflow_call: dispatches never skip; the nightly skips only behind a push
 # run whose macOS job passed.
@@ -227,6 +263,12 @@ perleg leg_three_legs_run false "ios_pods_signed ios_pods_static hello_world" "$
 reset
 passing_flutter "$p0" 31 "$every_job"
 perleg leg_walk_continues_past_inert_commit false "hello_world" "$p0" "macOS leg toolchains skipped" "$p2" push
+# Per-leg mode waits for an in-flight ancestor run too: p0's run is still running at the first look.
+reset
+printf '[{"databaseId": 31, "headBranch": "main", "status": "in_progress"}]\n' >"$work/data/runs.$p0"
+printf '[{"databaseId": 31, "headBranch": "main", "status": "completed"}]\n' >"$work/data/runs.$p0.next"
+printf '{"jobs": %s}\n' "$every_job" >"$work/data/jobs.31"
+perleg leg_inflight_ancestor_is_awaited false "hello_world" "$p0" "waiting for the in-flight push run" "$p2" push MACOS_SKIP_POLL_SECONDS=0
 # A partial run at p1 (only hello_world ran) proves hello_world there and nothing else: the other
 # legs' proof stays p0, so the skipped legs are not read from a run that never ran them.
 reset

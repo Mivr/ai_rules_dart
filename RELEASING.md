@@ -59,8 +59,8 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   bundles` and `macOS toolchain resolution` of `Flutter CI` run only on a dispatch
   (`gh workflow run flutter-ci.yaml --ref main -f full=macos`; `-f macos_legs=all` for the nightly legs too). Read each
   run's `conclusion` job: it lists what must be green.
-- **Delta proof (Full only).** When `S` has no usable Full run (superseded and cancelled by a later push, or never
-  run), the gate does not dispatch at once. It walks the first-parent history of `S` (at most 50 commits) to the
+- **Delta proof (Full only).** When `S` has no usable Full run (its run was cancelled by hand, or it never
+  ran), the gate does not dispatch at once. It walks the first-parent history of `S` (at most 50 commits) to the
   nearest commit `S0` with a passing nightly or main-push Full run, and accepts that run when
   `.github/macos_relevance.sh S0 S --module dart|flutter` exits 0: every path changed between them is listed as inert in
   `.github/macos_inert_paths.txt` (docs and Markdown, the other module, e2e workspaces no core macOS leg runs, and a
@@ -81,6 +81,15 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   passed them on. The nightly skips its macOS job only behind a push run whose macOS job really passed, so it never
   rests on a skipped one. Dispatches and calls always run macOS. A gate that reuses such a push run therefore proves the
   Linux legs on the sha and macOS through `S0`; a macOS regression hidden in an inert path is found by the nightly.
+- **Pushing while a release is in flight is fine.** Every push to `main` gets its own `Dart Full matrix` and `Flutter Full`
+  run (the concurrency group is per sha) and none is cancelled or replaced, so the commit `S` you tag has a Full run of
+  its own, or the gate finds the ancestor proof above. Before this, pushes shared one group that GitHub keeps a single
+  pending run for: a third push cancelled the second's run and a release on it waited for a Full dispatched on the tag
+  (45-90 minutes). Runs of a burst of pushes go in parallel, and the `dedupe` job keeps them from each taking macOS
+  slots: where the diff to the nearest ancestor is inert it waits for that ancestor's run to finish (at most 120
+  minutes), then skips macOS behind its pass as above; a relevant diff runs its own macOS legs at once, which is the
+  proof a release on that commit needs. A push after the tag job started changes nothing for the gate: it judges
+  `S`. With the delta proof an inert-commit release is ready about the commit's CI time plus 6 minutes after the push.
 - **Per-leg runs (Flutter Full).** A relevant push does not run all six `core` legs. The `dedupe` job judges each leg on its
   own (`macos_skip.sh` in per-leg mode with `.github/macos_relevance_legs.sh`): the classifier first drops what no core
   leg can see, then `.github/macos_relevance_legs.txt` names which leg a remaining path feeds (a workspace's own tree
