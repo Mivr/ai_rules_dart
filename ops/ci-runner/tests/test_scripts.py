@@ -1,0 +1,217 @@
+"""The shell scripts of the Xeon runners, run offline against fake environments."""
+import json
+import os
+import re
+import socket
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+OPS = Path(__file__).resolve().parent.parent
+SCRIPTS = OPS.parent.parent / ".github" / "scripts"
+CACHE = SCRIPTS / "ci_remote_cache.sh"
+REPORT = SCRIPTS / "ci_cache_report.sh"
+IMAGE_ID = "0123456789ab"
+
+
+def sh(cmd, env=None, **kw):
+    full = {"PATH": os.environ["PATH"], "HOME": "/nonexistent"}
+    full.update(env or {})
+    return subprocess.run(cmd, env=full, capture_output=True, text=True, **kw)
+
+
+class CacheScriptTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.rc = self.tmp / "bazelrc"
+        (self.tmp / "image-id").write_text(IMAGE_ID + "\n")
+        self.srv = socket.socket()
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(4)
+        self.addCleanup(self.srv.close)
+        self.port = self.srv.getsockname()[1]
+
+    def run_cache(self, module="rules_dart", **env):
+        base = {"RUNNER_ENVIRONMENT": "self-hosted", "AIRD_BAZELRC": str(self.rc),
+                "AIRD_IMAGE_ID_FILE": str(self.tmp / "image-id"), "AIRD_CACHE_ENDPOINT": f"127.0.0.1:{self.port}",
+                "GITHUB_REPOSITORY": "Mivr/ai_rules_dart"}
+        base.update(env)
+        return sh([str(CACHE), module], base)
+
+    def rcfile(self):
+        return self.rc.read_text() if self.rc.exists() else ""
+
+    def test_hosted_runner_gets_nothing(self):
+        r = self.run_cache(RUNNER_ENVIRONMENT="github-hosted", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("not a self-hosted runner", r.stdout)
+        self.assertEqual(self.rcfile(), "")
+
+    def test_main_push_may_upload(self):
+        r = self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rc = self.rcfile()
+        self.assertIn(f"build --remote_cache=grpc://127.0.0.1:{self.port}", rc)
+        self.assertIn("build --remote_instance_name=aird\n", rc)
+        self.assertIn(f"build --remote_default_exec_properties=aird_image={IMAGE_ID}", rc)
+        self.assertIn("build --remote_upload_local_results=true", rc)
+        self.assertIn("build --remote_local_fallback", rc)
+        self.assertNotIn("compression", rc)
+
+    def test_branch_push_and_same_repo_pr_only_read(self):
+        ev = self.tmp / "event.json"
+        ev.write_text(json.dumps({"pull_request": {"head": {"repo": {"full_name": "Mivr/ai_rules_dart"}}}}))
+        for env in ({"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/feature"},
+                    {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/5/merge", "GITHUB_EVENT_PATH": str(ev)}):
+            self.rc.unlink(missing_ok=True)
+            r = self.run_cache("rules_flutter", **env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("build --remote_upload_local_results=false", self.rcfile())
+            self.assertIn(f"aird_image={IMAGE_ID}", self.rcfile())
+
+    def test_fork_pull_request_is_refused(self):
+        ev = self.tmp / "event.json"
+        ev.write_text(json.dumps({"pull_request": {"head": {"repo": {"full_name": "evil/ai_rules_dart"}}}}))
+        r = self.run_cache(GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/5/merge", GITHUB_EVENT_PATH=str(ev))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("evil/ai_rules_dart", r.stdout + r.stderr)
+        self.assertEqual(self.rcfile(), "")
+
+    def test_schedule_and_uncached_dispatch_stay_cold(self):
+        for env in ({"GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main"},
+                    {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main", "AIRD_UNCACHED": "true"}):
+            r = self.run_cache(**env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("mode off", r.stdout)
+            self.assertEqual(self.rcfile(), "")
+
+    def test_host_warm_mode_uploads_without_an_event(self):
+        r = self.run_cache(AIRD_CACHE_MODE="warm", RUNNER_ENVIRONMENT="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("remote_upload_local_results=true", self.rcfile())
+
+    def test_unreachable_cache_warns_and_writes_no_flag(self):
+        self.srv.close()
+        r = self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("::warning::", r.stdout)
+        self.assertIn(f"127.0.0.1:{self.port}", r.stdout)
+        self.assertNotIn("remote_cache", self.rcfile())
+
+    def test_rerun_replaces_the_block_and_keeps_other_lines(self):
+        self.rc.write_text("build --disk_cache=/x\n")
+        self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        rc = self.rcfile()
+        self.assertIn("build --disk_cache=/x", rc)
+        self.assertEqual(rc.count("remote_cache="), 1)
+        self.assertIn("upload_local_results=false", rc)
+        self.assertNotIn("upload_local_results=true", rc)
+
+    def test_bad_inputs_name_the_problem(self):
+        self.assertEqual(sh([str(CACHE), "other"]).returncode, 2)
+        (self.tmp / "image-id").write_text("nothex\n")
+        r = self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("12-hex image id", r.stderr)
+        r = self.run_cache(AIRD_CACHE_MODE="bogus")
+        self.assertEqual(r.returncode, 2)
+
+
+class ReportScriptTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_sums_lines_and_writes_the_step_summary(self):
+        (self.tmp / "a.log").write_text("INFO: 939 processes: 21 disk cache hit, 521 internal, 131 linux-sandbox, 2 local, 266 worker.\n")
+        (self.tmp / "b.log").write_text("noise\nINFO: 100 processes: 40 remote cache hit, 10 internal, 50 linux-sandbox.\nINFO: 1 process: 1 internal.\n")
+        summary = self.tmp / "summary.md"
+        r = sh([str(REPORT), "demo", str(self.tmp)], {"GITHUB_STEP_SUMMARY": str(summary)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # processes 1040, disk 21, remote 40, internal 532 => executed 447, ratio 61/(61+447)
+        self.assertRegex(r.stdout, r"\| 3 \| 1040 \| 21 \| 40 \| 447 \| 12\.0% \|")
+        self.assertEqual(summary.read_text(), r.stdout)
+
+    def test_a_log_without_the_line_fails_and_names_the_inputs(self):
+        (self.tmp / "a.log").write_text("nothing here\n")
+        r = sh([str(REPORT), "demo", str(self.tmp / "a.log")])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a.log", r.stderr)
+        self.assertEqual(sh([str(REPORT), "demo", str(self.tmp / "missing")]).returncode, 2)
+        self.assertEqual(sh([str(REPORT), "demo"]).returncode, 2)
+
+
+class HostFilesTest(unittest.TestCase):
+    def test_firewall_rules_allow_only_the_cache_and_block_private_ranges(self):
+        r = sh([str(OPS / "firewall.sh"), "print"], {"AIRD_CACHE_HOST": "10.42.0.72", "AIRD_CACHE_PORT": "47093"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertIn("-A AIRD-CI -p tcp -d 10.42.0.72 --dport 47093 -j RETURN", lines)
+        first_reject = next(i for i, l in enumerate(lines) if "REJECT" in l)
+        self.assertLess(lines.index("-A AIRD-CI -p tcp -d 10.42.0.72 --dport 47093 -j RETURN"), first_reject)
+        for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"):
+            self.assertIn(f"-A AIRD-CI -d {net} -j REJECT --reject-with icmp-admin-prohibited", lines)
+        self.assertEqual(lines[-3:], ["-A AIRD-CI-IN -p tcp -d 10.42.0.72 --dport 47093 -j ACCEPT",
+                                      "-A AIRD-CI-IN -j DROP", "COMMIT"])
+        self.assertEqual(sh([str(OPS / "firewall.sh"), "print"], {"AIRD_BRIDGE": "x;rm"}).returncode, 1)
+        self.assertEqual(sh([str(OPS / "firewall.sh"), "apply"]).returncode, 1)  # not root: refuses
+
+    def test_rendered_units_have_no_placeholder_left(self):
+        with tempfile.TemporaryDirectory() as out:
+            r = sh([str(OPS / "install.sh"), "--render-only", out, "--state", "/srv/aird", "--cpus", "10", "--no-kvm"])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            units = sorted(Path(out).iterdir())
+            self.assertEqual(len(units), 6)
+            for unit in units:
+                self.assertNotRegex(unit.read_text(), r"@[A-Z_]+@", unit.name)
+            slot_unit = (Path(out) / "aird-runner@.service").read_text()
+            self.assertIn("--cpus 10", slot_unit)
+            self.assertNotIn("--kvm-gid", slot_unit)
+            self.assertIn("/srv/aird/ci-runner/slot.py", slot_unit)
+
+    def test_installer_refuses_bad_values(self):
+        for args in (["--slots", "0"], ["--cache", "host:1"], ["--state", "relative"], ["--memory", "lots"], ["--bogus"]):
+            self.assertEqual(sh([str(OPS / "install.sh"), *args]).returncode, 1, args)
+
+    def test_sudo_shim_allows_the_known_calls_and_refuses_the_rest(self):
+        shim = str(OPS / "sudo-shim.sh")
+        bazelrc = self.tmp_file("[x]\n")
+        r = sh([shim, "udevadm", "control", "--reload-rules"])
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("aird sudo shim: skipped", r.stderr)
+        r = sh([shim, "fallocate", "-l", "8G", "/extra.swap"])
+        self.assertEqual(r.returncode, 0)
+        for bad in (["rm", "-rf", "/"], ["apt-get", "install", "x"], ["fallocate", "-l", "8G", "/etc/passwd"],
+                    ["sysctl", "-w", "kernel.core_pattern=x"], ["install", "-m", "0644", bazelrc, "/etc/passwd"]):
+            r = sh([shim, *bad])
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertIn("refused", r.stderr)
+        self.assertEqual(sh([shim]).returncode, 1)
+
+    def tmp_file(self, text):
+        f = tempfile.NamedTemporaryFile("w", delete=False)
+        f.write(text)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_no_secret_shaped_strings_in_the_ops_files(self):
+        pat = re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY")
+        for path in list(OPS.rglob("*")) + list(SCRIPTS.glob("ci_*")):
+            if path.is_file() and "__pycache__" not in str(path):
+                self.assertIsNone(pat.search(path.read_text()), path)
+
+    def test_job_container_flags_match_the_warm_up_container(self):
+        warm = (OPS / "warm_cache.sh").read_text()
+        for flag in ("--cap-drop ALL", "--security-opt apparmor=unconfined", "--security-opt systempaths=unconfined",
+                     "--security-opt no-new-privileges", "--pids-limit 8192", "--network aird-ci"):
+            self.assertIn(flag, warm)
+
+
+if __name__ == "__main__":
+    unittest.main()

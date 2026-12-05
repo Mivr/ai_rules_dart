@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# CI-16: nightly, run the main-branch workloads in a runner-image container with remote upload on, so the cache holds
+# what the next PR and push jobs need. Started by aird-ci-warm.timer on the host; no GitHub credential is involved
+# (the repository is public and the cache is on the LAN). Also usable by hand: warm_cache.sh <state dir>
+#
+# The container has the same limits and security options as a job container (slot.py docker_args). Uploads go to
+# the keyspace of the image that runs this (aird_image=<image id>).
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+state="${1:?usage: warm_cache.sh <state dir>}"
+image="$(tr -d '[:space:]' < "$state/image")"
+[[ "$image" =~ ^aird-ci-runner:[0-9a-f]{12}$ ]] || { echo "warm_cache.sh: $state/image does not name an aird-ci-runner image" >&2; exit 1; }
+cache_endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
+name="aird-warm-$(date +%s)"
+report="$state/warm-report"
+rm -rf "${report:?}"
+mkdir -p "$report"
+
+args=(
+    docker run --rm --name "$name" --label aird-ci=1
+    --cpus 12 --memory 24g --memory-swap 24g --pids-limit 8192 --cap-drop ALL --network aird-ci
+    --security-opt "seccomp=$(pwd)/seccomp-ci.json" --security-opt apparmor=unconfined
+    --security-opt systempaths=unconfined --security-opt no-new-privileges
+    -v /home/runner/work --tmpfs '/tmp:rw,exec,size=8g'
+    -v "$(pwd):/opt/aird-ops:ro" -v "$report:/home/runner/report"
+    -e "AIRD_CACHE_ENDPOINT=$cache_endpoint" -e AIRD_CACHE_MODE=warm
+    --entrypoint bash "$image" -c '
+        set -euo pipefail
+        git clone --quiet --depth 1 https://github.com/Mivr/ai_rules_dart.git /home/runner/work/repo
+        exec /opt/aird-ops/warm_in_container.sh /home/runner/work/repo /home/runner/report'
+)
+echo "warm_cache.sh: $image, cache $cache_endpoint, report $report"
+exec timeout --kill-after=60 10800 "${args[@]}"

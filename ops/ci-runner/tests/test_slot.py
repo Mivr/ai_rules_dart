@@ -1,0 +1,161 @@
+"""slot.py with a fake GitHub API and a fake docker: no network, no docker."""
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import slot  # noqa: E402
+
+IMAGE = "aird-ci-runner:0123456789ab"
+
+
+def opts(tmp: Path, *extra: str):
+    token = tmp / "tok"
+    token.write_text("ghp_fake_secret_value\n")
+    token.chmod(0o600)
+    return slot.parse(["--slot", "aird-x-1", "--image", IMAGE, "--token-file", str(token), *extra])
+
+
+class FakeApi:
+    def __init__(self, fail_delete: str = ""):
+        self.calls = []
+        self.fail_delete = fail_delete
+
+    def __call__(self, method, path, token, body=None):
+        self.calls.append((method, path, body))
+        if method == "POST":
+            return {"runner": {"id": 77}, "encoded_jit_config": "JITCONFIG"}
+        if self.fail_delete:
+            raise slot.SlotError(self.fail_delete)
+        return {}
+
+
+class SlotTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_token_file_must_be_private_and_nonempty(self):
+        p = self.tmp / "t"
+        p.write_text("x")
+        p.chmod(0o644)
+        with self.assertRaisesRegex(slot.SlotError, "must be mode 600"):
+            slot.read_token(p)
+        p.chmod(0o600)
+        p.write_text("  \n")
+        with self.assertRaisesRegex(slot.SlotError, "is empty"):
+            slot.read_token(p)
+        with self.assertRaisesRegex(slot.SlotError, "cannot read the GitHub token file"):
+            slot.read_token(self.tmp / "missing")
+
+    def test_labels_must_keep_the_private_label(self):
+        with self.assertRaises(SystemExit):
+            opts(self.tmp, "--labels", "self-hosted,linux")
+
+    def test_exactly_one_image_source(self):
+        with self.assertRaises(SystemExit):
+            slot.parse(["--slot", "aird-x-1", "--token-file", "/x"])
+
+    def test_docker_args_are_hardened(self):
+        args = slot.docker_args("aird-x-1-1", opts(self.tmp))
+        joined = " ".join(args)
+        for needle in ("--rm", "--cap-drop ALL", "--pids-limit 8192", "--cpus 12", "--memory 24g", "--memory-swap 24g",
+                       "--network aird-ci", "no-new-privileges", "-v /home/runner/work"):
+            self.assertIn(needle, joined)
+        self.assertNotIn("docker.sock", joined)
+        self.assertNotIn("--privileged", joined)
+        self.assertNotIn("/dev/kvm", joined)
+        self.assertEqual(args[-1], IMAGE)
+        mounts = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
+        self.assertEqual(mounts, ["/home/runner/work"])
+
+    def test_kvm_and_ro_cache_are_opt_in_and_read_only(self):
+        args = slot.docker_args("n", opts(self.tmp, "--kvm-gid", "992", "--ro-cache", "/srv/cache"))
+        self.assertIn("/dev/kvm", args)
+        self.assertIn("/srv/cache:/opt/aird-cache:ro", args)
+
+    def test_jit_config_request_and_bad_answer(self):
+        api = FakeApi()
+        self.assertEqual(slot.jit_config("n", ("self-hosted", "aird-xeon"), "T", api), (77, "JITCONFIG"))
+        method, path, body = api.calls[0]
+        self.assertEqual(path, "/repos/Mivr/ai_rules_dart/actions/runners/generate-jitconfig")
+        self.assertEqual(body["labels"], ["self-hosted", "aird-xeon"])
+        with self.assertRaisesRegex(slot.SlotError, "returned no runner id"):
+            slot.jit_config("n", ("a",), "T", lambda *a: {})
+
+    def test_github_error_names_the_call_and_not_the_token(self):
+        def boom(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, None)
+        with self.assertRaises(slot.SlotError) as cm:
+            slot.github("POST", "/repos/x", "SECRET-TOKEN", {}, opener=boom)
+        self.assertIn("HTTP 403", str(cm.exception))
+        self.assertNotIn("SECRET-TOKEN", str(cm.exception))
+
+    def test_one_round_passes_jit_on_stdin_and_forgets_the_runner(self):
+        api, seen = FakeApi(), {}
+
+        def fake_run(args, **kw):
+            seen.update(args=args, **kw)
+            return subprocess.CompletedProcess(args, 0)
+        rc = slot.one_round(opts(self.tmp), 1, api, fake_run)
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen["input"], "JITCONFIG\n")
+        self.assertNotIn("JITCONFIG", " ".join(seen["args"]))
+        self.assertEqual([c[0] for c in api.calls], ["POST", "DELETE"])
+
+    def test_runner_is_forgotten_even_when_docker_cannot_start(self):
+        api = FakeApi()
+
+        def no_docker(args, **kw):
+            raise FileNotFoundError(2, "No such file", "docker")
+        with self.assertRaisesRegex(slot.SlotError, "cannot start docker"):
+            slot.one_round(opts(self.tmp), 1, api, no_docker)
+        self.assertEqual(api.calls[-1][0], "DELETE")
+
+    def test_job_over_the_limit_is_removed(self):
+        calls = []
+
+        def slow(args, **kw):
+            calls.append(args)
+            if args[:2] == ["docker", "run"]:
+                raise subprocess.TimeoutExpired(args, 1)
+            return subprocess.CompletedProcess(args, 0)
+        with self.assertRaisesRegex(slot.SlotError, "ran longer than"):
+            slot.run_job("n", "J", opts(self.tmp, "--max-job-seconds", "1"), slow)
+        self.assertEqual(calls[-1], ["docker", "rm", "-f", "n"])
+
+    def test_delete_404_is_quiet_other_errors_warn(self):
+        with mock.patch("sys.stderr") as err:
+            slot.forget_runner(1, "T", FakeApi("GitHub DELETE x failed: HTTP 404 Not Found"))
+            err.write.assert_not_called()
+            slot.forget_runner(1, "T", FakeApi("GitHub DELETE x failed: HTTP 500 boom"))
+            self.assertTrue(err.write.called)
+
+    def test_image_file_is_validated_and_read_each_round(self):
+        f = self.tmp / "image"
+        f.write_text(IMAGE + "\n")
+        self.assertEqual(slot.read_image(f), IMAGE)
+        o = slot.parse(["--slot", "aird-x-1", "--image-file", str(f), "--token-file", str(self.tmp / "tok")])
+        (self.tmp / "tok").write_text("t")
+        (self.tmp / "tok").chmod(0o600)
+        seen = []
+
+        def fake_run(args, **kw):
+            seen.append(args[-1])
+            return subprocess.CompletedProcess(args, 0)
+        slot.one_round(o, 1, FakeApi(), fake_run)
+        f.write_text("aird-ci-runner:ffffffffffff\n")
+        slot.one_round(o, 2, FakeApi(), fake_run)
+        self.assertEqual(seen, [IMAGE, "aird-ci-runner:ffffffffffff"])
+        f.write_text("ubuntu:latest\n")
+        with self.assertRaisesRegex(slot.SlotError, "must hold aird-ci-runner"):
+            slot.read_image(f)
+
+
+if __name__ == "__main__":
+    unittest.main()
