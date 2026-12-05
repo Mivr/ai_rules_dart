@@ -349,3 +349,4 @@ fi
 # work directory is the repository, the configuration the module's own.
 (cd "$TOOLS" && bazel run "${quiet[@]}" @multitool//tools/git-cliff -- \
   --workdir "$ROOT" --config "$ROOT/$MODULE/cliff.toml" --strip header --tag "$TAG" "${BASE}..${TAG}")
+# scope probe
