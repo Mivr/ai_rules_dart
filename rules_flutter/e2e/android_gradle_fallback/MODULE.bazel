@@ -9,7 +9,7 @@ Android SDK: `ANDROID_HOME` and `ANDROID_NDK_HOME` (the *versioned* NDK director
 module(name = "rules_flutter_android_gradle_fallback")
 
 bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
-bazel_dep(name = "ai_rules_dart", version = "0.40.0", repo_name = "rules_dart")
+bazel_dep(name = "ai_rules_dart", version = "0.41.0", repo_name = "rules_dart")
 bazel_dep(name = "rules_android_ndk", version = "0.1.5")
 bazel_dep(name = "rules_kotlin", version = "2.4.20")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
