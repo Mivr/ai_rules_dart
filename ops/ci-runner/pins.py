@@ -21,7 +21,12 @@ UNPINNED = "UNPINNED"
 FIELDS = ("version", "url", "sha256")
 # pins.json key -> prefix of the shell variables build.sh reads
 SHELL_PREFIX = {"ubuntu": "UBUNTU", "actions_runner": "RUNNER", "gh": "GH", "bazelisk": "BAZELISK",
-                "actionlint": "ACTIONLINT", "yq": "YQ"}
+                "actionlint": "ACTIONLINT", "yq": "YQ",
+                "jdk": "JDK", "android_cmdline_tools": "ANDROID_CMDLINE_TOOLS",
+                "android_platform_tools": "ANDROID_PLATFORM_TOOLS", "android_platform_34": "ANDROID_PLATFORM_34",
+                "android_platform_35": "ANDROID_PLATFORM_35", "android_platform_36": "ANDROID_PLATFORM_36",
+                "android_build_tools_35": "ANDROID_BUILD_TOOLS_35", "android_build_tools_36": "ANDROID_BUILD_TOOLS_36",
+                "android_ndk": "ANDROID_NDK"}
 
 
 class PinError(RuntimeError):

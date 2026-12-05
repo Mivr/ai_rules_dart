@@ -7,7 +7,8 @@ repository settings or edits a workflow**: the manager does those steps (below).
 
 | File | What it is |
 |---|---|
-| `Dockerfile`, `pins.json`, `pins.py`, `build.sh` | the runner image `aird-ci-runner:<id>`: Ubuntu 24.04 by digest, actions runner, gh, bazelisk, actionlint, yq, jq; every download pinned by sha256 and checked twice |
+| `Dockerfile`, `pins.json`, `pins.py`, `build.sh` | the runner image `aird-ci-runner:<id>`: Ubuntu 24.04 by digest, actions runner, gh, bazelisk, actionlint, yq, jq, JDK 21 and the Android SDK; every download pinned by sha256 and checked twice |
+| `install-pinned-archive.sh`, `android-licenses/` | build-time helper that downloads, checks and unpacks one SDK/JDK archive; the SDK licence acceptance file |
 | `sudo-shim.sh`, `entrypoint.sh` | the image's `sudo` replacement and its one-job entry point |
 | `slot.py` | the supervisor of one slot: JIT-register, run one job in a hardened container, repeat |
 | `seccomp-ci.json` | seccomp profile that lets Bazel's `linux-sandbox` run unprivileged |
@@ -56,8 +57,34 @@ on a hosted runner. Steps that call `sudo` get the shim: `sysctl -w` of the two 
 written), the android-ndk action's `sudo install -m 0644 <f> /etc/bazel.bazelrc` works, and the KVM udev rule, swap
 and `udevadm` steps are skipped with a log line; anything else fails with "refused". `free-disk` (removes
 preinstalled SDKs and prunes docker images with `sudo rm -rf`/`docker`) must not run on these runners.
-Preinstalled Android SDK/NDK, Node, Chrome and Xvfb of the hosted image are **not** in this image: legs that need
-them install them with the repository's own actions (android-ndk does) or stay hosted.
+The Android toolchain of the hosted image is in this one (CI-IMG), as the hosted image sets it: `JAVA_HOME=/opt/jdk`
+(Temurin 21), `ANDROID_HOME=ANDROID_SDK_ROOT=/opt/android-sdk`, `ANDROID_NDK_HOME=ANDROID_NDK_ROOT=ANDROID_NDK_LATEST_HOME`
+`=/opt/android-sdk/ndk/28.2.13676358`, with cmdline-tools 23.0, platform-tools 37.0.3, platforms 34, 35 and 36,
+build-tools 35.0.0 and 36.0.0 and the NDK, so the `android-ndk` action finds everything installed and downloads
+nothing. Node, Chrome and Xvfb of the hosted image are not here.
+
+How the SDK is in the image, and why: baked into the image, one layer per pin (a version bump rebuilds only its layer
+and the ones after it), owned by the runner user so the action's `sdkmanager` fallback can write. Not a mounted
+volume: the slots would share it and one job could change it for the next. Each archive is downloaded from
+`dl.google.com` by URL and checked against the sha256 in `pins.json`, not installed by `sdkmanager` (which checks only
+the sha1 that Google's own manifest names). Size: about 3.5 GB on top of 1.8 GB; the layers are shared by all slots.
+The emulator and its system image are not in the SDK on purpose: `flutter/private/android_headless_runtime_repo.bzl`
+fetches its own pinned emulator, platform-tools and `aosp_atd` API 35 image through Bazel. Those 0.5 GB are a
+download per cold container. AGP downloads CMake on demand into the SDK.
+
+The job container mounts an 8 GB tmpfs on `/tmp` (slot.py), and the e2e runner puts the output base and the emulator's
+AVD under the temp directory. The emulator then stops with "Your device does not have enough disk space" (seen on
+2026-12-05). The `e2e-linux-android` step therefore exports `TMPDIR=$HOME/tmp` (the container's disk) when
+`RUNNER_ENVIRONMENT=self-hosted`.
+
+Measured 2026-12-05 on 10.42.0.72 (load average 22 at the start, other lanes running, image `aird-ci-runner:2c655a122e58`,
+container with 12 CPUs / 24 GB / `/dev/kvm`, the leg's `~/.bazelrc` limits, no remote cache, cold): the `integration_android`
+leg's steps (build `//tools/e2e_runner`, then the workspace through `with_resource_sampler.sh`) took 82 s + 763 s =
+14.1 min, and all six tests passed, the emulator tests in 46-67 s each. The hosted median of the whole job is 13.2 min.
+Checkout, `setup-bazel` and the cache restore are not in the 14.1 min; the warm remote cache (CI-17) is what should
+bring it below hosted.
+To change a version: edit its entry in `pins.json` and its destination path in the `Dockerfile`, run
+`python3 pins.py check`, and rebuild; the NDK pin must equal the `android-ndk` action default (a test checks it).
 
 ## Which jobs run here (CI-14), and the two kill switches
 
@@ -68,7 +95,8 @@ request workflows only; the other for the Full workflows.
 | Variable | Routes (to `self-hosted, linux, x64, aird-xeon`) | When |
 |---|---|---|
 | `CI_LINUX_RUNNER` | `dart-full.yaml`: `coverage`, `flake-sweep-nightly` | push to main, nightly, dispatch, release gate (never a fork pull request) |
-| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)`, `flake-sweep` | same-repository pull requests only |
+| `CI_LINUX_RUNNER` | `flutter-full.yaml`: `e2e-linux-nightly` (android_example) | same as above |
+| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)`, `flake-sweep`; `flutter-ci.yaml`: `E2E Linux Android` legs `integration_android` and `gradle models 1` | same-repository pull requests only |
 
 Fork pull requests are always hosted: both expressions compare `github.event.pull_request.head.repo.full_name` with
 `github.repository`. A job that is not routed keeps the `runs-on` it had (`ubuntu-latest`). The jobs that name a
@@ -81,9 +109,19 @@ flip the variable and re-run it. Check where a job ran: `gh run view <id> --json
 Capacity: 4 slots (2 per host). A pull request routes 3 jobs at once (shard 1, floor shard 3, flake-sweep), so a
 second pull request queues behind it; the Full run routes 2. Do not route more jobs without more slots.
 
-Not routed, and why: the Android legs (`gradle models`, `integration_android`, `aar_host`, Flutter Full's
-`e2e-linux-nightly` and `e2e-android-linux-sandbox`) need `ANDROID_HOME` with `cmdline-tools`, which this image does
-not have (the `android-ndk` action stops with "ANDROID_HOME is not set"); the Flutter CI Linux legs measured no
-cold gain (CI-18: 559 s against 525 s hosted) and wait for the remote cache (CI-17); `free-disk`, Docker, Windows and
-macOS stay hosted. A job moved here later that has a `free-disk`, swap or KVM-udev step needs
-`if: runner.environment == 'github-hosted'` on that step.
+Which Android legs are routed is the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in
+`flutter-ci.yaml`: add or delete the line to move one. Routed now: `integration_android` (emulator, the leg that lost
+hosted runners 3 of 104 times) and `gradle models 1` (1 of 44). Not routed: `aar_host` (emulator, short; add it when
+there are 6 slots), `gradle models 2` and `3`. Slot count: with the Dart routing a pull request now asks for 5 slots
+at once (3 Dart + 2 Android) and there are 4, so the fifth job waits for the first one to finish. Going to 6 slots
+(3 per host, `install.sh --slots 6`) needs the RAM check below first: an emulator leg peaks at about 16 GB and a
+Dart shard at 6-20 GB, each host already runs 20-23 GB of NativeLink workers, so 3 slots at 24g is only safe if two of
+them are not emulator legs. Lower `--memory` to 20g before raising `--slots`. Steps that only make sense on hosted
+runners: the KVM udev rule and the swap steps are answered (skipped, loudly) by the sudo shim, and the `free-disk`
+step of `e2e-linux-nightly` carries `if: runner.environment == 'github-hosted'`.
+
+Not routed, and why: `aar_host` and `gradle models 2` and `3` of `flutter-ci.yaml` and the dev-only
+`e2e-android-linux-sandbox` (capacity); the Flutter CI Linux legs measured no cold gain (CI-18: 559 s against 525 s
+hosted) and wait for the remote cache (CI-17); `free-disk`, Docker, Windows and macOS stay hosted. A job moved here
+later that has a `free-disk`, swap or KVM-udev step needs `if: runner.environment == 'github-hosted'` on a step the
+shim does not answer.
