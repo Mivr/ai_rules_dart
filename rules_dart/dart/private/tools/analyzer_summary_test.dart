@@ -35,7 +35,8 @@ import 'analyzer_summary_test_support.dart'
         defineDisposeTearDownTests,
         defineSummaryByteCacheTests,
         defineSummaryDigestTests,
-        defineSummaryTripleQuotedImportGuardTest;
+        defineSummaryTripleQuotedImportGuardTest,
+        defineSummaryUnusedInputsTests;
 
 void main() {
   group('packageRootUri', () {
@@ -311,6 +312,7 @@ void main() {
 
   defineSummaryByteCacheTests(() => tempDir);
   defineSummaryDigestTests(() => tempDir);
+  defineSummaryUnusedInputsTests(() => tempDir);
 
   group('AnalysisContextCollectionImpl disposal and worker cache eviction', () {
     test('drives several summarize and analyze requests through the same worker cache instance, exercising eviction and context disposal', () async {
