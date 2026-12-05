@@ -182,10 +182,14 @@ jobs:
   # `expected-failure` below: e2e/pub_lock_conflict, e2e/pub_lock_unpinned,
   # e2e/pub_package_unpinned, e2e/pub_spoke_blank_sha,
   # e2e/pub_spoke_malformed_sha, e2e/pub_git_unpinned_ref,
-  # e2e/pub_scc_unpinned_member, e2e/kernel_dep_shape, e2e/layering_check,
+  # e2e/pub_scc_unpinned_member, e2e/layering_check,
   # e2e/sdk_unknown_version, e2e/pub_symlink
   # (plus its nested red-by-design `cycle` workspace),
   # e2e/hermetic_canary.
+  # e2e/kernel_dep_shape is red by design in part, so it runs in `test` (Linux
+  # shard 4) through the e2e runner: its spec holds the refusal cases and the
+  # `api` edit cases, and the `e2e-floor` job repeats it. No step of
+  # `expected-failure` covers it.
   # e2e/pub_workspace runs in `test` (Linux shard 5); its spec's
   # expected-failure command runs only under the e2e runner, not in that job.
   # e2e/pub_scanner_intruder is green but needs its scanner built explicitly,
@@ -290,6 +294,7 @@ jobs:
               e2e/codegen
               e2e/root_sdk_pin
               e2e/other_sdk
+              e2e/kernel_dep_shape
           - os: ubuntu-latest
             shard: 5
             parallelism: 3
@@ -916,6 +921,7 @@ jobs:
               e2e/sdk_coupling
               e2e/build_hooks
               e2e/fix
+              e2e/kernel_dep_shape
           - shard: 3
             xeon: true
             folders: |
@@ -1402,80 +1408,6 @@ jobs:
             printf '%s\n' "$out"
             exit 1
           fi
-      # A modular kernel compile rejects an import shape where a library or
-      # entry source reaches a dependency-defined source through a relative
-      # or multi-root URI. Each red case fails before the compiler runs with
-      # the refusal naming the `package:` URI to use, under the persistent
-      # worker and under the local strategy; the `package:` shape of the
-      # same edges still compiles. See e2e/kernel_dep_shape/README.md.
-      - name: expected-failure / kernel_dep_shape — expect a multi-root import of a dep source to fail the library
-        if: ${{ !cancelled() }}
-        working-directory: rules_dart/e2e/kernel_dep_shape
-        run: |
-          if out=$(bazel build //pkg:bad_lib_app 2>&1); then
-            echo "ERROR: build should have failed with the import-shape refusal"
-            printf '%s\n' "$out"
-            exit 1
-          fi
-          printf '%s\n' "$out" | grep -F -q "cannot compile package:pkg/a.dart: import 'org-dartlang-root:///dep/lib/d.dart' reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
-          if out=$(bazel build //pkg:bad_lib_app --spawn_strategy=standalone 2>&1); then
-            echo "ERROR: local-strategy build should have failed with the import-shape refusal"
-            printf '%s\n' "$out"
-            exit 1
-          fi
-          printf '%s\n' "$out" | grep -F -q "reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
-          echo "OK: expected import-shape refusal detected"
-      - name: expected-failure / kernel_dep_shape — expect a relative import of a dep source to fail the entry
-        if: ${{ !cancelled() }}
-        working-directory: rules_dart/e2e/kernel_dep_shape
-        run: |
-          if out=$(bazel build //pkg:bad_bin 2>&1); then
-            echo "ERROR: build should have failed with the import-shape refusal"
-            printf '%s\n' "$out"
-            exit 1
-          fi
-          printf '%s\n' "$out" | grep -F -q "cannot compile org-dartlang-root:///pkg/bin/main.dart: import '../../dep/lib/d.dart' reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
-          if out=$(bazel build //pkg:bad_bin --spawn_strategy=standalone 2>&1); then
-            echo "ERROR: local-strategy build should have failed with the import-shape refusal"
-            printf '%s\n' "$out"
-            exit 1
-          fi
-          printf '%s\n' "$out" | grep -F -q "reaches a source its dependencies define under 'package:dep/d.dart'; import that instead."
-          echo "OK: expected import-shape refusal detected"
-      - name: "expected-failure / kernel_dep_shape — the package: shape of the same edges succeeds"
-        if: ${{ !cancelled() }}
-        working-directory: rules_dart/e2e/kernel_dep_shape
-        run: |
-          bazel build //pkg:good_app || exit 1
-          echo "OK: package: import of the dep source compiled"
-      # A syntax error in a dependency's own source fails that dependency's
-      # module, naming the error, before any module or entry that imports it
-      # compiles: never a dependent that "left it out". The edit is restored
-      # on exit.
-      - name: expected-failure / kernel_dep_shape — expect a syntax error in a dependency to fail the dependency's own module
-        if: ${{ !cancelled() }}
-        working-directory: rules_dart/e2e/kernel_dep_shape
-        run: |
-          trap 'git checkout -- dep/lib/d.dart' EXIT
-          fail_with_output() {
-            echo "ERROR: $1; full output:"
-            printf '%s\n' "$out"
-            exit 1
-          }
-          sed -i "s/const String depValue = 'dep';/const String depValue = 'dep'/" dep/lib/d.dart
-          if grep -F -q "const String depValue = 'dep';" dep/lib/d.dart; then
-            echo "ERROR: the syntax-error edit did not apply"
-            exit 1
-          fi
-          if out=$(bazel build //pkg:good_app 2>&1); then
-            fail_with_output "build should have failed on the dependency's syntax error"
-          fi
-          printf '%s\n' "$out" | grep -F -q "Compiling Dart kernel module dep/dep.kmod failed" || fail_with_output "the dependency's own module failure not found"
-          printf '%s\n' "$out" | grep -F -q "dep/lib/d.dart:2:25: Error: Expected ';' after this." || fail_with_output "the syntax error not found"
-          if printf '%s\n' "$out" | grep -F -q "left it out"; then
-            fail_with_output "a dependent reported the dependency as left out"
-          fi
-          echo "OK: the syntax error failed the dependency's own module"
       # Strict layering: a target may import only the packages its own `deps`
       # provide. `//:user` imports a package only `//:mid` depends on, so the
       # default build fails naming the target, the file and the package; the
