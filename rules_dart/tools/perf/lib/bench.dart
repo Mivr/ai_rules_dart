@@ -61,6 +61,13 @@ run and check options:
                          (default 45)
   --passes=N             measure each flow N times back to back (default 1);
                          `agree --rows=FILE` compares the first two
+  --arm=NAME:FLAGS       a paired run (run only; repeat for two or more arms):
+                         each repeat measures every arm once, the order
+                         alternating, with FLAGS (Bazel command flags split
+                         on spaces, e.g. --arm=base: --arm=w:--watchfs)
+                         added to the flow's command; the rows carry the
+                         arm and the table the geometric mean of the paired
+                         ratios to the first arm. Bazel flows only.
   --settle=SECONDS       wait up to this long before each timed run for the
                          1-minute load to fall under --noisy-load (default 0)
   --noisy-load=X         1-minute load above which a run is noisy (default:
@@ -106,7 +113,10 @@ Future<int> bench(List<String> args) async {
         final rows = [
           for (final p in opts.required('rows').split(',')) ...readRows(p),
         ];
-        final md = planTable(rows);
+        final plain = rows.where((r) => r.arm == null).toList();
+        final md =
+            (plain.isNotEmpty || rows.isEmpty ? planTable(rows) : '') +
+            pairedTable(rows);
         final out = opts['out'];
         if (out == null) {
           stdout.write(md);
@@ -229,6 +239,12 @@ Future<Ctx> _ctx(_Opts o) async {
   if (limit == null || limit < 1)
     throw const UsageError('--command-limit must be at least 1 minute');
   commandLimit = Duration(minutes: limit);
+  final List<Arm> arms;
+  try {
+    arms = parseArms(o.all('arm'));
+  } on FormatException catch (e) {
+    throw UsageError(e.message);
+  }
   final options = <String, String>{};
   for (final kv in o.all('option')) {
     final eq = kv.indexOf('=');
@@ -256,6 +272,7 @@ Future<Ctx> _ctx(_Opts o) async {
     androidBazelrc: o['android-bazelrc'],
     options: options,
     commit: commit.ok ? commit.stdout.trim() : null,
+    arms: arms,
   );
 }
 
@@ -283,6 +300,13 @@ Future<Map<String, String>> _stockEnv(String? file) async {
 Future<List<Row>> _measure(_Opts o) async {
   final c = await _ctx(o);
   final flows = selectFlows(catalogue(), o.required('flows'));
+  for (final f in flows) {
+    if (c.arms.isNotEmpty && !f.takesArms) {
+      throw UsageError(
+        '--arm needs Bazel flows, and ${f.id} is not one (see `bench list`)',
+      );
+    }
+  }
   final passes = int.tryParse(o['passes'] ?? '1') ?? 1;
   final rows = <Row>[];
   try {
@@ -291,22 +315,23 @@ Future<List<Row>> _measure(_Opts o) async {
         for (var p = 0; p < passes; p++) f,
     ]) {
       stdout.writeln('${f.id}: ${f.describe(c)}');
-      final row = await measureFlow(f, c, say: stdout.writeln);
-      rows.add(row);
-      stdout.writeln(
-        '${f.id}: ${row.status}${row.median == null ? '' : ', median ${row.median} ${row.unit}, '
-                  'range ${row.runs.reduce((a, b) => a < b ? a : b)}-${row.runs.reduce((a, b) => a > b ? a : b)}'}'
-        '${row.noisy ? ' (noisy)' : ''}',
-      );
+      final got = await measureArms(f, c, say: stdout.writeln);
+      rows.addAll(got);
+      for (final row in got) {
+        stdout.writeln(
+          '${f.id}${row.arm == null ? '' : ' [${row.arm}]'}: ${row.status}${row.median == null ? '' : ', median ${row.median} ${row.unit}, '
+                    'range ${row.runs.reduce((a, b) => a < b ? a : b)}-${row.runs.reduce((a, b) => a > b ? a : b)}'}'
+          '${row.noisy ? ' (noisy)' : ''}',
+        );
+      }
       final out = o['out'];
-      if (out != null) appendRows(out, [row]);
+      if (out != null) appendRows(out, got);
       final ledger = o['ledger'];
       if (ledger != null) {
-        await appendToLedger(ledger, o.required('ledger-lock'), [
-          row,
-        ], c.scratch);
+        await appendToLedger(ledger, o.required('ledger-lock'), got, c.scratch);
       }
     }
+    if (c.arms.isNotEmpty) stdout.write('\n${pairedTable(rows)}');
   } finally {
     await stopEmulator(c);
     if (o['keep-servers'] == null) {
@@ -319,6 +344,11 @@ Future<List<Row>> _measure(_Opts o) async {
 }
 
 Future<int> _check(_Opts o) async {
+  if (o.all('arm').isNotEmpty) {
+    throw const UsageError(
+      '--arm is for `run`; `check` compares each flow with its baseline row',
+    );
+  }
   final baseline = readRows(o.required('baseline'));
   final rows = await _measure(o);
   final verdicts = compareRows(

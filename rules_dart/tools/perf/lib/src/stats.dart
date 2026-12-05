@@ -1,5 +1,8 @@
-/// Median, range and agreement of a flow's runs.
+/// Median, range and agreement of a flow's runs, and the paired ratios of
+/// two arms.
 library;
+
+import 'dart:math' as math;
 
 /// The median of [values]; the mean of the middle two for an even count.
 double medianOf(List<double> values) {
@@ -43,3 +46,28 @@ final class Summary {
 /// lies within the range of the other.
 bool agree(Summary a, Summary b) =>
     a.contains(b.median) || b.contains(a.median);
+
+/// The ratios `b[i] / a[i]` of two arms' runs, pair by pair (run i of each
+/// arm was measured in the same repeat); a pair with a non-positive or
+/// non-finite figure is left out, and the arms may differ in length (the
+/// shorter decides).
+List<double> pairedRatios(List<double> a, List<double> b) {
+  final n = a.length < b.length ? a.length : b.length;
+  return [
+    for (var i = 0; i < n; i++)
+      if (a[i] > 0 && b[i] > 0 && a[i].isFinite && b[i].isFinite) b[i] / a[i],
+  ];
+}
+
+/// The geometric mean of [values], all of which must be positive.
+double geomean(List<double> values) {
+  if (values.isEmpty) throw ArgumentError('no values');
+  if (values.any((v) => !(v > 0))) {
+    throw ArgumentError('a geometric mean needs positive values: $values');
+  }
+  var sum = 0.0;
+  for (final v in values) {
+    sum += math.log(v);
+  }
+  return math.exp(sum / values.length);
+}

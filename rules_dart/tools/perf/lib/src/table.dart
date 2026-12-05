@@ -4,6 +4,7 @@ library;
 
 import 'growth_fit.dart';
 import 'ledger.dart';
+import 'stats.dart';
 
 /// Mnemonics of actions that build Dart or package the app, not native code.
 const dartMnemonics = {
@@ -42,6 +43,8 @@ Map<String, Row> byId(List<Row> rows) {
   int rank(Row r) => r.status != 'ok' ? 0 : (r.noisy ? 1 : 2);
   final out = <String, Row>{};
   for (final r in rows) {
+    // Rows of a paired run are shown by [pairedTable], not as the flow's row.
+    if (r.arm != null) continue;
     final had = out[r.id];
     if (had == null || rank(r) >= rank(had)) out[r.id] = r;
   }
@@ -316,6 +319,58 @@ String planTable(List<Row> rows) {
     ..writeln()
     ..writeln(
       'Numbers are medians with (min–max, number of runs). `*` marks a row with a run above the load threshold (noisy).',
+    );
+  return b.toString();
+}
+
+/// The latest row of each (flow id, arm) of the paired runs in [rows], in
+/// the order the flows and arms first appear.
+Map<String, List<Row>> _pairedRows(List<Row> rows) {
+  final latest = <String, Map<String, Row>>{};
+  for (final r in rows) {
+    if (r.arm == null) continue;
+    (latest[r.id] ??= {})[r.arm!] = r;
+  }
+  return {for (final e in latest.entries) e.key: e.value.values.toList()};
+}
+
+/// The paired runs of [rows] as Markdown: per flow and arm the median, range
+/// and number of runs, and for each arm after the first the geometric mean
+/// of its paired ratios to the first arm (run i against run i, measured in
+/// the same repeat), with the number of pairs and their range. Empty when no
+/// row has an arm.
+String pairedTable(List<Row> rows) {
+  final groups = _pairedRows(rows);
+  if (groups.isEmpty) return '';
+  final b = StringBuffer()
+    ..writeln('| Flow | Arm | Median | Paired ratio to the first arm | Pairs |')
+    ..writeln('|---|---|---|---|---|');
+  for (final e in groups.entries) {
+    final base = e.value.first;
+    for (final r in e.value) {
+      final pairs = identical(r, base)
+          ? <double>[]
+          : pairedRatios(base.runs, r.runs);
+      final ratio = identical(r, base)
+          ? 'baseline'
+          : pairs.isEmpty
+          ? 'no pairs'
+          : '${geomean(pairs).toStringAsFixed(3)}x '
+                '(${_n(pairs.reduce((x, y) => x < y ? x : y))}–'
+                '${_n(pairs.reduce((x, y) => x > y ? x : y))})';
+      final noisy = e.value.any((x) => x.noisy) ? ' *' : '';
+      b.writeln(
+        '| ${e.key} | ${r.arm} | ${_fmt(r)} | $ratio$noisy | '
+        '${identical(r, base) ? '-' : pairs.length} |',
+      );
+    }
+  }
+  b
+    ..writeln()
+    ..writeln(
+      'The paired ratio is the geometric mean of arm / first arm over the '
+      'repeats, the arms alternating their order from repeat to repeat; '
+      'below 1 is faster than the first arm.',
     );
   return b.toString();
 }

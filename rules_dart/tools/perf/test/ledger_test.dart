@@ -81,4 +81,35 @@ void main() {
       matches(RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$')),
     );
   });
+
+  test(
+    'the arm of a row survives the round trip, and is absent without one',
+    () {
+      final dir = Directory.systemTemp.createTempSync('ledger');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      Row row({String? arm}) => Row(
+        date: nowIso(),
+        tool: 'rules_dart',
+        sdk: 'dart-3.13.5',
+        corpus: 'c',
+        flow: 'f',
+        state: 's',
+        id: 'dart.body.500k.rules',
+        unit: 's',
+        runs: [1, 2],
+        notes: '',
+        extra: {
+          if (arm != null) 'position': [0, 1],
+        },
+        arm: arm,
+      );
+      appendRows('${dir.path}/rows.jsonl', [row(arm: 'watchfs'), row()]);
+      final back = readRows('${dir.path}/rows.jsonl');
+      expect(back[0].arm, 'watchfs');
+      expect(back[0].toJson()['arm'], 'watchfs');
+      expect(back[0].extra['position'], [0, 1]);
+      expect(back[1].arm, isNull);
+      expect(back[1].toJson().containsKey('arm'), isFalse);
+    },
+  );
 }

@@ -24,4 +24,18 @@ void main() {
   test('round3 keeps three decimals', () {
     expect(round3(1.23456), 1.235);
   });
+
+  test('paired ratios are b over a, pair by pair, skipping bad pairs', () {
+    expect(pairedRatios([1, 2, 4], [2, 2, 2]), [2, 1, 0.5]);
+    expect(pairedRatios([1, 0, 4], [2, 3, 2]), [2, 0.5]);
+    expect(pairedRatios([1, 2, 4], [2]), [2]);
+  });
+
+  test('the geometric mean of ratios is symmetric under inversion', () {
+    expect(geomean([2, 0.5]), closeTo(1, 1e-12));
+    expect(geomean([1, 4]), closeTo(2, 1e-12));
+    expect(geomean([0.9, 1.1]), closeTo(0.99498743710662, 1e-12));
+    expect(() => geomean([]), throwsArgumentError);
+    expect(() => geomean([1, 0]), throwsArgumentError);
+  });
 }
