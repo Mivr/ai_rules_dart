@@ -33,6 +33,23 @@ public final class Pin {
     return inner.equals(json) ? json.replaceFirst(",\n    \"lock_packages\": \\[[^\\]]*\\]\n", "\n") : inner;
   }
 
+  /**
+   * `-I <script>` for each init script the pin target names (`init_scripts`), as absolute paths, in the
+   * order given: Gradle applies them after the rules' own. Fails naming a script that is not a file.
+   */
+  static List<String> extraInitArgs(List<String> scripts) {
+    List<String> out = new ArrayList<>();
+    for (String script : scripts) {
+      Path path = Paths.get(script).toAbsolutePath().normalize();
+      if (!Files.isRegularFile(path)) {
+        throw new IllegalArgumentException("init_scripts: " + path + " is not a file");
+      }
+      out.add("-I");
+      out.add(path.toString());
+    }
+    return out;
+  }
+
   public static void main(String[] args) throws Exception {
     String app = ".";
     String out = "android_model.json";
@@ -41,6 +58,7 @@ public final class Pin {
     String init = null;
     boolean check = false;
     List<String> gradleArgs = new ArrayList<>();
+    List<String> extraInits = new ArrayList<>();
     for (int i = 0; i < args.length; i++) {
       switch (args[i]) {
         case "--app": app = args[++i]; break;
@@ -48,10 +66,17 @@ public final class Pin {
         case "--variants": variants = args[++i]; break;
         case "--fallback": fallback = args[++i]; break;
         case "--init": init = args[++i]; break;
+        case "--init-extra": extraInits.add(args[++i]); break;
         case "--check": check = true; break;
         case "--": gradleArgs.addAll(Arrays.asList(args).subList(i + 1, args.length)); i = args.length; break;
-        default: die("unknown argument " + args[i] + " (known: --check, --variants a,b, -- <gradle arguments>)");
+        default: die("unknown argument " + args[i] + " (known: --check, --variants a,b, -- <gradle arguments>; the pin target passes --app, --out, --init, --init-extra and --fallback)");
       }
+    }
+    List<String> extraInitArgs = List.of();
+    try {
+      extraInitArgs = extraInitArgs(extraInits);
+    } catch (IllegalArgumentException e) {
+      die(e.getMessage());
     }
     String ws = System.getenv("BUILD_WORKSPACE_DIRECTORY");
     if (ws == null) die("run this with `bazel run`");
@@ -95,6 +120,7 @@ public final class Pin {
     List<String> cmd = new ArrayList<>(List.of(
         gradlew.toString(), "-q", "-I", initScript.toString(), "rdfAndroidModel", "--no-configuration-cache",
         "-Prdf.out=" + tmp, "-Prdf.workspace=" + Paths.get(ws).toAbsolutePath().normalize()));
+    cmd.addAll(extraInitArgs);
     if (!variants.isEmpty()) cmd.add("-Prdf.variants=" + variants);
     if (!fallback.isEmpty()) cmd.add("-Prdf.fallback=" + fallback);
     cmd.addAll(gradleArgs);

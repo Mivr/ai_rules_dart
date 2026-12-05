@@ -15,7 +15,11 @@ flutter_application(
 )
 
 # `bazel run //:android_pin` writes android_model.json (Gradle evaluates the build once).
-flutter_android_pin(name = "android_pin")
+# `pin.init.gradle` serves the vendor AAR of `java_lib`, a flat file for Gradle, from `vendor_repo/`.
+flutter_android_pin(
+    name = "android_pin",
+    init_scripts = ["pin.init.gradle"],
+)
 
 # `//:app` is the split APKs of a debug build, `//:app_apk` the whole APK.
 flutter_android_app(
@@ -33,6 +37,7 @@ flutter_android_apk_test(
         "Ldev/rdf/ksplib/GreetingJsonAdapter;",
         "Ldev/rdf/kaptlib/DaggerGarage;",
         "Ldev/rdf/javalib/DaggerCar;",
+        "Ldev/rdf/vendor/VendorGreeting;",
         "Ldev/rdf/ksplib/R$string;",
         "Ldev/rdf/kaptlib/R;",
         "Ldev/rdf/counter/R$mipmap;",

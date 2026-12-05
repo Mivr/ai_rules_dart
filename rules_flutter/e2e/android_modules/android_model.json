@@ -1235,6 +1235,29 @@
                 "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.2/commons-logging-1.2.jar"
             ]
         },
+        "dev/rdf/vendor/vendor/1.0/vendor-1.0.aar": {
+            "aar": {
+                "assets": false,
+                "baseline_prof": false,
+                "classes": true,
+                "jni": [
+
+                ],
+                "libs": [
+
+                ],
+                "namespace": "dev.rdf.vendor",
+                "proguard": false,
+                "r_txt": false,
+                "res": false
+            },
+            "coordinate": "dev.rdf.vendor:vendor:1.0",
+            "sha256": "cfb18f226a508d055c7bc0adcebb6e4370381e2d55bee66286c713f7bf7b0865",
+            "size": 947,
+            "urls": [
+                "ws:vendor_repo/dev/rdf/vendor/vendor/1.0/vendor-1.0.aar"
+            ]
+        },
         "io/flutter/arm64_v8a_debug/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/arm64_v8a_debug-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar": {
             "coordinate": "io.flutter:arm64_v8a_debug:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
             "native_libs": [
@@ -1838,7 +1861,15 @@
             "androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.aar",
             "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar"
         ],
-        "cp_543a175e0523": [
+        "cp_6de29501e28c": [
+            "org/jetbrains/kotlin/kotlin-stdlib/2.4.10/kotlin-stdlib-2.4.10.jar",
+            "com/google/dagger/dagger/2.60.1/dagger-2.60.1.jar",
+            "org/jetbrains/annotations/13.0/annotations-13.0.jar",
+            "jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar",
+            "javax/inject/javax.inject/1/javax.inject-1.jar",
+            "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar"
+        ],
+        "cp_71a0beef48fc": [
             "project::ksp_lib@release",
             "project::kapt_lib@release",
             "project::java_lib@release",
@@ -1887,19 +1918,12 @@
             "io/flutter/x86_64_release/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
             "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
             "com/google/dagger/dagger/2.60.1/dagger-2.60.1.jar",
+            "dev/rdf/vendor/vendor/1.0/vendor-1.0.aar",
             "com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.aar",
             "jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar",
             "javax/inject/javax.inject/1/javax.inject-1.jar",
             "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
             "com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar"
-        ],
-        "cp_6de29501e28c": [
-            "org/jetbrains/kotlin/kotlin-stdlib/2.4.10/kotlin-stdlib-2.4.10.jar",
-            "com/google/dagger/dagger/2.60.1/dagger-2.60.1.jar",
-            "org/jetbrains/annotations/13.0/annotations-13.0.jar",
-            "jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar",
-            "javax/inject/javax.inject/1/javax.inject-1.jar",
-            "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar"
         ],
         "cp_732cec1a2077": {
             "base": "cp_37cf6f92dda2",
@@ -1925,7 +1949,75 @@
                 ]
             ]
         },
-        "cp_781d0c6bfce8": [
+        "cp_8976ef6cc7e6": [
+            "com/squareup/moshi/moshi/1.15.2/moshi-1.15.2.jar",
+            "org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar",
+            "com/squareup/okio/okio-jvm/3.7.0/okio-jvm-3.7.0.jar",
+            "org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar",
+            "org/jetbrains/kotlin/kotlin-stdlib/2.4.10/kotlin-stdlib-2.4.10.jar",
+            "org/jetbrains/annotations/13.0/annotations-13.0.jar"
+        ],
+        "cp_8ecc265a1acf": {
+            "base": "cp_6de29501e28c",
+            "edits": [
+                [
+                    1,
+                    0,
+                    [
+                        "dev/rdf/vendor/vendor/1.0/vendor-1.0.aar"
+                    ]
+                ]
+            ]
+        },
+        "cp_9ccf9dc08c88": {
+            "base": "cp_71a0beef48fc",
+            "edits": [
+                [
+                    0,
+                    4,
+                    [
+                        "project::ksp_lib@debug",
+                        "project::kapt_lib@debug",
+                        "project::java_lib@debug",
+                        "io/flutter/flutter_embedding_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
+                    ]
+                ],
+                [
+                    43,
+                    3,
+                    [
+                        "io/flutter/armeabi_v7a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/armeabi_v7a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
+                        "io/flutter/arm64_v8a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/arm64_v8a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
+                        "io/flutter/x86_64_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
+                    ]
+                ]
+            ]
+        },
+        "cp_c5d8de39e921": {
+            "base": "cp_37cf6f92dda2",
+            "edits": [
+                [
+                    0,
+                    4,
+                    [
+                        "project::ksp_lib@debug",
+                        "project::kapt_lib@debug",
+                        "project::java_lib@debug",
+                        "io/flutter/flutter_embedding_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
+                    ]
+                ],
+                [
+                    34,
+                    3,
+                    [
+                        "io/flutter/armeabi_v7a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/armeabi_v7a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
+                        "io/flutter/arm64_v8a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/arm64_v8a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
+                        "io/flutter/x86_64_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
+                    ]
+                ]
+            ]
+        },
+        "cp_cc8d353cd4b5": [
             "project::ksp_lib@debug",
             "project::kapt_lib@debug",
             "project::java_lib@debug",
@@ -1975,43 +2067,12 @@
             "org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
             "com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.aar",
             "com/google/dagger/dagger/2.60.1/dagger-2.60.1.jar",
+            "dev/rdf/vendor/vendor/1.0/vendor-1.0.aar",
             "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
             "jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar",
             "javax/inject/javax.inject/1/javax.inject-1.jar",
             "com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar"
         ],
-        "cp_8976ef6cc7e6": [
-            "com/squareup/moshi/moshi/1.15.2/moshi-1.15.2.jar",
-            "org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar",
-            "com/squareup/okio/okio-jvm/3.7.0/okio-jvm-3.7.0.jar",
-            "org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar",
-            "org/jetbrains/kotlin/kotlin-stdlib/2.4.10/kotlin-stdlib-2.4.10.jar",
-            "org/jetbrains/annotations/13.0/annotations-13.0.jar"
-        ],
-        "cp_c5d8de39e921": {
-            "base": "cp_37cf6f92dda2",
-            "edits": [
-                [
-                    0,
-                    4,
-                    [
-                        "project::ksp_lib@debug",
-                        "project::kapt_lib@debug",
-                        "project::java_lib@debug",
-                        "io/flutter/flutter_embedding_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
-                    ]
-                ],
-                [
-                    34,
-                    3,
-                    [
-                        "io/flutter/armeabi_v7a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/armeabi_v7a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
-                        "io/flutter/arm64_v8a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/arm64_v8a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
-                        "io/flutter/x86_64_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
-                    ]
-                ]
-            ]
-        },
         "cp_cfc7dcd119a6": [
             "com/google/dagger/dagger-compiler/2.60.1/dagger-compiler-2.60.1.jar",
             "com/google/dagger/dagger-spi/2.60.1/dagger-spi-2.60.1.jar",
@@ -2037,31 +2098,7 @@
             "com/google/errorprone/error_prone_annotations/2.47.0/error_prone_annotations-2.47.0.jar",
             "com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.jar",
             "org/jetbrains/annotations/13.0/annotations-13.0.jar"
-        ],
-        "cp_d8ef3d2650a4": {
-            "base": "cp_543a175e0523",
-            "edits": [
-                [
-                    0,
-                    4,
-                    [
-                        "project::ksp_lib@debug",
-                        "project::kapt_lib@debug",
-                        "project::java_lib@debug",
-                        "io/flutter/flutter_embedding_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/flutter_embedding_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
-                    ]
-                ],
-                [
-                    43,
-                    3,
-                    [
-                        "io/flutter/armeabi_v7a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/armeabi_v7a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
-                        "io/flutter/arm64_v8a_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/arm64_v8a_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
-                        "io/flutter/x86_64_profile/1.0.0-deb287481e3ce9468f3434937ced4240a70539ca/x86_64_profile-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar"
-                    ]
-                ]
-            ]
-        }
+        ]
     },
     "generated_sources": {
         "io/flutter/plugins/GeneratedPluginRegistrant.java": "package io.flutter.plugins;\n\nimport androidx.annotation.Keep;\nimport androidx.annotation.NonNull;\nimport io.flutter.Log;\n\nimport io.flutter.embedding.engine.FlutterEngine;\n\n/**\n * Generated file. Do not edit.\n * This file is generated by the Flutter tool based on the\n * plugins that support the Android platform.\n */\n@Keep\npublic final class GeneratedPluginRegistrant {\n  private static final String TAG = \"GeneratedPluginRegistrant\";\n  public static void registerWith(@NonNull FlutterEngine flutterEngine) {\n  }\n}\n"
@@ -2071,11 +2108,41 @@
         "android/build.gradle.kts": "6a26dba2cb8dfba1e74f540b0d17a89d96c1301d3c3bfda14348bed257fddcba",
         "android/gradle.properties": "0f82b18017fba6bb5ce3aa4b2d1a00c9382fc8aae7b1d9326e44b18abd66d80b",
         "android/gradle/wrapper/gradle-wrapper.properties": "b690d26223576fe4e63889fad9a00df81945cb870b9476cc5a563152a1a88a74",
-        "android/java_lib/build.gradle.kts": "ea9da31352e441a48ef882202c10f48df28fa20cbb60d2bb7a154de3f9ae0dde",
+        "android/java_lib/build.gradle.kts": "af8dd1443cc33f558762d1b18b8cc21700ef67868d2a7c385722c82e73966c83",
         "android/kapt_lib/build.gradle.kts": "8ad0a32a68b779222eb34fcb9d3a320914913869c46ec2308cdaa21aa676d5de",
         "android/ksp_lib/build.gradle.kts": "7001435fa1b76e2981df22270f370632cf7b84267c44c95a69893915bb07fcec",
         "android/settings.gradle.kts": "36e78742ff9ac54eebd2c12ad8041670cd9e9217132f21f84bd225b31f81be2b"
     },
+    "lock_packages": [
+        "async 2.13.1",
+        "boolean_selector 2.1.2",
+        "characters 1.4.1",
+        "clock 1.1.3",
+        "collection 1.19.1",
+        "counter 1.0.0+1",
+        "cupertino_icons 1.0.9",
+        "fake_async 1.3.3",
+        "flutter 0.0.0",
+        "flutter_lints 6.0.0",
+        "flutter_test 0.0.0",
+        "leak_tracker 11.0.2",
+        "leak_tracker_flutter_testing 3.0.10",
+        "leak_tracker_testing 3.0.2",
+        "lints 6.1.0",
+        "matcher 0.12.20",
+        "material_color_utilities 0.13.0",
+        "meta 1.19.0",
+        "path 1.9.1",
+        "sky_engine 0.0.0",
+        "source_span 1.10.2",
+        "stack_trace 1.12.2",
+        "stream_channel 2.1.4",
+        "string_scanner 1.4.1",
+        "term_glyph 1.2.2",
+        "test_api 0.7.12",
+        "vector_math 2.4.4",
+        "vm_service 15.4.0"
+    ],
     "proguard_texts": {
         "flutter_proguard_rules.pro": "# Build the ephemeral app in a module project.\n# Prevents: Warning: library class <plugin-package> depends on program class io.flutter.plugin.**\n# This is due to plugins (libraries) depending on the embedding (the program jar)\n-dontwarn io.flutter.plugin.**\n\n# The android.** package is provided by the OS at runtime.\n-dontwarn android.**\n\n# In some cases, R8 is incorrectly stripping plugin classes. Keep\n# all implementations of FlutterPlugin until we can determine\n# why this is the case.\n# See https://github.com/flutter/flutter/issues/154580.\n-if class * implements io.flutter.embedding.engine.plugins.FlutterPlugin\n-keep,allowshrinking,allowobfuscation class <1>\n",
         "proguard-android-optimize.txt": "# This is a configuration file for ProGuard.\n# http://proguard.sourceforge.net/index.html#manual/usage.html\n#\n# Starting with version 2.2 of the Android plugin for Gradle, this file is distributed together with\n# the plugin and unpacked at build-time. The files in $ANDROID_HOME are no longer maintained and\n# will be ignored by new version of the Android plugin for Gradle.\n\n# Optimizations: If you don't want to optimize, use the proguard-android.txt configuration file\n# instead of this one, which turns off the optimization flags.\n-allowaccessmodification\n\n# Preserve some attributes that may be required for reflection.\n-keepattributes AnnotationDefault,\n                EnclosingMethod,\n                InnerClasses,\n                RuntimeVisibleAnnotations,\n                RuntimeVisibleParameterAnnotations,\n                RuntimeVisibleTypeAnnotations,\n                Signature\n\n-keep public class com.google.vending.licensing.ILicensingService\n-keep public class com.android.vending.licensing.ILicensingService\n-keep public class com.google.android.vending.licensing.ILicensingService\n-dontnote com.android.vending.licensing.ILicensingService\n-dontnote com.google.vending.licensing.ILicensingService\n-dontnote com.google.android.vending.licensing.ILicensingService\n\n# For native methods, see https://www.guardsquare.com/manual/configuration/examples#native\n-keepclasseswithmembernames,includedescriptorclasses class * {\n    native <methods>;\n}\n\n# Keep setters in Views so that animations can still work.\n-keepclassmembers public class * extends android.view.View {\n    void set*(***);\n    *** get*();\n}\n\n# We want to keep methods in Activity that could be used in the XML attribute onClick.\n-keepclassmembers class * extends android.app.Activity {\n    public void *(android.view.View);\n}\n\n# For enumeration classes, see https://www.guardsquare.com/manual/configuration/examples#enumerations\n-keepclassmembers enum * {\n    public static **[] values();\n    public static ** valueOf(java.lang.String);\n}\n\n-keepclassmembers class * implements android.os.Parcelable {\n    public static final ** CREATOR;\n}\n\n# Preserve annotated Javascript interface methods.\n-keepclassmembers class * {\n    @android.webkit.JavascriptInterface <methods>;\n}\n\n# The support libraries contains references to newer platform versions.\n# Don't warn about those in case this app is linking against an older\n# platform version. We know about them, and they are safe.\n-dontnote android.support.**\n-dontnote androidx.**\n-dontwarn android.support.**\n-dontwarn androidx.**\n\n# Understand the @Keep support annotation.\n-keep class android.support.annotation.Keep\n\n-keep @android.support.annotation.Keep class * {*;}\n\n-keepclasseswithmembers class * {\n    @android.support.annotation.Keep <methods>;\n}\n\n-keepclasseswithmembers class * {\n    @android.support.annotation.Keep <fields>;\n}\n\n-keepclasseswithmembers class * {\n    @android.support.annotation.Keep <init>(...);\n}\n\n# These classes are duplicated between android.jar and org.apache.http.legacy.jar.\n-dontnote org.apache.http.**\n-dontnote android.net.http.**\n\n# These classes are duplicated between android.jar and core-lambda-stubs.jar.\n-dontnote java.lang.invoke.**\n"
@@ -2311,7 +2378,7 @@
                     "res_values": {
 
                     },
-                    "runtime": "cp_781d0c6bfce8",
+                    "runtime": "cp_cc8d353cd4b5",
                     "shrink_resources": false,
                     "signing": {
                         "name": "debug"
@@ -2531,7 +2598,7 @@
                     "res_values": {
 
                     },
-                    "runtime": "cp_d8ef3d2650a4",
+                    "runtime": "cp_9ccf9dc08c88",
                     "shrink_resources": false,
                     "signing": {
                         "name": "debug"
@@ -2650,6 +2717,11 @@
                                     "org.jspecify:jspecify:1.0.0",
                                     1,
                                     "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab"
+                                ],
+                                [
+                                    "dev.rdf.vendor:vendor:1.0",
+                                    -1,
+                                    "cfb18f226a508d055c7bc0adcebb6e4370381e2d55bee66286c713f7bf7b0865"
                                 ],
                                 [
                                     "io.flutter:flutter_embedding_release:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
@@ -2924,420 +2996,421 @@
                                     ]
                                 ],
                                 [
-                                    12,
-                                    [
-                                        13,
-                                        20,
-                                        21,
-                                        22,
-                                        42,
-                                        14,
-                                        29,
-                                        36,
-                                        47,
-                                        50,
-                                        51
-                                    ]
-                                ],
-                                [
                                     13,
                                     [
                                         14,
-                                        0,
-                                        16,
-                                        17,
-                                        20,
                                         21,
                                         22,
+                                        23,
+                                        43,
+                                        15,
                                         30,
-                                        33,
-                                        34,
-                                        31,
-                                        32
+                                        37,
+                                        48,
+                                        51,
+                                        52
                                     ]
                                 ],
                                 [
                                     14,
                                     [
-                                        15
+                                        15,
+                                        0,
+                                        17,
+                                        18,
+                                        21,
+                                        22,
+                                        23,
+                                        31,
+                                        34,
+                                        35,
+                                        32,
+                                        33
                                     ]
                                 ],
                                 [
                                     15,
                                     [
-                                        0
+                                        16
                                     ]
                                 ],
                                 [
                                     16,
                                     [
-                                        17,
-                                        19,
-                                        2
+                                        0
                                     ]
                                 ],
                                 [
                                     17,
                                     [
-                                        18
+                                        18,
+                                        20,
+                                        2
                                     ]
                                 ],
                                 [
                                     18,
                                     [
-                                        1,
-                                        19,
-                                        4,
-                                        2
+                                        19
                                     ]
                                 ],
                                 [
                                     19,
                                     [
-                                        16,
-                                        18,
-                                        17
+                                        1,
+                                        20,
+                                        4,
+                                        2
                                     ]
                                 ],
                                 [
                                     20,
                                     [
-                                        14,
-                                        13,
-                                        13,
-                                        21,
-                                        22,
-                                        30,
-                                        33,
-                                        34,
-                                        31,
-                                        32
+                                        17,
+                                        19,
+                                        18
                                     ]
                                 ],
                                 [
                                     21,
                                     [
+                                        15,
+                                        14,
                                         14,
                                         22,
-                                        28,
-                                        0,
-                                        13,
-                                        20,
-                                        22,
-                                        30,
-                                        33,
-                                        34,
+                                        23,
                                         31,
-                                        32
+                                        34,
+                                        35,
+                                        32,
+                                        33
                                     ]
                                 ],
                                 [
                                     22,
                                     [
-                                        14,
+                                        15,
                                         23,
-                                        24,
-                                        13,
-                                        25,
+                                        29,
                                         0,
-                                        13,
-                                        20,
+                                        14,
                                         21,
-                                        30,
-                                        33,
-                                        34,
+                                        23,
                                         31,
-                                        32
+                                        34,
+                                        35,
+                                        32,
+                                        33
                                     ]
                                 ],
                                 [
                                     23,
                                     [
-                                        14
+                                        15,
+                                        24,
+                                        25,
+                                        14,
+                                        26,
+                                        0,
+                                        14,
+                                        21,
+                                        22,
+                                        31,
+                                        34,
+                                        35,
+                                        32,
+                                        33
                                     ]
                                 ],
                                 [
                                     24,
                                     [
-                                        14,
-                                        23
+                                        15
                                     ]
                                 ],
                                 [
                                     25,
                                     [
-                                        14,
-                                        26,
-                                        28,
-                                        27
+                                        15,
+                                        24
                                     ]
                                 ],
                                 [
                                     26,
                                     [
-                                        14,
-                                        27
+                                        15,
+                                        27,
+                                        29,
+                                        28
                                     ]
                                 ],
                                 [
-                                    28,
+                                    27,
                                     [
-                                        14,
-                                        29
+                                        15,
+                                        28
                                     ]
                                 ],
                                 [
                                     29,
                                     [
-                                        14
+                                        15,
+                                        30
                                     ]
                                 ],
                                 [
                                     30,
                                     [
-                                        23,
-                                        24,
-                                        13,
-                                        0,
-                                        13,
-                                        20,
-                                        31,
-                                        21,
-                                        22,
-                                        33,
-                                        34,
-                                        32
+                                        15
                                     ]
                                 ],
                                 [
                                     31,
                                     [
-                                        23,
                                         24,
-                                        30,
-                                        32,
+                                        25,
+                                        14,
                                         0,
-                                        17,
-                                        13,
-                                        20,
-                                        30,
-                                        32,
+                                        14,
                                         21,
+                                        32,
                                         22,
-                                        33,
-                                        34
+                                        23,
+                                        34,
+                                        35,
+                                        33
                                     ]
                                 ],
                                 [
                                     32,
                                     [
-                                        30,
-                                        0,
-                                        13,
-                                        20,
+                                        24,
+                                        25,
                                         31,
-                                        30,
-                                        21,
-                                        22,
                                         33,
-                                        34
+                                        0,
+                                        18,
+                                        14,
+                                        21,
+                                        31,
+                                        33,
+                                        22,
+                                        23,
+                                        34,
+                                        35
                                     ]
                                 ],
                                 [
                                     33,
                                     [
-                                        14,
-                                        0,
-                                        13,
-                                        20,
                                         31,
-                                        30,
+                                        0,
+                                        14,
                                         21,
+                                        32,
+                                        31,
                                         22,
+                                        23,
                                         34,
-                                        32
+                                        35
                                     ]
                                 ],
                                 [
                                     34,
                                     [
-                                        14,
-                                        35,
-                                        30,
-                                        33,
-                                        41,
+                                        15,
                                         0,
-                                        16,
-                                        13,
-                                        20,
-                                        31,
-                                        30,
+                                        14,
                                         21,
+                                        32,
+                                        31,
                                         22,
-                                        33,
-                                        32
+                                        23,
+                                        35,
+                                        33
                                     ]
                                 ],
                                 [
                                     35,
                                     [
-                                        14,
+                                        15,
                                         36,
+                                        31,
+                                        34,
+                                        42,
                                         0,
-                                        36
+                                        17,
+                                        14,
+                                        21,
+                                        32,
+                                        31,
+                                        22,
+                                        23,
+                                        34,
+                                        33
                                     ]
                                 ],
                                 [
                                     36,
                                     [
-                                        14,
+                                        15,
                                         37,
-                                        38,
-                                        26,
-                                        39,
-                                        22,
-                                        40,
                                         0,
-                                        35
+                                        37
                                     ]
                                 ],
                                 [
                                     37,
                                     [
-                                        0
+                                        15,
+                                        38,
+                                        39,
+                                        27,
+                                        40,
+                                        23,
+                                        41,
+                                        0,
+                                        36
                                     ]
                                 ],
                                 [
                                     38,
                                     [
-                                        14
+                                        0
                                     ]
                                 ],
                                 [
                                     39,
                                     [
-                                        14
+                                        15
                                     ]
                                 ],
                                 [
                                     40,
                                     [
-                                        14,
-                                        38
+                                        15
                                     ]
                                 ],
                                 [
                                     41,
                                     [
-                                        14,
-                                        23,
-                                        13,
-                                        0
+                                        15,
+                                        39
                                     ]
                                 ],
                                 [
                                     42,
                                     [
-                                        43,
+                                        15,
+                                        24,
                                         14,
-                                        37,
-                                        38,
-                                        35,
-                                        30,
-                                        22,
-                                        33,
-                                        34,
-                                        44,
-                                        25,
-                                        41,
-                                        45,
                                         0
                                     ]
                                 ],
                                 [
                                     43,
                                     [
-                                        14,
+                                        44,
+                                        15,
                                         38,
+                                        39,
                                         36,
-                                        22,
-                                        33,
+                                        31,
+                                        23,
                                         34,
-                                        25,
-                                        41,
-                                        29,
+                                        35,
+                                        45,
+                                        26,
+                                        42,
+                                        46,
                                         0
                                     ]
                                 ],
                                 [
                                     44,
                                     [
-                                        14,
-                                        36,
-                                        31,
-                                        33
+                                        15,
+                                        39,
+                                        37,
+                                        23,
+                                        34,
+                                        35,
+                                        26,
+                                        42,
+                                        30,
+                                        0
                                     ]
                                 ],
                                 [
                                     45,
                                     [
-                                        14,
-                                        36,
-                                        46
+                                        15,
+                                        37,
+                                        32,
+                                        34
                                     ]
                                 ],
                                 [
                                     46,
                                     [
-                                        14,
-                                        36
+                                        15,
+                                        37,
+                                        47
                                     ]
                                 ],
                                 [
                                     47,
                                     [
-                                        36,
-                                        48,
+                                        15,
+                                        37
+                                    ]
+                                ],
+                                [
+                                    48,
+                                    [
+                                        37,
+                                        49,
+                                        0,
+                                        18,
+                                        49
+                                    ]
+                                ],
+                                [
+                                    49,
+                                    [
+                                        15,
+                                        39,
+                                        37,
+                                        50,
                                         0,
                                         17,
                                         48
                                     ]
                                 ],
                                 [
-                                    48,
+                                    50,
                                     [
-                                        14,
-                                        38,
-                                        36,
-                                        49,
-                                        0,
-                                        16,
-                                        47
-                                    ]
-                                ],
-                                [
-                                    49,
-                                    [
-                                        14,
+                                        15,
                                         0
                                     ]
                                 ],
                                 [
-                                    51,
+                                    52,
                                     [
-                                        14,
+                                        15,
                                         11
                                     ]
                                 ]
                             ],
                             "module_dependencies": [
                                 0,
-                                12,
-                                52,
+                                13,
                                 53,
                                 54,
+                                55,
                                 5,
-                                8
+                                8,
+                                12
                             ],
                             "repositories": [
                                 [
@@ -3517,7 +3590,7 @@
                     "res_values": {
 
                     },
-                    "runtime": "cp_543a175e0523",
+                    "runtime": "cp_71a0beef48fc",
                     "shrink_resources": true,
                     "signing": {
                         "name": "release"
@@ -3613,7 +3686,7 @@
 
                     },
                     "build_type": "debug",
-                    "compile": "cp_6de29501e28c",
+                    "compile": "cp_8ecc265a1acf",
                     "consumer_proguard_files": [
 
                     ],
@@ -3712,7 +3785,7 @@
                     "res_values": {
 
                     },
-                    "runtime": "cp_6de29501e28c",
+                    "runtime": "cp_8ecc265a1acf",
                     "sources": {
                         "aidl": [
 
@@ -3759,7 +3832,7 @@
 
                     },
                     "build_type": "release",
-                    "compile": "cp_6de29501e28c",
+                    "compile": "cp_8ecc265a1acf",
                     "consumer_proguard_files": [
 
                     ],
@@ -3858,7 +3931,7 @@
                     "res_values": {
 
                     },
-                    "runtime": "cp_6de29501e28c",
+                    "runtime": "cp_8ecc265a1acf",
                     "sources": {
                         "aidl": [
 
@@ -4585,6 +4658,7 @@
         "name": "@pubspec.version@"
     },
     "repositories": [
+        "ws:vendor_repo/",
         "https://dl.google.com/dl/android/maven2/",
         "https://repo.maven.apache.org/maven2/",
         "https://storage.googleapis.com/download.flutter.io/"

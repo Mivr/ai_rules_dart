@@ -1,7 +1,7 @@
 """Unit tests for the addresses a Maven artifact of the Android pin is fetched from."""
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load("//flutter/private/android_model:maven.bzl", "maven_urls", "unavailable")
+load("//flutter/private/android_model:maven.bzl", "maven_urls", "unavailable", "workspace_urls")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
 
 visibility(["//flutter/tests/..."])
@@ -76,5 +76,20 @@ _t2_test = unittest.make(_each_name_of_a_file_has_its_mirror_beside_it_test_impl
 _t3_test = unittest.make(_a_mirror_the_pin_already_names_is_not_repeated_test_impl)
 _t4_test = unittest.make(_the_error_names_the_artifact_the_addresses_and_what_to_do_test_impl)
 
+def _workspace_addresses_become_file_addresses_test_impl(ctx):
+    env = unittest.begin(ctx)
+    jar = "libs/repo/fixture/ok/1.0/ok-1.0.jar"
+    asserts.equals(
+        env,
+        ["file:///home/u/ws/" + jar, _CENTRAL + _JAR],
+        workspace_urls(["ws:" + jar, _CENTRAL + _JAR], "/home/u/ws"),
+    )
+    asserts.equals(env, ["file:///home/u/ws/" + jar], workspace_urls(["ws:" + jar], "/home/u/ws/"))
+    asserts.equals(env, ["file:///C:/ws/" + jar], workspace_urls(["ws:" + jar], "C:\\ws"))
+    asserts.equals(env, ["file:///other/m2/a.jar"], workspace_urls(["file:///other/m2/a.jar"], "/home/u/ws"))
+    return unittest.end(env)
+
+_t5_test = unittest.make(_workspace_addresses_become_file_addresses_test_impl)
+
 def maven_urls_test_suite(name):
-    small_unittest_suite(name, _t0_test, _t1_test, _t2_test, _t3_test, _t4_test)
+    small_unittest_suite(name, _t0_test, _t1_test, _t2_test, _t3_test, _t4_test, _t5_test)

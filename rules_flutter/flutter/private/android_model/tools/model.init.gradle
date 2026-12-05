@@ -109,6 +109,18 @@ def rdfRel(Object f, Map roots) {
   return 'abs:' + s
 }
 
+// A `file:` address inside the Bazel workspace (an AAR served from a local Maven repository there) is
+// written as `ws:<path>`, as every other workspace path is, so that the pin does not hold this
+// machine's absolute path. The module extension turns it back into a `file:` address of the checkout
+// that builds. A `file:` address outside the workspace stays as it is (nothing portable to write).
+def rdfWsUrl(String url, Map roots) {
+  def ws = roots.ws
+  if (ws == null || !url.startsWith('file:')) return url
+  def path = rdfTry({ new File(new URI(url)).toPath().normalize().toString() })
+  if (path != null && path.startsWith(ws + '/')) return 'ws:' + path.substring(ws.length() + 1) + (url.endsWith('/') ? '/' : '')
+  return url
+}
+
 def rdfSha256(File f) {
   def md = MessageDigest.getInstance('SHA-256')
   f.withInputStream { is ->
@@ -185,6 +197,35 @@ def rdfDescribeArchive(File f, Map rec) {
       if (ksp) rec.ksp_providers = ksp
     }
   } finally { zf.close() }
+}
+
+// The view of a configuration's artifacts is lenient (a project component has no primary artifact, and
+// the view must not stop at one it cannot select), and a lenient view hides what Gradle could not find:
+// a component of the resolution result whose file is missing is left out without a word, and the app
+// is built without it. Every failure of a module component is an error of the pin instead.
+//   * a dependency that did not resolve (the graph's own failure), and
+//   * a module whose file Gradle could not get (the failures of a view of the module components only:
+//     the failures of the whole view include a project component that has several variants and no
+//     primary artifact, which is not an error).
+def rdfFailOnUnresolved(Object conf, Object result, Collection keep) {
+  def lines = [] as LinkedHashSet
+  def modules = conf.incoming.artifactView {
+    it.lenient(true)
+    it.componentFilter { id -> id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+  }.artifacts
+  modules.failures.each { e -> lines << (e.message ?: e.class.name).toString().replaceAll(/\s*\n\s*/, ' ') }
+  // The same missing module is often reported by both; name it once.
+  def seen = lines.toList()
+  result.allDependencies.findAll { it instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult }.each { d ->
+    def name = d.attempted.displayName
+    if (!seen.any { it.contains(name) }) lines << "${name}: ${d.failure.message}".toString().replaceAll(/\s*\n\s*/, ' ')
+  }
+  // A tool classpath takes some modules of a larger graph (`keep`); the others do not matter.
+  if (keep != null) lines = lines.findAll { l -> keep.any { l.contains(it.toString()) } } as LinkedHashSet
+  if (lines) {
+    throw new GradleException("rdf: Gradle could not resolve everything of ${conf.name}; the pin would miss these and the app be built without them:\n  - " +
+        lines.join("\n  - ") + "\nFix the dependency (a repository that has it, a file named as Gradle looks for it) and pin again.")
+  }
 }
 
 // One resolved configuration as a classpath: entries in Gradle's order, highest priority first. An
@@ -274,12 +315,13 @@ def rdfResolve(Object conf, Map ctx, boolean androidOrder = false, Collection ke
       names << f.name
       names = names.unique()
       def bases = base != null ? [base] : repoUrls.values().toList().unique()
-      rec.urls = bases.collectMany { b -> names.collect { n -> b + dirPath + n } }
+      rec.urls = bases.collectMany { b -> names.collect { n -> rdfWsUrl(b + dirPath + n, ctx.roots) } }
       rdfDescribeArchive(f, rec)
       artifacts[path] = rec
     }
     files.computeIfAbsent(k, { [] }) << path
   }
+  rdfFailOnUnresolved(conf, result, keep)
   def out = []
   order.each { k ->
     if (k.startsWith('project:')) {
@@ -434,9 +476,9 @@ def rdfWriteModel(Object g, Object app, Map rdfVariants) {
   root.allprojects.each { p ->
     p.repositories.each { r -> def u = rdfTry({ r.url?.toString() }); if (u) repoUrls[r.name] = u.endsWith('/') ? u : u + '/' }
   }
-  model.repositories = repoUrls.values().toList().unique()
+  model.repositories = repoUrls.values().collect { rdfWsUrl(it, roots) }.unique()
   repoUrls.each { n, u ->
-    if (!u.startsWith('https://') && !u.startsWith('http://'))
+    if (!u.startsWith('https://') && !u.startsWith('http://') && rdfWsUrl(u, roots) == u)
       logger.warn("rdf: repository ${n} (${u}) is not an http repository; artifacts taken from it cannot be fetched by Bazel")
   }
 
@@ -800,6 +842,9 @@ def rdfWriteModel(Object g, Object app, Map rdfVariants) {
     pubPkgs[nv] = rec
   }
   projects.each { pp, pj ->
+    // A git package of the pub cache has no archive to pin. When Gradle builds the project itself
+    // (gradle_fallback) the hub reads nothing of it, so it needs no pin either.
+    if (pj.gradle_fallback && pj.dir.startsWith('pub:git/')) return
     pubRef(pj.dir)
     pj.variants.each { vn, vj -> vj.sources.each { kind, list -> list.each { pubRef(it) } } }
   }

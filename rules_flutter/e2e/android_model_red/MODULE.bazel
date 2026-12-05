@@ -25,6 +25,7 @@ android_model = use_extension("@rules_flutter//flutter:android.bzl", "android_mo
         model = "//%s:android_model.json" % case,
     )
     for case in [
+        "localrepo",
         "nopin",
         "schema",
         "stale",
@@ -33,7 +34,7 @@ android_model = use_extension("@rules_flutter//flutter:android.bzl", "android_mo
     ]
 ]
 
-use_repo(android_model, "red_nopin", "red_schema", "red_stale", "red_unsupported", "red_variant")
+use_repo(android_model, "am_fixture_ok_1.0_ok-1.0", "red_localrepo", "red_nopin", "red_schema", "red_stale", "red_unsupported", "red_variant")
 
 # Maven artifacts whose first address refuses: mirror_cases.bzl.
 mirror = use_extension("//:mirror_cases.bzl", "mirror")

@@ -196,6 +196,13 @@ Maven Central artifact of the e2e pins has its pinned sha256 there. Nothing is a
 lockfile; the second address is derived when the build loads. Artifacts of Google's Maven and of the
 Flutter engine's repository are fetched from their one address.
 
+A repository inside the Bazel workspace (a vendored AAR served from a Maven-layout directory, a `file:`
+repository of a plugin) is recorded as `ws:<path relative to the workspace>`, never as the absolute
+`file:` address of the machine that pinned, so the pin is the same on every machine and checkout. The
+build turns it into a `file:` address of its own workspace. A `file:` address outside the workspace has
+no portable form: it is recorded as it is, and a pin that holds one cannot be fetched from another
+machine.
+
 An artifact that no address gives fails with its coordinate and sha256, the addresses tried and the
 answer of each (as `WARNING` lines above the error).
 
@@ -387,6 +394,23 @@ debuggable build type (AGP runs R8 in its debug mode there; here R8 runs for a b
 not debuggable, and a debuggable build is packaged from per-project dex files); and native code built by
 CMake or ndk-build. For the last, `flutter_android_app(native_built_elsewhere = [":jni"])` says that Bazel builds
 that library on the Dart side.
+
+The pin also fails, naming each, when Gradle cannot resolve something the app needs: a dependency no
+repository has, or a module whose file Gradle looks for under a name it does not have (a `flatDir` AAR
+remapped to a Maven coordinate with `resolutionStrategy.eachDependency { useTarget(...) }` is looked up
+as `<requested name>-<version>.aar`). Gradle's own artifact views hide such failures, and the pin used
+to finish without the artifact.
+
+A package of the pub cache that comes from git has no archive to pin, so the pin refuses it, unless
+the project is in `gradle_fallback`: Gradle builds that project itself and the hub reads nothing of it.
+
+`flutter_android_pin(init_scripts = ["//:pin.init.gradle"])` adds init scripts to the pin run only
+(`gradlew -I <script>` after the rules' own), for what the app's Gradle files should not carry for
+Bazel: a coordinate and a Maven-layout directory for a vendored flat-file AAR, for example. A Bazel
+build and the Gradle build of a `gradle_fallback` project never run them, and the pin does not record
+them, so pin again when one changes. They run in the builds the app includes too (Flutter's tool
+build, for example), and some of those forbid project repositories: a script that adds repositories
+starts with `if (gradle.parent != null) return`.
 
 A plugin project the model cannot express can be built by Gradle itself, as one action:
 `flutter_android_pin(gradle_fallback = [":the_plugin"])`, then pin again. The build prints which
