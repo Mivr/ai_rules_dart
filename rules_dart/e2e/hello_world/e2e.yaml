@@ -11,3 +11,36 @@ commands:
     run: bazel run //:hello
     expect:
       output_contains: Hello, World!
+  # `compile_mode = "auto"`: an exe by default, a linked kernel with the
+  # setting, an exe again under `-c opt`. Every way prints the same stdout.
+  - name: run auto as an exe
+    run: bazel run //:hello_auto
+    expect:
+      output_contains: Hello, World!
+  - name: run auto as a kernel
+    run: bazel run --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    expect:
+      output_contains: Hello, World!
+  - name: run auto as a kernel under -c dbg
+    run: bazel run -c dbg --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    expect:
+      output_contains: Hello, World!
+  - name: run auto under -c opt stays an exe
+    run: bazel run -c opt --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    expect:
+      output_contains: Hello, World!
+  - name: auto compiles an exe by default
+    run: bazel aquery --output=text //:hello_auto
+    expect:
+      output_contains: Compiling Dart exe
+      output_not_contains: Linking Dart kernel
+  - name: auto links a kernel with the setting
+    run: bazel aquery --output=text --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    expect:
+      output_contains: Linking Dart kernel
+      output_not_contains: Compiling Dart exe
+  - name: auto compiles an exe under -c opt
+    run: bazel aquery --output=text -c opt --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    expect:
+      output_contains: Compiling Dart exe
+      output_not_contains: Linking Dart kernel
