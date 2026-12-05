@@ -162,11 +162,11 @@ Bazel's `-c` flag (`fastbuild`, `dbg`, `opt`) controls compiler flags automatica
 
 **dart_binary (exe / aot-snapshot)**
 
-| Bazel Mode  | Flags                                                 |
-| ----------- | ----------------------------------------------------- |
+| Bazel Mode  | Flags                                                       |
+| ----------- | ----------------------------------------------------------- |
 | `fastbuild` | `--extra-gen-snapshot-options=--inlining_depth_threshold=0` |
-| `dbg`       | `--enable-asserts`                                    |
-| `opt`       | `--extra-gen-snapshot-options=--optimization_level=2` |
+| `dbg`       | `--enable-asserts`                                          |
+| `opt`       | `--extra-gen-snapshot-options=--optimization_level=2`       |
 
 `fastbuild` skips `gen_snapshot`'s inlining: the stage takes 3.4 s instead of 2.3 s on a
 2,000-library closure, and the executable holds about 30% more code. A `dart_compile_flags` entry
