@@ -234,12 +234,97 @@ _snapshot_test = unittest.make(_snapshot_modes_fixed_extensions_test_impl)
 _quiet_test = unittest.make(_aot_modes_compile_quietly_test_impl)
 _exec_bin_path_test = unittest.make(_exec_bin_path_test_impl)
 
+def _auto_mode_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    info = target[DartCompileInfo]
+    asserts.equals(env, ctx.attr.expected_mode, info.compile_mode)
+
+    # A native `exe` takes the platform's `.exe` suffix on Windows.
+    names = [ctx.attr.expected_basename] + ([ctx.attr.expected_basename + ".exe"] if ctx.attr.expected_mode == "exe" else [])
+    asserts.true(env, info.executable.basename in names, "output %s, want one of %s" % (info.executable.basename, names))
+    return analysistest.end(env)
+
+_AUTO_MODE_ATTRS = {
+    "expected_basename": attr.string(mandatory = True),
+    "expected_mode": attr.string(mandatory = True),
+}
+
+def _auto_mode_rule(setting, compilation_mode):
+    return analysistest.make(
+        _auto_mode_test_impl,
+        attrs = _AUTO_MODE_ATTRS,
+        config_settings = {
+            "//command_line_option:compilation_mode": compilation_mode,
+            str(Label("//dart:auto_binary_mode")): setting,
+        },
+    )
+
+_auto_exe_fastbuild_test = _auto_mode_rule("exe", "fastbuild")
+_auto_exe_opt_test = _auto_mode_rule("exe", "opt")
+_auto_kernel_fastbuild_test = _auto_mode_rule("kernel", "fastbuild")
+_auto_kernel_opt_test = _auto_mode_rule("kernel", "opt")
+
+_AUTO_MODE_RULES = {
+    ("exe", "fastbuild"): _auto_exe_fastbuild_test,
+    ("exe", "opt"): _auto_exe_opt_test,
+    ("kernel", "fastbuild"): _auto_kernel_fastbuild_test,
+    ("kernel", "opt"): _auto_kernel_opt_test,
+}
+
+def _auto_mode_failure_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, "`dart_compile_flags` entry `--obfuscate` cannot be given to a kernel module compile")
+    return analysistest.end(env)
+
+_auto_mode_failure_test = analysistest.make(
+    _auto_mode_failure_test_impl,
+    expect_failure = True,
+    config_settings = {str(Label("//dart:auto_binary_mode")): "kernel"},
+)
+
+def _auto_mode_tests():
+    dart_binary(
+        name = "auto_mode_fixture",
+        compile_mode = "auto",
+        main = "//dart/private/tools:noop.dart",
+        tags = ["manual"],
+    )
+    dart_binary(
+        name = "auto_mode_flags_fixture",
+        compile_mode = "auto",
+        dart_compile_flags = ["--obfuscate"],
+        main = "//dart/private/tools:noop.dart",
+        tags = ["manual"],
+    )
+
+    # `auto` is `kernel` only when the setting is `kernel` and the compilation mode is not `opt`.
+    for setting, compilation_mode, mode, suffix in [
+        ("exe", "fastbuild", "exe", ""),
+        ("exe", "opt", "exe", ""),
+        ("kernel", "fastbuild", "kernel", ".dill"),
+        ("kernel", "opt", "exe", ""),
+    ]:
+        _AUTO_MODE_RULES[(setting, compilation_mode)](
+            name = "dart_binary_auto_%s_%s_test" % (setting, compilation_mode),
+            size = "small",
+            expected_basename = "auto_mode_fixture" + suffix,
+            expected_mode = mode,
+            target_under_test = ":auto_mode_fixture",
+        )
+    _auto_mode_failure_test(
+        name = "dart_binary_auto_kernel_refusal_test",
+        size = "small",
+        target_under_test = ":auto_mode_flags_fixture",
+    )
+
 def dart_binary_test_suite(name):
     """Registers the dart_binary.bzl helper unit tests.
 
     Args:
       name: Aggregating `test_suite` target name.
     """
+    _auto_mode_tests()
     _exe_windows_test(name = "dart_binary_exe_windows_test", size = "small")
     _exe_other_test(name = "dart_binary_exe_other_test", size = "small")
     _snapshot_test(name = "dart_binary_snapshot_test", size = "small")
@@ -379,6 +464,11 @@ def dart_binary_test_suite(name):
     native.test_suite(
         name = name,
         tests = [
+            ":dart_binary_auto_exe_fastbuild_test",
+            ":dart_binary_auto_exe_opt_test",
+            ":dart_binary_auto_kernel_fastbuild_test",
+            ":dart_binary_auto_kernel_opt_test",
+            ":dart_binary_auto_kernel_refusal_test",
             ":dart_binary_exe_windows_test",
             ":dart_binary_exe_other_test",
             ":dart_binary_snapshot_test",

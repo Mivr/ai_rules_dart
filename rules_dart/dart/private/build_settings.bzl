@@ -156,6 +156,58 @@ def global_dart_defines(ctx):
 # share every module. Both rule sets use these settings, so a reset on an edge
 # that leaves Dart (`native_defines_reset`) covers both. The global
 # `extra_dart_defines` flags are never written: modules take them after these.
+AUTO_BINARY_MODE_SETTING = str(Label("//dart:auto_binary_mode"))
+
+def resolve_compile_mode(compile_mode, auto_binary_mode, compilation_mode):
+    """Resolves a `dart_binary`'s `compile_mode`, which may be `auto`.
+
+    Any mode but `auto` is its own answer. `auto` is `kernel` when the
+    `//dart:auto_binary_mode` setting is `kernel` and the compilation mode is
+    not `opt`, and `exe` otherwise, so a build with the setting at its default
+    compiles an `auto` binary as an `exe` one.
+
+    Args:
+      compile_mode: A `dart_binary`'s attribute value: a mode, or `auto` to resolve.
+      auto_binary_mode: What the `//dart:auto_binary_mode` build setting holds, `exe` or `kernel`.
+      compilation_mode: Bazel's `-c` value, `fastbuild`, `dbg` or `opt`.
+
+    Returns:
+      `exe`, `aot-snapshot`, `kernel` or `jit-snapshot`.
+    """
+    if compile_mode != "auto":
+        return compile_mode
+    return "kernel" if auto_binary_mode == "kernel" and compilation_mode != "opt" else "exe"
+
+def auto_binary_setting_for_mode(compile_mode):
+    """The computed default of a binary's `_auto_binary_mode`: the setting, only for `auto`.
+
+    A label attribute on every binary would change the repo-mapping manifest
+    action key of each one.
+
+    Args:
+      compile_mode: A `dart_binary`'s attribute value; only `auto` needs the setting.
+
+    Returns:
+      The setting's label, or `None`.
+    """
+    return Label("//dart:auto_binary_mode") if compile_mode == "auto" else None
+
+def binary_compile_mode(ctx):
+    """The resolved `compile_mode` of a `dart_binary` (see `resolve_compile_mode`).
+
+    Args:
+      ctx: The `dart_binary` rule context.
+
+    Returns:
+      The mode the binary compiles with.
+    """
+    setting = ctx.attr._auto_binary_mode
+    return resolve_compile_mode(
+        ctx.attr.compile_mode,
+        setting[BuildSettingInfo].value if setting else "exe",
+        ctx.var["COMPILATION_MODE"],
+    )
+
 EXECUTABLE_DEFINES_SETTING = str(Label("//dart/private:executable_dart_defines"))
 EXECUTABLE_DEFINES_FILE_SETTING = str(Label("//dart/private:executable_dart_defines_file"))
 _NO_DEFINES_FILE = str(Label("//dart/private:no_dart_defines_file"))

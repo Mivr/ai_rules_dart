@@ -37,7 +37,7 @@ def _link_check_for_binary(compile_mode, link_modules):
     Returns:
       The tool's label, or `None`.
     """
-    if link_modules and compile_mode in _LINKED_MODES:
+    if link_modules and (compile_mode in _LINKED_MODES or compile_mode == "auto"):
         return LINK_CHECK_TOOL
     return None
 
@@ -110,17 +110,18 @@ def link_check_args(ctx, label, srcs, stamp):
     args.add("--output", stamp)
     return args
 
-def link_modules_check(ctx):
+def link_modules_check(ctx, compile_mode):
     """Declares the `link_modules` validation of a binary, when it has one.
 
     Args:
       ctx: The `dart_binary` rule context, with the exec tools toolchain.
+      compile_mode: The mode the binary resolved to, never `auto`.
 
     Returns:
       A depset of the stamp for the `_validation` output group; empty unless
       `link_modules` is set and `compile_mode` is `exe` or `aot-snapshot`.
     """
-    if not ctx.attr.link_modules or ctx.attr.compile_mode not in _LINKED_MODES:
+    if not ctx.attr.link_modules or compile_mode not in _LINKED_MODES:
         return depset()
     tools = kernel_tools_for(ctx)
     if tools == None:
