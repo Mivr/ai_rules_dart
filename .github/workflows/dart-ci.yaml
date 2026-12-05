@@ -771,6 +771,7 @@ jobs:
                 .github/workflows/dart-publish.yaml|.github/workflows/dart-auto-release.yaml) ;;
                 .github/workflows/dart-commit-messages.yaml|.github/workflows/dart-perf-*.yaml) ;;
                 .github/workflows/release_prep.sh|.github/workflows/release_prep_test.sh) ;;
+                .github/workflows/macos_skip.sh|.github/workflows/macos_skip_test.sh|.github/macos_relevance.sh|.github/macos_relevance_test.sh|.github/macos_inert_paths.txt) ;;
                 rules_dart/.github/workflows/release_gate.sh|rules_dart/.github/workflows/release_gate_test.sh) ;;
                 *) echo "Windows runs: $f is not on the inert list"; windows=true; break ;;
               esac
