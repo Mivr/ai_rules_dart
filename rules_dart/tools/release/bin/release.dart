@@ -39,6 +39,12 @@ Commands (each takes --module=rules_dart|rules_flutter)
                          rules_flutter on ai_rules_dart differs between
                          MODULE.bazel files, tables, docs and README.
   floor set X.Y.Z        Write that floor at all of them.
+  floor verify --base=REF --head=REF X.Y.Z
+                         Exit 0 and print `floor-only X.Y.Z` only when the
+                         change from REF to REF is exactly what `floor set
+                         X.Y.Z` writes on REF's tree: the same files, the
+                         same bytes, nothing else. Else list what differs and
+                         exit 1. The floor PR automation refuses with it.
   tools build --platform=P --out=DIR [--work=DIR] [--bazel=CMD]
                          Build the module's prebuilt tool set twice, in two
                          consumer workspaces of the checkout with no cache,
@@ -92,7 +98,7 @@ Future<void> main(List<String> args) async {
   try {
     switch (command) {
       case 'floor':
-        _floor(root, rest);
+        await _floor(root, rest, options);
       case 'tools':
         await _tools(root, rest, options);
       default:
@@ -107,7 +113,11 @@ Future<void> main(List<String> args) async {
   }
 }
 
-void _floor(String root, List<String> rest) {
+Future<void> _floor(
+  String root,
+  List<String> rest,
+  Map<String, String> options,
+) async {
   if (rest.length == 1 && rest.first == 'check') {
     final List<String> problems = checkFloor(root);
     if (problems.isEmpty) {
@@ -127,7 +137,33 @@ void _floor(String root, List<String> rest) {
     changed.forEach((f) => stdout.writeln('  $f'));
     return;
   }
-  stderr.write('usage: floor check | floor set X.Y.Z\n');
+  if (rest.length == 2 && rest.first == 'verify') {
+    final String? base = options['base'];
+    final String? head = options['head'];
+    if (base == null || head == null) {
+      stderr.writeln('release: floor verify needs --base=REF and --head=REF');
+      exit(2);
+    }
+    final List<String> problems = await verifyFloorDiff(
+      root,
+      base: base,
+      head: head,
+      version: rest.last,
+    );
+    if (problems.isEmpty) {
+      stdout.writeln('floor-only ${rest.last}');
+      return;
+    }
+    problems.forEach(stderr.writeln);
+    stderr.writeln(
+      'release: $base..$head is not exactly `floor set ${rest.last}`',
+    );
+    exit(1);
+  }
+  stderr.write(
+    'usage: floor check | floor set X.Y.Z | '
+    'floor verify --base=REF --head=REF X.Y.Z\n',
+  );
   exit(2);
 }
 

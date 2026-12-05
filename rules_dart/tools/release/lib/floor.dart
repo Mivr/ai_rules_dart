@@ -8,7 +8,9 @@
 /// [setFloor] writes one version everywhere.
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
@@ -187,4 +189,136 @@ List<String> setFloor(String root, String version) {
     rewrite(path, _moduleDep, 'bazel_dep on ai_rules_dart');
   }
   return changed;
+}
+
+List<int> _triple(String v) => [for (final x in v.split('.')) int.parse(x)];
+
+bool _newer(String a, String b) {
+  final List<int> x = _triple(a);
+  final List<int> y = _triple(b);
+  for (var i = 0; i < 3; i++) {
+    if (x[i] != y[i]) return x[i] > y[i];
+  }
+  return false;
+}
+
+/// Runs [executable] in [dir] and returns its raw standard output; throws a
+/// [StateError] with its standard error when it fails.
+Future<Uint8List> _run(
+  String dir,
+  String executable,
+  List<String> args, [
+  Map<String, String>? environment,
+]) async {
+  final ProcessResult r = await Process.run(
+    executable,
+    args,
+    workingDirectory: dir,
+    environment: environment,
+    stdoutEncoding: null,
+    stderrEncoding: utf8,
+  );
+  if (r.exitCode != 0) {
+    throw StateError(
+      '$executable ${args.join(' ')} failed (${r.exitCode}): ${r.stderr}',
+    );
+  }
+  return Uint8List.fromList(r.stdout as List<int>);
+}
+
+bool _sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Whether the change from commit [base] to commit [head] of the repository at
+/// [root] is exactly the floor change `floor set [version]` makes, and nothing
+/// else: the problems, empty when it is.
+///
+/// The check does not read the diff for a shape. It writes the floor on a copy
+/// of `rules_flutter/` as [base] has it, with [setFloor], and demands that
+/// [head] changes exactly the files that wrote (each one an ordinary file
+/// that was modified, not added, deleted, renamed or given another mode) and
+/// that every one of them has the bytes [setFloor] produced. A line that rides
+/// along in one of those files, or one more file, fails it.
+Future<List<String>> verifyFloorDiff(
+  String root, {
+  required String base,
+  required String head,
+  required String version,
+}) async {
+  if (!RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)) {
+    throw FormatException('Floor must look like 1.2.3, got "$version"');
+  }
+  // `-z` records: `:old-mode new-mode old-sha new-sha STATUS` NUL path NUL.
+  final List<String> raw = utf8
+      .decode(
+        await _run(root, 'git', [
+          'diff',
+          '--raw',
+          '--no-renames',
+          '-z',
+          base,
+          head,
+        ]),
+      )
+      .split('\x00')
+      .where((s) => s.isNotEmpty)
+      .toList();
+  final problems = <String>[];
+  final touched = <String>{};
+  for (var i = 0; i + 1 < raw.length; i += 2) {
+    final List<String> f = raw[i].substring(1).split(' ');
+    final String path = raw[i + 1];
+    touched.add(path);
+    if (f[4] != 'M' || f[0] != '100644' || f[1] != '100644') {
+      problems.add('$path: not a plain modification (${raw[i]})');
+    }
+  }
+  if (touched.isEmpty) return ['no file differs between $base and $head'];
+  final Directory tmp = Directory.systemTemp.createTempSync('floor_verify');
+  try {
+    // Not `git archive`: it leaves out what .gitattributes marks export-ignore
+    // (the e2e workspaces are), and the floor is written there too.
+    final String tree = p.join(tmp.path, 'tree');
+    Directory(tree).createSync();
+    final env = {'GIT_INDEX_FILE': p.join(tmp.path, 'index')};
+    await _run(root, 'git', [
+      'read-tree',
+      '--prefix=rules_flutter/',
+      '$base:rules_flutter',
+    ], env);
+    await _run(root, 'git', [
+      'checkout-index',
+      '-a',
+      '--prefix=${p.join(tree, '')}/',
+    ], env);
+    final String was = declaredFloor(tree);
+    if (!_newer(version, was)) {
+      problems.add('the floor $version is not newer than the base floor $was');
+    }
+    final Set<String> expected = setFloor(tree, version).toSet();
+    problems.addAll(checkFloor(tree));
+    for (final String path in touched.difference(expected)) {
+      problems.add(
+        '$path: changed, but `floor set $version` does not write it',
+      );
+    }
+    for (final String path in expected.difference(touched)) {
+      problems.add('$path: `floor set $version` writes it, the diff does not');
+    }
+    for (final String path in touched.intersection(expected)) {
+      final Uint8List got = await _run(root, 'git', ['show', '$head:$path']);
+      if (!_sameBytes(got, File(p.join(tree, path)).readAsBytesSync())) {
+        problems.add('$path: differs from what `floor set $version` writes');
+      }
+    }
+  } finally {
+    tmp.deleteSync(recursive: true);
+  }
+  problems.sort();
+  return problems;
 }

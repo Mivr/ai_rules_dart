@@ -299,6 +299,84 @@ void main() {
     test('refuses a floor that is not a bare version', () {
       expect(() => setFloor(root.path, 'v0.29.0'), throwsFormatException);
     });
+
+    group('verify', () {
+      late String base;
+      Future<String> commitAll(String message) async {
+        await git(root.path, ['add', '-A']);
+        await git(root.path, ['commit', '-q', '-m', message]);
+        return git(root.path, ['rev-parse', 'HEAD']);
+      }
+
+      Future<List<String>> verify(String head, [String version = '0.29.0']) =>
+          verifyFloorDiff(root.path, base: base, head: head, version: version);
+
+      setUp(() async {
+        await git(root.path, ['init', '-q']);
+        await git(root.path, ['config', 'user.email', 'a@b.c']);
+        await git(root.path, ['config', 'user.name', 'a']);
+        await git(root.path, ['config', 'commit.gpgsign', 'false']);
+        // The e2e workspaces are export-ignore in the repository; verify must still see them.
+        File(p.join(root.path, '.gitattributes'))
+            .writeAsStringSync('rules_flutter/e2e export-ignore\n');
+        base = await commitAll('base');
+      });
+
+      test('accepts exactly what floor set writes', () async {
+        setFloor(root.path, '0.29.0');
+        expect(await verify(await commitAll('floor')), isEmpty);
+      });
+      test('refuses an empty diff', () async {
+        expect(await verify(base), ['no file differs between $base and $base']);
+      });
+      test('refuses a line that rides along in a floor file', () async {
+        setFloor(root.path, '0.29.0');
+        final File readme = File(p.join(root.path, 'rules_flutter/README.md'));
+        readme.writeAsStringSync('${readme.readAsStringSync()}\nsneaky\n');
+        final List<String> problems = await verify(await commitAll('floor'));
+        expect(problems, hasLength(1));
+        expect(problems.single, contains('rules_flutter/README.md: differs'));
+      });
+      test('refuses a file the floor does not write', () async {
+        setFloor(root.path, '0.29.0');
+        File(p.join(root.path, 'rules_flutter/e2e/other/MODULE.bazel'))
+            .writeAsStringSync(
+              'bazel_dep(name = "bazel_skylib", version = "2")\n',
+            );
+        final List<String> problems = await verify(await commitAll('floor'));
+        expect(problems.single, contains('does not write it'));
+      });
+      test('refuses a new file', () async {
+        setFloor(root.path, '0.29.0');
+        File(p.join(root.path, 'rules_flutter/extra.txt'))
+            .writeAsStringSync('x\n');
+        final List<String> added = await verify(await commitAll('floor'));
+        expect(added, contains(contains('extra.txt: not a plain')));
+      });
+      test('refuses a floor site the diff leaves out', () async {
+        setFloor(root.path, '0.29.0');
+        await git(root.path, [
+          'checkout',
+          '-q',
+          base,
+          '--',
+          'rules_flutter/e2e/hello/MODULE.bazel',
+        ]);
+        final List<String> problems = await verify(await commitAll('floor'));
+        expect(problems, contains(contains('e2e/hello/MODULE.bazel')));
+        expect(problems, contains(contains('the diff does not')));
+      });
+      test(
+        'refuses another version than the one named, and a downgrade',
+        () async {
+          setFloor(root.path, '0.29.1');
+          final String head = await commitAll('floor');
+          expect(await verify(head), isNotEmpty);
+          expect(await verify(head, '0.29.1'), isEmpty);
+          expect(await verify(head, '0.28.3'), contains(contains('not newer')));
+        },
+      );
+    });
   });
 
   group('commitsTouching', () {
