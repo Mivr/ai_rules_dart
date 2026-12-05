@@ -929,6 +929,34 @@ def declare_library_digests(ctx, name, koutline, srcs):
         inputs = depset(files),
     )
 
+def publish_outline(ctx, raw, published):
+    """Registers the action that copies a module's outline to the directory dependants declare.
+
+    A body edit rewrites the outline with the bytes it had. Bazel treats the
+    rewritten directory as changed, so every dependant that declares it, which
+    with the whole outline closure declared is every module above it, is
+    evaluated again. This copy is an action-cache hit when the raw outline's
+    bytes are equal, so the published directory keeps its value and the
+    dependants are not evaluated. The closure stays declared in full.
+
+    Args:
+      ctx: The rule context.
+      raw: The directory File the module compile writes its outline to.
+      published: The directory File to copy it to, which dependants name as
+        `--input-kmod` and `DartKernelInfo.koutline` reports.
+    """
+    ctx.actions.run_shell(
+        inputs = [raw],
+        outputs = [published],
+        command = 'cp -R "$1"/. "$2"/',
+        arguments = [raw.path, published.path],
+        mnemonic = "DartOutlineStable",
+        progress_message = "Publishing Dart outline %s" % published.short_path,
+        # A spawn per library: no sandbox to set up, no remote execution, and
+        # the remote cache still serves the result.
+        execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1"},
+    )
+
 def dep_library_digests(dep_kernels):
     """The `DartKernelInfo.library_digests` of each of `dep_kernels` that has them.
 
@@ -1932,6 +1960,9 @@ def library_kernel_info(ctx, library, compile, options):
         return lib_kernel_facade(graph, bases, cross_pkg_srcs)
 
     kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
+    # The compile writes the outline to a private directory and a copy action
+    # publishes it as the directory dependants declare: see `publish_outline`.
+    koutline_raw = ctx.actions.declare_directory(ctx.label.name + ".koutline.raw")
     koutline = ctx.actions.declare_directory(ctx.label.name + ".koutline")
     sources = _lib_kernel_sources(library.package_name, library.lib_root, library.own_srcs, own_records, graph.pkgs)
 
@@ -1951,7 +1982,7 @@ def library_kernel_info(ctx, library, compile, options):
         ),
         kernel_module_outputs(
             output = kmod,
-            koutline = koutline,
+            koutline = koutline_raw,
             unused_inputs = options.unused_inputs,
             library_digests = library_digests,
         ),
@@ -1967,6 +1998,7 @@ def library_kernel_info(ctx, library, compile, options):
         ),
         compile,
     )
+    publish_outline(ctx, koutline_raw, koutline)
     seeded = _lib_kernel_seed_base(ctx, graph.dep_closure, kmod, library.package_name, own_records, compile.target)
     if seeded != None:
         bases = seeded

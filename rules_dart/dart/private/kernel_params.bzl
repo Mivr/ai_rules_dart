@@ -180,7 +180,9 @@ def kernel_module_outputs(output, koutline = None, unused_inputs = False, librar
         them.
       koutline: Optional directory File to receive the module's outline, the
         sources it left out and an `index.json`, which dependant modules
-        compile against.
+        compile against. A library's module passes a private directory here
+        and publishes a copy with `publish_outline`, so a rewrite with equal
+        bytes does not invalidate its dependants.
       unused_inputs: Whether the compile writes its unused-inputs list — the
         declared inputs no compile of this action read — and takes it as the
         action's `unused_inputs_list`, so Bazel skips the action when only an
