@@ -12,7 +12,7 @@
       filesystem: {
         content_path: "/data/cas/content",
         temp_path: "/data/cas/tmp",
-        eviction_policy: { max_bytes: 40000000000, evict_bytes: 4000000000 },
+        eviction_policy: { max_bytes: 100000000000, evict_bytes: 10000000000 },
       },
     },
     {
