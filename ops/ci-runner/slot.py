@@ -9,6 +9,9 @@ Security shape (ops/ci-runner/SECURITY.md):
   * The container gets a single-use JIT configuration on stdin, no host mounts except an optional read-only
     cache directory, no capabilities, a pids/cpu/memory limit and the firewalled `aird-ci` docker network.
   * `--rm` and a fresh anonymous work volume: nothing a job writes survives it.
+  * Each slot is pinned to its own block of `--cpus` host CPUs (`--cpuset auto`), so `nproc` in the job equals its
+    CPU limit: with only a CFS quota the job sees every host CPU, Bazel and the Dart VM size their thread pools for
+    56 cores and the quota throttles them into test timeouts.
 """
 from __future__ import annotations
 
@@ -86,11 +89,26 @@ def jit_config(name: str, labels: tuple[str, ...], token: str, api=github) -> tu
         raise SlotError(f"generate-jitconfig for {name} returned no runner id or configuration") from exc
 
 
+def cpuset_for(slot: str, cpus: int, host_cpus: int) -> str:
+    """The CPU block of slot N (the number after the slot name's last '-'): slot 1 takes the top `cpus` CPUs,
+    slot 2 the block below it, and so on, so the slots of one host never share a CPU."""
+    m = re.search(r"-([1-9][0-9]*)$", slot)
+    if not m:
+        raise SlotError(f"--cpuset auto needs a slot name ending in -<number>, got {slot!r}")
+    index = int(m.group(1))
+    hi = host_cpus - (index - 1) * cpus - 1
+    lo = hi - cpus + 1
+    if lo < 0:
+        raise SlotError(f"slot {slot}: {index} slots of {cpus} CPUs do not fit in {host_cpus} host CPUs")
+    return f"{lo}-{hi}"
+
+
 def docker_args(name: str, opts: argparse.Namespace) -> list[str]:
     """The `docker run` command line of one job container (everything except the JIT configuration)."""
     args = [
         "docker", "run", "--rm", "-i", "--name", name, "--hostname", name,
-        "--cpus", str(opts.cpus), "--memory", opts.memory, "--memory-swap", opts.memory,
+        "--cpus", str(opts.cpus), *(["--cpuset-cpus", opts.cpuset] if opts.cpuset else []),
+        "--memory", opts.memory, "--memory-swap", opts.memory,
         "--pids-limit", "8192", "--cap-drop", "ALL", "--network", opts.network,
         # Bazel's linux-sandbox needs user/mount/pid namespaces and a fresh /proc: seccomp-ci.json is Docker's
         # default profile plus those syscalls, and AppArmor/maskedpaths must not block the mounts.
@@ -152,6 +170,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--seccomp", type=Path, default=Path(__file__).resolve().parent / "seccomp-ci.json")
     p.add_argument("--network", default="aird-ci")
     p.add_argument("--cpus", type=int, default=12)
+    p.add_argument("--cpuset", default="auto",
+                   help="host CPUs of the job: 'auto' (a block per slot number), 'none', or a list such as 0-9")
     p.add_argument("--memory", default="24g")
     p.add_argument("--kvm-gid", type=int, default=None, help="group id of /dev/kvm; omit to give no KVM")
     p.add_argument("--ro-cache", default="", help="host directory mounted read-only at /opt/aird-cache")
@@ -163,6 +183,15 @@ def parse(argv: list[str]) -> argparse.Namespace:
         p.error("give exactly one of --image and --image-file")
     if not NAME_RE.match(opts.slot):
         p.error(f"--slot must match {NAME_RE.pattern}, got {opts.slot!r}")
+    if opts.cpuset == "none":
+        opts.cpuset = ""
+    elif opts.cpuset == "auto":
+        try:
+            opts.cpuset = cpuset_for(opts.slot, opts.cpus, os.cpu_count() or 1)
+        except SlotError as exc:
+            p.error(str(exc))
+    elif not re.fullmatch(r"[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*", opts.cpuset):
+        p.error(f"--cpuset must be auto, none or a CPU list such as 0-9, got {opts.cpuset!r}")
     opts.labels = tuple(x for x in opts.labels.split(",") if x)
     if "aird-xeon" not in opts.labels:
         p.error("--labels must include aird-xeon so no other repository's job can land here")

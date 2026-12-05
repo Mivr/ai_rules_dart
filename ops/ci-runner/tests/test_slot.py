@@ -74,6 +74,27 @@ class SlotTest(unittest.TestCase):
         mounts = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
         self.assertEqual(mounts, ["/home/runner/work"])
 
+    def test_cpuset_blocks_per_slot_do_not_overlap(self):
+        self.assertEqual(slot.cpuset_for("aird-rbe-0fa1de-1", 10, 56), "46-55")
+        self.assertEqual(slot.cpuset_for("aird-rbe-0fa1de-2", 10, 56), "36-45")
+        self.assertEqual(slot.cpuset_for("aird-x-3", 12, 36), "0-11")
+        with self.assertRaises(slot.SlotError):
+            slot.cpuset_for("aird-x-4", 12, 36)
+        with self.assertRaises(slot.SlotError):
+            slot.cpuset_for("aird-x", 12, 36)
+
+    def test_cpuset_reaches_docker_and_can_be_turned_off(self):
+        joined = " ".join(slot.docker_args("n", opts(self.tmp, "--cpuset", "4-7")))
+        self.assertIn("--cpuset-cpus 4-7", joined)
+        joined = " ".join(slot.docker_args("n", opts(self.tmp, "--cpuset", "none")))
+        self.assertNotIn("--cpuset-cpus", joined)
+        with self.assertRaises(SystemExit):
+            opts(self.tmp, "--cpuset", "4;rm")
+
+    def test_cpuset_auto_is_the_default(self):
+        o = opts(self.tmp, "--cpus", "1")
+        self.assertRegex(o.cpuset, r"^[0-9]+-[0-9]+$")
+
     def test_kvm_and_ro_cache_are_opt_in_and_read_only(self):
         args = slot.docker_args("n", opts(self.tmp, "--kvm-gid", "992", "--ro-cache", "/srv/cache"))
         self.assertIn("/dev/kvm", args)
