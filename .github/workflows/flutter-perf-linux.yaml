@@ -1,0 +1,89 @@
+name: Flutter Perf Linux
+# Runs the Flutter and Android flows of the bench harness (rules_dart/tools/perf)
+# against a ref and uploads the ledger rows: android.dart_split.rules (the wall
+# of each action mnemonic of the dart-split chain after a Dart edit) and
+# flutter.app_file.rules. The Android flows need the SDK and NDK the models pin
+# (the android-ndk action) and a Flutter toolchain Bazel downloads; stock-tool
+# flows are left out, and so is the emulator.
+on:
+  workflow_dispatch:
+    inputs:
+      head_ref:
+        description: "Git ref under measurement"
+        required: true
+        type: string
+      flows:
+        description: "Flow selection (see `bench list`), e.g. tag:mobile or android.,flutter."
+        required: false
+        default: "android.dart_split.rules,android.dart_split_app.rules,flutter.app_file.rules"
+        type: string
+      runs:
+        description: "Runs per flow (at least 5 for a baseline)"
+        required: false
+        default: "5"
+        type: string
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout bench tooling
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: tools-src
+      - name: Install the Android SDK packages the model pins
+        uses: ./tools-src/rules_flutter/.github/actions/android-ndk
+      - name: Enable and verify Linux user namespaces
+        run: tools-src/rules_dart/.github/scripts/enable_linux_sandbox.sh
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          external-cache: false
+          repository-cache: false
+          cache-save: false
+      - name: Configure tooling Bazel version
+        run: |
+          if [ -f tools-src/rules_dart/.bazelversion ]; then
+            cp tools-src/rules_dart/.bazelversion tools-src/rules_dart/tools/.bazelversion
+          fi
+      - name: Checkout rules under measurement
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.head_ref }}
+          path: rules-head
+          fetch-depth: 0
+      - name: Run the bench
+        env:
+          FLOWS: ${{ inputs.flows }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/bench-out"
+          test -n "${ANDROID_HOME:-}" || { echo "ANDROID_HOME is not set" >&2; exit 1; }
+          # Android workspaces fetch android.jar and the NDK's llvm-strip with
+          # repository rules, which read --repo_env and not the environment.
+          echo "common --repo_env=ANDROID_HOME=$ANDROID_HOME" > "$RUNNER_TEMP/android.bazelrc"
+          (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" run //perf:bench -- run \
+            --flows="$FLOWS,-tag:stock,-tag:unavailable" \
+            --runs="$RUNS" \
+            --repo="$GITHUB_WORKSPACE/rules-head" \
+            --android-bazelrc="$RUNNER_TEMP/android.bazelrc" \
+            --scratch="$RUNNER_TEMP/bench" \
+            --out="$GITHUB_WORKSPACE/bench-out/rows.jsonl")
+      - name: Shut down tooling Bazel server
+        if: ${{ always() }}
+        run: |
+          if [ -d tools-src/rules_dart/tools ]; then
+            (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" shutdown) || echo "bazel shutdown failed" >&2
+          fi
+      - name: Upload the rows
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-rows
+          path: bench-out
+          if-no-files-found: error
+          retention-days: 7

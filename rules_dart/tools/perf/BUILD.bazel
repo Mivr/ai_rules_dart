@@ -44,6 +44,7 @@ dart_binary(
         "generate",
         "host",
         "ledger",
+        "mobile_flows",
         "pub",
         "stats",
         "table",

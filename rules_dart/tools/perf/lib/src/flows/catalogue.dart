@@ -18,6 +18,7 @@ import 'dart_analyze_api.dart';
 import 'dart_binary.dart';
 import 'devloop.dart';
 import 'device.dart';
+import 'mobile.dart';
 import 'pub.dart';
 
 /// Graph sizes and shapes of the analysis flows.
@@ -380,6 +381,7 @@ List<Flow> catalogue() {
 
   flows.addAll(binaryFlows());
   flows.addAll(analyzeApiFlows());
+  flows.addAll(mobileFlows());
 
   // Flutter debug app edits.
   BazelFlow flutterEdit(
