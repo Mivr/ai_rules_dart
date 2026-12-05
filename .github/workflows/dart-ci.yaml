@@ -186,7 +186,7 @@ jobs:
   # e2e/sdk_unknown_version, e2e/pub_symlink
   # (plus its nested red-by-design `cycle` workspace),
   # e2e/hermetic_canary.
-  # e2e/pub_workspace runs in `test` (Linux shard 2); its spec's
+  # e2e/pub_workspace runs in `test` (Linux shard 5); its spec's
   # expected-failure command runs only under the e2e runner, not in that job.
   # e2e/pub_scanner_intruder is green but needs its scanner built explicitly,
   # so it runs in a step there too.
@@ -231,44 +231,41 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The root workspace alone, at the runner's four cores: its 19k
+          # actions are CPU-bound (CI-04c: 601 s solo at 4 CPUs on a 4-CPU
+          # container, critical path 155 s), and at `cpu=1` beside seven other
+          # folders it took 15 to 27 min. The Corpus, lint and consumer-query
+          # steps below follow this shard.
           - os: ubuntu-latest
             shard: 1
-            parallelism: 3
+            parallelism: 1
+            cpu: 4
+            memory: HOST_RAM*.7
+            heap: 4g
             cache: test-linux-1
             folders: |
               .
-              e2e/fix
-              e2e/link_hook
-              e2e/codegen
-              e2e/analyze_composition
-              e2e/cross_compile
-              tools
-              e2e/pub_deps
+          # `.github/workflows` has no Bazel workspace of its own: its
+          # `build //...` builds the root workspace's 1333 targets, the
+          # longest folder after `.` (19.6 min at `cpu=1` on run 47530377273).
+          # Two servers at two cores each.
           - os: ubuntu-latest
             shard: 2
-            parallelism: 3
+            parallelism: 2
+            cpu: 2
+            memory: HOST_RAM*.3
             cache: test-linux-2
             folders: |
-              e2e/pub_lock_upgrade
-              dev
               .github/workflows
-              e2e/pub_lock_scc
-              e2e/pub_lock
-              e2e/pub_workspace
-              e2e/dart_test_pkg
-              e2e/hello_world
-              e2e/isolated_hub
-              e2e/analysis
-              e2e/build_runner
-              e2e/pub_sources
+              dev
           - os: ubuntu-latest
             shard: 3
             parallelism: 3
             cache: test-linux-3
             folders: |
+              e2e/gazelle
               e2e/ext_exemplar
               e2e/web_app
-              e2e/gazelle
               e2e/smoke
               e2e/library_deps
               e2e/dart_test
@@ -276,10 +273,37 @@ jobs:
               e2e/pub_lock_cross_module
               e2e/pub_lock_dedup
               e2e/guard_reuse
-              e2e/root_sdk_pin
-              e2e/sdk_coupling
-              e2e/other_sdk
+          - os: ubuntu-latest
+            shard: 4
+            parallelism: 3
+            cache: test-linux-4
+            folders: |
+              e2e/pub_lock_upgrade
               e2e/build_hooks
+              e2e/sdk_coupling
+              e2e/link_hook
+              e2e/fix
+              e2e/codegen
+              e2e/root_sdk_pin
+              e2e/other_sdk
+          - os: ubuntu-latest
+            shard: 5
+            parallelism: 3
+            cache: test-linux-5
+            folders: |
+              e2e/pub_lock_scc
+              e2e/pub_sources
+              e2e/build_runner
+              e2e/pub_workspace
+              e2e/pub_lock
+              e2e/dart_test_pkg
+              e2e/hello_world
+              e2e/isolated_hub
+              e2e/analysis
+              e2e/analyze_composition
+              e2e/cross_compile
+              tools
+              e2e/pub_deps
     # The steps are shared with `test-windows` below (YAML anchor): they branch on `matrix.os`.
     steps: &test-steps
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -328,9 +352,13 @@ jobs:
             # HOST-relative so smaller runners (macOS) scale the same
             # fractions. Scheduling limits only: action keys are unchanged, so
             # cache warmth is unaffected.
-            startup --host_jvm_args=-Xmx2g
-            build --local_resources=cpu=1
-            build --local_resources=memory=HOST_RAM*.15
+            # A shard that runs fewer folders gives each server more: the
+            # matrix entry sets `cpu`, `memory` and `heap` (the root shard:
+            # one server on all four cores). The default is the three-server
+            # bound above.
+            startup --host_jvm_args=-Xmx${{ matrix.heap || '2g' }}
+            build --local_resources=cpu=${{ matrix.cpu || 1 }}
+            build --local_resources=memory=${{ matrix.memory || 'HOST_RAM*.15' }}
             # Disk-cache garbage collection (flags checked against
             # `bazel help build` at 9.3.0). Disk is not the limit: an
             # ubuntu-latest runner starts with ~86 GB free (was ~14 GB when
@@ -375,6 +403,7 @@ jobs:
           key: ${{ env.DISK_CACHE_KEY }}
           restore-keys: |
             rd-disk-${{ runner.os }}-${{ matrix.cache }}-
+            rd-disk-${{ runner.os }}-test-${{ matrix.os == 'windows-latest' && 'windows' || 'linux' }}-
             setup-bazel-3-${{ matrix.os == 'windows-latest' && 'win32' || 'linux' }}-x64-disk-${{ matrix.cache }}-
       - name: Point Bazel at the disk cache
         if: github.event_name != 'schedule' && !inputs.uncached && matrix.os == 'ubuntu-latest'
@@ -768,19 +797,28 @@ jobs:
         include:
           - os: windows-latest
             shard: 1
-            parallelism: 3
+            parallelism: 1
+            cpu: 4
+            memory: HOST_RAM*.7
+            heap: 4g
             cache: test-windows-1
             # The root workspace alone: with other folders running beside it
             # on the same runner its 19k actions take 3x longer, which sets
-            # the whole run's wall time. Alone it only competes with itself.
+            # the whole run's wall time. Alone it gets the runner's four
+            # cores (it ran at `cpu=1` before).
             folders: |
               .
           - os: windows-latest
             shard: 2
-            parallelism: 3
+            parallelism: 2
+            cpu: 2
+            memory: HOST_RAM*.3
             cache: test-windows-2
-            # e2e/link_hook alone, for the same reason as the root workspace.
+            # e2e/gazelle (15.5 min at `cpu=1` on run 47530377273, the longest
+            # folder of the old shard 3) and e2e/link_hook, two servers at two
+            # cores each.
             folders: |
+              e2e/gazelle
               e2e/link_hook
           - os: windows-latest
             shard: 3
@@ -789,7 +827,6 @@ jobs:
             folders: |
               e2e/ext_exemplar
               e2e/web_app
-              e2e/gazelle
               e2e/smoke
               e2e/library_deps
               e2e/dart_test
@@ -797,19 +834,16 @@ jobs:
               e2e/pub_lock_cross_module
               e2e/pub_lock_dedup
               e2e/guard_reuse
-              e2e/root_sdk_pin
-              e2e/sdk_coupling
-              e2e/other_sdk
           - os: windows-latest
             shard: 4
             parallelism: 3
             cache: test-windows-4
             folders: |
-              e2e/fix
               e2e/codegen
+              tools
+              e2e/fix
               e2e/analyze_composition
               e2e/cross_compile
-              tools
               e2e/pub_deps
               e2e/pub_lock_upgrade
               dev
@@ -818,13 +852,16 @@ jobs:
             parallelism: 3
             cache: test-windows-5
             folders: |
-              .github/workflows
+              e2e/sdk_coupling
               e2e/pub_lock_scc
               e2e/pub_lock
+              e2e/other_sdk
+              e2e/root_sdk_pin
               e2e/dart_test_pkg
               e2e/hello_world
               e2e/isolated_hub
               e2e/analysis
+              .github/workflows
     steps: *test-steps
   # The e2e workspaces again, under the oldest Bazel the module supports
   # (`bazel_compatibility` in MODULE.bazel). The four shards below split the
