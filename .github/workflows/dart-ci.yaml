@@ -220,6 +220,8 @@ jobs:
   # A tag run (release dispatch) runs every job, matrix entry and step below
   # (with caches): no job skips work on a tag run that the nightly run does.
   test:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     defaults:
       run:
         working-directory: rules_dart
@@ -751,54 +753,56 @@ jobs:
         if: always() && matrix.os == 'ubuntu-latest'
         shell: bash
         run: .github/scripts/ci_disk_report.sh "end of job"
-  # Which PRs need Windows. A pull request whose every changed file is on the
-  # inert list below skips the five `test-windows` shards (CI-09: hosted
-  # concurrency); pushes to main, tag runs, the nightly and dispatches always
-  # run them, so a Windows-only regression from a path missing here reaches
-  # main and fails the push run of the same hour. The list is default-deny:
-  # a path not listed runs Windows. Inert means no rules_dart test on any host
-  # reads the path: the other module, the Bazel Central Registry metadata, and
-  # the workflows and docs of the release, publish and Flutter pipelines.
+  # Which pull requests need this workflow's jobs. A pull request whose every
+  # changed file is inert for rules_dart (.github/ci_scope.sh dart: the other
+  # module, the Bazel Central Registry metadata, and the workflows and docs of
+  # the release, publish and Flutter pipelines) skips every job below except
+  # `pre-commit`: the hosted runners are shared by every open pull request and a
+  # Flutter-only change queued the whole Dart suite behind it for nothing.
+  # Pushes to main, tag runs, the nightly and dispatches always run everything,
+  # so a path missing from the inert list reaches main's own CI, never a release.
+  # The list is default-deny: a path it does not name runs the jobs. A skipped
+  # job counts as passing in `conclusion` (only `failure` and `cancelled` fail
+  # it), and a failed `changes` fails it. `windows` is the same answer: the
+  # five `test-windows` shards follow it.
   changes:
     name: changes (does Windows need to run?)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
     outputs:
-      windows: ${{ steps.classify.outputs.windows }}
+      dart: ${{ steps.classify.outputs.dart }}
+      windows: ${{ steps.classify.outputs.dart }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          # The checkout is the merge commit: parent 1 is the base, so the
+          # diff of HEAD^1 and HEAD is the pull request's own. Trees only.
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
       - id: classify
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number }}
         shell: bash
         run: |
-          windows=true
+          dart=true
           if [ "$EVENT" = pull_request ]; then
-            files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')"
-            if [ -z "$files" ]; then
-              echo "::error::the pull request lists no changed files"
-              exit 1
-            fi
-            windows=false
-            while IFS= read -r f; do
-              case "$f" in
-                rules_flutter/*|.bcr/*|LICENSE|renovate.json|README.md|RELEASING.md) ;;
-                .github/workflows/flutter-*.yaml|.github/workflows/dart-release.yaml|.github/workflows/dart-tag.yaml) ;;
-                .github/workflows/dart-publish.yaml|.github/workflows/dart-auto-release.yaml) ;;
-                .github/workflows/dart-commit-messages.yaml|.github/workflows/dart-perf-*.yaml) ;;
-                .github/workflows/release_prep.sh|.github/workflows/release_prep_test.sh) ;;
-                .github/workflows/macos_skip.sh|.github/workflows/macos_skip_test.sh|.github/macos_relevance.sh|.github/macos_relevance_test.sh|.github/macos_inert_paths.txt) ;;
-                rules_dart/.github/workflows/release_gate.sh|rules_dart/.github/workflows/release_gate_test.sh) ;;
-                *) echo "Windows runs: $f is not on the inert list"; windows=true; break ;;
-              esac
-            done <<< "$files"
+            git rev-parse --verify -q 'HEAD^2' > /dev/null || { echo "::error::no merge commit to diff"; exit 1; }
+            # --no-renames: a rename is a delete and an add, so both paths are judged.
+            files="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            rc=0
+            verdict="$(printf '%s\n' "$files" | .github/ci_scope.sh dart)" || rc=$?
+            echo "$verdict"
+            case "$rc" in
+              0) dart=false ;;
+              1) ;;
+              *) echo "::error::ci_scope.sh failed (exit $rc)"; exit 1 ;;
+            esac
           fi
-          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
+          echo "dart=$dart" | tee -a "$GITHUB_OUTPUT"
   test-windows:
     defaults:
       run:
@@ -898,6 +902,8 @@ jobs:
   # once, from `bazel version`, and a client that reports another one fails
   # the step.
   e2e-floor:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     defaults:
       run:
         working-directory: rules_dart
@@ -1199,6 +1205,8 @@ jobs:
   # stays out of the matrix so the job names do not change); `--strategy=DartAnalyze=sandboxed` runs
   # the analyzer as a one-shot sandboxed action.
   format-hermeticity:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     name: format-hermeticity (${{ matrix.name }})
     defaults:
       run:
@@ -1267,6 +1275,8 @@ jobs:
   #   report is copied (a later Bazel command may replace `bazel-out`) and checked by
   #   its own `bazel run` step. A failing run, check or missing report fails the job.
   quick-a:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     name: quick-a (expected-failure, run-home, coverage)
     defaults:
       run:
@@ -2069,6 +2079,8 @@ jobs:
   #   are chosen per compile mode. hello_world builds all four dart_binary modes;
   #   dart_test exercises the kernel test path end-to-end.
   quick-b:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     name: quick-b (hermetic-strict, dbg-mode, reproducibility)
     defaults:
       run:
@@ -2395,7 +2407,8 @@ jobs:
     defaults:
       run:
         working-directory: rules_dart
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.dart == 'true'
     # On the Xeon runners while CI_PR_RUNNER is `xeon` (same-repository pull requests only).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
     # Two runs of every test on a pull request (CI-04: five runs took 19 of
@@ -2580,6 +2593,8 @@ jobs:
   # lockfile refresh write: tidy the module, refresh the lockfile, check that
   # it is complete, then fail on any difference from the committed files.
   mod-tidy:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     defaults:
       run:
         working-directory: rules_dart

@@ -384,6 +384,8 @@ jobs:
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   unit-tests:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -591,7 +593,8 @@ jobs:
       run:
         working-directory: rules_flutter
     name: Flake sweep (root unit tests, pull requests)
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.flutter == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -632,6 +635,8 @@ jobs:
             exit 1
           fi
   e2e-linux-app:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -731,6 +736,8 @@ jobs:
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-small:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -982,6 +989,8 @@ jobs:
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-integration:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1062,6 +1071,8 @@ jobs:
   # e2e-linux-integration until 2026-11-16, which made that job the longest in
   # CI at 12-16 min warm; split, each half is about 6 min.
   e2e-linux-android:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1218,6 +1229,8 @@ jobs:
   # builds on Linux but stays in the nightly Full run: its APK + Kotlin
   # actions would make this the longest push job.
   e2e-linux-examples:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1276,6 +1289,8 @@ jobs:
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-pub-scc:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1326,24 +1341,35 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-  # Which of this pull request's changed files can affect the Windows job. The
-  # Windows runner is the slowest to start and one of the ~16 hosted jobs a pull
-  # request holds against a 20-slot limit, so a pull request that touches only
-  # files the Windows job cannot read skips it. Every other event (push to main,
-  # nightly, dispatch, release tag) runs it, so a miss here reaches main's own
-  # CI, not a release. Default is "relevant": only the listed paths are inert.
+  # Which of this pull request's changed files can affect this workflow's jobs.
+  # `flutter`: a pull request whose every changed file is inert for rules_flutter
+  # (.github/ci_scope.sh flutter: rules_dart's docs, e2e, dev and release/perf
+  # tools, Markdown, the Dart workflows; rules_flutter loads only
+  # `@rules_dart//dart` labels) skips every job below; the pre-commit job of
+  # dart-ci.yaml still lints the files. The hosted runners are shared by every open
+  # pull request, so a bench or docs change of rules_dart no longer queues the
+  # whole Flutter suite. `windows`: the Windows job, the slowest runner to start,
+  # also skips when only files it cannot read changed; it runs only when `flutter`
+  # does. Every other event (push to main, nightly, dispatch, release tag) runs
+  # everything, so a miss here reaches main's own CI, not a release. Both lists
+  # are default-deny: only the listed paths are inert. A skipped job counts as
+  # passing in `conclusion` (only `failure` and `cancelled` fail it), and a
+  # failed `changes` fails it.
   changes:
     name: Changes (Windows relevance)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       windows: ${{ steps.diff.outputs.windows }}
+      flutter: ${{ steps.diff.outputs.flutter }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2
-      - name: Does the pull request touch a Windows-relevant file
+          filter: blob:none
+          sparse-checkout: .github
+      - name: Does the pull request touch a relevant file
         id: diff
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -1351,15 +1377,31 @@ jobs:
           set -eu
           if [ "$EVENT_NAME" != pull_request ]; then
             echo "windows=true" >> "$GITHUB_OUTPUT"
+            echo "flutter=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # The checkout is the merge commit: parent 1 is the base, so this
           # is the pull request's own diff. Without a second parent, assume the worst.
           if ! git rev-parse --verify -q 'HEAD^2' > /dev/null; then
-            echo "::notice::no merge commit to diff; running Windows"
+            echo "::notice::no merge commit to diff; running everything"
             echo "windows=true" >> "$GITHUB_OUTPUT"
+            echo "flutter=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # --no-renames: a rename is a delete and an add, so both paths are judged.
+          files="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          rc=0
+          verdict="$(printf '%s\n' "$files" | .github/ci_scope.sh flutter)" || rc=$?
+          echo "$verdict"
+          case "$rc" in
+            0)
+              echo "flutter=false" >> "$GITHUB_OUTPUT"
+              echo "windows=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            1) echo "flutter=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::ci_scope.sh failed (exit $rc)"; exit 1 ;;
+          esac
           relevant=false
           while IFS= read -r f; do
             case "$f" in
@@ -1370,11 +1412,12 @@ jobs:
               # no Windows job, the other workflows, and this module's other e2e workspaces.
               *.md|docs/*|*/docs/*|.claude/*|*/.claude/*|LICENSE*|rules_dart/e2e/*|rules_flutter/e2e/*/*|\
               .github/workflows/dart-*.yaml|.github/workflows/flutter-full.yaml|.github/workflows/*release*.yaml|.github/workflows/*tag.yaml|.github/workflows/*publish.yaml|.github/workflows/*commit-messages.yaml|\
-              .github/workflows/macos_skip*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt)
+              .github/workflows/macos_skip*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt|\
+              .github/macos_relevance_legs.txt|.github/workflows/floor_pr*.sh|ops/*)
                 ;;
               *) echo "windows-relevant: $f"; relevant=true ;;
             esac
-          done < <(git diff --name-only HEAD^1 HEAD)
+          done <<< "$files"
           echo "windows=$relevant" >> "$GITHUB_OUTPUT"
   e2e-windows:
     defaults:
@@ -1382,7 +1425,7 @@ jobs:
         working-directory: rules_flutter
     name: E2E (hello_world, windows-latest)
     needs: changes
-    if: ${{ needs.changes.outputs.windows == 'true' }}
+    if: ${{ needs.changes.outputs.flutter == 'true' && needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -1501,6 +1544,8 @@ jobs:
   #   into two fresh output bases that share the repository cache and one
   #   temporary repo contents cache.
   quick:
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter

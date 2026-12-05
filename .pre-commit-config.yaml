@@ -112,3 +112,27 @@ repos:
         language: system
         files: ^\.github/(workflows/macos_skip(_test)?\.sh|macos_relevance\.sh|macos_inert_paths\.txt)$
         pass_filenames: false
+      # The per-leg classifier of the core macOS legs (flutter-full.yaml's `dedupe`): same
+      # shallow-checkout rule as above.
+      - id: macos-relevance-legs-test
+        name: macos relevance legs tests
+        entry: |
+          bash -c '
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            echo "macos_relevance_legs_test: shallow checkout, the history part is skipped"
+            export MACOS_RELEVANCE_SKIP_HISTORY=1
+          fi
+          bash .github/macos_relevance_legs_test.sh'
+        language: system
+        files: ^\.github/(macos_relevance_legs(_test)?\.(sh|txt)|macos_relevance\.sh|macos_inert_paths\.txt|workflows/flutter-full\.yaml)$
+        pass_filenames: false
+  # The pull-request scope classifier that the `changes` jobs of dart-ci.yaml and
+  # flutter-ci.yaml run: no git, no network, under a second.
+  - repo: local
+    hooks:
+      - id: ci-scope-test
+        name: ci scope (pull request job gating) tests
+        entry: bash .github/ci_scope_test.sh
+        language: system
+        files: ^\.github/ci_scope(_test)?\.sh$
+        pass_filenames: false
