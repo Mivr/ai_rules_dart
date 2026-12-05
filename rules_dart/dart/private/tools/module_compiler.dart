@@ -102,6 +102,11 @@ import 'package:front_end/src/api_unstable/compiler_state.dart'
 import 'package:front_end/src/api_unstable/bazel_worker.dart' as fe;
 import 'package:kernel/ast.dart';
 import 'package:kernel/binary/ast_to_binary.dart';
+import 'package:kernel/class_hierarchy.dart' show ClassHierarchy;
+import 'package:kernel/core_types.dart' show CoreTypes;
+import 'package:kernel/reference_from_index.dart' show ReferenceFromIndex;
+import 'package:kernel/target/changed_structure_notifier.dart'
+    show ChangedStructureNotifier;
 import 'package:kernel/target/targets.dart';
 import 'package:vm/modular/target/flutter.dart';
 import 'package:vm/modular/target/vm.dart';
@@ -414,6 +419,80 @@ class Request {
     for (final String name in defines.keys.toList()..sort())
       '$name=${defines[name]}',
   ].join('\n');
+}
+
+/// The VM target's lowering reads `dart.vm.product` for every module, though
+/// the key changes the lowering of one construct only: an `await for` (in
+/// product mode the loop skips `_asyncStarMoveNextHelper`, a debugging aid).
+/// A module's compile therefore records the key as read only when one of its
+/// libraries holds an `await for`, so a module without one is the same bytes
+/// whatever `dart.vm.product` is (see `module_env.dart`).
+///
+/// The key is read nowhere else in the VM target's modular transformations,
+/// and any other read of the environment is recorded as ever.
+mixin _ProductRecording on VmTarget {
+  static const _key = 'dart.vm.product';
+
+  @override
+  void performModularTransformationsOnLibraries(
+    Component component,
+    CoreTypes coreTypes,
+    ClassHierarchy hierarchy,
+    List<Library> libraries,
+    Map<String, String>? environmentDefines,
+    DiagnosticReporter diagnosticReporter,
+    ReferenceFromIndex? referenceFromIndex, {
+    void Function(String msg)? logger,
+    ChangedStructureNotifier? changedStructureNotifier,
+  }) {
+    final RecordingDefines? defines = switch (environmentDefines) {
+      final RecordingDefines recording => recording,
+      _ => null,
+    };
+    if (defines != null) {
+      if (libraries.any(_hasAwaitFor)) defines.record(_key);
+      defines.exempt.add(_key);
+    }
+    try {
+      super.performModularTransformationsOnLibraries(
+        component,
+        coreTypes,
+        hierarchy,
+        libraries,
+        environmentDefines,
+        diagnosticReporter,
+        referenceFromIndex,
+        logger: logger,
+        changedStructureNotifier: changedStructureNotifier,
+      );
+    } finally {
+      defines?.exempt.remove(_key);
+    }
+  }
+}
+
+class _RecordingVmTarget extends VmTarget with _ProductRecording {
+  _RecordingVmTarget(super.flags);
+}
+
+class _RecordingFlutterTarget extends FlutterTarget with _ProductRecording {
+  _RecordingFlutterTarget(super.flags);
+}
+
+bool _hasAwaitFor(Library library) {
+  final finder = _AwaitForFinder();
+  library.accept(finder);
+  return finder.found;
+}
+
+class _AwaitForFinder extends RecursiveVisitor {
+  bool found = false;
+
+  @override
+  void visitForInStatement(ForInStatement node) {
+    if (node.isAsync) found = true;
+    if (!found) super.visitForInStatement(node);
+  }
 }
 
 Uri _fileUri(String path) => Uri.base.resolveUri(Uri.file(path));
@@ -844,8 +923,8 @@ class Compiler {
     ], files);
     final flags = TargetFlags(trackCreationLocations: r.trackWidgetCreation);
     Target newTarget() => switch (r.target) {
-      'vm' => VmTarget(flags),
-      'flutter' => FlutterTarget(flags),
+      'vm' => _RecordingVmTarget(flags),
+      'flutter' => _RecordingFlutterTarget(flags),
       _ => throw FormatException('unknown target: ${r.target}'),
     };
     final String stateKey = r.stateKey;
