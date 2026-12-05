@@ -99,6 +99,20 @@ string_flag(
     visibility = ["//visibility:public"],
 )
 
+# Whether a `dart_binary` in `exe` or `aot-snapshot` mode links per-library
+# kernel modules and runs the whole-program steps over the linked kernel, so a
+# body edit recompiles one module. On by default; a target's own `link_modules`
+# attribute turns it off for that target. To compile every binary from sources,
+# as before the default changed, put
+#   build --@rules_dart//dart:link_modules=false
+# in `.bazelrc`. The setting is read only by `exe`, `aot-snapshot` and `auto`
+# binaries; a `-c opt` build links too, unless this is false.
+bool_flag(
+    name = "link_modules",
+    build_setting_default = True,
+    visibility = ["//visibility:public"],
+)
+
 # Seconds an app-JIT snapshot training waits for its keyed training lock
 # (`/tmp/rules_dart_jit-<key>.lock`, where `<key>` is 16 lowercase hex
 # characters of a deterministic digest of the declared output's root-relative

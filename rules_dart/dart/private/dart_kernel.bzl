@@ -55,6 +55,7 @@ load(
     "canonical_dart_defines",
     "executable_dart_defines",
     "resolve_compile_mode",
+    "resolve_link_modules",
     "validate_dart_defines",
     _global_dart_defines = "global_dart_defines",
 )
@@ -2029,7 +2030,7 @@ def _dart_kernel_module_aspect_impl(target, ctx):
         ctx.attr._auto_binary_mode[BuildSettingInfo].value,
         ctx.var["COMPILATION_MODE"],
     )
-    linked = mode == "kernel" or (ctx.attr.link_modules and mode in ("exe", "aot-snapshot"))
+    linked = mode == "kernel" or (resolve_link_modules(ctx.attr.link_modules, ctx.attr._link_modules_setting[BuildSettingInfo].value) and mode in ("exe", "aot-snapshot"))
     if DartInfo not in target or not linked or not ctx.attr.modular_kernel:
         return [no_kernel_module()]
     library = getattr(ctx.rule.attr, "library", None)
@@ -2074,6 +2075,11 @@ dart_kernel_module_aspect = aspect(
         "modular_kernel": attr.bool(
             doc = "Whether the originating executable compiles modularly against dependency `.kmod` outputs. Defaults to `True`.",
             default = True,
+        ),
+        "_link_modules_setting": attr.label(
+            doc = "The `//dart:link_modules` setting: false turns off the linked path of every `exe` and `aot-snapshot` binary.",
+            default = Label("//dart:link_modules"),
+            providers = [BuildSettingInfo],
         ),
         "link_modules": attr.bool(default = True, doc = "The `dart_binary`'s `link_modules`; `True` only because Bazel refuses a `False` default for a parameter the rule lacks."),
     },

@@ -42,7 +42,7 @@ final RegExp _msysDrive = RegExp(r'^/([A-Za-z])(/.*)?$');
 /// `//dart`. A clean executable must build; one that imports a package its
 /// `deps` do not provide must fail with the check's usual line. The second
 /// fixture, `dev/exe_mirrors`, is a `dart_binary(compile_mode = "exe")` that
-/// imports `dart:mirrors`: its build must fail with the front end's line. The
+/// imports `dart:mirrors`: its build must fail with the link check's line. The
 /// nested Bazel uses its own short output base, so it never waits on the outer
 /// server.
 void main(List<String> args) {
@@ -126,10 +126,12 @@ void _registerImportCheckTests(ProcessResult Function(List<String>) build) {
 
 void _registerExeMirrorsTest(ProcessResult Function(List<String>) build) {
   group('exe compile path', () {
-    // Fails when the rule's `exe` path links per-library modules: they compile
-    // against the JIT platform, where `dart:mirrors` exists, so the build
-    // succeeds. The default whole-program AOT path refuses the import.
-    test('dart:mirrors is refused by the front end with a line', () {
+    // Fails when the rule's `exe` path links per-library modules without the
+    // `link_modules` check: they compile against the JIT platform, where
+    // `dart:mirrors` exists, so the build would succeed. The linked default
+    // refuses the import in its check; `link_modules = False` would refuse it
+    // in the whole-program front end.
+    test('dart:mirrors is refused by the link check with a line', () {
       final ProcessResult result = build(['//exe_mirrors:mirrors_exe']);
       final output = '${result.stdout}${result.stderr}';
       expect(result.exitCode, isNot(0), reason: output);
@@ -137,8 +139,8 @@ void _registerExeMirrorsTest(ProcessResult Function(List<String>) build) {
         output,
         matches(
           RegExp(
-            r"mirrors_main\.dart:\d+:\d+: Error: Dart library 'dart:mirrors' "
-            'is not available on this platform',
+            r'mirrors_main\.dart:\d+: (imports|exports) dart:mirrors'
+            r'[\s\S]*linking modules refuses',
           ),
         ),
       );

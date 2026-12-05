@@ -97,6 +97,10 @@ _linked_test = analysistest.make(_linked_impl, config_settings = pruned_inputs_s
 _source_test = analysistest.make(_source_impl, config_settings = pruned_inputs_settings())
 _checked_test = analysistest.make(_source_checked_impl, config_settings = pruned_inputs_settings())
 _validation_test = analysistest.make(_validation_impl, config_settings = pruned_inputs_settings())
+_off_setting_test = analysistest.make(
+    _source_impl,
+    config_settings = pruned_inputs_settings({str(Label("//dart:link_modules")): False}),
+)
 _dbg_test = analysistest.make(
     _source_checked_impl,
     config_settings = pruned_inputs_settings({"//command_line_option:compilation_mode": "dbg"}),
@@ -146,13 +150,15 @@ def link_modules_test_suite(name):
         sfx = mode.replace("-", "_")
         base = "%s_%s_" % (name, sfx)
         cases = [
-            (_linked_test, "linked", {"link_modules": True}),
-            (_source_test, "default", {}),
+            (_linked_test, "linked", {}),
+            (_linked_test, "linked_explicit", {"link_modules": True}),
+            (_source_test, "opt_out", {"link_modules": False}),
             (_source_test, "default_modular_off", {"modular_kernel": False}),
+            (_off_setting_test, "setting_off", {}),
             (_linked_test, "defines", {"link_modules": True, "defines": ["LINKED=1"]}),
             (_checked_test, "flags", {"link_modules": True, "dart_compile_flags": ["--extra-gen-snapshot-options=--optimization_level=3"]}),
             (_linked_test, "assets", {"link_modules": True, "code_assets": [":" + name + "_asset"]}),
-            (_checked_test, "not_modular", {"link_modules": True, "modular_kernel": False}),
+            (_source_test, "not_modular", {"link_modules": True, "modular_kernel": False}),
             (_checked_test, "dbg", {"link_modules": True}),
             (_checked_test, "product_off", {"link_modules": True}),
             (_validation_test, "validation", {"link_modules": True, "deps": _MIRRORS + _CHAIN}),

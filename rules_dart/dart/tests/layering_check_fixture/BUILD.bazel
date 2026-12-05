@@ -13,6 +13,7 @@ load(
 # manual, and only analyzed here.
 dart_binary(
     name = "app",
+    link_modules = False,
     package_name = "app",
     main = "bin/app.dart",
     tags = ["manual"],
