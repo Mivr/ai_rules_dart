@@ -644,6 +644,10 @@ run_prep rules_dart-v0.29.0
 want_exit 0
 grep -q 'macOS proof' "$D/stdout" && fail "a proof line without a proof"
 s0="$(git -C "$D/repo" rev-parse rules_dart-v0.28.9)"
+echo >"$D/proof"
+run_prep rules_dart-v0.29.0 RELEASE_MACOS_PROOF_FILE="$D/proof"
+want_exit 0
+grep -q 'macOS proof' "$D/stdout" && fail "a proof line from a blank file"
 echo "$s0 https://github.com/Mivr/ai_rules_dart/actions/runs/43" >"$D/proof"
 run_prep rules_dart-v0.29.0 RELEASE_MACOS_PROOF_FILE="$D/proof"
 want_exit 0
