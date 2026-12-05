@@ -68,8 +68,11 @@ jobs:
   # release workflow's build job downloads the artifacts, and release_prep.sh
   # writes the table into the module's archive.
   tools:
+    # No `needs: gate`: the tools build from the tag and publish nothing, so
+    # they run beside the gate (which can wait for a Full run for an hour)
+    # instead of after it. `release` below still needs both, so a failed gate
+    # still blocks the release and the finished tool archives are then unused.
     if: vars.RELEASES_ENABLED == 'true'
-    needs: gate
     uses: ./.github/workflows/prebuilt-tools.yaml
     with:
       module: rules_flutter
