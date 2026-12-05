@@ -53,9 +53,6 @@ ARG ANDROID_BUILD_TOOLS_36_SHA256
 ARG ANDROID_NDK_VERSION
 ARG ANDROID_NDK_URL
 ARG ANDROID_NDK_SHA256
-# Identifies this image's inputs (pins, Dockerfile, shim, entrypoint). The remote-cache keyspace includes it, so an
-# image change starts a fresh keyspace (.github/scripts/ci_remote_cache.sh reads /etc/aird-image-id).
-ARG AIRD_IMAGE_ID
 # The container user gets the host user's ids so the bind-mounted cache directory stays owned by that user.
 ARG UID=1000
 ARG GID=1000
@@ -205,8 +202,16 @@ ENV JAVA_HOME=/opt/jdk \
     ANDROID_NDK_HOME=/opt/android-sdk/ndk/28.2.13676358 \
     ANDROID_NDK_ROOT=/opt/android-sdk/ndk/28.2.13676358 \
     ANDROID_NDK_LATEST_HOME=/opt/android-sdk/ndk/28.2.13676358 \
+    TMPDIR=/home/runner/tmp \
     PATH=/opt/jdk/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:${PATH}
 
+# Identifies this image's inputs (pins, Dockerfile, shim, entrypoint). The remote-cache keyspace includes it, so an
+# image change starts a fresh keyspace (.github/scripts/ci_remote_cache.sh reads /etc/aird-image-id).
+ARG AIRD_IMAGE_ID
+# Declared here, not at the top: with the classic builder every declared ARG is part of the cache key of every later RUN,
+# and the id changes with each edit, so a top declaration rebuilt the apt layer and the SDK layers every time.
+# TMPDIR is on the container's disk: the job container mounts an 8 GB tmpfs on /tmp (slot.py), too small for the
+# emulator's disk check, which refuses to boot when the e2e runner's output base and AVD sit there.
 # The image id, then the files that change most often. /etc/bazel.bazelrc exists and is writable so the android-ndk
 # action's `sudo install ... /etc/bazel.bazelrc` works through the shim.
 RUN set -eux; \
@@ -214,7 +219,7 @@ RUN set -eux; \
     printf '%s\n' "$AIRD_IMAGE_ID" > /etc/aird-image-id; \
     install -m 0666 /dev/null /etc/bazel.bazelrc; \
     chown "${UID}:${GID}" /opt/android-sdk; \
-    install -d -o runner -g runner -m 0755 /home/runner/work
+    install -d -o runner -g runner -m 0755 /home/runner/work /home/runner/tmp
 
 COPY sudo-shim.sh /usr/local/bin/sudo
 COPY entrypoint.sh /usr/local/bin/aird-entrypoint

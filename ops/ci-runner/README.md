@@ -73,18 +73,15 @@ fetches its own pinned emulator, platform-tools and `aosp_atd` API 35 image thro
 download per cold container. AGP downloads CMake on demand into the SDK.
 
 The job container mounts an 8 GB tmpfs on `/tmp` (slot.py), and the e2e runner puts the output base and the emulator's
-AVD under the temp directory. The emulator then stops with "Your device does not have enough disk space" (seen on
-2026-12-05). The `e2e-linux-android` step therefore exports `TMPDIR=$HOME/tmp` (the container's disk) when
-`RUNNER_ENVIRONMENT=self-hosted`.
+AVD under the temp directory; the emulator then stops with "Your device does not have enough disk space". The image
+therefore sets `TMPDIR=/home/runner/tmp` (the container's disk) for every job; `/tmp` stays the tmpfs.
 
-Measured 2026-12-05 on 10.42.0.72 (load average 22 at the start, other lanes running, image `aird-ci-runner:2c655a122e58`,
-container with 12 CPUs / 24 GB / `/dev/kvm`, the leg's `~/.bazelrc` limits, no remote cache, cold): the `integration_android`
-leg's steps (build `//tools/e2e_runner`, then the workspace through `with_resource_sampler.sh`) took 82 s + 763 s =
-14.1 min, and all six tests passed, the emulator tests in 46-67 s each. The hosted median of the whole job is 13.2 min.
-Checkout, `setup-bazel` and the cache restore are not in the 14.1 min; the warm remote cache (CI-17) is what should
-bring it below hosted.
-To change a version: edit its entry in `pins.json` and its destination path in the `Dockerfile`, run
-`python3 pins.py check`, and rebuild; the NDK pin must equal the `android-ndk` action default (a test checks it).
+Measured 2026-12-05 on 10.42.0.72, image `aird-ci-runner:8e168f6616a3`, run the way a slot runs it (`--cpus 10
+--cpuset-cpus 20-29 --memory 16g`, `/dev/kvm`, the 8 GB `/tmp` tmpfs, TMPDIR from the image; no remote cache, cold; both
+real slots were busy, host load average 40-52): the `integration_android` leg's steps took 181 s (build `//tools/e2e_runner`)
++ 1259 s (workspace) = 24 min, and all six tests passed (46-96 s each). An earlier run with 12 CPUs / 24 GB at load 22 took
+14.1 min. The hosted median of the whole job is 13.2 min, so on a loaded host the leg is not faster than hosted;
+the warm remote cache (CI-17) and an unloaded host are what should change that.
 
 ## Which jobs run here (CI-14), and the two kill switches
 
@@ -111,12 +108,9 @@ second pull request queues behind it; the Full run routes 2. Do not route more j
 
 Which Android legs are routed is the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in
 `flutter-ci.yaml`: add or delete the line to move one. Routed now: `integration_android` (emulator, the leg that lost
-hosted runners 3 of 104 times) and `gradle models 1` (1 of 44). Not routed: `aar_host` (emulator, short; add it when
-there are 6 slots), `gradle models 2` and `3`. Slot count: with the Dart routing a pull request now asks for 5 slots
-at once (3 Dart + 2 Android) and there are 4, so the fifth job waits for the first one to finish. Going to 6 slots
-(3 per host, `install.sh --slots 6`) needs the RAM check below first: an emulator leg peaks at about 16 GB and a
-Dart shard at 6-20 GB, each host already runs 20-23 GB of NativeLink workers, so 3 slots at 24g is only safe if two of
-them are not emulator legs. Lower `--memory` to 20g before raising `--slots`. Steps that only make sense on hosted
+hosted runners 3 of 104 times) and `gradle models 1` (1 of 44). Not routed: `aar_host` (emulator, short; add it if capacity allows), `gradle models 2` and `3`. Slot count: 2 slots per host at 16g each, no more. The lane agents' Bazel (about 20 GB each) runs on the same hosts, so a
+third slot is out. With the Dart routing a pull request asks for 5 slots (3 Dart + 2 Android) and there are 4, so the
+fifth job queues behind the first to finish, which is still better than the hosted queue. Steps that only make sense on hosted
 runners: the KVM udev rule and the swap steps are answered (skipped, loudly) by the sudo shim, and the `free-disk`
 step of `e2e-linux-nightly` carries `if: runner.environment == 'github-hosted'`.
 

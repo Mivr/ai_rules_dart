@@ -94,6 +94,10 @@ class WiringTest(unittest.TestCase):
                            ("ANDROID_NDK_HOME", "/opt/android-sdk/ndk/28.2.13676358")):
             self.assertRegex(self.dockerfile, rf"{key}={re.escape(value)}")
 
+    def test_tmpdir_is_on_disk_and_created_for_the_runner(self):
+        self.assertRegex(self.dockerfile, r"TMPDIR=/home/runner/tmp")
+        self.assertRegex(self.dockerfile, r"install -d -o runner -g runner -m 0755 /home/runner/work /home/runner/tmp")
+
     def test_ndk_version_equals_the_android_ndk_action_default(self):
         action = (REPO / "rules_flutter/.github/actions/android-ndk/action.yml").read_text()
         default = re.search(r"default: (28\.[0-9.]+)", action).group(1)
@@ -132,8 +136,7 @@ class WiringTest(unittest.TestCase):
                      "vars.CI_PR_RUNNER == 'xeon'", "matrix.xeon", "aird-xeon", "'ubuntu-latest'"):
             self.assertIn(part, line)
         self.assertEqual(len(re.findall(r"(?m)^\s+xeon: true$", job)), 2)
-        # The Xeon containers' /tmp is an 8 GB tmpfs, too small for the emulator's disk check.
-        self.assertIn('if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then\n            export TMPDIR="$HOME/tmp"', job)
+        self.assertNotIn("TMPDIR", job)  # the image sets it
 
     def test_full_nightly_android_routing_uses_the_linux_switch(self):
         full = FLUTTER_FULL.read_text()

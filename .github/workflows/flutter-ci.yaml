@@ -1202,14 +1202,6 @@ jobs:
           GUARD_MIN_AVAIL_MB: "250"
           WITH_TIMEOUT: "1500"
         run: |
-          # The Xeon containers mount an 8 GB tmpfs on /tmp, and the e2e runner puts every workspace's
-          # output base and the emulator's AVD under the temp directory; the emulator refuses to boot
-          # ("not enough disk space") when it is that small. Use the container's disk there. Hosted
-          # runners keep /tmp (the disk).
-          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            export TMPDIR="$HOME/tmp"
-            mkdir -p "$TMPDIR"
-          fi
           timeout --kill-after=30 900 bazel build //tools/e2e_runner
           runner="$PWD/bazel-bin/tools/e2e_runner/e2e_runner"
           bazel shutdown
