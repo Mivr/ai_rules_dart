@@ -332,6 +332,17 @@ bazel_docs shutdown >/dev/null 2>&1 || true
 
 printf '%s\n\n' "$SNIPPET"
 printf '%s\n\n' "$TOOLS_NOTE"
+# When the release gate took an ancestor's Full run as the macOS proof (a macOS-inert diff, see
+# RELEASING.md "Delta proof"), the notes say so. The release workflow copies the gate's
+# `macos-proof` output ("<S0> <run url>") into this file; no file means the gate used the
+# commit's own run, or the workflow does not pass it.
+PROOF_FILE="${RELEASE_MACOS_PROOF_FILE:-$ROOT/.macos_proof}"
+if [[ -s "$PROOF_FILE" ]]; then
+  read -r PROOF_SHA PROOF_URL PROOF_EXTRA <"$PROOF_FILE" || true
+  [[ "$PROOF_SHA" =~ ^[0-9a-f]{40}$ && "$PROOF_URL" =~ ^https://[^[:space:]]+$ && -z "${PROOF_EXTRA:-}" ]] ||
+    die "$PROOF_FILE is not '<40 hex sha> <https url>'"
+  printf 'macOS proof: %s (%s): the macOS legs last ran there; every path changed since is macOS-inert.\n\n' "$PROOF_SHA" "$PROOF_URL"
+fi
 # `--tag` names the version even when the tagged commit touches only the other
 # module, which the `include_paths` of the configuration leave out of the range.
 # git-cliff comes from rules_multitool in the tools/ module of rules_dart; the
