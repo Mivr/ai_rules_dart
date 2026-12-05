@@ -637,8 +637,17 @@ jobs:
         working-directory: rules_flutter
     name: E2E Linux app (hello_world, codegen)
     runs-on: ubuntu-latest
+    # Lost runners, 2026-12-03 to 05 (check-run annotation "lost communication with the
+    # server", 50-56 min, no log): 5 of ~1500 Flutter CI job runs, on this job, `E2E Linux
+    # Android (integration_android)` (3) and `(gradle models 1)`. The e2e runner steps below
+    # run under the resource sampler: it exempts the runner agent from the OOM killer, prints
+    # memory and load every 15 s, dumps diagnostics when available memory stays under
+    # GUARD_MIN_AVAIL_MB (it only kills an emulator, so here it records), and stops a command
+    # after WITH_TIMEOUT seconds (about 2x the leg's median).
     timeout-minutes: 180
     env:
+      GUARD_MIN_AVAIL_MB: "250"
+      WITH_TIMEOUT: "1200"
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-app
     steps:
@@ -678,7 +687,8 @@ jobs:
       # workspace in isolation, rejects Bazel exit code 4, and enforces
       # min_tests_executed.
       - name: Run e2e/hello_world
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/hello_world --bazel=bazel
+        timeout-minutes: 25
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/hello_world --bazel=bazel
       # Nightly only: 10 runs of every flutter_test target in a random case
       # order. The resolved seed is printed in each log, so a FLAKY or failing
       # order repeats with --test_arg=--test-randomize-ordering-seed=<seed>.
@@ -703,13 +713,15 @@ jobs:
             exit 1
           fi
       - name: Run e2e/codegen
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/codegen --bazel=bazel
+        timeout-minutes: 25
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/codegen --bazel=bazel
       # `bazel run <flutter_test> -- --update-goldens` on a scratch copy of
       # e2e/codegen: a stale PNG fails the test, the update rewrites it, and
       # the test then passes.
       - name: Check --update-goldens rewrites a stale golden (e2e/codegen)
+        timeout-minutes: 25
         working-directory: rules_flutter/e2e/codegen
-        run: bazel run //:update_goldens_check -- --bazel=bazel
+        run: ../../.github/scripts/with_resource_sampler.sh bazel run //:update_goldens_check -- --bazel=bazel
       - name: Disk report (after e2e/codegen)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -725,6 +737,7 @@ jobs:
     name: E2E Linux small (${{ matrix.leg }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Runner-loss guard: see `e2e-linux-app`.
     # Two legs, one runner each, by the measured step times (19 min as one
     # job): `tools` runs the Dart/FFI/web/hook workspaces, `apple` the smoke
     # workspace, the Apple model's Linux half, dual_hub and the asset check.
@@ -738,6 +751,8 @@ jobs:
           - leg: apple
             shard: linux-small-apple
     env:
+      GUARD_MIN_AVAIL_MB: "250"
+      WITH_TIMEOUT: "1500"
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: ${{ matrix.shard }}
     steps:
@@ -791,52 +806,61 @@ jobs:
         with:
           label: before first workspace
       - name: Run e2e/smoke
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/smoke --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/smoke --bazel=bazel
       - name: Disk report (after e2e/smoke)
         if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/smoke
       - name: Run e2e/dual_hub
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/dual_hub --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/dual_hub --bazel=bazel
       - name: Disk report (after e2e/dual_hub)
         if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/dual_hub
       - name: Run e2e/ffi_plugin_example
+        timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
       - name: Disk report (after e2e/ffi_plugin_example)
         if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/ffi_plugin_example
       - name: Run e2e/web_example
+        timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/web_example --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/web_example --bazel=bazel
       - name: Disk report (after e2e/web_example)
         if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/web_example
       - name: Run e2e/build_hooks
+        timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/build_hooks --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/build_hooks --bazel=bazel
       - name: Run e2e/build_runner
+        timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/build_runner --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/build_runner --bazel=bazel
       - name: Run e2e/pub_sources
+        timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/pub_sources --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/pub_sources --bazel=bazel
       - name: Run e2e/pubspec_assets
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
       - name: Run e2e/ffi_example
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
       - name: Disk report (after e2e/ffi_example)
         if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
@@ -850,9 +874,10 @@ jobs:
       # link and launch, on Flutter Full's macOS legs. The 3.50.1 commands run after the first of
       # them, which moves MODULE.bazel to that line.
       - name: Run e2e/ios_pods (its Linux commands)
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
         run: >
-          bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
+          .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
           "--command=the app and every pod analyse on Linux"
           "--command=the device apps analyse on Linux, in release"
           "--command=the device apps analyse on Linux, in profile"
@@ -870,9 +895,10 @@ jobs:
       # their tests pass, and each refusal fires where a build reaches the plugin, on both
       # Flutter lines. The simulator builds run on Flutter Full's macOS leg.
       - name: Run e2e/ios_lock_refusals (its Linux commands)
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
         run: >
-          bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
+          .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
           "--command=the apps without plugins analyse with a macOS execution platform"
           "--command=the tests analyse with a macOS execution platform"
           "--command=the tests pass on this host"
@@ -893,9 +919,10 @@ jobs:
       # outside the workspace, with the pin target still building. Its builds, launches and edit
       # rounds are Flutter Full's macOS legs.
       - name: Run e2e/ios_path_plugin (its Linux commands)
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
         run: >
-          bazel run //tools/e2e_runner -- --workspace=e2e/ios_path_plugin --bazel=bazel
+          .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_path_plugin --bazel=bazel
           "--command=the app and every pod analyse on Linux"
           "--command=the device app analyses on Linux, in release"
           "--command=the device app analyses on Linux, in profile"
@@ -921,11 +948,12 @@ jobs:
           git clone --quiet --depth 1 --branch 3.47.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           "$RUNNER_TEMP/flutter/bin/flutter" --suppress-analytics pub get --enforce-lockfile
       - name: Run e2e/apple_pin (the pin in its container)
+        timeout-minutes: 27
         if: matrix.leg == 'apple'
         env:
           TMPDIR: ${{ runner.temp }}
           APPLE_PIN_CACHE_DIR: ${{ runner.temp }}/apple_pin
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/apple_pin --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/apple_pin --bazel=bazel
       # The runner builds in a temp copy, so build in the tree here for the
       # check below to see writes through the dirlinks.
       - name: Build e2e/dual_hub in tree
@@ -947,8 +975,9 @@ jobs:
       # the ok app builds and each hostile archive is refused with its
       # per-package diagnostic.
       - name: Run e2e/pub_hosted_escape
+        timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/pub_hosted_escape --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/pub_hosted_escape --bazel=bazel
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
@@ -960,6 +989,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      GUARD_MIN_AVAIL_MB: "250"
+      WITH_TIMEOUT: "1200"
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-integration
     steps:
@@ -995,23 +1026,27 @@ jobs:
         with:
           label: before first workspace
       - name: Run e2e/integration_web
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/integration_web --bazel=bazel
+        timeout-minutes: 25
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/integration_web --bazel=bazel
       - name: Disk report (after e2e/integration_web)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/integration_web
       - name: Run e2e/integration_linux
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/integration_linux --bazel=bazel
+        timeout-minutes: 25
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/integration_linux --bazel=bazel
       - name: Disk report (after e2e/integration_linux)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/integration_linux
       - name: Run e2e/federated_plugins
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/federated_plugins --bazel=bazel
+        timeout-minutes: 25
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/federated_plugins --bazel=bazel
       - name: Run e2e/min_versions
-        run: bazel run //tools/e2e_runner -- --workspace=e2e/min_versions --bazel=bazel
+        timeout-minutes: 25
+        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/min_versions --bazel=bazel
       - name: Disk report (after e2e/min_versions)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
