@@ -196,6 +196,13 @@ Maven Central artifact of the e2e pins has its pinned sha256 there. Nothing is a
 lockfile; the second address is derived when the build loads. Artifacts of Google's Maven and of the
 Flutter engine's repository are fetched from their one address.
 
+A repository inside the Bazel workspace (a vendored AAR served from a Maven-layout directory, a `file:`
+repository of a plugin) is recorded as `ws:<path relative to the workspace>`, never as the absolute
+`file:` address of the machine that pinned, so the pin is the same on every machine and checkout. The
+build turns it into a `file:` address of its own workspace. A `file:` address outside the workspace has
+no portable form: it is recorded as it is, and a pin that holds one cannot be fetched from another
+machine.
+
 An artifact that no address gives fails with its coordinate and sha256, the addresses tried and the
 answer of each (as `WARNING` lines above the error).
 

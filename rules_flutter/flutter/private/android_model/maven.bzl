@@ -25,6 +25,21 @@ _CENTRAL_MIRRORS = [
     "https://maven-central.storage-download.googleapis.com/maven2/",
 ]
 
+def workspace_urls(urls, workspace_root):
+    """Turns the pin's `ws:<path>` addresses, files of the Bazel workspace, into `file:` addresses.
+
+    Args:
+      urls: the addresses the pin records.
+      workspace_root: absolute path of the root of the workspace that builds.
+
+    Returns:
+      The addresses with each `ws:` one as `file://<workspace_root>/<path>`; the rest as they were.
+    """
+    root = workspace_root.replace("\\", "/")
+    if not root.startswith("/"):
+        root = "/" + root  # `C:/ws` is `file:///C:/ws`
+    return [("file://%s/%s" % (root.rstrip("/"), u[len("ws:"):])) if u.startswith("ws:") else u for u in urls]
+
 def maven_urls(urls):
     """The addresses to fetch an artifact from, in the order to try them.
 

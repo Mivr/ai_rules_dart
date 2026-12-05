@@ -58,3 +58,31 @@ commands:
       output_contains:
         - 'cannot fetch the Maven artifact fixture:other:1.0 (other-1.0.jar'
         - 'but wanted 0000000000000000000000000000000000000000000000000000000000000000'
+  - name: an address inside the workspace that the pin wrote as ws:<path> is fetched from this checkout
+    run: bazel build --repository_cache= --http_connector_attempts=1 @am_fixture_ok_1.0_ok-1.0//:jar
+    expect:
+      exit_code: 0
+  - name: a ws address names the file of this workspace it asks for
+    replace_in_files:
+      - path: localrepo/android_model.json
+        from: 'ws:localrepo/repo/fixture/ok/1.0/ok-1.0.jar'
+        to: 'ws:localrepo/repo/fixture/ok/1.0/missing-1.0.jar'
+    run: bazel build --repository_cache= --http_connector_attempts=1 @am_fixture_ok_1.0_ok-1.0//:jar
+    expect:
+      non_zero: true
+      output_contains:
+        - 'cannot fetch the Maven artifact fixture:ok:1.0'
+        - 'file:///'
+        - '/localrepo/repo/fixture/ok/1.0/missing-1.0.jar'
+  - name: init_scripts are data of the pin target and reach the tool as --init-extra, in order
+    run: bazel query --output=build //initscripts:android_pin
+    expect:
+      output_contains:
+        - '"--init-extra"'
+        - '//initscripts:extra.init.gradle'
+        - '//initscripts:second.init.gradle'
+  - name: the pin tool takes --init-extra (it gets as far as the Gradle project the app lacks)
+    run: bazel run //initscripts:android_pin
+    expect:
+      non_zero: true
+      output_contains: 'is not a Gradle project'

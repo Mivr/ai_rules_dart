@@ -13,7 +13,7 @@ holds the plugin sources (the pub archives, by the hash pub recorded) and the ge
 
 load("@rules_dart//dart/pub:yaml.bzl", "yaml_to_json")
 load("//flutter/private:download.bzl", "pinned_download", "pinned_download_and_extract")
-load(":maven.bzl", "maven_urls", "unavailable")
+load(":maven.bzl", "maven_urls", "unavailable", "workspace_urls")
 load(":names.bzl", "AGP_TESTED", "SCHEMA", "agp_tested", "artifact_repo")
 
 # Without a usable pin, or without the Android SDK the pin needs, the hub still loads: so that
@@ -329,6 +329,10 @@ android_model_hub = repository_rule(
 
 def _android_model_impl(mctx):
     artifacts = {}
+
+    # The pin writes an address inside the workspace that pinned as `ws:<path>`; the workspace that
+    # builds is the root module's.
+    workspace_root = str(mctx.path(Label("@@//:MODULE.bazel")).dirname)
     for mod in mctx.modules:
         for pin in mod.tags.pin:
             path = mctx.path(pin.model)
@@ -353,7 +357,7 @@ def _android_model_impl(mctx):
         is_desugar_config = a["coordinate"].startswith("com.android.tools:desugar_jdk_libs_configuration:")
         maven_artifact(
             name = artifact_repo(key),
-            urls = maven_urls(a["urls"]),
+            urls = maven_urls(workspace_urls(a["urls"], workspace_root)),
             sha256 = a["sha256"],
             coordinate = a["coordinate"],
             file = key.rsplit("/", 1)[1],

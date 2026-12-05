@@ -109,6 +109,18 @@ def rdfRel(Object f, Map roots) {
   return 'abs:' + s
 }
 
+// A `file:` address inside the Bazel workspace (an AAR served from a local Maven repository there) is
+// written as `ws:<path>`, as every other workspace path is, so that the pin does not hold this
+// machine's absolute path. The module extension turns it back into a `file:` address of the checkout
+// that builds. A `file:` address outside the workspace stays as it is (nothing portable to write).
+def rdfWsUrl(String url, Map roots) {
+  def ws = roots.ws
+  if (ws == null || !url.startsWith('file:')) return url
+  def path = rdfTry({ new File(new URI(url)).toPath().normalize().toString() })
+  if (path != null && path.startsWith(ws + '/')) return 'ws:' + path.substring(ws.length() + 1) + (url.endsWith('/') ? '/' : '')
+  return url
+}
+
 def rdfSha256(File f) {
   def md = MessageDigest.getInstance('SHA-256')
   f.withInputStream { is ->
@@ -303,7 +315,7 @@ def rdfResolve(Object conf, Map ctx, boolean androidOrder = false, Collection ke
       names << f.name
       names = names.unique()
       def bases = base != null ? [base] : repoUrls.values().toList().unique()
-      rec.urls = bases.collectMany { b -> names.collect { n -> b + dirPath + n } }
+      rec.urls = bases.collectMany { b -> names.collect { n -> rdfWsUrl(b + dirPath + n, ctx.roots) } }
       rdfDescribeArchive(f, rec)
       artifacts[path] = rec
     }
@@ -464,9 +476,9 @@ def rdfWriteModel(Object g, Object app, Map rdfVariants) {
   root.allprojects.each { p ->
     p.repositories.each { r -> def u = rdfTry({ r.url?.toString() }); if (u) repoUrls[r.name] = u.endsWith('/') ? u : u + '/' }
   }
-  model.repositories = repoUrls.values().toList().unique()
+  model.repositories = repoUrls.values().collect { rdfWsUrl(it, roots) }.unique()
   repoUrls.each { n, u ->
-    if (!u.startsWith('https://') && !u.startsWith('http://'))
+    if (!u.startsWith('https://') && !u.startsWith('http://') && rdfWsUrl(u, roots) == u)
       logger.warn("rdf: repository ${n} (${u}) is not an http repository; artifacts taken from it cannot be fetched by Bazel")
   }
 
