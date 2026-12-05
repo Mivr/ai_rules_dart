@@ -291,7 +291,10 @@ Future<List<String>> verifyFloorDiff(
       '--prefix=rules_flutter/',
       '$base:rules_flutter',
     ], env);
+    // No line-ending conversion: the bytes compared below are the blobs'.
     await _run(root, 'git', [
+      '-c',
+      'core.autocrlf=false',
       'checkout-index',
       '-a',
       '--prefix=${p.join(tree, '')}/',
