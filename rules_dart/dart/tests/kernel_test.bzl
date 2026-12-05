@@ -1063,6 +1063,42 @@ _library_digests_test = analysistest.make(
     config_settings = pruned_inputs_settings(),
 )
 
+def _outline_publish_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    actions = analysistest.target_actions(env)
+    pkg = "dart/tests/part_sources_fixture/same_pkg"
+
+    # The compile writes the outline to a private directory...
+    kernel_actions = [a for a in actions if a.mnemonic == "DartKernel"]
+    asserts.equals(env, 1, len(kernel_actions), "dart_library registers one DartKernel module action")
+    argv = kernel_actions[0].argv
+    at = argv.index("--output-outline") if "--output-outline" in argv else -1
+    asserts.true(env, at >= 0 and argv[at + 1].endswith(pkg + "/part_lib.koutline.raw"), "the compile writes the outline to <name>.koutline.raw")
+
+    # ...and one copy action publishes it, from the raw directory alone.
+    copies = [a for a in actions if a.mnemonic == "DartOutlineStable"]
+    asserts.equals(env, 1, len(copies), "dart_library registers one DartOutlineStable copy action")
+    if copies:
+        ins = [f.short_path for f in copies[0].inputs.to_list()]
+        outs = [f.short_path for f in copies[0].outputs.to_list()]
+        asserts.equals(env, [pkg + "/part_lib.koutline.raw"], ins, "the copy reads only the raw outline")
+        asserts.equals(env, [pkg + "/part_lib.koutline"], outs, "the copy writes the published outline")
+
+    # The published directory is what the module's own digests pair with and
+    # what dependants declare: nothing names a raw outline of a dependency.
+    at = argv.index("--input-library-digests") if "--input-library-digests" in argv else -1
+    asserts.true(env, at >= 0 and argv[at + 1].endswith(pkg + "/parent_lib.koutline"), "the dependency's digests pair with its published outline")
+    kmods = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "--input-kmod"]
+    asserts.true(env, len(kmods) > 0, "the module compiles against its dependencies' outlines")
+    for k in kmods:
+        asserts.true(env, k.endswith(".koutline"), "--input-kmod names a published outline: " + k)
+    declared = [f.short_path for f in kernel_actions[0].inputs.to_list()]
+    asserts.true(env, pkg + "/parent_lib.koutline" in declared or any([p.startswith(pkg + "/parent_lib.koutline/") for p in declared]), "the dependency's published outline is declared")
+    asserts.false(env, any([".koutline.raw" in p for p in declared]), "no raw outline is a declared input of a dependent")
+    return analysistest.end(env)
+
+_outline_publish_test = analysistest.make(_outline_publish_test_impl)
+
 def _assert_vm_product(env, action, expected, what):
     """Asserts `action` passes `-Ddart.vm.product=<expected>` and not its opposite."""
     want = "-Ddart.vm.product=" + ("true" if expected else "false")
@@ -1447,6 +1483,11 @@ def kernel_test_suite(name):
     )
     _library_digests_test(
         name = name + "_library_digests_test",
+        target_under_test = "//dart/tests/part_sources_fixture/same_pkg:part_lib",
+        size = "small",
+    )
+    _outline_publish_test(
+        name = name + "_outline_publish_test",
         target_under_test = "//dart/tests/part_sources_fixture/same_pkg:part_lib",
         size = "small",
     )
