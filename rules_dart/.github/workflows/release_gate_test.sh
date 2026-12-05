@@ -24,18 +24,25 @@ dir="$FAKE_GH_DIR"
 case "$1 $2" in
   "run list")
     wf=""
+    commit=""
     prev=""
     for arg in "$@"; do
       if [ "$prev" = --workflow ]; then wf="$arg"; fi
+      if [ "$prev" = --commit ]; then commit="$arg"; fi
       prev="$arg"
     done
     calls=$(( $(cat "$dir/$wf.calls" 2>/dev/null || echo 0) + 1 ))
     echo "$calls" >"$dir/$wf.calls"
     if [ -f "$dir/$wf.at$calls.json" ]; then
       cat "$dir/$wf.at$calls.json"
+    elif [ -f "$dir/$wf.$commit.json" ]; then
+      cat "$dir/$wf.$commit.json"
     else
       cat "$dir/$wf.json"
     fi
+    ;;
+  "run view")
+    if [ -f "$dir/jobs.json" ]; then cat "$dir/jobs.json"; else echo '{"jobs":[]}'; fi
     ;;
   "workflow run")
     echo "$*" >>"$dir/dispatches"
@@ -93,8 +100,10 @@ fail() {
 # run_gate [VAR=value ...]: runs the gate on the fixtures; sets RC.
 run_gate() {
   RC=0
+  cd "${GATE_CWD:-$PWD}"
   env PATH="$work/bin:$PATH" FAKE_GH_DIR="$D" GH_TOKEN=test REPO=example/repo \
     RELEASE_GATE_POLL_SECONDS=0 RELEASE_GATE_WORKFLOWS="ci.yaml full.yaml" "$@" bash "$gate" "$tag" "$sha" >"$D/out" 2>&1 || RC=$?
+  cd "$here"
 }
 
 dispatch_count() {
@@ -324,6 +333,132 @@ want_dispatches 2
 want_dispatch "run dart-ci.yaml --repo example/repo --ref $tag"
 want_dispatch "run dart-full.yaml --repo example/repo --ref $tag"
 finish_case
+
+# --- proof on an ancestor with a macOS-inert diff (Full only) -----------------------------------------
+# A real repository: c0 <- c1 <- c2. The gate runs in it with the repository's classifier.
+relevance="$(cd "$here/../../../.github" && pwd)/macos_relevance.sh"
+repo="$work/repo"
+git init -q "$repo"
+git -C "$repo" config user.email t@example.invalid
+git -C "$repo" config user.name t
+commit_at() { # commit_at <path> <content>: commits the file; prints the sha
+  mkdir -p "$repo/$(dirname "$1")"
+  printf '%s\n' "$2" >"$repo/$1"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "$1"
+  git -C "$repo" rev-parse HEAD
+}
+c0="$(commit_at rules_dart/dart/defs.bzl a)"
+c1="$(commit_at README.md b)"
+c2="$(commit_at rules_flutter/docs/x.txt c)"
+commit_at rules_dart/dart/defs.bzl d >/dev/null
+c4="$(commit_at README.md e)"
+saved_sha="$sha"
+dp() { mkrun 21 workflow_dispatch "$tag" "$1" completed success; }
+ancestor_ci() { fixture "$D/ci.yaml.json" "$(mkrun 41 push main "$1" completed success)"; }
+ancestor_gate() { # ancestor_gate <sha> [VAR=value...]: gate on a commit of the fixture repository
+  sha="$1"
+  shift
+  GATE_CWD="$repo" run_gate RELEASE_GATE_RELEVANCE="$relevance" RELEASE_GATE_MODULE=dart "$@"
+}
+
+start_case ancestor_inert_diff_is_accepted
+fixture "$D/full.yaml.json" "$(mkrun 42 push main "$c2" completed cancelled)"
+fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
+ancestor_ci "$c2"
+ancestor_gate "$c2"
+want_exit 0
+want_dispatches 0
+want_output "macOS proof from ancestor $c0 (https://github.com/example/repo/actions/runs/43)"
+finish_case
+
+start_case ancestor_summary_is_written
+fixture "$D/full.yaml.json"
+fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
+ancestor_ci "$c2"
+ancestor_gate "$c2" GITHUB_STEP_SUMMARY="$D/summary"
+want_exit 0
+grep -qF "macOS proof: $c0" "$D/summary" || fail "summary lacks the macOS proof line"
+finish_case
+
+start_case ancestor_after_a_relevant_diff_is_refused
+fixture "$D/full.yaml.json"
+fixture "$D/full.yaml.$c2.json" "$(mkrun 44 push main "$c2" completed success)"
+fixture "$D/full.yaml.dispatched.json" "$(dp "$c4")"
+ancestor_ci "$c4"
+ancestor_gate "$c4"
+want_exit 0
+want_dispatches 1
+want_dispatch "run full.yaml --repo example/repo --ref $tag"
+want_output "is relevant to the macOS legs (1 paths, first: rules_dart/dart/defs.bzl)"
+finish_case
+
+start_case ancestor_run_failed_is_refused
+fixture "$D/full.yaml.json"
+fixture "$D/full.yaml.$c0.json"
+fixture "$D/full.yaml.$c1.json" "$(mkrun 45 push main "$c1" completed failure)"
+fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
+ancestor_ci "$c2"
+ancestor_gate "$c2"
+want_exit 0
+want_dispatches 1
+want_output "no ancestor proof"
+finish_case
+
+start_case failed_run_on_the_sha_blocks_the_ancestor_proof
+fixture "$D/full.yaml.json" "$(mkrun 46 push main "$c2" completed failure)"
+fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
+fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
+ancestor_ci "$c2"
+ancestor_gate "$c2"
+want_exit 0
+want_dispatches 1
+want_output "no ancestor proof: a run on this commit failed"
+finish_case
+
+start_case ancestor_proof_is_not_used_for_ci
+fixture "$D/ci.yaml.json"
+fixture "$D/ci.yaml.$c0.json" "$(mkrun 47 push main "$c0" completed success)"
+fixture "$D/ci.yaml.dispatched.json" "$(dp "$c2")"
+fixture "$D/full.yaml.json" "$(mkrun 48 push main "$c2" completed success)"
+ancestor_gate "$c2"
+want_exit 0
+want_dispatches 1
+want_dispatch "run ci.yaml --repo example/repo --ref $tag"
+finish_case
+
+start_case ancestor_walk_is_bounded
+fixture "$D/full.yaml.json"
+fixture "$D/full.yaml.$c0.json" "$(mkrun 43 push main "$c0" completed success)"
+fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
+ancestor_ci "$c2"
+ancestor_gate "$c2" RELEASE_GATE_ANCESTORS=1
+want_exit 0
+want_dispatches 1
+want_output "no ancestor proof within 1 commits"
+finish_case
+
+start_case missing_classifier_is_said
+fixture "$D/full.yaml.json"
+fixture "$D/full.yaml.dispatched.json" "$(dp "$c2")"
+ancestor_ci "$c2"
+ancestor_gate "$c2" RELEASE_GATE_RELEVANCE="$work/none.sh"
+want_exit 0
+want_dispatches 1
+want_output "none.sh does not exist"
+finish_case
+
+sha="$saved_sha"
+start_case waiting_shows_the_runs_job_states
+fixture "$D/ci.yaml.json" "$(mkrun 31 push main "$sha" completed success)"
+fixture "$D/full.yaml.json" "$(mkrun 32 push main "$sha" in_progress "")"
+fixture "$D/full.yaml.at2.json" "$(mkrun 32 push main "$sha" completed success)"
+echo '{"jobs":[{"name":"test-macos (shard 1)","status":"queued"},{"name":"coverage","status":"in_progress"},{"name":"lint","status":"completed"}]}' >"$D/jobs.json"
+run_gate
+want_exit 0
+want_output "run 32: 1 jobs done, 1 running, 1 queued (queued: test-macos (shard 1))"
+finish_case
+sha="$saved_sha"
 
 echo "release_gate_test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

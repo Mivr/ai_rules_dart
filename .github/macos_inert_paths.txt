@@ -1,0 +1,187 @@
+# Paths whose change cannot alter a macOS leg of the Full workflows. Read by
+# macos_relevance.sh; see its header for the CLI and RELEASING.md ("Delta proof")
+# for the policy. DEFAULT-DENY: a path that no line here names is relevant, so a
+# new directory, a new workflow or a renamed file runs the macOS legs until a
+# line is added with its evidence.
+#
+# Format, one rule per line (blank lines and # comments are ignored):
+#   inert <scope> <pattern>   the path is inert for the scope's macOS legs
+#   floor <scope> <pattern> <kind>
+#                             the path is inert only when its diff has the shape
+#                             of a floor commit (RELEASING.md step 7): kind `dep`
+#                             = every changed line is the `ai_rules_dart`
+#                             bazel_dep with a version; kind `json` = every
+#                             changed line is a floor/current/resolved version
+# <scope>: dart (the macOS legs of dart-full.yaml), flutter (the core tier of
+# flutter-full.yaml; the nightly tier is the net for the rest) or both.
+# <pattern>: a bash `case` pattern over the repo-relative path; `*` also
+# matches `/`.
+#
+# Evidence (bazel query run on 2026-12-05 at the commit that added this file):
+#  - dart legs: `tests(rdeps(//..., kind("^cc_|dart_code_asset|dart_link_hook|^platform ",
+#    deps(//...))))` in rules_dart, plus `//...` of e2e/{link_hook,gazelle,cross_compile,
+#    hello_world,sdk_coupling,root_sdk_pin,other_sdk,ext_exemplar}. The source files and
+#    BUILD/.bzl files of those tests' deps (`buildfiles(deps(...))` and
+#    `kind("source file", deps(...))`) are in rules_dart/dart/**, rules_dart/third_party/
+#    dart_linter and the root files. Nothing in rules_flutter, docs, ai-docs or any
+#    other e2e workspace is a dependency. The e2e runner's own deps (rules_dart/tools)
+#    are //e2e_runner/... only.
+#  - flutter legs: `//...`, `buildfiles(deps(//...))` and source files of every core
+#    workspace (ios_pods, hello_world, integration_ios, ios_path_plugin, plugin_example,
+#    ios_plugin_matrix, smoke, other_line, min_versions, pub_scc, apple_pin) reach only
+#    rules_flutter/flutter/** (INCLUDING flutter/private/android_model: loaded by the
+#    rules, so an Android-only change is NOT inert), rules_flutter/tools/apple_pin,
+#    rules_dart/dart/** and rules_dart/third_party/dart_linter, plus each workspace's own
+#    tree. rules_flutter/tools/e2e_runner is the runner the named legs call.
+#  - No repo-local Markdown file is a label in any of those graphs (only files of
+#    downloaded SDKs and pub packages are).
+# Files a repository rule reads by path (not by label) are invisible to a query, so
+# nothing is listed here on the strength of "not in the query" unless its directory is
+# a whole workspace or a documentation/ops directory.
+
+# --- both modules -------------------------------------------------------------------
+inert both *.md
+inert both LICENSE
+inert both rules_dart/LICENSE
+inert both rules_flutter/LICENSE
+inert both renovate.json
+inert both rules_dart/docs/*
+inert both rules_flutter/docs/*
+inert both rules_dart/ai-docs/*
+inert both rules_flutter/ai-docs/*
+inert both rules_dart/cliff.toml
+inert both rules_flutter/cliff.toml
+inert both .github/release.json
+inert both .github/workflows/*-commit-messages.yaml
+inert both .github/workflows/*-release.yaml
+inert both .github/workflows/*-tag.yaml
+inert both .github/workflows/*-publish.yaml
+inert both .github/workflows/dart-perf-*.yaml
+inert both .github/workflows/release_prep.sh
+inert both .github/workflows/release_prep_test.sh
+inert both rules_dart/.github/workflows/release_gate.sh
+inert both rules_dart/.github/workflows/release_gate_test.sh
+inert both rules_flutter/.github/workflows/release_gate.sh
+inert both rules_flutter/.github/workflows/release_gate_test.sh
+inert both .github/macos_relevance_test.sh
+
+# --- rules_dart macOS legs ----------------------------------------------------------
+# rules_flutter is not a dependency of anything the legs build.
+inert dart rules_flutter/*
+inert dart .github/workflows/flutter-*.yaml
+# Tools of rules_dart/tools that the e2e runner does not depend on.
+inert dart rules_dart/tools/changelog/*
+inert dart rules_dart/tools/conformance/*
+inert dart rules_dart/tools/e2e_sweep/*
+inert dart rules_dart/tools/inventory/*
+inert dart rules_dart/tools/perf/*
+inert dart rules_dart/tools/refresh_locks/*
+inert dart rules_dart/tools/release/*
+inert dart rules_dart/tool/*
+# e2e workspaces no leg runs (each is its own Bazel module; the legs run link_hook,
+# gazelle, cross_compile, hello_world, sdk_coupling, root_sdk_pin, other_sdk, ext_exemplar).
+
+inert dart rules_dart/e2e/analysis/*
+inert dart rules_dart/e2e/analysis_failure/*
+inert dart rules_dart/e2e/analyze_composition/*
+inert dart rules_dart/e2e/build_hooks/*
+inert dart rules_dart/e2e/build_runner/*
+inert dart rules_dart/e2e/codegen/*
+inert dart rules_dart/e2e/coverage/*
+inert dart rules_dart/e2e/dart_test/*
+inert dart rules_dart/e2e/dart_test_pkg/*
+inert dart rules_dart/e2e/digest_mismatch/*
+inert dart rules_dart/e2e/fix/*
+inert dart rules_dart/e2e/guard_reuse/*
+inert dart rules_dart/e2e/hermetic_canary/*
+inert dart rules_dart/e2e/isolated_hub/*
+inert dart rules_dart/e2e/kernel_dep_shape/*
+inert dart rules_dart/e2e/layering_check/*
+inert dart rules_dart/e2e/library_deps/*
+inert dart rules_dart/e2e/pub_deps/*
+inert dart rules_dart/e2e/pub_fetch_powershell/*
+inert dart rules_dart/e2e/pub_git_unpinned_ref/*
+inert dart rules_dart/e2e/pub_lock/*
+inert dart rules_dart/e2e/pub_lock_conflict/*
+inert dart rules_dart/e2e/pub_lock_cross_module/*
+inert dart rules_dart/e2e/pub_lock_dedup/*
+inert dart rules_dart/e2e/pub_lock_git/*
+inert dart rules_dart/e2e/pub_lock_scc/*
+inert dart rules_dart/e2e/pub_lock_unpinned/*
+inert dart rules_dart/e2e/pub_lock_upgrade/*
+inert dart rules_dart/e2e/pub_package_unpinned/*
+inert dart rules_dart/e2e/pub_scanner_intruder/*
+inert dart rules_dart/e2e/pub_scc_unpinned_member/*
+inert dart rules_dart/e2e/pub_sources/*
+inert dart rules_dart/e2e/pub_spoke_blank_sha/*
+inert dart rules_dart/e2e/pub_spoke_malformed_sha/*
+inert dart rules_dart/e2e/pub_symlink/*
+inert dart rules_dart/e2e/pub_workspace/*
+inert dart rules_dart/e2e/repro_canary/*
+inert dart rules_dart/e2e/run_home/*
+inert dart rules_dart/e2e/sdk_unknown_version/*
+inert dart rules_dart/e2e/smoke/*
+inert dart rules_dart/e2e/web_app/*
+
+# --- rules_flutter macOS legs (core tier) ---------------------------------------------
+# From rules_dart the legs load dart/** and third_party/dart_linter only.
+inert flutter .github/workflows/dart-*.yaml
+inert flutter rules_dart/e2e/*
+inert flutter rules_dart/tools/*
+inert flutter rules_dart/tool/*
+inert flutter rules_dart/gazelle/*
+inert flutter rules_dart/dev/*
+inert flutter rules_flutter/tools/changelog/*
+inert flutter rules_flutter/tools/doc_check/*
+inert flutter rules_flutter/tools/update_flutter_version/*
+# e2e workspaces outside the core tier (the nightly tier runs some of them).
+
+inert flutter rules_flutter/e2e/aar_host/*
+inert flutter rules_flutter/e2e/android_agp8/*
+inert flutter rules_flutter/e2e/android_example/*
+inert flutter rules_flutter/e2e/android_gradle_fallback/*
+inert flutter rules_flutter/e2e/android_model_red/*
+inert flutter rules_flutter/e2e/android_modules/*
+inert flutter rules_flutter/e2e/android_plugins/*
+inert flutter rules_flutter/e2e/android_sharedprefs/*
+inert flutter rules_flutter/e2e/android_template/*
+inert flutter rules_flutter/e2e/build_hooks/*
+inert flutter rules_flutter/e2e/build_runner/*
+inert flutter rules_flutter/e2e/codegen/*
+inert flutter rules_flutter/e2e/cross_compile_example/*
+inert flutter rules_flutter/e2e/digest_mismatch/*
+inert flutter rules_flutter/e2e/drive_ios/*
+inert flutter rules_flutter/e2e/dual_hub/*
+inert flutter rules_flutter/e2e/federated_plugins/*
+inert flutter rules_flutter/e2e/ffi_example/*
+inert flutter rules_flutter/e2e/ffi_plugin_example/*
+inert flutter rules_flutter/e2e/integration_android/*
+inert flutter rules_flutter/e2e/integration_linux/*
+inert flutter rules_flutter/e2e/integration_web/*
+inert flutter rules_flutter/e2e/ios_example/*
+inert flutter rules_flutter/e2e/ios_framework/*
+inert flutter rules_flutter/e2e/ios_lock_refusals/*
+inert flutter rules_flutter/e2e/linux_example/*
+inert flutter rules_flutter/e2e/macos_example/*
+inert flutter rules_flutter/e2e/multi_window_example/*
+inert flutter rules_flutter/e2e/podfile_lock_red/*
+inert flutter rules_flutter/e2e/pub_cycle_breaks/*
+inert flutter rules_flutter/e2e/pub_flutter_shape_red/*
+inert flutter rules_flutter/e2e/pub_hosted_escape/*
+inert flutter rules_flutter/e2e/pub_sources/*
+inert flutter rules_flutter/e2e/pubspec_assets/*
+inert flutter rules_flutter/e2e/repro_canary/*
+inert flutter rules_flutter/e2e/run_home/*
+inert flutter rules_flutter/e2e/stock_dev_loop/*
+inert flutter rules_flutter/e2e/web_example/*
+inert flutter rules_flutter/e2e/windows_example/*
+inert flutter rules_flutter/e2e/xtool_sdk_invalid/*
+
+# The floor commit (RELEASING.md step 7): `floor set` rewrites the ai_rules_dart version in
+# rules_flutter/MODULE.bazel and the e2e workspaces' MODULE.bazel, and the floor table. The
+# number is inert inside the repository (local_path_override), so such a diff is inert for
+# the flutter legs only while it has exactly that shape. The docs and README the command
+# also edits are Markdown (inert above).
+floor flutter rules_flutter/MODULE.bazel dep
+floor flutter rules_flutter/e2e/*/MODULE.bazel dep
+floor flutter rules_flutter/flutter/tests/dependency_floors.json json
