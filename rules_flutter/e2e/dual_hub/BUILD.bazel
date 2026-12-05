@@ -110,6 +110,10 @@ dart_library(
 
 dart_binary(
     name = "dirlink_bin",
+    # The entry imports `../lib/dirlink_user.dart` by path, a shape a module
+    # compile refuses; the check here is the fetch's hermeticity, so it
+    # compiles from sources.
+    link_modules = False,
     main = "bin/dirlink_main.dart",
     deps = [":dirlink_user"],
 )
