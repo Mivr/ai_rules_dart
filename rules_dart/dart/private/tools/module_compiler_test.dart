@@ -1380,51 +1380,65 @@ class UsesM with M {}
       }
 
       // Eleven libraries: the barrel, f0 to f3, the const chain's four and
-      // the mixin's two; the part is f2's.
-      Matcher kept(int changed, int reused) => matches(
-        RegExp(' state=module-kept .*changed=$changed .*reused=$reused '),
-      );
-      final Matcher inputs = matches(
+      // the mixin's two; the part is f2's. Each is a kernel of its own, and
+      // the write serializes the kernel and the digest of each library the
+      // compile did not reuse, and the outline when a digest changed.
+      Matcher kept(int changed, int reused, {required bool outline}) => matches(
         RegExp(
-          ' state=module-fresh .* reason=module-inputs: an input other than '
-          "the module's own sources changed ",
+          ' state=module-kept .*changed=$changed .*reused=$reused '
+          'kernels=${11 - reused}/11 digests=${11 - reused}/11 '
+          'outline=${outline ? 'written' : 'kept'} ',
+        ),
+      );
+      Matcher inputs([int libraries = 11]) => matches(
+        RegExp(
+          ' state=module-fresh .* kernels=$libraries/$libraries '
+          'digests=$libraries/$libraries outline=written '
+          ".* reason=module-inputs: an input other than the module's own "
+          'sources changed ',
         ),
       );
 
       await step(
         'first',
-        matches(RegExp(' state=module-fresh .* reason=module-new: ')),
+        matches(
+          RegExp(
+            ' state=module-fresh .* kernels=11/11 digests=11/11 '
+            'outline=written .* reason=module-new: ',
+          ),
+        ),
       );
       // A body: that library alone, with another module's request between.
       _edit('kbig/lib/src/f3.dart', 'i * 3]', 'i * 33]');
-      await step('body', kept(1, 10), between: true);
+      await step('body', kept(1, 10, outline: false), between: true);
       // An outline other libraries of the module use: those, and what
       // imports them, are compiled again.
       _edit('kbig/lib/src/f1.dart', 'int api1() => 1;', 'int api1() => 11;');
-      await step('outline', kept(1, 7));
+      await step('outline', kept(1, 7, outline: true));
       // A part file.
       _edit('kbig/lib/src/p2.dart', 'return 7;', 'return 77;');
-      await step('part', kept(1, 10));
+      await step('part', kept(1, 10, outline: false));
       // The first constructor of a const chain: the constant at its end.
       _edit('kbig/lib/src/sb.dart', 'v = 1', 'v = 2');
-      await step('const', kept(1, 6));
-      // A mixin's body: the class that mixes it in, and the barrel, too.
+      await step('const', kept(1, 6, outline: true));
+      // A mixin's body: the class that mixes it in, and the barrel, too. A
+      // library that declares a mixin keeps its bodies in its outline.
       _edit('kbig/lib/src/mixin.dart', 'return 1;', 'return 11;');
-      await step('mixin', kept(1, 8));
+      await step('mixin', kept(1, 8, outline: true));
       // A file added, then deleted: the module starts over.
       _write(
         'kbig/lib/src/added.dart',
         "import 'f0.dart';\n\nint added() => fn0(1);\n",
       );
-      await step('added', inputs);
+      await step('added', inputs(12));
       File('${_ws.path}/kbig/lib/src/added.dart').deleteSync();
-      await step('deleted', inputs);
+      await step('deleted', inputs());
       // A dependency's outline: the const its super class gives.
       _edit('kdep/lib/src/shape.dart', "tag = 'shape'", "tag = 'square'");
       _compile(_digestArgs('kdep'));
-      await step('dependency', inputs);
+      await step('dependency', inputs());
       _edit('kbig/lib/src/f0.dart', 'i * 0]', 'i * 10]');
-      await step('again', kept(1, 10), between: true);
+      await step('again', kept(1, 10, outline: false), between: true);
       expect(await worker.close(), 0);
       expect(bigLines(worker), expected);
     });

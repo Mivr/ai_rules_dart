@@ -77,6 +77,7 @@
 // over, and why it started over.
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -1055,11 +1056,11 @@ class Compiler {
           r.entry || sourceSet.contains(library.importUri);
       final List<Library> own = compiled.where(isOwn).toList();
       final ownSet = own.toSet();
+      final Set<Library> reused = Set.identity();
       if (module != null) {
         // The front end reuses a library of the last compile, the very
         // node, only when none of its sources changed; one that did is a
         // state gone wrong, and the request starts over.
-        final Set<Library> reused = Set.identity();
         for (final Library library in own) {
           if (!module.libraries.contains(library)) continue;
           reused.add(library);
@@ -1243,10 +1244,33 @@ class Compiler {
       };
       var named = const <Library>{};
       var constantClasses = const <Library>{};
+      // What the walk and the scan below find in a library, for a kept
+      // module: a library its next compile reuses finds the same.
+      final Map<Library, _LibraryUses>? usesOf = moduleId != null
+          ? Map.identity()
+          : null;
+      _LibraryUses? usesIn(Library library) => usesOf == null
+          ? null
+          : (usesOf[library] ??=
+                (reused.contains(library) ? module?.uses[library] : null) ??
+                _LibraryUses());
       if (leftOut.isEmpty &&
           (listed.isNotEmpty ||
               r.inputModules.any((dir) => !needed.contains(outlineOf[dir])))) {
-        final _ConstantClasses uses = _constantClasses(own);
+        final _ConstantClasses uses = usesOf == null
+            ? _constantClasses(own)
+            : _ConstantClasses.union([
+                for (final Library library in own)
+                  // Only the dependencies' libraries are kept: they are
+                  // what is looked up, and they stay the same nodes while
+                  // the module is kept, as its own need not.
+                  usesIn(library)!.classes ??= _ConstantClasses.union(
+                    [
+                      _constantClasses([library]),
+                    ],
+                    (dependency) => fromDill.containsKey(dependency.importUri),
+                  ),
+              ]);
         for (final Library library in uses.libraries) {
           needed.add(fromDill[library.importUri]);
           neededLibraries.add(library);
@@ -1265,14 +1289,20 @@ class Compiler {
         final names = <String>{};
         var complete = true;
         for (final Library library in own) {
-          final Set<String>? found = lookedUpNames(
-            library,
-            _filesOf(library),
-            (file) => switch (component.uriToSource[file]?.source) {
-              final Uint8List text when text.isNotEmpty => text,
-              _ => null,
-            },
-          );
+          final _LibraryUses? uses = usesIn(library);
+          final Set<String>? found = uses != null && uses.scanned
+              ? uses.names
+              : lookedUpNames(
+                  library,
+                  _filesOf(library),
+                  (file) => switch (component.uriToSource[file]?.source) {
+                    final Uint8List text when text.isNotEmpty => text,
+                    _ => null,
+                  },
+                );
+          uses
+            ?..scanned = true
+            ..names = found;
           if (found == null) {
             complete = false;
             break;
@@ -1293,19 +1323,23 @@ class Compiler {
         if (complete) lookedUp = names;
       }
 
+      _Written? written;
       await compiler.context.runInContext((_) async {
         _makeStable(component, compiled);
         if (!r.entry) component.setMainMethodAndMode(null, true);
         if (linkedMainProcedure != null) {
           component.setMainMethodAndMode(linkedMainProcedure.reference, true);
         }
-        await _write(
+        written = await _write(
           r,
           component,
           own,
           leftOut,
           fileSystem,
           linkedImports: [if (linkedMain != null) _key(linkedMain.fileUri, r)],
+          previous: module?.written,
+          reused: reused,
+          keep: moduleId != null,
         );
       });
       // What was left out was decided on everything the first attempt read,
@@ -1353,6 +1387,8 @@ class Compiler {
           Set.identity()..addAll(own),
           needed,
           Map.of(component.metadata),
+          written,
+          usesOf ?? const {},
           EnvReads()..add(_envReads),
         );
         while (_modules.length > _maxModules) {
@@ -2052,18 +2088,55 @@ class Compiler {
     return null;
   }
 
-  Future<void> _write(
+  /// Writes the module's outputs from [component], whose [own] libraries
+  /// the module defines.
+  ///
+  /// A kept module (see [_ModuleState]) passes [previous], what its last
+  /// write wrote, and [reused], the libraries this compile took over from
+  /// the last one: a kernel of only reused libraries whose every input is as
+  /// it was then (see [_Kept]) is written from the bytes the last write
+  /// made, and a library's digest likewise, rather than serialized again;
+  /// so is the outline when no library's digest, export or kind changed.
+  /// With [keep], what this write wrote is returned, for the next.
+  Future<_Written?> _write(
     Request r,
     Component component,
     List<Library> own,
     Map<Uri, _LeftOut> leftOut,
     FileSystem fileSystem, {
     List<String> linkedImports = const [],
+    _Written? previous,
+    Set<Library> reused = const {},
+    bool keep = false,
   }) async {
     own.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
     final List<Uri> ownFiles = own.expand(_filesOf).toList();
     final String output = r.output!;
     Directory(output).createSync(recursive: true);
+    final _Written? written = keep ? _Written(component) : null;
+    // Every kernel holds the metadata the component holds for itself, and
+    // a module's kernels and outline its problems too.
+    final _Written? before =
+        previous != null &&
+            _sameObjects(
+              previous.metadata,
+              (written ?? _Written(component)).metadata,
+            )
+        ? previous
+        : null;
+    final _Written? same =
+        before != null &&
+            _sameObjects(before.problems, component.problemsAsJson)
+        ? before
+        : null;
+    // The kernels and the outline the last write wrote, read once here and
+    // never through a `bool` that promotes `before`: the AOT compiler hoisted
+    // such a read (`sameProblems ? before.groups[...] : null`) out of the
+    // loop below and above its test, so a module with no last write loaded a
+    // field of `null`, a stray word, into a stack slot the GC visits as an
+    // object; the x64 VM's scavenger crashed on it.
+    final Map<Library, _Kept> keptGroups = same?.groups ?? const {};
+    final _Outline? keptOutline = same?.outline;
     List<String> importsOf(Set<Library> group) => {
       for (final Library library in group)
         for (final LibraryDependency dependency in library.dependencies)
@@ -2111,16 +2184,26 @@ class Compiler {
         for (final (int i, Library library) in component.libraries.indexed)
           library: i,
       };
+      final files = <String, Object>{};
+      var serialized = 0;
       _withTextless(component, ownFiles, () {
         try {
           for (final (int i, List<Library> group) in groups.indexed) {
-            File('$output/$i.dill').writeAsBytesSync(
-              _serializeGroup(
-                component,
-                group.toList()
-                  ..sort((a, b) => position[a]!.compareTo(position[b]!)),
-              ),
-            );
+            final List<Library> sorted = group.toList()
+              ..sort((a, b) => position[a]!.compareTo(position[b]!));
+            _Kept? kept = keptGroups[sorted.first];
+            if (kept == null ||
+                !kept.fits(sorted, reused, component.uriToSource)) {
+              final List<_SourceEntry>? seen = written == null ? null : [];
+              kept = _Kept(
+                sorted,
+                seen,
+                bytes: _serializeGroup(component, sorted, seen: seen),
+              );
+              serialized++;
+            }
+            written?.groups[sorted.first] = kept;
+            files['$output/$i.dill'] = kept.bytes!;
           }
         } finally {
           for (final Library library in own) {
@@ -2128,6 +2211,10 @@ class Compiler {
           }
         }
       });
+      if (written != null) {
+        _timing?.fact('kernels', '$serialized/${groups.length}');
+      }
+      await _writeFiles(files);
     }
     const json = JsonEncoder.withIndent('  ');
     File(
@@ -2159,7 +2246,7 @@ class Compiler {
     }
 
     final String? outline = r.outline;
-    if (outline == null) return;
+    if (outline == null) return written;
     Directory(outline).createSync(recursive: true);
     final staged = <String>[];
     final reasons = <String, String>{};
@@ -2175,30 +2262,72 @@ class Compiler {
         reasons[key] = library.reason;
       }
     }
+    // A library that declares a class that can be mixed in keeps its offsets
+    // and line starts, so a copy of the mixin's members reports the right
+    // positions; the others carry neither, so an edit that only moves code
+    // leaves them byte-identical.
+    final Set<Library> whole = {
+      for (final Library library in own)
+        if (library.classes.any(canBeMixedIn)) library,
+    };
     // The libraries are stripped in place while the outline and the digests
     // are written, and put back after: a module the worker keeps compiles its
-    // next request on them (see [_ModuleState]). A library that declares a
-    // class that can be mixed in keeps its offsets and line starts, so a copy
-    // of the mixin's members reports the right positions; the others carry
-    // neither, so an edit that only moves code leaves them byte-identical.
+    // next request on them (see [_ModuleState]). All are stripped before any
+    // is serialized, as the digests and the outline expect.
     final List<void Function()> restore = own.map(stripToOutline).toList();
+
     try {
-      final Set<Library> whole = {
-        for (final Library library in own)
-          if (library.classes.any(canBeMixedIn)) library,
-      };
-      final Set<Library> plain = own.toSet().difference(whole);
-      final bytes = BytesBuilder(copy: false);
-      if (plain.isNotEmpty) {
-        bytes.add(_serialize(component, plain.contains, sources: false));
+      final Map<Library, String>? digests = r.libraryDigests == null
+          ? null
+          : _digestsOf(
+              component,
+              own,
+              whole,
+              ownFiles,
+              before: before,
+              reused: reused,
+              written: written,
+              timing: _timing,
+            );
+      // The outline, as the last write wrote it when each library's digest,
+      // kind and exports are as they were, in the same order.
+      final Set<Library> ownSet = own.toSet();
+      final List<Library> order = [
+        for (final Library library in component.libraries)
+          if (ownSet.contains(library)) library,
+      ];
+      final _Outline? last = keptOutline;
+      Uint8List? bytes;
+      if (digests != null && last != null && last.fits(order, digests, whole)) {
+        bytes = last.bytes;
+      } else if (own.isNotEmpty) {
+        final Set<Library> plain = ownSet.difference(whole);
+        final builder = BytesBuilder(copy: false);
+        if (plain.isNotEmpty) {
+          builder.add(_serialize(component, plain.contains, sources: false));
+        }
+        if (whole.isNotEmpty) {
+          builder.add(
+            _serialize(component, whole.contains, textless: ownFiles),
+          );
+        }
+        bytes = builder.takeBytes();
       }
-      if (whole.isNotEmpty) {
-        bytes.add(_serialize(component, whole.contains, textless: ownFiles));
+      if (written != null) {
+        _timing?.fact(
+          'outline',
+          identical(bytes, last?.bytes) ? 'kept' : 'written',
+        );
+        if (digests != null && bytes != null) {
+          written.outline = _Outline(order, digests, whole, bytes);
+        }
       }
-      if (own.isNotEmpty) {
-        File('$outline/$_outlineDill').writeAsBytesSync(bytes.takeBytes());
+      if (bytes != null) {
+        File('$outline/$_outlineDill').writeAsBytesSync(bytes);
       }
-      await _writeLibraryDigests(r, component, own, whole, leftOut, ownFiles);
+      if (digests != null) {
+        await _writeLibraryDigests(r, own, digests, leftOut);
+      }
     } finally {
       for (final void Function() undo in restore) {
         undo();
@@ -2212,19 +2341,75 @@ class Compiler {
         'reasons': {for (final String key in staged) key: reasons[key]},
       })}\n',
     );
+    return written;
   }
 }
 
-/// Writes the module's library digests (see [Request.libraryDigests]), from
-/// [own] stripped to its outline; [whole] keeps offsets and line starts, as
-/// the outline does.
+/// The digest of each of [own]'s libraries (see [_writeLibraryDigests]):
+/// the SHA-256 of its outline written by itself, without the declarations
+/// it re-exports, [whole] ones with offsets and line starts, as the outline
+/// writes them. Each library is already stripped to its outline.
 ///
-/// The digest of a library is the SHA-256 of its outline written by itself,
-/// without the declarations it re-exports, so it changes when the library's
-/// outline does: a signature, a constant, a const constructor, a directive.
-/// A part file, a file the module leaves out and a file that is neither
-/// have a line of text instead, and `.libraries` names each file with what
-/// it is, after a first line with the number of name shards.
+/// A library of the module's last write ([before]) that this compile
+/// [reused] keeps the digest it had when nothing its kernel holds changed
+/// (see [_Kept]); [written] records each for the next write.
+Map<Library, String> _digestsOf(
+  Component component,
+  List<Library> own,
+  Set<Library> whole,
+  List<Uri> ownFiles, {
+  required _Written? before,
+  required Set<Library> reused,
+  required _Written? written,
+  required WorkerTiming? timing,
+}) {
+  final digests = Map<Library, String>.identity();
+  var serialized = 0;
+  _withTextless(component, ownFiles, () {
+    for (final Library library in own) {
+      final bool isWhole = whole.contains(library);
+      _Kept? kept = before?.digests[library];
+      if (kept == null ||
+          kept.whole != isWhole ||
+          !kept.fits([library], reused, component.uriToSource)) {
+        final List<Reference> exports = List.of(library.additionalExports);
+        library.additionalExports.clear();
+        final List<_SourceEntry>? seen = written == null ? null : [];
+        final Uint8List bytes;
+        try {
+          bytes = _serializeGroup(
+            component,
+            [library],
+            whole: isWhole,
+            seen: seen,
+          );
+        } finally {
+          library.additionalExports.addAll(exports);
+        }
+        kept = _Kept(
+          [library],
+          seen,
+          digest: _hex(sha256Of(bytes)),
+          whole: isWhole,
+        );
+        serialized++;
+      }
+      written?.digests[library] = kept;
+      digests[library] = kept.digest!;
+    }
+  });
+  if (written != null) timing?.fact('digests', '$serialized/${own.length}');
+  return digests;
+}
+
+/// Writes the module's library digests (see [Request.libraryDigests]): the
+/// [digests] of its [own] libraries, and what each file [leftOut] is.
+///
+/// The digest of a library (see [_digestsOf]) changes when its outline
+/// does: a signature, a constant, a const constructor, a directive. A part
+/// file, a file the module leaves out and a file that is neither have a
+/// line of text instead, and `.libraries` names each file with what it is,
+/// after a first line with the number of name shards.
 ///
 /// What each library exports by name is in the name shards instead
 /// (`.names/<i>`, see [Request.nameShards]): a name added to a barrel's
@@ -2233,38 +2418,23 @@ class Compiler {
 /// reads: an extension applies to code that does not name it.
 Future<void> _writeLibraryDigests(
   Request r,
-  Component component,
   List<Library> own,
-  Set<Library> whole,
+  Map<Library, String> digests,
   Map<Uri, _LeftOut> leftOut,
-  List<Uri> ownFiles,
 ) async {
-  final String? root = r.libraryDigests;
-  if (root == null) return;
+  final String root = r.libraryDigests!;
   final content = <String, String>{};
   final kind = <String, String>{};
-  _withTextless(component, ownFiles, () {
-    for (final Library library in own) {
-      final String key = _key(library.fileUri, r);
-      final exports = List.of(library.additionalExports);
-      library.additionalExports.clear();
-      final Uint8List bytes;
-      try {
-        bytes = _serializeGroup(component, [
-          library,
-        ], whole: whole.contains(library));
-      } finally {
-        library.additionalExports.addAll(exports);
-      }
-      content[key] = '${_hex(sha256Of(bytes))}\n';
-      kind[key] = 'library';
-      for (final LibraryPart part in library.parts) {
-        final String partKey = _key(library.fileUri.resolve(part.partUri), r);
-        content[partKey] = 'part of $key\n';
-        kind[partKey] = 'part';
-      }
+  for (final Library library in own) {
+    final String key = _key(library.fileUri, r);
+    content[key] = '${digests[library]}\n';
+    kind[key] = 'library';
+    for (final LibraryPart part in library.parts) {
+      final String partKey = _key(library.fileUri.resolve(part.partUri), r);
+      content[partKey] = 'part of $key\n';
+      kind[partKey] = 'part';
     }
-  });
+  }
   for (final _LeftOut library in leftOut.values) {
     for (final Uri file in library.files) {
       final String key = _key(file, r);
@@ -2273,7 +2443,7 @@ Future<void> _writeLibraryDigests(
     }
   }
   final keys = r.libraryDigestKeys.toSet().toList()..sort();
-  final files = <String, String>{
+  final files = <String, Object>{
     for (final String key in keys) '$root/$key': content[key] ?? 'none\n',
     '$root/.libraries':
         '$_shardsLine\t${r.nameShards}\n'
@@ -2297,19 +2467,26 @@ Future<void> _writeLibraryDigests(
   await _writeFiles(files);
 }
 
-/// Writes each of [files], a path to its text, each directory created once:
-/// a module writes one file per source and one per name shard. The files are
-/// written one after another, synchronously: creating a file is most of what
-/// writing a small one costs, and synchronous writes do not wait on the event
-/// loop as `dart:io`'s asynchronous ones do.
-Future<void> _writeFiles(Map<String, String> files) async {
+/// Writes each of [files], a path to its text or its bytes, each directory
+/// created once: a module writes one file per source, one per name shard,
+/// and one kernel per group. The files are written one after another,
+/// synchronously: creating a file is most of what writing a small one costs,
+/// and synchronous writes do not wait on the event loop as `dart:io`'s
+/// asynchronous ones do.
+Future<void> _writeFiles(Map<String, Object> files) async {
   for (final String dir in {
     for (final String path in files.keys) File(path).parent.path,
   }) {
     Directory(dir).createSync(recursive: true);
   }
-  for (final MapEntry(key: String path, value: String text) in files.entries) {
-    File(path).writeAsStringSync(text);
+  for (final MapEntry(key: String path, value: Object content)
+      in files.entries) {
+    switch (content) {
+      case final String text:
+        File(path).writeAsStringSync(text);
+      case final List<int> bytes:
+        File(path).writeAsBytesSync(bytes);
+    }
   }
 }
 
@@ -2334,6 +2511,22 @@ String _hex(List<int> bytes) =>
 /// [_NamedLibraries] does, the library of every node they refer to
 /// ([named]).
 class _ConstantClasses extends RecursiveVisitor {
+  _ConstantClasses();
+
+  /// What each of [parts] found, together; only the libraries [keep] keeps
+  /// when it is given.
+  _ConstantClasses.union(
+    List<_ConstantClasses> parts, [
+    bool Function(Library)? keep,
+  ]) {
+    for (final _ConstantClasses part in parts) {
+      libraries.addAll(
+        keep == null ? part.libraries : part.libraries.where(keep),
+      );
+      named.addAll(keep == null ? part.named : part.named.where(keep));
+    }
+  }
+
   final Set<Library> libraries = {};
   final Set<Library> named = {};
   final Set<Constant> _seen = Set.identity();
@@ -2763,10 +2956,14 @@ void _withTextless(
 /// keeps neither offsets nor sources, and without the component's problems,
 /// as a library's digest is: an outline library's own problems are already
 /// gone. The libraries are the component's again after.
+///
+/// With [seen], each entry of the source table the kernel holds is added to
+/// it (see [_Kept]).
 Uint8List _serializeGroup(
   Component component,
   List<Library> libraries, {
   bool? whole,
+  List<_SourceEntry>? seen,
 }) {
   final sub = Component(
     nameRoot: component.root,
@@ -2786,11 +2983,19 @@ Uint8List _serializeGroup(
   }
   final sink = _Bytes();
   try {
-    BinaryPrinter(
-      sink,
-      includeSources: whole ?? true,
-      includeOffsets: whole ?? true,
-    ).writeComponentFile(sub);
+    (seen == null
+            ? BinaryPrinter(
+                sink,
+                includeSources: whole ?? true,
+                includeOffsets: whole ?? true,
+              )
+            : _SeenPrinter(
+                sink,
+                seen,
+                includeSources: whole ?? true,
+                includeOffsets: whole ?? true,
+              ))
+        .writeComponentFile(sub);
   } finally {
     for (final MetadataRepository<dynamic> repository in moved) {
       repository.mapping.remove(sub);
@@ -2802,6 +3007,209 @@ Uint8List _serializeGroup(
     }
   }
   return sink.builder.takeBytes();
+}
+
+/// An entry of a kernel's source table, as the kernel was written with it:
+/// the source, and the constructors of its constant coverage then (a set
+/// the front end may add to in place).
+typedef _SourceEntry = ({Uri uri, Source? source, List<Reference>? coverage});
+
+/// A [BinaryPrinter] that records each entry of the source table it writes.
+class _SeenPrinter extends BinaryPrinter {
+  _SeenPrinter(
+    super.sink,
+    this.seen, {
+    super.includeSources,
+    super.includeOffsets,
+  });
+
+  final List<_SourceEntry> seen;
+
+  @override
+  void writeUriToSource(Map<Uri, Source> uriToSource) =>
+      super.writeUriToSource(_SeenSources(uriToSource, seen));
+}
+
+/// The source table, recording each entry looked up in it.
+class _SeenSources extends MapView<Uri, Source> {
+  _SeenSources(super.map, this.seen);
+
+  final List<_SourceEntry> seen;
+
+  @override
+  Source? operator [](Object? key) {
+    final Source? source = super[key];
+    seen.add((
+      uri: key! as Uri,
+      source: source,
+      coverage: source?.constantCoverageConstructors?.toList(),
+    ));
+    return source;
+  }
+}
+
+/// What a kept module's last write wrote (see [Compiler._write]), for its
+/// next write to write again what did not change.
+class _Written {
+  _Written(Component component)
+    : problems = component.problemsAsJson?.toList(),
+      metadata = [
+        component.mainMethod?.reference,
+        for (final MapEntry(
+              key: String tag,
+              value: MetadataRepository<dynamic> repository,
+            )
+            in component.metadata.entries) ...[
+          tag,
+          repository.mapping[component],
+        ],
+      ];
+
+  /// The component's problems, which a module's kernels and its outline
+  /// hold.
+  final List<String>? problems;
+
+  /// What every kernel holds of the component's own: its `main`, and its
+  /// metadata's tags and the entries for the component itself.
+  final List<Object?> metadata;
+
+  /// The kernel of each group of the module, by its first library.
+  final Map<Library, _Kept> groups = Map.identity();
+
+  /// The digest of each library.
+  final Map<Library, _Kept> digests = Map.identity();
+
+  _Outline? outline;
+}
+
+/// A kernel of [libraries] a kept module's write made: its [bytes], or the
+/// [digest] of a library's outline.
+///
+/// A later write of the module writes the same kernel again, and need not
+/// serialize it, when the front end reused each of the libraries (the very
+/// nodes, whose sources did not change: they hold what they held), each
+/// library holds the problems it held, and each entry of the source table the
+/// kernel holds is as it was. The caller checks what the kernel holds of the
+/// component: its problems and metadata (see [_Written]).
+class _Kept {
+  _Kept(
+    this.libraries,
+    this.sources, {
+    this.bytes,
+    this.digest,
+    this.whole = false,
+  }) : problems = digest != null
+           ? null
+           : [
+               for (final Library library in libraries)
+                 library.problemsAsJson?.toList(),
+             ];
+
+  final List<Library> libraries;
+
+  /// The problems of each library; null for a digest, which is of the
+  /// library stripped of them.
+  final List<List<String>?>? problems;
+
+  /// The entries of the source table; null when the kernel is not kept.
+  final List<_SourceEntry>? sources;
+  final Uint8List? bytes;
+  final String? digest;
+
+  /// Whether the digest is of a library that keeps offsets and sources.
+  final bool whole;
+
+  /// Whether [now], the libraries of a kernel to write, write this one,
+  /// with the source table [table].
+  bool fits(List<Library> now, Set<Library> reused, Map<Uri, Source> table) {
+    final List<_SourceEntry>? sources = this.sources;
+    final List<List<String>?>? problems = this.problems;
+    if (sources == null || now.length != libraries.length) return false;
+    for (final (int i, Library library) in now.indexed) {
+      if (!identical(library, libraries[i]) ||
+          !reused.contains(library) ||
+          (problems != null &&
+              !_sameObjects(library.problemsAsJson, problems[i]))) {
+        return false;
+      }
+    }
+    for (final _SourceEntry entry in sources) {
+      final Source? source = table[entry.uri];
+      final Source? then = entry.source;
+      if (!identical(source, then) &&
+          (source == null ||
+              then == null ||
+              source.importUri != then.importUri ||
+              source.fileUri != then.fileUri ||
+              !_sameObjects(source.lineStarts, then.lineStarts) ||
+              !_sameObjects(source.source, then.source))) {
+        return false;
+      }
+      if (!_sameObjects(
+        source?.constantCoverageConstructors?.toList(),
+        entry.coverage,
+      )) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// A kept module's outline: its [bytes], and the [digests], kinds ([whole])
+/// and [exports] of the libraries it was written from, as the component
+/// orders them.
+class _Outline {
+  _Outline(
+    List<Library> order,
+    Map<Library, String> digests,
+    Set<Library> whole,
+    this.bytes,
+  ) : digests = [for (final Library library in order) digests[library]!],
+      whole = [for (final Library library in order) whole.contains(library)],
+      exports = [
+        for (final Library library in order) library.additionalExports.toList(),
+      ];
+
+  final List<String> digests;
+  final List<bool> whole;
+  final List<List<Reference>> exports;
+  final Uint8List bytes;
+
+  /// Whether the outline of the libraries [order] names, with [digests],
+  /// of which [whole] keep offsets, is this one.
+  ///
+  /// A library's digest is of its outline by itself, without what it
+  /// re-exports; the same digest, kind and exports in the same order write
+  /// the same outline.
+  bool fits(
+    List<Library> order,
+    Map<Library, String> digests,
+    Set<Library> whole,
+  ) {
+    if (order.length != this.digests.length) return false;
+    for (final (int i, Library library) in order.indexed) {
+      if (digests[library] != this.digests[i] ||
+          whole.contains(library) != this.whole[i] ||
+          !_sameObjects(library.additionalExports, exports[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// Whether [a] and [b] hold the same objects in the same order; null holds
+/// none.
+bool _sameObjects(List<Object?>? a, List<Object?>? b) {
+  if (identical(a, b)) return true;
+  final List<Object?> x = a ?? const [];
+  final List<Object?> y = b ?? const [];
+  if (x.length != y.length) return false;
+  for (var i = 0; i < x.length; i++) {
+    if (!identical(x[i], y[i]) && x[i] != y[i]) return false;
+  }
+  return true;
 }
 
 class _Bytes implements Sink<List<int>> {
@@ -2927,6 +3335,8 @@ class _ModuleState {
     this.libraries,
     this.needed,
     this.metadata,
+    this.written,
+    this.uses,
     this.env,
   );
 
@@ -2950,8 +3360,26 @@ class _ModuleState {
   /// [_carryMetadata]).
   final Map<String, MetadataRepository<dynamic>> metadata;
 
+  /// What the last compile wrote, which the next writes again where nothing
+  /// changed (see [Compiler._write]).
+  final _Written? written;
+
+  /// What each library uses of the module's dependencies, as the last
+  /// compile found it (see [_LibraryUses]).
+  final Map<Library, _LibraryUses> uses;
+
   /// What the module's compiles read of the environment.
   final EnvReads env;
+}
+
+/// What one library of a kept module uses of the module's dependencies:
+/// what [Compiler._constantClasses] finds in it, and the names it looks up in scope
+/// ([lookedUpNames]), once scanned. A library the front end reuses is the
+/// very node, with the same sources, so its next compile finds the same.
+class _LibraryUses {
+  _ConstantClasses? classes;
+  bool scanned = false;
+  Set<String>? names;
 }
 
 /// Adds to [component]'s metadata what [previous] holds for the nodes of
