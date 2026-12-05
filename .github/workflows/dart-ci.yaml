@@ -50,9 +50,14 @@ on:
         type: boolean
 concurrency:
   # Cancel previous actions from the same PR or branch except 'main' branch.
-  # Tag runs (release dispatches) are never cancelled.
+  # Tag runs (release dispatches) are never cancelled. On main, push runs share
+  # one group (`main-push`) with cancel-in-progress off: at most one runs and one
+  # waits, and a newer push replaces the waiting one, so a burst of merges costs
+  # two runs, not one each (the hosted runners were saturated, runs queued for
+  # hours). Nightly `schedule` and `workflow_dispatch` runs (including the release
+  # gate's tag dispatches) keep a run-id group: never cancelled, never replaced.
   # See https://docs.github.com/en/actions/using-jobs/using-concurrency and https://docs.github.com/en/actions/learn-github-actions/contexts for more info.
-  group: concurrency-group::${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}${{ github.ref_name == 'main' && format('::{0}', github.run_id) || ''}}
+  group: concurrency-group::${{ github.workflow }}::${{ github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}${{ github.ref_name == 'main' && format('::{0}', github.event_name == 'push' && 'main-push' || github.run_id) || ''}}
   cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref_name != 'main' }}
 jobs:
   # A rehearsal, not a gate: the release's `tools` jobs (prebuilt-tools.yaml, the

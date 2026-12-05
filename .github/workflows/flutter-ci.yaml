@@ -143,15 +143,18 @@ on:
         default: false
         type: boolean
 concurrency:
-  # Runs on main never share a group: each gets its own run-id suffix, so a
-  # push cannot cancel the nightly uncached run (or the reverse) and manual
-  # dispatches never queue behind each other. Branch pushes and PR runs still
-  # share one group per branch or PR and cancel the superseded run.
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}${{ github.ref == 'refs/heads/main' && format('::{0}', github.run_id) || '' }}
+  # On main, push runs share one group (`main-push`): at most one runs and one
+  # waits, and a newer push replaces the waiting one, so a burst of merges costs
+  # two runs, not one each (the hosted runners were saturated, runs queued for
+  # hours). Every other run on main (the nightly `schedule`, `workflow_dispatch`
+  # including the release gate's tag dispatches) keeps a run-id suffix: it never
+  # cancels or replaces another and is never cancelled. Branch pushes and PR runs
+  # still share one group per branch or PR and cancel the superseded run.
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}${{ github.ref == 'refs/heads/main' && format('::{0}', github.event_name == 'push' && 'main-push' || github.run_id) || '' }}
   # Tag runs (release dispatches) gate releases: never cancel them, so a newer trigger cannot
-  # leave the release gate waiting on a cancelled run. Branch and PR pushes
-  # still cancel superseded runs.
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # leave the release gate waiting on a cancelled run. Runs on main are not
+  # cancelled in progress either. Branch and PR pushes still cancel superseded runs.
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.ref != 'refs/heads/main' }}
 env:
   BAZEL_REPOSITORY_CACHE_KEY_FILES: |
     - rules_flutter/MODULE.bazel
