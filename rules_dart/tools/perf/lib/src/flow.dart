@@ -273,6 +273,11 @@ final class _Acc {
   final runs = <double>[];
   final loads = <double>[];
   final servers = <int>[];
+
+  /// Seconds each kept run waited for the load to settle, and how many
+  /// waits ended at the limit with the load still above the threshold.
+  final waited = <double>[];
+  var settleTimeouts = 0;
   final extras = <Map<String, Object?>>[];
   var mnemonics = <String, int>{};
 }
@@ -359,15 +364,22 @@ Future<Map<String, Object?>?> _runSlots(
     final acc = accs[idx];
     if (c.arms.isNotEmpty) flow.useArm(acc.arm);
     await flow.prepare(c, i);
-    final settleBy = DateTime.now().add(c.settle);
+    final settleStart = DateTime.now();
+    final settleBy = settleStart.add(c.settle);
     while ((c.host.load1() ?? 0) > c.noisyLoad &&
         DateTime.now().isBefore(settleBy)) {
       await Future<void>.delayed(const Duration(seconds: 1));
     }
+    final waitedS =
+        DateTime.now().difference(settleStart).inMilliseconds / 1000;
+    final timedOut =
+        c.settle > Duration.zero && (c.host.load1() ?? 0) > c.noisyLoad;
     final load = c.host.load1() ?? -1;
     final others = c.host.otherBazelServers(ob);
     acc.loads.add(load);
     acc.servers.add(others);
+    acc.waited.add(waitedS);
+    if (timedOut) acc.settleTimeouts++;
     final spid = ob == null ? null : serverPid(ob);
     final before = spid == null ? <int>{} : c.host.workers(spid);
     if (i == 0) workersBefore = before.length;
@@ -386,6 +398,8 @@ Future<Map<String, Object?>?> _runSlots(
         killed = now;
         acc.loads.removeLast();
         acc.servers.removeLast();
+        acc.waited.removeLast();
+        if (timedOut) acc.settleTimeouts--;
         if (++discarded > maxDiscarded) {
           throw StateError(
             'more than $maxDiscarded runs lost their warm workers',
@@ -401,7 +415,9 @@ Future<Map<String, Object?>?> _runSlots(
     say?.call(
       '  ${acc.arm == null ? '' : 'arm ${acc.arm!.name} '}run ${acc.runs.length}/${c.runs}: '
       '${m.value.toStringAsFixed(3)} ${flow.unit}'
-      ' (load $load, $others other Bazel servers)',
+      ' (load $load, noisy above ${c.noisyLoad}'
+      '${c.settle > Duration.zero ? ', settled ${waitedS.toStringAsFixed(0)} s of ${c.settle.inSeconds}${timedOut ? ', limit reached' : ''}' : ''}'
+      ', $others other Bazel servers)',
     );
   }
   if (!flow.warm || ob == null) return null;
@@ -426,8 +442,18 @@ Row _row(
   if (a.loads.isNotEmpty) {
     final lo = a.loads.reduce((x, y) => x < y ? x : y);
     final hi = a.loads.reduce((x, y) => x > y ? x : y);
-    notes.write('; load1 $lo-$hi');
-    if (noisy) notes.write(' (noisy: above ${c.noisyLoad})');
+    notes.write(
+      '; load1 $lo-$hi (runs: ${a.loads.join(' ')}; '
+      'noisy above ${c.noisyLoad}, ${Platform.numberOfProcessors} processors)',
+    );
+    if (c.settle > Duration.zero) {
+      final total = a.waited.fold<double>(0, (x, y) => x + y);
+      notes.write(
+        '; settle ${c.settle.inSeconds} s: waited ${total.toStringAsFixed(0)} s '
+        'in total, limit reached ${a.settleTimeouts} times',
+      );
+    }
+    if (noisy) notes.write('; noisy');
   }
   return Row(
     date: nowIso(),

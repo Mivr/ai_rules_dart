@@ -392,6 +392,21 @@ packages:
     );
     expect(row.noisy, isTrue);
     expect(row.notes, contains('noisy'));
+    // The notes carry the figures the check used.
+    expect(row.notes, contains('load1 3.5-3.5 (runs: 3.5 3.5 3.5 3.5 3.5; '));
+    expect(row.notes, contains('noisy above 2.0'));
+    expect(row.notes, isNot(contains('settle')));
+  });
+
+  test('a settle that ends at its limit says so in the notes', () async {
+    File('${proc.path}/loadavg').writeAsStringSync('9.0 1 1 1/1 1\n');
+    final row = await measureFlow(
+      _Fake([1, 1]),
+      _ctx(proc.path, noisy: 2, settle: const Duration(seconds: 1), runs: 2),
+    );
+    expect(row.noisy, isTrue);
+    expect(row.notes, contains('settle 1 s: waited '));
+    expect(row.notes, contains('limit reached 2 times'));
   });
 
   test('a failed run fails the row and still tears down', () async {

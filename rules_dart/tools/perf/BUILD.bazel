@@ -36,6 +36,7 @@ dart_binary(
     )
     for name in [
         "bazel",
+        "bench",
         "check",
         "daemon",
         "dart_analyze_api_flows",
@@ -45,6 +46,7 @@ dart_binary(
         "host",
         "ledger",
         "mobile_flows",
+        "per_source",
         "pub",
         "scale_flows",
         "stats",
