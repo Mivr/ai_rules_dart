@@ -123,12 +123,23 @@ env:
     # The Android pins: a new pin starts a new entry, which a main push saves.
     - rules_flutter/e2e/**/android_model.json
 jobs:
-  # Plans the macOS legs of this run (see "WHAT RUNS WHERE" above) and, on a
-  # nightly, skips what an earlier run already proved on this commit: the macOS
-  # runners are the scarce ones (GitHub-hosted, at most 5 at once for the whole
-  # account, shared with Dart Full).
-  #   core    every push to main, every tag and every dispatch; on a nightly
-  #           only when no push run of this workflow passed on the same SHA.
+  # Plans the macOS legs of this run (see "WHAT RUNS WHERE" above) and skips what is
+  # already proven: the macOS runners are the scarce ones (GitHub-hosted, at most 5 at once
+  # for the whole account, shared with Dart Full). The skip rests on
+  # .github/workflows/macos_skip.sh (tested by macos_skip_test.sh), which this job runs first:
+  #   push      skips the core legs when the newest first-parent ancestor S0 whose push run
+  #             passed its core legs differs from this commit only by paths
+  #             .github/macos_relevance.sh calls inert for `--module flutter` (floor commits,
+  #             docs, the other module, workspaces macOS does not run: see
+  #             .github/macos_inert_paths.txt). The matrix is then empty, the Linux jobs
+  #             still run, and the job summary says `proof-of: S0`. The release gate takes
+  #             such a push run as it takes any other (it reads the ancestor proof itself).
+  #   schedule  skips the core legs only behind a push run on the same commit whose core
+  #             legs really passed, so a push run that skipped them as inert never lets the
+  #             nightly skip too: the nightly is the coverage that never skips.
+  # Tiers:
+  #   core    every push to main (unless skipped as above), every tag and every dispatch;
+  #           on a nightly only when no push run passed its core legs on the same SHA.
   #   nightly the schedule; on a dispatch with `macos_legs` nightly or all. Not on
   #           a nightly when an earlier nightly passed on the same SHA.
   #   extra   only a dispatch with `macos_legs` all.
@@ -136,13 +147,32 @@ jobs:
   dedupe:
     name: macOS plan (legs to run, already proven on this commit)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: read
+      contents: read
     outputs:
       matrix: ${{ steps.check.outputs.matrix }}
       count: ${{ steps.check.outputs.count }}
+      proof-of: ${{ steps.skip.outputs.proof-of }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          # The classifier diffs this commit against its ancestors.
+          fetch-depth: 0
+      - id: skip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          MODULE: flutter
+          WORKFLOW: flutter-full.yaml
+          # The matrix legs are named `macOS <tier> (<leg>)`; the `macOS plan` job
+          # and a run whose matrix was empty must not count as proof.
+          MACOS_JOBS: "macOS core ("
+        run: bash .github/workflows/macos_skip.sh
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,6 +180,7 @@ jobs:
           SHA: ${{ github.sha }}
           EVENT: ${{ github.event_name }}
           LEGS: ${{ inputs.macos_legs || 'core' }}
+          SKIP: ${{ steps.skip.outputs.skip }}
         run: |
           # One line per leg. generic: workspaces the generic `bazel test` step runs, as
           # `workspace:scope` (scope `apple` runs only the workspace's macOS-gated tests,
@@ -183,9 +214,8 @@ jobs:
           skip_nightly=false
           case "$EVENT" in
             schedule)
-              n=$(gh run list --repo "$REPO" --workflow flutter-full.yaml --commit "$SHA" --event push --status success --limit 20 \
-                --json headBranch --jq '[.[] | select(.headBranch == "main")] | length' || echo 0)
-              if [ "$n" -gt 0 ]; then skip_core=true; fi
+              # macos_skip.sh: a push run on this commit passed its core legs.
+              skip_core=$SKIP
               # An earlier nightly that passed on this SHA ran the nightly legs (or skipped them
               # because one before it did).
               n=$(gh run list --repo "$REPO" --workflow flutter-full.yaml --commit "$SHA" --event schedule --status success --limit 20 \
@@ -200,6 +230,11 @@ jobs:
                 all) tiers='["core","nightly","extra"]' ;;
                 *) echo "::error::macos_legs '$LEGS' is not core, nightly or all"; exit 1 ;;
               esac
+              ;;
+            push)
+              # macos_skip.sh: an inert diff from an ancestor whose push run passed them.
+              skip_core=$SKIP
+              tiers='["core"]'
               ;;
             *) tiers='["core"]' ;;
           esac
