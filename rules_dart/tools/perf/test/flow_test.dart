@@ -332,6 +332,8 @@ packages:
         'build -c dbg --x --LOG //x',
       ]);
     },
+    // The fake Bazel is a POSIX `sh` script.
+    skip: Platform.isWindows ? 'the harness is POSIX' : null,
   );
 
   group('--arm', () {
