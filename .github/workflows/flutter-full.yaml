@@ -134,12 +134,21 @@ jobs:
   #             .github/macos_inert_paths.txt). The matrix is then empty, the Linux jobs
   #             still run, and the job summary says `proof-of: S0`. The release gate takes
   #             such a push run as it takes any other (it reads the ancestor proof itself).
-  #   schedule  skips the core legs only behind a push run on the same commit whose core
-  #             legs really passed, so a push run that skipped them as inert never lets the
-  #             nightly skip too: the nightly is the coverage that never skips.
+  #             Each core leg is judged on its own (PER-LEG MODE of macos_skip.sh and
+  #             .github/macos_relevance_legs.sh): a push that touches only one workspace's
+  #             tree (rules_flutter/e2e/<workspace>/**) runs only the legs that build it,
+  #             and every other leg is skipped on the nearest ancestor whose push run
+  #             passed THAT leg's job for real. Shared code (rules_flutter/flutter/**,
+  #             rules_dart/dart/**), this workflow and any path .github/macos_relevance_legs.txt
+  #             does not name run every leg (default-deny). The job summary says
+  #             `proof-of: S0` for each skipped leg and the `run-legs` output lists the rest.
+  #   schedule  runs each core leg no push run on the same commit passed (a push run that
+  #             skipped a leg, as inert or as another leg's workspace, never lets the nightly
+  #             skip it too): the nightly is the coverage that never skips.
   # Tiers:
-  #   core    every push to main (unless skipped as above), every tag and every dispatch;
-  #           on a nightly only when no push run passed its core legs on the same SHA.
+  #   core    every push to main (the legs its diff touches, unless skipped as above), every tag
+  #           and every dispatch (all legs); on a nightly the legs no push run passed on the
+  #           same SHA.
   #   nightly the schedule; on a dispatch with `macos_legs` nightly or all. Not on
   #           a nightly when an earlier nightly passed on the same SHA.
   #   extra   only a dispatch with `macos_legs` all.
@@ -155,34 +164,17 @@ jobs:
       matrix: ${{ steps.check.outputs.matrix }}
       count: ${{ steps.check.outputs.count }}
       proof-of: ${{ steps.skip.outputs.proof-of }}
+      run-legs: ${{ steps.skip.outputs.run-legs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
           # The classifier diffs this commit against its ancestors.
           fetch-depth: 0
-      - id: skip
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          EVENT: ${{ github.event_name }}
-          MODULE: flutter
-          WORKFLOW: flutter-full.yaml
-          # The matrix legs are named `macOS <tier> (<leg>)`; the `macOS plan` job
-          # and a run whose matrix was empty must not count as proof.
-          MACOS_JOBS: "macOS core ("
-        run: bash .github/workflows/macos_skip.sh
-      - id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          EVENT: ${{ github.event_name }}
-          LEGS: ${{ inputs.macos_legs || 'core' }}
-          SKIP: ${{ steps.skip.outputs.skip }}
+      - id: legs
         run: |
-          # One line per leg. generic: workspaces the generic `bazel test` step runs, as
+          # One line per leg. id (core legs): the name the per-leg classifier .github/macos_relevance_legs.txt
+          # and macos_skip.sh know the leg by. generic: workspaces the generic `bazel test` step runs, as
           # `workspace:scope` (scope `apple` runs only the workspace's macOS-gated tests,
           # `all` runs //... minus the Android targets, which Linux CI builds); named:
           # workspaces whose own steps run (space padded, the steps test it with
@@ -192,12 +184,12 @@ jobs:
           # every entry before the next run read it.
           cat > "$RUNNER_TEMP/legs.json" <<'LEGS_EOF'
           [
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app and app_signed)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed ","generic":"","timeout":75},
-          {"tier":"core","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant app_static ","generic":"","timeout":75},
-          {"tier":"core","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
-          {"tier":"core","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
-          {"tier":"core","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
-          {"tier":"core","name":"toolchains (smoke, other_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
+          {"tier":"core","id":"ios_pods_signed","name":"ios_pods, Flutter 3.50.1 (simulator stages, app and app_signed)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed ","generic":"","timeout":75},
+          {"tier":"core","id":"ios_pods_static","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant app_static ","generic":"","timeout":75},
+          {"tier":"core","id":"hello_world","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
+          {"tier":"core","id":"ios_path_plugin","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
+          {"tier":"core","id":"plugin_example","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
+          {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"drive_ios, ios_example","named":" drive_ios ","generic":"drive_ios:all ios_example:all","timeout":150},
@@ -210,6 +202,35 @@ jobs:
           {"tier":"extra","name":"apple_pin, Flutter 3.47.7","flutter":"3.47.7","named":" apple_pin ","generic":"","timeout":75}
           ]
           LEGS_EOF
+      - id: skip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          MODULE: flutter
+          WORKFLOW: flutter-full.yaml
+          # The matrix legs are named `macOS <tier> (<leg>)`; the `macOS plan` job
+          # and a run whose matrix was empty must not count as proof.
+          MACOS_JOBS: "macOS core ("
+        run: |
+          # Per leg (macos_skip.sh, PER-LEG MODE): each core leg is judged on its own, by the
+          # per-leg classifier, against the ancestors whose push run passed THAT leg's job.
+          MACOS_LEGS_JSON="$(jq -c '[.[] | select(.tier == "core") | {id, job: ("macOS core (" + .name + ")")}]' "$RUNNER_TEMP/legs.json")"
+          export MACOS_LEGS_JSON
+          bash .github/workflows/macos_skip.sh
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          LEGS: ${{ inputs.macos_legs || 'core' }}
+          SKIP: ${{ steps.skip.outputs.skip }}
+          # The core legs to run (space separated ids; macos_skip.sh sets it on every path).
+          # Empty means no word from the script: run every core leg.
+          RUN_LEGS: ${{ steps.skip.outputs.run-legs }}
+        run: |
           skip_core=false
           skip_nightly=false
           case "$EVENT" in
@@ -240,7 +261,8 @@ jobs:
           esac
           if [ "$skip_core" = true ]; then tiers=$(jq -c 'map(select(. != "core"))' <<<"$tiers"); fi
           if [ "$skip_nightly" = true ]; then tiers=$(jq -c 'map(select(. != "nightly"))' <<<"$tiers"); fi
-          matrix=$(jq -c --argjson tiers "$tiers" '{include: [.[] | select(.tier as $t | $tiers | index($t))]}' "$RUNNER_TEMP/legs.json")
+          # Core legs: only the ids macos_skip.sh named (RUN_LEGS); a core leg without an id runs.
+          matrix=$(jq -c --argjson tiers "$tiers" --arg run "$RUN_LEGS" '{include: [.[] | select((.tier as $t | $tiers | index($t)) and (.tier != "core" or $run == "" or .id == null or (.id as $i | ($run | split(" ")) | index($i))))]}' "$RUNNER_TEMP/legs.json")
           count=$(jq '.include | length' <<<"$matrix")
           echo "skip_core=$skip_core skip_nightly=$skip_nightly tiers=$tiers legs=$count"
           jq -r '.include[] | "  \(.tier): \(.name)"' <<<"$matrix"

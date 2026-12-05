@@ -64,6 +64,8 @@ inert both rules_dart/.github/workflows/release_gate_test.sh
 inert both rules_flutter/.github/workflows/release_gate.sh
 inert both rules_flutter/.github/workflows/release_gate_test.sh
 inert both .github/macos_relevance_test.sh
+inert both .github/macos_relevance_legs_test.sh
+inert both .github/workflows/macos_skip_test.sh
 
 # --- rules_dart macOS legs ----------------------------------------------------------
 # rules_flutter is not a dependency of anything the legs build.
