@@ -90,6 +90,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Enable and verify Linux user namespaces
         run: .github/scripts/enable_linux_sandbox.sh
+      # Xeon runners only (CI-17): a push to main warms the cache, a tag run reads it, the nightly and
+      # a dispatch stay cold. Hosted runs skip the step.
+      - name: Point Bazel at the Xeon remote cache
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          AIRD_UNCACHED: ${{ inputs.uncached }}
+        run: ../.github/scripts/ci_remote_cache.sh rules_dart
       - name: e2e/coverage - coverage run, then the fixture report check
         working-directory: rules_dart/e2e/coverage
         run: |

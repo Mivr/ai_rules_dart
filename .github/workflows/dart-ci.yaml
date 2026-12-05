@@ -422,6 +422,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force "D:/_bazel-disk" | Out-Null
           Add-Content ~/.bazelrc "build --disk_cache=D:/_bazel-disk"
+      # Xeon runners only (CI-17): the dedicated cache of ops/ci-runner/cache,
+      # read-only on a pull request. Hosted legs skip the step and run as before.
+      - name: Point Bazel at the Xeon remote cache
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          AIRD_UNCACHED: ${{ inputs.uncached }}
+        run: ../.github/scripts/ci_remote_cache.sh rules_dart
       - name: Disk report (after cache restore)
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -595,6 +603,10 @@ jobs:
             [ "$(cat "$logdir/$slug.status")" = 0 ] || fail=1
           done <<< "$FOLDERS"
           exit "$fail"
+      - name: Bazel cache report (test shard ${{ matrix.shard }})
+        if: always() && runner.environment != 'github-hosted'
+        shell: bash
+        run: ../.github/scripts/ci_cache_report.sh "test shard ${{ matrix.shard }}" "${{ runner.temp }}/shard-logs"
       - name: Memory report (after Test)
         if: always() && matrix.os == 'ubuntu-latest'
         shell: bash
@@ -967,6 +979,13 @@ jobs:
             build --experimental_disk_cache_gc_max_size=4G
             build --experimental_disk_cache_gc_max_age=7d
             build --experimental_disk_cache_gc_idle_delay=5m
+      # Xeon runners only (CI-17), as in the `test` job.
+      - name: Point Bazel at the Xeon remote cache
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          AIRD_UNCACHED: ${{ inputs.uncached }}
+        run: ../.github/scripts/ci_remote_cache.sh rules_dart
       - name: Run the e2e workspaces under the floor version
         env:
           SHARD: ${{ matrix.shard }}
@@ -1046,6 +1065,10 @@ jobs:
             [ "$(cat "$logdir/$slug.status")" = 0 ] || { echo "::error::$folder failed under $FLOOR_VERSION"; fail=1; }
           done <<< "$folders"
           exit "$fail"
+      - name: Bazel cache report (e2e-floor shard ${{ matrix.shard }})
+        if: always() && runner.environment != 'github-hosted'
+        shell: bash
+        run: ../.github/scripts/ci_cache_report.sh "e2e-floor shard ${{ matrix.shard }}" "${{ runner.temp }}/floor-logs"
   # Push CI's only macOS job: a fast smoke test that always runs cold (no
   # cache restore or save), so it executes real compile actions under the
   # darwin sandbox on every run instead of replaying the disk cache. The
@@ -2469,24 +2492,46 @@ jobs:
             common --announce_rc
             common --color=yes
             common --enable_bzlmod=true
+      # Xeon runners only (CI-17). `--nocache_test_results` also skips cached test results, so every
+      # test still runs twice; only the build actions replay.
+      - name: Point Bazel at the Xeon remote cache
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          AIRD_UNCACHED: ${{ inputs.uncached }}
+        run: ../.github/scripts/ci_remote_cache.sh rules_dart
       - name: Sweep every test twice
         shell: bash
         run: |
+          sweep() {
+            bazel test //... \
+              --flaky_test_attempts=1 \
+              --runs_per_test=2 \
+              --runs_per_test_detects_flakes \
+              --nocache_test_results \
+              --test_tag_filters=-manual \
+              --test_output=errors \
+              --build_event_json_file="$RUNNER_TEMP/flake_sweep.json"
+          }
           set +e
-          bazel test //... \
-            --flaky_test_attempts=1 \
-            --runs_per_test=2 \
-            --runs_per_test_detects_flakes \
-            --nocache_test_results \
-            --test_tag_filters=-manual \
-            --test_output=errors \
-            --build_event_json_file="$RUNNER_TEMP/flake_sweep.json"
-          status=$?
+          # The Xeon leg keeps the console for the cache report; the hosted leg runs as before.
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            mkdir -p "$RUNNER_TEMP/flake-logs"
+            sweep 2>&1 | tee "$RUNNER_TEMP/flake-logs/sweep.log"
+            status=${PIPESTATUS[0]}
+          else
+            sweep
+            status=$?
+          fi
           set -e
           if [ "$status" -eq 4 ]; then
             echo "ERROR: bazel test exited 4: no test ran"
           fi
           exit "$status"
+      - name: Bazel cache report (flake-sweep)
+        if: always() && runner.environment != 'github-hosted'
+        shell: bash
+        run: ../.github/scripts/ci_cache_report.sh "flake-sweep" "${{ runner.temp }}/flake-logs"
       - name: Fail on any FLAKY test
         shell: bash
         run: |
