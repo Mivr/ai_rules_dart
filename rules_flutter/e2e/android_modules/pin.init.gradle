@@ -1,0 +1,26 @@
+// Applied to the pin run only (`flutter_android_pin(init_scripts = ...)`), never to a build.
+//
+// `java_lib` takes a vendor AAR as a flat file (`flatDir` plus `implementation(name: "vendor", ext:
+// "aar")`): to Gradle a module with no group and no repository address, which the pin has nothing to
+// record and Bazel nothing to fetch. Here the module gets a coordinate and the file is served from a
+// Maven-layout directory of this workspace, which the pin records as `ws:vendor_repo/...`.
+
+// Flutter's own build is a build the app includes; it forbids project repositories.
+if (gradle.parent != null) return
+
+allprojects {
+  repositories {
+    maven {
+      name = 'vendor'
+      url = uri("${rootProject.projectDir}/../vendor_repo")
+      metadataSources { artifact() }
+    }
+  }
+  configurations.all {
+    resolutionStrategy.eachDependency { details ->
+      if (details.requested.name == 'vendor' && !details.requested.group) {
+        details.useTarget('dev.rdf.vendor:vendor:1.0')
+      }
+    }
+  }
+}
