@@ -375,6 +375,19 @@ def _library_digests_test_impl(ctx):
         return analysistest.end(env)
     action = compiles[0]
     argv = action.argv
+
+    # The compile writes its outline to a private directory and one copy action publishes it, from the raw directory alone.
+    at = argv.index("--output-outline") if "--output-outline" in argv else -1
+    asserts.true(env, at >= 0 and argv[at + 1].endswith("/a.flutter.koutline.raw"), "the compile writes the outline to <name>.koutline.raw: %s" % argv)
+    copies = [a for a in target[_ActionsInfo].actions if a.mnemonic == "DartOutlineStable" and [f for f in a.outputs.to_list() if f.basename == "a.flutter.koutline"]]
+    asserts.equals(env, 1, len(copies), "one DartOutlineStable action publishes the module's outline")
+    if copies:
+        asserts.equals(env, ["a.flutter.koutline.raw"], [f.basename for f in copies[0].inputs.to_list()], "the copy reads only the raw outline")
+    kmods = [argv[j + 1] for j in range(len(argv) - 1) if argv[j] == "--input-kmod"]
+    asserts.true(env, len(kmods) > 0, "the module compiles against its dependencies' outlines")
+    for k in kmods:
+        asserts.true(env, k.endswith(".koutline"), "--input-kmod names a published outline: " + k)
+    asserts.false(env, any([".koutline.raw" in f.path for f in action.inputs.to_list()]), "no raw outline is an input of a dependant")
     asserts.equals(env, [key], digests.keys)
     asserts.true(env, digests.root.endswith("/a.flutter.klib"), digests.root)
     asserts.equals(env, digests.koutline.basename, "a.flutter.koutline")
