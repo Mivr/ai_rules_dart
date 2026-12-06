@@ -54,11 +54,11 @@ flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "all"; an item starting with "-" removes what it matches
 ("analysis.,-tag:stock").
 
-gate options (the nightly 61k gate, ai-docs/performance/perf-gate-61k.md):
+gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
   --rows=FILE            tonight's rows (JSON lines)
   --history=DIR          the earlier nights (night-*.json, as `gate` writes them)
   --sha=SHA --date=ISO   the commit measured and the night's date
-  --out=DIR              writes summary.md, verdict.json and night.json here
+  --out=DIR              writes gate-summary.markdown, verdict.json and night.json here
   --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
                          exceed by more than --budget
   --accepted=FILE        JSON {flow id: ISO date}: an accepted slowdown; the
@@ -439,9 +439,14 @@ int _gate(_Opts o) {
     ),
   );
   final allPass = lastAllPassSha(history);
-  final md = summaryTable(verdicts, sha: sha, allPass: allPass);
+  final md = summaryTable(
+    verdicts,
+    sha: sha,
+    allPass: allPass,
+    creepChecked: pinned.isNotEmpty,
+  );
   final out = Directory(o.required('out'))..createSync(recursive: true);
-  File('${out.path}/summary.md').writeAsStringSync(md);
+  File('${out.path}/gate-summary.markdown').writeAsStringSync(md);
   File('${out.path}/verdict.json')
       .writeAsStringSync(verdictJson(verdicts, sha: sha, allPass: allPass));
   File('${out.path}/night.json')

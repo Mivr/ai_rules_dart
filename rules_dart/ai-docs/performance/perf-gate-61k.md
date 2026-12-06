@@ -97,13 +97,15 @@ so a real 15 % regression is seen), a flow with 8 % spread to 24 %. The floor sc
   regression the gate exists to catch sit under it. The pin is moved by a reviewed change, which is the one place a
   human accepts a slower number (the P9 cost was accepted that way). The file is `{}` until the baseline exists.
 - **Confirmation: 2 of the last 3 nights.** A flow that is red tonight is **suspect** (reported, never fails the run,
-  never a baseline, no issue) unless it was red or suspect on one of the two nights before; then it is **red**, the
+  never a baseline, no issue) unless it was red or suspect on one of the two calendar nights before; then it is **red**, the
   run fails and the issue is opened or updated. One noisy night therefore costs one table line, not an issue. The
   price is a regression is reported on the second red night, not the first; the first night's rows are in the table.
 - **Accepted slowdowns clear.** Some slowdowns are accepted on purpose (the P9 cost was). A flow's entry in
   `tools/perf/data/app61k.accepted.json` (`{"<flow id>": "<ISO date>"}`, changed by a reviewed commit) restarts that
   flow's baseline at the date: earlier nights are not compared with, the flow is `collecting` (never red) until it
-  has 5 nights again, and then it is judged against the new level. The same commit moves the flow's pinned reference.
+  has 5 nights again, and then it is judged against the new level. **The same commit must move the flow's pinned
+  reference** (`app61k.pinned.json`): the acceptance restarts the rolling baseline only, so a flow whose pin was not
+  moved stays red against the pin (the 15 % budget) however long it is accepted.
 - **Noisy or unfinished nights** are `unusable`: reported in the table, never red, never a baseline.
 - **Alternating runs:** `bench run --runs=N` already alternates when a pair is measured (`--arm`); for the gate the
   alternation that matters is baseline-vs-head on a suspected red. On a red night the follow-up (a manual dispatch
@@ -113,9 +115,9 @@ so a real 15 % regression is seen), a flow with 8 % spread to 24 %. The floor sc
 ## 4. Output
 
 1. **Step summary**: one line per flow, red first: result, now, baseline, change, the margin and floor in force,
-   nights in the baseline, and the reasons (`bench gate` writes `summary.md`; the workflow appends it).
+   nights in the baseline, and the reasons (`bench gate` writes `gate-summary.markdown`; the workflow appends it).
 2. **Trend artifact** `perf61k-night` (90 days): `rows.jsonl`, `night.json` (the rows and the per-flow outcomes),
-   `verdict.json`, `summary.md`. The next night downloads the last 30 successful runs' `night-*.json` as its history.
+   `verdict.json`, `gate-summary.markdown`. The next night downloads the last 30 completed runs' `night-*.json` as its history.
    (An artifact is the first cut; a `perf-trend` branch or a release asset keeps longer than 90 days and is the
    upgrade when the trend page is wanted.)
 3. **A red nightly** (confirmed, see section 3) fails the run and `perf_gate_issue.sh` opens, or comments on, the
@@ -128,7 +130,7 @@ so a real 15 % regression is seen), a flow with 8 % spread to 24 %. The floor sc
 4. **Guards.** `report=true` is refused unless `head_ref=main`, before anything is measured, so a branch cannot
    enter the baseline. The history step (`perf_gate_history.sh`) fails when `gh run list` fails (a 403 would
    otherwise give an empty history and a silent "collecting" every night) and skips only a run whose artifact has
-   expired. The job has `actions: read`, and `shell: bash` (pipefail) for every step.
+   expired. It reads COMPLETED runs, not successful ones: a night with a confirmed-red flow ends in failure, and reading only successes would store nothing for any flow while one is red, freezing every baseline and keeping every suspect from being confirmed. While `app61k.pinned.json` is empty the summary says "No pinned references: creep not checked". The issue closes only when every flow it names passed tonight (a noisy, collecting or suspect night does not close it). The job has `actions: read`, and `shell: bash` (pipefail) for every step.
 
 ## 5. Cost
 

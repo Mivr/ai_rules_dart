@@ -103,7 +103,7 @@ jobs:
             --sha="$PERF_SHA" --date="$PERF_DATE" --out="$GITHUB_WORKSPACE/gate-out" "${flags[@]}") || rc=$?
           [ -f gate-out/night.json ] || { echo "bench gate wrote no night.json (rc=$rc)" >&2; exit 1; }
           cp gate-out/night.json "gate-out/night-$PERF_DATE.json"
-          cat gate-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat gate-out/gate-summary.markdown >> "$GITHUB_STEP_SUMMARY"
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Open, update or close the issue
         if: ${{ inputs.report && !cancelled() }}

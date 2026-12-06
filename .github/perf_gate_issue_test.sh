@@ -13,6 +13,7 @@ case "$1 $2" in
         # Apply the caller's --jq to the open issues, as gh does.
         expr=""; while [ "$#" -gt 0 ]; do [ "$1" = "--jq" ] && expr="$2"; shift; done
         jq -r "$expr" "${FAKE_GH_ISSUES:-/dev/null}" ;;
+    "issue view") [ "${FAKE_GH_FAIL:-}" = view ] && exit 1; cat "${FAKE_GH_VIEW:-/dev/null}" ;;
     "issue create") [ "${FAKE_GH_FAIL:-}" = create ] && exit 1; echo "https://x/issues/9" ;;
     "label create") if [ "${FAKE_GH_FAIL:-}" = label ]; then exit 1; fi ;;
     *) ;;
@@ -55,9 +56,33 @@ check "exact: comment on 42" 1 "$(grep -c '^issue comment 42 ' "$tmp/log")"
 check "exact: no create, no label" 0 "$(( $(calls create) + $(grep -c '^label create' "$tmp/log") ))"
 check "exact: not closed" 0 "$(calls close)"
 
-run "nothing red, open closes (a suspect flow opens nothing)" "$green" "$exact" 0
+# The issue's own text names the flows it is about; it closes only when every one of them passed tonight.
+two_flows='app61k.big_body.rules and app61k.models_api.rules are slower'
+greens() { printf '{"sha":"ccc","all_pass":null,"red":[],"suspect":%s,"unusable":%s,"green":%s}' "$1" "$2" "$3"; }
+view() { printf '%s' "$1" >"$tmp/view.txt"; export FAKE_GH_VIEW="$tmp/view.txt"; }
+
+view "$two_flows"
+run "all named flows passed: closes" "$(greens '[]' '[]' '["app61k.big_body.rules","app61k.models_api.rules","other"]')" "$exact" 0
 check "closes: comment" 1 "$(calls comment)"
 check "closes: close 42" 1 "$(grep -c '^issue close 42' "$tmp/log")"
+
+run "one named flow only suspect tonight: stays open" "$(greens '[{"id":"app61k.models_api.rules"}]' '[]' '["app61k.big_body.rules"]')" "$exact" 0
+check "suspect: not closed, no comment" 0 "$(( $(calls close) + $(calls comment) ))"
+check "suspect: says which flow is pending" 1 "$(grep -c 'not passed tonight: app61k.models_api.rules' "$tmp/out")"
+
+run "one named flow noisy tonight: stays open" "$(greens '[]' '[{"id":"app61k.big_body.rules"}]' '["app61k.models_api.rules"]')" "$exact" 0
+check "noisy: not closed" 0 "$(calls close)"
+
+run "one named flow collecting (in no list): stays open" "$(greens '[]' '[]' '["app61k.big_body.rules"]')" "$exact" 0
+check "collecting: not closed" 0 "$(calls close)"
+
+view "slower, but no flow named"
+run "an issue that names no flow is left open" "$(greens '[]' '[]' '["a"]')" "$exact" 0
+check "no flow named: not closed" 0 "$(calls close)"
+
+view "$two_flows"
+run "view failure names the call" "$(greens '[]' '[]' '["a"]')" "$exact" 2 view
+check "view failure message" 1 "$(grep -c 'gh issue view failed' "$tmp/out")"
 
 run "nothing red, none open does nothing" "$green" "$none" 0
 check "nothing: only the list" 1 "$(wc -l <"$tmp/log" | tr -d ' ')"

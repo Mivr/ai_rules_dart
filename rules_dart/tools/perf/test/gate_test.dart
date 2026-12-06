@@ -66,7 +66,7 @@ FlowVerdict _one(
 /// confirmed (red on 2 of the last 3).
 List<Night> _confirmed(List<Night> h, String id) => [
   ...h,
-  _night(9, id, 80, out: Outcome.suspect),
+  _night(19, id, 80, out: Outcome.suspect),
 ];
 
 void main() {
@@ -93,12 +93,21 @@ void main() {
   test('red two nights ago still confirms; three nights ago does not', () {
     final two = [
       ..._history(),
-      _night(9, 'f', 80, out: Outcome.fail),
-      _night(10, 'f', 60, out: Outcome.pass),
+      _night(18, 'f', 80, out: Outcome.fail),
+      _night(19, 'f', 60, out: Outcome.pass),
     ];
     expect(_one(_night(20, 'f', 70), two).red, isTrue);
-    final three = [...two, _night(11, 'f', 60, out: Outcome.pass)];
+    final three = [
+      ..._history(),
+      _night(17, 'f', 80, out: Outcome.fail),
+      _night(18, 'f', 60, out: Outcome.pass),
+      _night(19, 'f', 60, out: Outcome.pass),
+    ];
     expect(_one(_night(20, 'f', 70), three).outcome, Outcome.suspect);
+    // Only calendar nights count: a red night 10 days ago is no confirmation
+    // even when it is one of the two newest nights in the history.
+    final old = [..._history(), _night(10, 'f', 80, out: Outcome.fail)];
+    expect(_one(_night(20, 'f', 70), old).outcome, Outcome.suspect);
   });
 
   test('a 1.2 s edit flow is gated: 0.3 s and 10% over fails', () {
@@ -137,8 +146,8 @@ void main() {
   test('a red or suspect night never becomes the baseline', () {
     final h = [
       ..._history(),
-      _night(9, 'f', 80, out: Outcome.fail),
-      _night(10, 'f', 80, out: Outcome.suspect),
+      _night(18, 'f', 80, out: Outcome.fail),
+      _night(19, 'f', 80, out: Outcome.suspect),
     ];
     final v = _one(_night(20, 'f', 80), h);
     expect(v.red, isTrue);
@@ -172,7 +181,7 @@ void main() {
   test('the pinned budget (15%) catches a creep the baseline follows', () {
     final h = [
       for (var i = 1; i <= 8; i++) _night(i, 'f', 78, out: Outcome.pass),
-      _night(9, 'f', 78.2, out: Outcome.suspect),
+      _night(19, 'f', 78.2, out: Outcome.suspect),
     ];
     final v = _one(_night(20, 'f', 78.5), h, pinned: {'f': 60});
     expect(v.red, isTrue);
@@ -225,8 +234,8 @@ void main() {
           outcomes: {'f': Outcome.pass},
         ),
       Night(
-        date: '2026-12-09',
-        sha: 's9',
+        date: '2026-12-19',
+        sha: 's19',
         rows: [
           _row('f', [60, 60, 60], m: {'DartKernel': 2, 'DartAot': 1}),
         ],
@@ -257,8 +266,8 @@ void main() {
   test('last pass is per flow and accurate about what it is', () {
     final h = [
       ..._history(),
-      _night(9, 'f', 80, out: Outcome.suspect),
-      _night(10, 'f', 80, out: Outcome.fail),
+      _night(18, 'f', 80, out: Outcome.suspect),
+      _night(19, 'f', 80, out: Outcome.fail),
     ];
     final v = _one(_night(20, 'f', 80), h);
     expect(v.red, isTrue);
@@ -285,6 +294,24 @@ void main() {
     final j = verdictJson(vs, sha: 'abc', allPass: 'sha8');
     expect(j, contains('"last_pass"'));
     expect(j, contains('"all_pass": "sha8"'));
+  });
+
+  test('the summary says when no reference is pinned', () {
+    final vs = judge(
+      Night(
+        date: '2026-12-20',
+        sha: 'x',
+        rows: [
+          _row('f', [60, 60, 60]),
+        ],
+      ),
+      _history(),
+    );
+    expect(
+      summaryTable(vs, sha: 'x', creepChecked: false),
+      contains('No pinned references: creep not checked'),
+    );
+    expect(summaryTable(vs, sha: 'x'), isNot(contains('creep not checked')));
   });
 
   test('a night round-trips through json', () {

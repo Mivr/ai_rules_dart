@@ -3,7 +3,8 @@
 #   perf_gate_issue.sh VERDICT_JSON RUN_URL
 # confirmed red (2 of the last 3 nights), no open issue -> creates one (title below, label perf-gate-61k)
 # confirmed red, issue open                            -> comments with the flows, the delta and the commits
-# nothing red, issue open                              -> comments "no confirmed red flow" and closes it
+# nothing red, issue open                              -> closes it (with a comment) only when EVERY flow the issue names
+#                                                        passed tonight; otherwise leaves it open
 # nothing red, nothing open                            -> does nothing
 # A flow that is red once is "suspect" in the verdict: it never opens an issue.
 # Needs: gh (GH_TOKEN, GH_REPO), jq. Every failure names the call that failed.
@@ -25,14 +26,31 @@ open="$(gh issue list --state open --limit 200 --json number,title \
     || { echo "perf_gate_issue: gh issue list failed" >&2; exit 2; }
 
 if [ "$nred" -eq 0 ]; then
-    if [ -n "$open" ]; then
-        gh issue comment "$open" --body "No flow is red on commit \`$sha\` (no confirmed regression tonight). Run: $run_url" \
-            || { echo "perf_gate_issue: gh issue comment failed" >&2; exit 2; }
-        gh issue close "$open" \
-            || { echo "perf_gate_issue: gh issue close failed" >&2; exit 2; }
-    else
+    if [ -z "$open" ]; then
         echo "perf_gate_issue: nothing red and no open issue, nothing to do"
+        exit 0
     fi
+    # Close only when EVERY flow the issue names passed tonight. A night that is noisy, still collecting or suspect
+    # for one of them says nothing about the regression, so the issue stays open and says nothing.
+    text="$(gh issue view "$open" --json body,comments --jq '[.body] + [.comments[].body] | join("\n")')" \
+        || { echo "perf_gate_issue: gh issue view failed" >&2; exit 2; }
+    named="$(grep -oE 'app61k\.[a-z0-9_]+\.[a-z0-9_]+' <<<"$text" | sort -u || true)"
+    if [ -z "$named" ]; then
+        echo "perf_gate_issue: issue #$open names no flow; leaving it open"
+        exit 0
+    fi
+    pending=""
+    for flow in $named; do
+        jq -e --arg f "$flow" '.green | index($f) != null' "$verdict" >/dev/null || pending="$pending $flow"
+    done
+    if [ -n "$pending" ]; then
+        echo "perf_gate_issue: issue #$open stays open: not passed tonight:$pending"
+        exit 0
+    fi
+    gh issue comment "$open" --body "Every flow named in this issue passed on commit \`$sha\`. Run: $run_url" \
+        || { echo "perf_gate_issue: gh issue comment failed" >&2; exit 2; }
+    gh issue close "$open" \
+        || { echo "perf_gate_issue: gh issue close failed" >&2; exit 2; }
     exit 0
 fi
 

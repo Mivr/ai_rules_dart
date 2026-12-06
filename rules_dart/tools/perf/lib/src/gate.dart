@@ -241,19 +241,25 @@ String? lastPassSha(String id, List<Night> history, {String? since}) {
   return null;
 }
 
-/// Whether flow [id] was red (fail or suspect) on either of the two newest
-/// nights of [history] at or after [since].
-bool _redRecently(String id, List<Night> history, String? since) {
-  final sorted = [
-    for (final n in history)
-      if (since == null || n.date.compareTo(since) >= 0) n,
-  ]..sort((a, b) => b.date.compareTo(a.date));
-  return sorted
-      .take(2)
-      .any(
-        (n) =>
-            n.outcomes[id] == Outcome.fail || n.outcomes[id] == Outcome.suspect,
-      );
+/// Whether flow [id] was red (fail or suspect) on either of the two calendar
+/// nights before [tonight] (an ISO date or date-time), at or after [since]:
+/// 2 of the last 3 nights. A red night older than that does not confirm.
+bool _redRecently(
+  String id,
+  List<Night> history,
+  String? since,
+  String tonight,
+) {
+  final day = DateTime.parse(tonight.substring(0, 10));
+  final from = day.subtract(const Duration(days: 2));
+  for (final n in history) {
+    if (since != null && n.date.compareTo(since) < 0) continue;
+    final d = DateTime.parse(n.date.substring(0, 10));
+    if (d.isBefore(from) || !d.isBefore(day)) continue;
+    final o = n.outcomes[id];
+    if (o == Outcome.fail || o == Outcome.suspect) return true;
+  }
+  return false;
 }
 
 /// Judges tonight's [current] rows against [history].
@@ -279,13 +285,21 @@ List<FlowVerdict> judge(
       _judge(r, history, config, pinned[r.id], accepted[r.id]),
       history,
       accepted[r.id],
+      current.date,
     ),
 ];
 
-FlowVerdict _confirm(FlowVerdict v, List<Night> history, String? since) {
+FlowVerdict _confirm(
+  FlowVerdict v,
+  List<Night> history,
+  String? since,
+  String tonight,
+) {
   final pass = lastPassSha(v.id, history, since: since);
   if (v.outcome != Outcome.fail) return v.as(v.outcome, pass: pass);
-  if (_redRecently(v.id, history, since)) return v.as(Outcome.fail, pass: pass);
+  if (_redRecently(v.id, history, since, tonight)) {
+    return v.as(Outcome.fail, pass: pass);
+  }
   return v.as(
     Outcome.suspect,
     before: ['red on 1 of the last 3 nights; confirmed if red again'],
@@ -402,6 +416,7 @@ String summaryTable(
   List<FlowVerdict> verdicts, {
   String? sha,
   String? allPass,
+  bool creepChecked = true,
 }) {
   int rank(FlowVerdict v) => v.red ? 0 : (v.suspect ? 1 : 2);
   final sorted = [...verdicts]
@@ -421,6 +436,12 @@ String summaryTable(
     b.writeln(
       '\n$suspect flow${suspect == 1 ? '' : 's'} red once (SUSPECT): no issue '
       'until red again within the next 2 nights.',
+    );
+  }
+  if (!creepChecked) {
+    b.writeln(
+      '\nNo pinned references: creep not checked (a slow drift under the '
+      'nightly threshold would not fail).',
     );
   }
   if (sha != null) {
