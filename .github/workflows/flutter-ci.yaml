@@ -1082,12 +1082,10 @@ jobs:
     # same-repository pull requests only. Every other leg, event and fork pull request runs
     # on ubuntu-latest. To move a leg, add or remove its `xeon: true` line.
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || 'ubuntu-latest' }}
-    # Per leg (`timeout` below). Over the passing leg runs of 2026-11-23 to 12-06 the longest was
-    # 18.9 min (uncached nightlies: integration_android 16.6, gradle models 1
-    # 16.0, 2 14.0, 3 12.2, aar_host 8.2; p95 of all runs 8.3 to 17.1). A lost runner ("lost
-    # communication with the server") is only reported by the service after 51-56 min, and a
-    # starved runner cannot run a step's own timeout; a job limit is enforced by the service, so
-    # a hung leg ends at the limit, not when the runner is declared lost (8 hangs in 13 days).
+    # Per leg (`timeout` in the matrix): the longest passing run of each leg in 2026-11-23..12-06
+    # was integration_android 18.9 min, gradle models 1/2/3 18.1/21.7/15.2, aar_host 10.6 (p95
+    # 8.3 to 17.1). A runner that is lost keeps its job "running" for 51-56 min; the service ends
+    # it at the job limit (run 47615025930: cancelled at 35 min on a 30 min limit) instead.
     timeout-minutes: ${{ matrix.timeout }}
     # One leg per runner: the emulator legs lost their runner ("received a
     # shutdown signal", no log) in 4 of 8 runs at the first emulator test, and
@@ -1217,24 +1215,6 @@ jobs:
       # list, `adb devices`, a logcat tail), so a starved host fails fast with
       # the evidence in the log. The emulator boot itself is already bounded
       # (120 s) in the launcher, and each test by its Bazel `size`.
-      # Every e2e workspace's gradle.properties asks for -Xmx8G and a 4G metaspace, which
-      # the Gradle that a Bazel action runs forks as one more JVM next to the Bazel servers
-      # and the emulator on this 16 GB runner (a passing run of 2026-12-06, run 47609596398:
-      # `gradle models 1` used 13.4 GB at its peak with 2.6 GB available; `integration_android`
-      # had 5.6 GB of swap in use). `gradle.properties` of the Gradle user home beats the
-      # project's, so the cap goes here, for every workspace of the leg, and the files of the
-      # workspaces (which a developer's machine reads) stay as they are. A build that needs
-      # more than the cap fails with an OutOfMemoryError that names Gradle, instead of the
-      # host starving.
-      - name: Cap Gradle's memory
-        run: |
-          mkdir -p "$HOME/.gradle"
-          cat > "$HOME/.gradle/gradle.properties" <<'EOF'
-          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=256m
-          org.gradle.workers.max=2
-          kotlin.daemon.jvm.options=-Xmx1g
-          EOF
-          cat "$HOME/.gradle/gradle.properties"
       - name: Run the workspaces (${{ matrix.workspaces }})
         timeout-minutes: 30
         env:
@@ -1249,15 +1229,12 @@ jobs:
             echo "::group::e2e/$ws"
             .github/scripts/with_resource_sampler.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
             echo "::endgroup::"
-            # The next workspace starts with no Gradle or Kotlin daemon of this one, and what is
-            # left over is on record.
-            .github/scripts/stop_build_daemons.sh "after e2e/$ws"
           done
       # What the host holds when the leg ends, failed, cancelled or timed out: the step's own
       # sampler lines are the record when it is lost, this is the record when it is not.
       - name: Memory report (after the workspaces)
         if: always()
-        run: .github/scripts/stop_build_daemons.sh "end of the leg" report-only
+        run: .github/scripts/host_memory_report.sh "end of the leg"
       - name: Disk report (after the workspaces)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
