@@ -735,6 +735,12 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
+      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
+      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
+      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
+      - name: Save the disk cache (main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
+        uses: ./rules_flutter/.github/actions/disk-cache-save
   e2e-linux-small:
     needs: changes
     if: needs.changes.outputs.flutter == 'true'
@@ -988,6 +994,12 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
+      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
+      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
+      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
+      - name: Save the disk cache (main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
+        uses: ./rules_flutter/.github/actions/disk-cache-save
   e2e-linux-integration:
     needs: changes
     if: needs.changes.outputs.flutter == 'true'
@@ -1067,6 +1079,12 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
+      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
+      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
+      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
+      - name: Save the disk cache (main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
+        uses: ./rules_flutter/.github/actions/disk-cache-save
   # The two workspaces that boot the Android emulator (with KVM). They ran in
   # e2e-linux-integration until 2026-11-16, which made that job the longest in
   # CI at 12-16 min warm; split, each half is about 6 min.
@@ -1271,6 +1289,12 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
+      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
+      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
+      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
+      - name: Save the disk cache (main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached && matrix.leg != 'aar_host'
+        uses: ./rules_flutter/.github/actions/disk-cache-save
   # The desktop examples whose targets all build on Linux: linux_example's
   # three Linux bundle approaches (plus its bundle-structure checks) and
   # cross_compile_example's LLVM-built Linux bundle. android_example also

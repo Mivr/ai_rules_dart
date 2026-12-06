@@ -153,6 +153,12 @@ repos:
   # flutter-ci.yaml run: no git, no network, under a second.
   - repo: local
     hooks:
+      - id: disk-cache-save-test
+        name: flutter-ci disk cache saves tests
+        entry: bash .github/workflows/disk_cache_save_test.sh
+        language: system
+        files: ^(\.github/workflows/(disk_cache_save_test\.sh|flutter-ci\.yaml)|rules_flutter/\.github/actions/disk-cache-save/action\.yml)$
+        pass_filenames: false
       - id: ci-scope-test
         name: ci scope (pull request job gating) tests
         entry: bash .github/ci_scope_test.sh
