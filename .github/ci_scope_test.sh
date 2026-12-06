@@ -96,6 +96,80 @@ while read -r n dart_want flutter_want; do
   done
 done <"$here/ci_scope_fixtures/expected.txt"
 
+# --- Standing guards (CI-QUEUE2) -----------------------------------------------------------------------------
+# 1. The classifier a pull request is judged by is the BASE commit's copy (a pull request must not edit the
+#    rules it is judged by). Both `changes` jobs read it with `git show HEAD^1:.github/ci_scope.sh` and never run the
+#    checked-out copy.
+for wf in dart-ci flutter-ci; do
+  f="$here/workflows/$wf.yaml"
+  runs_checked_out="$(grep -vE '^\s*#' "$f" | grep -cE '\.github/ci_scope\.sh +(dart|flutter|lint)' || true)"  # no `grep -q` here: pipefail turns its SIGPIPE into a failure
+  if grep -qF 'git show HEAD^1:.github/ci_scope.sh' "$f" && [ "$runs_checked_out" = 0 ]; then
+    PASS=$((PASS + 1))
+  else
+    FAILS=$((FAILS + 1)); echo "FAIL $wf.yaml must classify with the base commit's copy (git show HEAD^1:...) and not run .github/ci_scope.sh"
+  fi
+done
+if command -v git >/dev/null 2>&1; then
+  g="$(mktemp -d)"
+  (
+    cd "$g" && git init -q -b main . && git config user.email t@t && git config user.name t
+    mkdir -p .github rules_dart/dart && cp "$script" .github/ci_scope.sh && echo x > rules_dart/dart/a.bzl
+    git add -A && git commit -q -m base
+    git checkout -q -b pr
+    printf '#!/usr/bin/env bash\ncat >/dev/null\necho inert\n' > .github/ci_scope.sh   # the PR rewrites the classifier
+    echo y > rules_dart/dart/a.bzl
+    git commit -qam pr
+    git checkout -q main && git merge -q --no-ff pr -m merge
+    files="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+    git show HEAD^1:.github/ci_scope.sh > "$g/base_scope.sh"
+    rc=0; printf '%s\n' "$files" | bash "$g/base_scope.sh" dart >"$g/base.out" || rc=$?
+    [ "$rc" = 1 ] && grep -q '^relevant .github/ci_scope.sh' "$g/base.out" || { echo "FAIL the base copy must call a classifier edit relevant (rc=$rc: $(cat "$g/base.out"))"; exit 1; }
+    rc=0; printf '%s\n' "$files" | bash .github/ci_scope.sh dart >"$g/head.out" || rc=$?
+    [ "$rc" = 0 ] || { echo "FAIL fixture: the PR's own copy was meant to say inert"; exit 1; }
+    # the first-commit edge: no base copy at all is an error the step reports
+    git show "$(git rev-list --max-parents=0 HEAD):nonexistent" >/dev/null 2>&1 && exit 1
+    exit 0
+  ) && PASS=$((PASS + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL base-copy classification demo"; }
+  rm -rf "$g"
+fi
+
+# 2. Nothing that builds or runs names a path this classifier calls inert. For every tracked path that is inert for
+#    dart or flutter and is a Markdown file, an ai-docs file, a docs/ file or the survey script: no BUILD, BUILD.bazel,
+#    e2e.yaml, shell script or workflow line (comments aside) of the repository names it; in a .bzl file only a whole
+#    quoted string naming it counts (docstrings say "see docs/pub.md"). The rules_dart tree also gets the literal
+#    patterns `*.md`, `ai-docs`, `"docs/` and the survey script, which catch a glob. Skipped outside a git checkout.
+if [ -n "$root" ]; then
+  names="$(mktemp)"
+  git -C "$root" ls-files | grep -v '^\.github/ci_scope_fixtures/' | while IFS= read -r f; do
+    case "$f" in
+      *.md | */ai-docs/* | */docs/*.md | rules_dart/tools/closed_outlines_survey.sh) ;;
+      *) continue ;;
+    esac
+    for m in dart flutter; do
+      if printf '%s\n' "$f" | bash "$script" "$m" >/dev/null 2>&1; then
+        printf '%s\n' "$f" "${f#*/}"
+        break
+      fi
+    done
+  done | sort -u | awk 'index($0, "/") > 0' >"$names"
+  scan_all="$(git -C "$root" ls-files '*BUILD' '*BUILD.bazel' '*e2e.yaml' '*.sh' '.github/workflows/*.yaml' ':!:rules_dart/third_party' ':!:.github/ci_scope_test.sh' ':!:.github/macos_relevance_test.sh' ':!:.github/macos_relevance_legs_test.sh' ':!:.github/workflows/macos_skip_test.sh' ':!:rules_dart/.github/workflows/release_gate_test.sh' ':!:rules_flutter/.github/workflows/release_gate_test.sh' ':!:ops/*')"
+  hits="$(cd "$root" && printf '%s\n' "$scan_all" | xargs grep -nHF -f "$names" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*(#|//)' || true)"
+  quoted="$(mktemp)"
+  sed -e 's/.*/"&"/' "$names" >"$quoted"
+  sed -e "s/.*/'&'/" "$names" >>"$quoted"
+  hits="$hits$(cd "$root" && git ls-files '*.bzl' ':!:rules_dart/third_party' | xargs grep -nHF -f "$quoted" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*(#|//)' || true)"
+  # a synthetic repository the probe writes: not the repository's docs
+  literal="$(cd "$root" && git ls-files 'rules_dart/*BUILD' 'rules_dart/*BUILD.bazel' 'rules_dart/*.bzl' 'rules_dart/*e2e.yaml' 'rules_dart/*.sh' ':!:rules_dart/third_party' ':!:rules_dart/dart/pub/tests/yaml2json_probe.bzl' | xargs grep -nHE '\*\.md|ai-docs|"docs/|closed_outlines_survey' 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*(#|//)' || true)"
+  # .github/ci_scope.sh itself lists the paths
+  hits="$(printf '%s\n%s\n' "$hits" "$literal" | grep -v '^\.github/ci_scope\.sh:' | grep -v '^$' || true)"
+  if [ -z "$hits" ]; then
+    PASS=$((PASS + 1))
+  else
+    FAILS=$((FAILS + 1)); echo "FAIL a build, test or workflow file names a path ci_scope.sh calls inert (add the file to the relevant list or fix the reference):"; printf '%s\n' "$hits" | cut -c1-200
+  fi
+  rm -f "$names" "$quoted"
+fi
+
 # --- lint: the ban-list lint reads the sources of both modules -----------------------------------
 expect "lint: flutter source" lint 1 "relevant rules_flutter/flutter/defs.bzl" "rules_flutter/flutter/defs.bzl"
 expect "lint: dependency floors table" lint 1 "relevant rules_flutter/flutter/tests/dependency_floors.json" "rules_flutter/flutter/tests/dependency_floors.json"
