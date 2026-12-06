@@ -1082,7 +1082,11 @@ jobs:
     # same-repository pull requests only. Every other leg, event and fork pull request runs
     # on ubuntu-latest. To move a leg, add or remove its `xeon: true` line.
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || 'ubuntu-latest' }}
-    timeout-minutes: 90
+    # Per leg (`timeout` in the matrix): the longest passing run of each leg in 2026-11-23..12-06
+    # was integration_android 18.9 min, gradle models 1/2/3 18.1/21.7/15.2, aar_host 10.6 (p95
+    # 8.3 to 17.1). A runner that is lost keeps its job "running" for 51-56 min; the service ends
+    # it at the job limit (run 47615025930: cancelled at 35 min on a 30 min limit) instead.
+    timeout-minutes: ${{ matrix.timeout }}
     # One leg per runner: the emulator legs lost their runner ("received a
     # shutdown signal", no log) in 4 of 8 runs at the first emulator test, and
     # a lost runner now costs one workspace and a rerun of one job. The
@@ -1094,10 +1098,12 @@ jobs:
           - leg: integration_android
             shard: android-integration
             workspaces: integration_android
+            timeout: 30
             xeon: true
           - leg: aar_host
             shard: android-aar-host
             workspaces: aar_host
+            timeout: 20
           # The Gradle-model workspaces were one leg of nine workspaces run one
           # after another (1348 s median); three legs, one runner each, balanced
           # by the per-workspace times of run 47515421216 (s: plugins 474, template
@@ -1107,13 +1113,16 @@ jobs:
           - leg: gradle models 1
             shard: android-models-1
             workspaces: android_plugins android_sharedprefs android_agp8 android_model_red
+            timeout: 30
             xeon: true
           - leg: gradle models 2
             shard: android-models-2
             workspaces: other_line android_modules stock_dev_loop
+            timeout: 30
           - leg: gradle models 3
             shard: android-models-3
             workspaces: android_template android_gradle_fallback
+            timeout: 25
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}
@@ -1221,6 +1230,11 @@ jobs:
             .github/scripts/with_resource_sampler.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
             echo "::endgroup::"
           done
+      # What the host holds when the leg ends, failed, cancelled or timed out: the step's own
+      # sampler lines are the record when it is lost, this is the record when it is not.
+      - name: Memory report (after the workspaces)
+        if: always()
+        run: .github/scripts/host_memory_report.sh "end of the leg"
       - name: Disk report (after the workspaces)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report

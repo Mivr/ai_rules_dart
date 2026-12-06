@@ -20,6 +20,8 @@
 # Runner.Listener/Runner.Worker are exempted from the OOM killer, when sudo
 # allows, so memory pressure takes the emulator and not the agent.
 set -o nounset
+cmd_label="${1:-}"
+stats_file="$(mktemp)"
 
 interval="${SAMPLE_SECONDS:-15}"
 guard_secs="${GUARD_SECONDS:-5}"
@@ -51,11 +53,17 @@ diagnostics() {
 }
 
 sample() {
-  local tick=0 low=0 avail ticks_per_line=$(( interval / guard_secs ))
+  local tick=0 low=0 avail used peak_used=0 min_avail=999999 swap_peak=0 sw ticks_per_line=$(( interval / guard_secs ))
   (( ticks_per_line < 1 )) && ticks_per_line=1
   while sleep "$guard_secs"; do
     tick=$(( tick + 1 ))
     avail="$(free -m | awk 'NR==2 { print $7 }')"
+    used="$(free -m | awk 'NR==2 { print $3 }')"
+    sw="$(free -m | awk 'NR==3 { print $3 }')"
+    (( used > peak_used )) && peak_used=$used
+    (( sw > swap_peak )) && swap_peak=$sw
+    (( avail < min_avail )) && min_avail=$avail
+    echo "peak used ${peak_used}M, peak swap ${swap_peak}M, min available ${min_avail}M" > "$stats_file"
     if (( tick % ticks_per_line == 0 )); then
       mem="$(free -m | awk 'NR==2 { printf "used=%sM avail=%sM", $3, $7 }')"
       swap="$(free -m | awk 'NR==3 { printf "%sM", $3 }')"
@@ -83,7 +91,11 @@ done
 sample &
 sampler=$!
 cmd_pid=""
-cleanup() { kill "$sampler" 2>/dev/null || true; }
+cleanup() {
+  kill "$sampler" 2>/dev/null || true
+  [[ -s "$stats_file" ]] && echo "with_resource_sampler: $(cat "$stats_file") (${cmd_label##*/})"
+  rm -f "$stats_file"
+}
 trap cleanup EXIT
 
 if (( limit > 0 )); then
