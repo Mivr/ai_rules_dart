@@ -2127,9 +2127,11 @@ class Compiler {
     final gone = <String>{}; // names of declarations that changed or went
     final added = <String>{};
     final renamed = <Uri>{}; // libraries whose exported names changed
+    final interfaces = InterfaceChanges();
     for (final Uri uri in changed) {
       final Library? before = oldDeps[uri];
       final Library? after = newDeps[uri];
+      interfaces.compare(uri, before, after);
       final Map<String, String> was = before == null
           ? {}
           : declarationTexts(before);
@@ -2174,8 +2176,12 @@ class Compiler {
         renamed.add(uri);
       }
     }
+    if (interfaces.any) {
+      interfaces.follow([...newDeps.values, ...oldDeps.values]);
+      changedDecls.addAll(interfaces.reached);
+    }
     final Set<String> names = depEditRule == 'used'
-        ? {...gone, ...added}
+        ? {...gone, ...added, ...interfaces.memberNames}
         : gone;
     _timing
       ?..fact('seeddecls', changedDecls.length)
@@ -2186,12 +2192,16 @@ class Compiler {
     // gone, so only those are read for the names they look up.
     final Set<Uri> seen = {...changed};
     final exporters = <Uri, List<Uri>>{};
+    final importers = <Uri, List<Uri>>{};
     for (final Library library in [
       ...from.libraries,
       ...newDeps.values,
       ...oldDeps.values,
     ]) {
       for (final LibraryDependency dependency in library.dependencies) {
+        (importers[dependency.targetLibrary.importUri] ??= []).add(
+          library.importUri,
+        );
         if (dependency.isExport) {
           (exporters[dependency.targetLibrary.importUri] ??= []).add(
             library.importUri,
@@ -2205,10 +2215,27 @@ class Compiler {
         if (seen.add(exporter)) queue.add(exporter);
       }
     }
+    // A type reaches a library through the signatures of what it imports, so
+    // a changed interface can be met by any library that imports its library,
+    // again and again. A changed header (a supertype, a bound) or a member
+    // that is used without its name changes what a library infers from a type
+    // it never names: those libraries are all compiled again.
+    final Set<Uri> typeSeen = _importersOf(interfaces.libraries, importers);
+    final Set<Uri> wide = interfaces.implicitChanged
+        ? typeSeen
+        : _importersOf({
+            for (final String key in interfaces.headersReached)
+              Uri.parse(key.substring(0, key.indexOf('|'))),
+          }, importers);
+    _timing?.fact('seedtypes', '${typeSeen.length}/${wide.length}');
     final refsWatch = Stopwatch();
     final scanWatch = Stopwatch();
     for (final Library library in from.libraries) {
       if (affected.contains(library.importUri)) continue;
+      if (wide.contains(library.importUri)) {
+        affected.add(library.importUri);
+        continue;
+      }
       // What a library exports of another's names changes with them.
       if (library.dependencies.any(
         (d) => d.isExport && renamed.contains(d.targetLibrary.importUri),
@@ -2224,9 +2251,10 @@ class Compiler {
         affected.add(library.importUri);
         continue;
       }
-      if (!library.dependencies.any(
-        (d) => seen.contains(d.targetLibrary.importUri),
-      )) {
+      if (!typeSeen.contains(library.importUri) &&
+          !library.dependencies.any(
+            (d) => seen.contains(d.targetLibrary.importUri),
+          )) {
         continue;
       }
       scanWatch.start();
@@ -2247,6 +2275,19 @@ class Compiler {
       ?..fact('seedrefs', '${refsWatch.elapsedMilliseconds}ms')
       ..fact('seedscan', '${scanWatch.elapsedMilliseconds}ms');
     return affected;
+  }
+
+  /// [seeds] and every library that imports or exports one of them, again and
+  /// again, by the map [importers] of a library to those that do.
+  Set<Uri> _importersOf(Set<Uri> seeds, Map<Uri, List<Uri>> importers) {
+    final reached = {...seeds};
+    final List<Uri> queue = [...seeds];
+    while (queue.isNotEmpty) {
+      for (final Uri importer in importers[queue.removeLast()] ?? <Uri>[]) {
+        if (reached.add(importer)) queue.add(importer);
+      }
+    }
+    return reached;
   }
 
   /// [affected] and every library of [own] that imports or exports one of

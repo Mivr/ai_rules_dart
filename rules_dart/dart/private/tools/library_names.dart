@@ -288,3 +288,240 @@ String _fieldKind(Field node) => node.isConst
     : node.isFinal
     ? (node.isLate ? 'late final' : 'final')
     : 'var';
+
+/// What an importer sees of one class, mixin, enum or extension type: its
+/// [header] (flags, type parameters with their bounds, the supertypes, an
+/// extension type's representation) and each member's printed text by a key
+/// of its kind and name.
+typedef ClassInterface = ({String header, Map<String, String> members});
+
+/// The [ClassInterface] of each class-like declaration of [library], by the
+/// key [declarationTexts] gives it.
+Map<String, ClassInterface> interfacesOf(Library library) => {
+  for (final Class node in library.classes)
+    'class ${node.name}': (
+      header: [
+        'abstract=${node.isAbstract} enum=${node.isEnum}',
+        'mixin=${node.isMixinDeclaration} sealed=${node.isSealed}',
+        'base=${node.isBase} interface=${node.isInterface}',
+        'final=${node.isFinal} mixinClass=${node.isMixinClass}',
+        _typeParameters(node.typeParameters),
+        'extends ${node.supertype?.asInterfaceType.toText(_text)}',
+        'with ${node.mixedInType?.asInterfaceType.toText(_text)}',
+        for (final Supertype type in node.implementedTypes)
+          'implements ${type.asInterfaceType.toText(_text)}',
+      ].join('\n'),
+      members: {
+        for (final Field member in node.fields)
+          'field ${member.name.text}': _print(member),
+        for (final Procedure member in node.procedures)
+          '${member.kind.name} ${member.name.text}': _print(member),
+        for (final Constructor member in node.constructors)
+          'constructor ${member.name.text}': _print(member),
+      },
+    ),
+  for (final ExtensionTypeDeclaration node in library.extensionTypeDeclarations)
+    'extension type ${node.name}': (
+      header: [
+        _typeParameters(node.typeParameters),
+        'representation ${node.representationName} '
+            '${node.declaredRepresentationType.toText(_text)}',
+        for (final DartType type in node.implements)
+          'implements ${type.toText(_text)}',
+      ].join('\n'),
+      members: {
+        for (final ExtensionTypeMemberDescriptor member
+            in node.memberDescriptors)
+          '${member.kind.name} ${member.name.text}':
+              '${member.isStatic}\n${_memberText(member.memberReference)}',
+      },
+    ),
+};
+
+String _memberText(Reference? reference) => switch (reference?.node) {
+  final Member member => _print(member),
+  _ => '',
+};
+
+String _typeParameters(List<TypeParameter> parameters) => [
+  for (final TypeParameter parameter in parameters)
+    '${parameter.name} extends ${parameter.bound.toText(_text)} = '
+        '${parameter.defaultType.toText(_text)} ${parameter.variance}',
+].join(', ');
+
+/// What a class-like declaration derives from: the keys of its supertypes
+/// (as [declarationKey] writes them, with the library's URI before a `|`),
+/// and whether it is `sealed`.
+typedef ClassSupers = ({bool sealed, List<String> supers});
+
+/// The [ClassSupers] of each class-like declaration of [library], by key.
+Map<String, ClassSupers> supertypesOf(Library library) => {
+  for (final Class node in library.classes)
+    'class ${node.name}': (
+      sealed: node.isSealed,
+      supers: [
+        for (final Reference? reference in [
+          node.supertype?.className,
+          node.mixedInType?.className,
+          for (final Supertype type in node.implementedTypes) type.className,
+        ])
+          if (_nameOf(reference, 'class') case final String key) key,
+      ],
+    ),
+  for (final ExtensionTypeDeclaration node in library.extensionTypeDeclarations)
+    'extension type ${node.name}': (
+      sealed: false,
+      supers: [
+        for (final DartType type in node.implements)
+          if (switch (type) {
+                InterfaceType() => _nameOf(type.classReference, 'class'),
+                ExtensionType() => _nameOf(
+                  type.extensionTypeDeclarationReference,
+                  'extension type',
+                ),
+                _ => null,
+              }
+              case final String key)
+            key,
+      ],
+    ),
+};
+
+/// The key of the declaration [reference] names, from its canonical name:
+/// the reference may belong to a library that is not loaded.
+String? _nameOf(Reference? reference, String kind) {
+  final CanonicalName? name = reference?.canonicalName;
+  final CanonicalName? library = name?.parent;
+  if (name == null || library == null) return null;
+  return '${library.name}|$kind ${name.name}';
+}
+
+/// Whether a member named [name] is used without its name in the source of
+/// the code that uses it: an operator, `call`, what a `for` loop or a string
+/// interpolation asks of an object.
+bool isImplicitMember(String name) =>
+    !RegExp(r'^[A-Za-z_$]').hasMatch(name) ||
+    const {
+      'call',
+      'noSuchMethod',
+      'iterator',
+      'current',
+      'moveNext',
+      'toString',
+      'hashCode',
+      'runtimeType',
+    }.contains(name);
+
+/// How the class-like declarations of the dependency libraries that changed
+/// differ between the old and the new outlines, and who is affected by it:
+/// see `dep-edit-seed.md`, "Every way a dependency outline change reaches an
+/// importer's kernel".
+class InterfaceChanges {
+  /// Keys (`<library URI>|class N`) of a declaration with a member that was
+  /// added, removed or changed.
+  final Set<String> _members = {};
+
+  /// Keys of a declaration whose header changed.
+  final Set<String> _headers = {};
+
+  /// Keys of a declaration that was added or removed.
+  final Set<String> _shape = {};
+
+  /// The names of the members that were added, removed or changed.
+  final Set<String> memberNames = {};
+
+  /// Whether a member that code uses without its name changed.
+  bool implicitChanged = false;
+
+  /// Every declaration that changed, or has a supertype that did.
+  final Set<String> reached = {};
+
+  /// Every declaration whose header changed, or has a supertype whose did.
+  final Set<String> headersReached = {};
+
+  /// Whether any declaration of the libraries compared changed.
+  bool get any =>
+      _members.isNotEmpty || _headers.isNotEmpty || _shape.isNotEmpty;
+
+  /// Compares the declarations of the library [uri] before and after.
+  void compare(Uri uri, Library? before, Library? after) {
+    final Map<String, ClassInterface> was = before == null
+        ? {}
+        : interfacesOf(before);
+    final Map<String, ClassInterface> now = after == null
+        ? {}
+        : interfacesOf(after);
+    for (final String key in {...was.keys, ...now.keys}) {
+      final ClassInterface? a = was[key];
+      final ClassInterface? b = now[key];
+      if (a == null || b == null) {
+        _shape.add('$uri|$key');
+        for (final String member in (a ?? b)!.members.keys) {
+          memberNames.add(member.substring(member.indexOf(' ') + 1));
+        }
+        continue;
+      }
+      if (a.header != b.header) _headers.add('$uri|$key');
+      for (final String member in {...a.members.keys, ...b.members.keys}) {
+        if (a.members[member] == b.members[member]) continue;
+        _members.add('$uri|$key');
+        final String name = member.substring(member.indexOf(' ') + 1);
+        memberNames.add(name);
+        if (isImplicitMember(name)) implicitChanged = true;
+      }
+    }
+  }
+
+  /// Fills [reached] and [headersReached] from the supertypes of every
+  /// class-like declaration of [libraries] (the old and the new outlines of
+  /// all the dependencies, not only the changed ones).
+  void follow(Iterable<Library> libraries) {
+    final supers = <String, ClassSupers>{};
+    final subtypes = <String, List<String>>{};
+    for (final Library library in libraries) {
+      supertypesOf(library).forEach((String key, ClassSupers value) {
+        final String at = '${library.importUri}|$key';
+        supers[at] = value;
+        for (final String parent in value.supers) {
+          (subtypes[parent] ??= []).add(at);
+        }
+      });
+    }
+    // A class added or removed below a sealed one changes what a `switch`
+    // over the sealed class must cover.
+    for (final String key in _shape) {
+      final List<String> queue = [key];
+      final seen = <String>{};
+      while (queue.isNotEmpty) {
+        final String at = queue.removeLast();
+        if (!seen.add(at)) continue;
+        final ClassSupers? entry = supers[at];
+        if (entry == null) continue;
+        if (entry.sealed && at != key) _headers.add(at);
+        queue.addAll(entry.supers);
+      }
+    }
+    _spread({..._headers}, subtypes, headersReached);
+    _spread({..._members, ..._headers, ..._shape}, subtypes, reached);
+    reached.addAll(headersReached);
+  }
+
+  static void _spread(
+    Set<String> from,
+    Map<String, List<String>> subtypes,
+    Set<String> into,
+  ) {
+    final List<String> queue = [...from];
+    while (queue.isNotEmpty) {
+      final String at = queue.removeLast();
+      if (!into.add(at)) continue;
+      queue.addAll(subtypes[at] ?? const []);
+    }
+  }
+
+  /// The URIs of the libraries that declare what [reached] holds.
+  Set<Uri> get libraries => {
+    for (final String key in reached)
+      Uri.parse(key.substring(0, key.indexOf('|'))),
+  };
+}

@@ -1843,6 +1843,32 @@ class Base {
 }
 
 int depInf() => 1;
+
+class Box {
+  const Box();
+  int dflt([int x = 1]) => x;
+  Object operator +(int o) => o;
+}
+
+Box makeBox() => const Box();
+
+class Top1 {}
+
+class Top2 {}
+
+class Leaf1 extends Top1 {}
+
+class Leaf2 extends Top2 {}
+
+Leaf1 makeLeaf1() => Leaf1();
+
+Leaf2 makeLeaf2() => Leaf2();
+
+class Gen<T> {
+  T? v;
+}
+
+typedef Num = int;
 ''');
       const own = 'kbig/lib/src';
       _write('$own/u_print.dart', '''
@@ -1919,6 +1945,48 @@ import 'cond_a.dart' if (FLAG == 'true') 'cond_b.dart';
 
 String uCond() => condName();
 ''');
+      // Each of these names what a class or a typedef of the dependency
+      // gives it without naming the class: an extension target a member now
+      // wins over, a type inferred from a supertype, an operator, a bound.
+      _write('$own/own_box.dart', '''
+import 'package:kdep/kdep.dart';
+
+extension OnBox on Box {
+  String describe() => 'ext';
+}
+''');
+      _write('$own/u_box.dart', '''
+import 'package:kdep/kdep.dart';
+import 'own_box.dart';
+
+String uBox() => makeBox().describe();
+''');
+      _write('$own/u_op.dart', '''
+import 'package:kdep/kdep.dart';
+
+var plusR = makeBox() + 1;
+''');
+      _write('$own/u_dflt.dart', '''
+import 'package:kdep/kdep.dart';
+
+var dfltR = makeBox().dflt();
+''');
+      _write('$own/u_lub.dart', '''
+import 'package:kdep/kdep.dart';
+
+var lubs = [makeLeaf1(), makeLeaf2()];
+''');
+      _write('$own/u_gen.dart', '''
+import 'package:kdep/kdep.dart';
+
+Gen<int> gen = Gen<int>();
+''');
+      _write('$own/u_typedef.dart', '''
+import 'package:kdep/kdep.dart';
+
+Num? nv;
+var nl = nv;
+''');
       String infer2({required bool part}) =>
           '''
 import 'u_infer.dart';
@@ -1946,6 +2014,12 @@ int useInferred() => inferred.toInt();
         'enumAdd',
         'baseSig',
         'hiddenAdd',
+        'boxMember',
+        'lubAdd',
+        'boundAdd',
+        'opSig',
+        'dfltBump',
+        'typedefBump',
         'ownBody',
         'addLib',
         'addPart',
@@ -2011,6 +2085,44 @@ int useInferred() => inferred.toInt();
                 : _edit(more, 'num get v => 1;', 'int get v => 1;');
           case 'hiddenAdd':
             toggle('int depHidden() => 1;');
+          case 'boxMember':
+            on
+                ? _edit(
+                    more,
+                    '  const Box();\n',
+                    "  const Box();\n  String describe() => 'member';\n",
+                  )
+                : _edit(more, "  String describe() => 'member';\n", '');
+          case 'lubAdd':
+            on
+                ? _edit(
+                    more,
+                    'class Top1 {}\n\nclass Top2 {}',
+                    'class Top0 {}\n\nclass Top1 extends Top0 {}\n\n'
+                        'class Top2 extends Top0 {}',
+                  )
+                : _edit(
+                    more,
+                    'class Top0 {}\n\nclass Top1 extends Top0 {}\n\n'
+                        'class Top2 extends Top0 {}',
+                    'class Top1 {}\n\nclass Top2 {}',
+                  );
+          case 'boundAdd':
+            on
+                ? _edit(more, 'class Gen<T> {', 'class Gen<T extends num> {')
+                : _edit(more, 'class Gen<T extends num> {', 'class Gen<T> {');
+          case 'opSig':
+            on
+                ? _edit(more, 'Object operator +', 'int operator +')
+                : _edit(more, 'int operator +', 'Object operator +');
+          case 'dfltBump':
+            on
+                ? _edit(more, 'int x = 1]', 'int x = 2]')
+                : _edit(more, 'int x = 2]', 'int x = 1]');
+          case 'typedefBump':
+            on
+                ? _edit(more, 'typedef Num = int;', 'typedef Num = num;')
+                : _edit(more, 'typedef Num = num;', 'typedef Num = int;');
           case 'ownBody':
             _append('$own/f1.dart', 'int ownBody$n() => $n;');
           case 'addLib':

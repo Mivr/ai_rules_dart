@@ -72,6 +72,47 @@ An own library is in A when any of these holds:
 A folded constant (`const c = depK + 1`) keeps no reference to `depK`, so only
 the identifier test finds it.
 
+### Every way a dependency outline change reaches an importer's kernel
+
+The first version of rule `used` keyed on names and on the text of top-level
+declarations. Dart semantics flow through class interfaces, so the rule now
+has a second level: for every class, mixin, enum and extension type of a
+changed dependency library, an **interface** is compared between the old and
+the new outline: its *header* (flags, type parameters and their bounds, the
+superclass, mixed-in and implemented types, an extension type's
+representation) and each *member* (by kind and name: signature, default
+values, `static`, `late`, `final`, annotations, as the printer writes them).
+Subtypes are followed through the supertype graph of the old and the new
+dependency outlines (all of them, not only the changed libraries), so a class
+whose supertype's interface changed is itself changed.
+
+`T` is the set of libraries that can see a changed interface: the declaring
+libraries and every library that imports or exports one of them, again and
+again (a type reaches a library through the signatures of what it imports,
+not only through its exports).
+
+| channel | what carries it | what the rule does |
+| --- | --- | --- |
+| member added, removed or its signature changed | the member's name appears in the importer's source (`x.describe()`), possibly resolved to an extension before the edit | the member's name joins the negative-lookup `names`; every library of `T` that has the identifier is affected (member accesses are read too) |
+| supertype, mixin or implements changed (LUB, overrides, `super` calls, `is` and `as`, promotion) | a type that reaches an importer without being named: `[makeLeaf1(), makeLeaf2()]` | header change: every library of `T` is affected (the closure threshold then decides) |
+| a class added or removed below a `sealed` class | switch exhaustiveness over the sealed type | counts as a header change of the sealed ancestor |
+| type parameter, bound, variance, default type argument | inference of every use of the class | header change |
+| default value of an optional parameter | a constant in the member's text | the member's text changes: its name is a member change; the printed constant value is part of the text |
+| typedef | the typedef's printed text | top-level declaration text (already done); a library that names it refers to it |
+| const value | folded constants keep no reference | top-level text with constant values (done) |
+| enum values | enum constants, `values`, switch exhaustiveness | the enum's text and header (done); an added name joins `names` |
+| operators, `call`, `noSuchMethod`, `iterator`/`current`/`moveNext`, `toString`, `hashCode`, `==` | implicit use: `a + b`, `f()` of an object, `for (x in a)`, `'$a'`, no identifier in the source | such a member changed: every library of `T` is affected |
+| getter and setter pairs | the pair is two members of different kind | each is a member of its own kind, compared and named |
+| extension type representation or `implements` | erasure, subtyping | header change |
+| `static` against instance, `late`, `final`, `abstract`, `external`, modifier flags | printed with the member / the class | member or header change |
+| annotations (`@pragma`, `@deprecated`, ...) | the printer writes them; `@pragma` can change kernel output | a changed annotation is a changed text of that member or class |
+| constructor added, removed or changed (`factory`, redirecting, `const`) | `Box.named()`, implicit default constructor | constructors are members: named by their name |
+| a class the importer names | kernel reference to the class, its member or its constant instance | `changedDecls` holds the class key whenever its text, its header or a supertype's did |
+
+What the rule cannot decide cheaply fails closed: when `T` is the whole module
+the closure threshold starts over, and `--verify-dep-edit` compares the result
+with a from-scratch compile.
+
 ## The randomized series
 
 `module_compiler_test.dart`, "a seeded compile writes the kernels of a compile
@@ -115,6 +156,18 @@ module itself changed (`own-key`), 94 that were no dependency edit. With
 `used-no-negative` a seed fails on the shadowing edits again (minimal
 reproducers `shadowPrint`, `extInt`), and `--verify-dep-edit` turns that into
 a failed action (test "--verify-dep-edit fails a seeded compile ...").
+
+After L4's review (two unsound cases: a dependency class gained an instance
+member that an own extension call used to resolve to, and a dependency
+supertype chain changed so an own list literal inferred another LUB), the
+interface level was added (the channel table above) and the series gained
+`boxMember`, `lubAdd`, `boundAdd`, `opSig`, `dfltBump` and `typedefBump`.
+Rule `used`, 30 seeds of 8 steps: 30 of 30 pass; 158 seeded steps, all
+outputs byte-identical to a compile from scratch (the other 112 started over
+for `own-key` or were no dependency edit). The two L4 sequences
+(`boxMember`, `lubAdd`, and both in one step) pass too: `boxMember` is
+decided as 6 libraries affected, `lubAdd` as a header change that affects every
+importer of the declaring library, so the closure threshold decides.
 
 ## Measured on the 61k tier (2026-12-06, .244)
 
