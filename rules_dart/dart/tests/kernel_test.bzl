@@ -72,8 +72,9 @@ def _kernel_mnemonic_test_impl(ctx):
     asserts.equals(env, "DartKernelBig", kernel_mnemonic(srcs(n)), "the threshold itself is a big module")
     asserts.equals(env, "DartKernelBig", kernel_mnemonic(srcs(n + 1)))
     asserts.equals(env, "DartKernel", kernel_mnemonic([]))
-    asserts.equals(env, "DartKernelBig", kernel_mnemonic([struct(uri = "package:p/", file = None, dir = "d")]), "a source directory is big")
-    asserts.equals(env, "--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES, kernel_keep_args(), "the worker flag comes from the same constant")
+    asserts.equals(env, "DartKernel", kernel_mnemonic([struct(uri = "package:p/", file = None, dir = "d")]), "a source directory is one source: a pub package stays in the small pool")
+    asserts.equals(env, ["--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES], kernel_keep_args("DartKernelBig"), "the worker flag comes from the same constant")
+    asserts.equals(env, [], kernel_keep_args("DartKernel"), "a small module's action is unchanged, so its key is")
     return unittest.end(env)
 
 _kernel_mnemonic_test = unittest.make(_kernel_mnemonic_test_impl)

@@ -7,7 +7,6 @@ none of its own. Every source has one owner, the merged library.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("@rules_dart//dart:utils.bzl", "KEEP_MODULE_MIN_SOURCES")
 load("//flutter/private:flutter_kernel_module.bzl", "FlutterKernelModuleInfo", "flutter_kernel_module_aspect")
 
 visibility(["//flutter/tests/..."])
@@ -55,7 +54,7 @@ def _merged_impl(ctx):
     if compiles:
         action = compiles[0]
         asserts.equals(env, "DartKernel", action.mnemonic, "a small module is in the small pool")
-        asserts.true(env, "--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES in action.argv, "the worker gets the rule's threshold: %s" % action.argv)
+        asserts.true(env, not [a for a in action.argv if a.startswith("--keep-module-min-sources")], "a small module's action carries no keep flag, so its key is unchanged: %s" % action.argv)
         outs = [f.basename for f in action.outputs.to_list() if f.basename.endswith(".kmod")]
         asserts.equals(env, ["merged.flutter.kmod"], outs)
         asserts.equals(env, _SOURCES, sorted(_flag_values(action.argv, "--source")), "every member's source, named by its member's package")

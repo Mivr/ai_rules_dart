@@ -37,16 +37,3 @@ common --experimental_shrink_worker_pool
 # for other rule sets' tools, such as a `genrule`'s, in a closure with
 # `defines`.
 common --incompatible_exclude_starlark_flags_from_exec_config
-
-# One worker for the big modules. A module of 2,048 or more sources has the
-# mnemonic `DartKernelBig`, and the kernel worker keeps its front-end state
-# between edits (it keeps any module of 256 or more). Bazel hands a request to any idle worker of a mnemonic, so
-# with the default four workers a big module is kept in a random one and most
-# edits start over (a 20,000-file package: 35 s instead of 16 s). One worker
-# keeps it and holds one copy. The budget below is that worker's: with 1,536 MB
-# it keeps a 20,000-file and a 10,000-file package together (the estimate per
-# source is the 40 KB measured on such packages). Leave the two
-# `--worker_extra_flag` lines out for the default budget (768 MB).
-common --worker_max_instances=DartKernelBig=1
-common --worker_extra_flag=DartKernelBig=--module-budget-mb=1536
-common --worker_extra_flag=DartKernelBig=--module-kb-per-source=40

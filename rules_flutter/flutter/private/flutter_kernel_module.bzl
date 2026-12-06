@@ -605,6 +605,7 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         direct_inputs = [package_config] + direct_inputs
     config_outputs = [package_config] if records != None else []
 
+    mnemonic = kernel_mnemonic(module.sources)
     ctx.actions.run(
         # The module compiler of the Dart SDK inside Flutter, run by that SDK's `dartaotruntime`.
         executable = tools.dartaotruntime,
@@ -612,7 +613,7 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         # of other flavours and keeps the one in use. A user's
         # `--worker_extra_flag=DartKernel=--evict-others-above-mb=N` comes later
         # and wins; `--max-rss-mb=N` drops the state in use too.
-        arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048", kernel_keep_args(), args],
+        arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048"] + kernel_keep_args(mnemonic) + [args],
         inputs = depset(
             direct = direct_inputs,
             transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []) +
@@ -623,7 +624,7 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         outputs = [module.output, excluded] + config_outputs + _optional_kernel_outputs(module, unused_inputs_list) +
                   ([env_record] if env_record != None else []) + ([fixup.marker] if fixup != None else []),
         unused_inputs_list = unused_inputs_list,
-        mnemonic = kernel_mnemonic(module.sources),
+        mnemonic = mnemonic,
         progress_message = "Compiling Dart kernel module %s" % module.output.short_path,
         execution_requirements = {} if _is_manual(ctx) else {
             "supports-workers": "1",
