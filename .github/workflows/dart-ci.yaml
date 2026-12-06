@@ -430,6 +430,19 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force "D:/_bazel-disk" | Out-Null
           Add-Content ~/.bazelrc "build --disk_cache=D:/_bazel-disk"
+      # CI-WIN1: repository fetches survive a network blip: Bazel's own
+      # downloads are retried, and gazelle's Go modules (`fetch_repo`, which
+      # does not go through Bazel's downloader) fall back from
+      # proxy.golang.org to the module's own repository. PowerShell on
+      # Windows, so ~/.bazelrc is the file setup-bazel wrote.
+      - name: Make repository fetches resilient
+        if: matrix.os != 'windows-latest'
+        shell: bash
+        run: ../.github/scripts/ci_fetch_resilience.sh
+      - name: Make repository fetches resilient (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: bash ../.github/scripts/ci_fetch_resilience.sh "$HOME/.bazelrc"
       # Xeon runners only (CI-17): the dedicated cache of ops/ci-runner/cache,
       # read-only on a pull request. Hosted legs skip the step and run as before.
       - name: Point Bazel at the Xeon remote cache
@@ -455,6 +468,7 @@ jobs:
         shell: bash
         run: |
           ws="${GITHUB_WORKSPACE//\\//}/rules_dart"
+          source "${GITHUB_WORKSPACE//\\//}/.github/scripts/ci_retry_on_fetch_failure.sh"
           # Per-folder logs live under RUNNER_TEMP so the upload step below can
           # ship them even when this step fails or the job is killed. Each
           # folder's log is printed under a `===== <folder> =====` header the
@@ -496,9 +510,11 @@ jobs:
           bazel_home() {
             if [ -f "$ws/$1/e2e.yaml" ]; then echo "$ws/tools"; else echo "$ws/$1"; fi
           }
-          run_one() {
-            slug="$(printf '%s' "$1" | tr '/.' '_')"
-            rc=0
+          # One folder's command. The caller appends its output to the folder's
+          # log and, on a network error during a repository fetch (a Go proxy
+          # TLS timeout broke a Windows shard's `//:gazelle_bin_main`), runs it
+          # once more (see ci_retry_on_fetch_failure.sh).
+          folder_cmd() {
             (
               cd "$(bazel_home "$1")" &&
               if [ -f "$ws/$1/e2e.yaml" ]; then
@@ -509,7 +525,13 @@ jobs:
                   *) bazel "${idle[@]}" --output_base="$outbasedir/$slug" test --test_output=errors //... ;;
                 esac
               fi
-            ) >"$logdir/$slug.log" 2>&1 || rc=1
+            )
+          }
+          run_one() {
+            slug="$(printf '%s' "$1" | tr '/.' '_')"
+            rc=0
+            : >"$logdir/$slug.log"
+            retry_on_fetch_failure "$logdir/$slug.log" folder_cmd "$1" || rc=1
             # Shut the folder's server down before reporting it finished. The
             # folder's status is the command's; a failed shutdown is logged
             # as a warning in the folder's log and does not change it. A spec
