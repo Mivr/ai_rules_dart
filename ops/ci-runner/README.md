@@ -112,7 +112,7 @@ things changed, both in `.github/scripts/ci_remote_cache.sh` (Xeon runners only,
   The upper directory is made mode 777 (slot.py is not root and cannot chown to the image's runner uid; the parent is
   711), and `ci_remote_cache.sh` proves the overlay writable before Bazel starts (`::error::`, exit 1). A slot with
   no seed passes `AIRD_REPO_OVERLAY_MISSING=1`, and the job prints `::warning::` and a COLD line in its summary; a
-  seed older than `AIRD_SEED_MAX_AGE_DAYS` (3) does the same (STALE SEED), because the warm-up skips itself below 24 GB
+  seed older than `AIRD_SEED_MAX_AGE_DAYS` (3) does the same (STALE SEED), because the warm-up skips itself below 16 GB
   available memory or `AIRD_WARM_MIN_FREE_GB` (45) free disk. At start a slot removes the volumes and directories of
   its own earlier jobs (`<slot>-*`); the weekly `sweep_overlays.sh` (from `maintain.sh`) removes any older than the
   longest job plus an hour, never a younger one (a volume removed between `docker volume create` and `docker run`
@@ -175,6 +175,8 @@ Not routed, and why: `aar_host` and `gradle models 2` and `3` of `flutter-ci.yam
 hosted) and wait for the remote cache (CI-17); `free-disk`, Docker, Windows and macOS stay hosted. A job moved here
 later that has a `free-disk`, swap or KVM-udev step needs `if: runner.environment == 'github-hosted'` on a step the
 shim does not answer.
+
+**The nightly warm-up** (`aird-ci-warm.timer`, `warm_cache.sh`) starts at 23:30 EET (up to 15 minutes later), runs in a container pinned to CPUs 46-55 with 16 GB (`AIRD_WARM_CPUSET`, `AIRD_WARM_CPUS`, `AIRD_WARM_MEMORY` in the unit change that; an empty `AIRD_WARM_CPUSET` leaves it unpinned) and the unit's `TimeoutStartSec=2h` ends it before the 02:00 perf61k window. It ran 74+ minutes at 12 unpinned CPUs / 24 GB, which collided with the window and with the PR slots. A killed run publishes nothing (the old seed stays). `tests/test_scripts.py` pins the flags and that the timer plus timeout end before 02:00.
 
 ## The perf61k night slot (PERF-GATE-61k-b)
 

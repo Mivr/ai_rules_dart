@@ -527,10 +527,10 @@ class HostFilesTest(unittest.TestCase):
         state = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, state)
         (state / "image").write_text("aird-ci-runner:0123456789ab\n")
-        below = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": fake_meminfo(23)})
+        below = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": fake_meminfo(15)})
         self.assertEqual(below.returncode, 0, below.stderr)
-        self.assertIn("23 GB of memory available, 24 GB needed", below.stderr)
-        at = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": fake_meminfo(24)})
+        self.assertIn("15 GB of memory available, 16 GB needed", below.stderr)
+        at = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": fake_meminfo(16)})
         self.assertNotIn("SKIPPED", at.stderr)  # it goes on to the endpoint check
         self.assertIn("AIRD_CACHE_ENDPOINT is not set", at.stderr)
         missing = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": str(state / "nope")})
@@ -754,6 +754,7 @@ class WarmPublishTest(unittest.TestCase):
         fake.mkdir()
         (fake / "docker").write_text(
             "#!/usr/bin/env bash\n"
+            '[ -z "${FAKE_LOG:-}" ] || echo "$@" >> "$FAKE_LOG"\n'
             'for a in "$@"; do case "$a" in AIRD_REPO_CACHE_SEED=*) d="${a#*=/opt/aird-cache/}";'
             ' mkdir -p "$STATE_DIR/ro-cache/$d/content_addressable"; echo new > "$STATE_DIR/ro-cache/$d/content_addressable/new";;'
             " esac; done\n"
@@ -768,6 +769,38 @@ class WarmPublishTest(unittest.TestCase):
 
     def current(self):
         return os.readlink(self.state / "ro-cache" / "repos")
+
+    def test_the_warm_up_container_is_pinned_and_capped_and_the_timer_ends_before_the_perf_window(self):
+        # The PR slots sit below CPU 46 and the perf window opens at 02:00: the warm-up takes 46-55 with 16g and is over by then.
+        log = self.tmp / "docker.log"
+
+        def run(extra=None):
+            env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_LOG": str(log),
+                   "AIRD_CACHE_ENDPOINT": "10.42.0.1:47093"}
+            env.update(extra or {})
+            return sh([str(OPS / "warm_cache.sh"), str(self.state)], env)
+
+        self.assertEqual(run().returncode, 0)
+        line = log.read_text()
+        for needle in ("--cpus 10", "--cpuset-cpus 46-55", "--memory 16g", "--memory-swap 16g"):
+            self.assertIn(needle, line)
+        log.unlink()
+        run({"AIRD_WARM_CPUSET": "", "AIRD_WARM_CPUS": "4", "AIRD_WARM_MEMORY": "8g"})
+        line = log.read_text()
+        self.assertNotIn("--cpuset-cpus", line)
+        self.assertIn("--cpus 4", line)
+        self.assertIn("--memory 8g", line)
+        for var, bad in (("AIRD_WARM_CPUSET", "46;55"), ("AIRD_WARM_CPUS", "ten"), ("AIRD_WARM_MEMORY", "16")):
+            self.assertEqual(run({var: bad}).returncode, 2, var)
+        timer = (OPS / "systemd" / "aird-ci-warm.timer").read_text()
+        service = (OPS / "systemd" / "aird-ci-warm.service").read_text()
+        start = re.search(r"(?m)^OnCalendar=\*-\*-\* (\d\d):(\d\d)$", timer)
+        delay = re.search(r"(?m)^RandomizedDelaySec=(\d+)min$", timer)
+        timeout = re.search(r"(?m)^TimeoutStartSec=(\d+)h$", service)
+        self.assertTrue(start and delay and timeout, "timer or unit lost a setting")
+        begin = int(start.group(1)) * 60 + int(start.group(2)) + int(delay.group(1))
+        self.assertLess(begin + int(timeout.group(1)) * 60, 24 * 60 + 2 * 60, "the warm-up must end before 02:00")
+        self.assertGreaterEqual(begin, 20 * 60, "the warm-up must start in the evening, after the working day")
 
     def test_clean_fill_and_a_failed_workspace_publish(self):
         for rc in (0, 1):
