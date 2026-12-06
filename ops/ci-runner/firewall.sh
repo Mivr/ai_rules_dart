@@ -8,12 +8,12 @@
 #   firewall.sh remove  unhook and delete both chains (needs root)
 #   firewall.sh check   exit 0 only if both hooks are in place (needs root)
 #
-# Environment: AIRD_BRIDGE (default br-aird), AIRD_CACHE_HOST (default 10.42.0.72), AIRD_CACHE_PORT (default 47093).
+# Environment: AIRD_BRIDGE (default br-aird), AIRD_CACHE_HOST (required: the cache host IP, install.sh --cache), AIRD_CACHE_PORT (default 47093).
 # Only IPv4 is filtered; the network is created without IPv6 (install.sh).
 set -euo pipefail
 
 BRIDGE="${AIRD_BRIDGE:-br-aird}"
-CACHE_HOST="${AIRD_CACHE_HOST:-10.42.0.72}"
+CACHE_HOST="${AIRD_CACHE_HOST:?AIRD_CACHE_HOST is required (the remote cache host IP; install.sh --cache sets it in the unit)}"
 CACHE_PORT="${AIRD_CACHE_PORT:-47093}"
 PRIVATE=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10)
 

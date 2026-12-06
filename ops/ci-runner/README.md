@@ -1,7 +1,8 @@
 # Xeon CI runners for Mivr/ai_rules_dart (CI-12, CI-13, CI-16)
 
 Ephemeral GitHub Actions runners on the two Xeon hosts (`10.42.0.244`, `10.42.0.72`), a firewall that keeps them off
-the home network, and the nightly warm-up of the NativeLink remote cache at `10.42.0.72:47093`. The speed-up
+the home network, and the nightly warm-up of the NativeLink remote cache (the endpoint is `install.sh --cache`; today the
+owner's workstation, `10.42.0.1:47093`, data on `/data`). The speed-up
 measurements that justify it are in the PR that added this directory. **Nothing here registers a runner, changes
 repository settings or edits a workflow**: the manager does those steps (below).
 
@@ -39,7 +40,8 @@ self-hosted runner: read-only except on pushes to main; never on fork PRs; none 
 1. Create the token (see SECURITY.md, "The credential") and pipe it in; never type it on a command line:
    `cat token-file | ssh mihail@HOST 'git clone ... && ~/ai_rules_dart/ops/ci-runner/install.sh --token-from-stdin'`
    (without `--start` this installs units and builds the image and starts nothing).
-1b. On 10.42.0.72: `ops/ci-runner/cache/install_cache.sh 10.42.0.72` starts the cache container `aird-ci-cache`.
+1b. On the cache host (today the workstation, 10.42.0.1): `ops/ci-runner/cache/install_cache.sh 10.42.0.1 /data/aird-ci` starts the
+    cache container `aird-ci-cache`; the hosts are then installed with `install.sh --cache 10.42.0.1:47093` (required, no default).
 2. Check: `docker images 'aird-ci-runner'`, `systemctl cat aird-runner@.service`, `sudo ./firewall.sh check` after
    `systemctl start aird-ci-firewall`.
 3. `install.sh --start`, then `gh api repos/Mivr/ai_rules_dart/actions/runners --jq '.runners[].name'` lists the

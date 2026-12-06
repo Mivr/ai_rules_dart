@@ -28,8 +28,8 @@
 # AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
 # (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
 #
-# AIRD_CACHE_ENDPOINT (host:port) comes from the runner container (slot.py --cache-endpoint) and has no default; without
-# it the job runs cold with a ::warning::.
+# AIRD_CACHE_ENDPOINT (host:port) comes from the runner container (slot.py --cache-endpoint) and has no default; a routed
+# job (mode ro or warm) without it fails with ::error::. Every cold path adds a line to $GITHUB_STEP_SUMMARY.
 #
 # If the cache endpoint does not answer a TCP connect within 5 s, no cache flag is written, the job runs cold and
 # a ::warning:: names the endpoint. `--remote_local_fallback` covers a cache that fails later.
@@ -45,6 +45,10 @@ event="${GITHUB_EVENT_NAME:-}"
 ref="${GITHUB_REF:-}"
 begin="# >>> aird remote cache (ci_remote_cache.sh)"
 end="# <<< aird remote cache"
+
+summary() {  # a line in the job summary on every cold path, so a cold job is never silent
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$1" >>"$GITHUB_STEP_SUMMARY"; fi
+}
 
 strip_block() {  # remove an earlier block so a re-run replaces it
     [ -f "$rc_file" ] || return 0
@@ -116,17 +120,23 @@ fi
 
 write_download_block
 case "$mode" in
-    off) strip_block; echo "ci_remote_cache.sh: no remote cache for event '${event}' on '${ref}' (mode off)"; exit 0 ;;
+    off)
+        strip_block
+        echo "ci_remote_cache.sh: no remote cache for event '${event}' on '${ref}' (mode off)"
+        summary "Remote cache: off for event '${event}' on '${ref}' (cold by design)"
+        exit 0 ;;
     ro|warm) ;;
     *) echo "ci_remote_cache.sh: AIRD_CACHE_MODE must be off, ro or warm, got '$mode'" >&2; exit 2 ;;
 esac
 
 if [ -z "$endpoint" ]; then
-    # No default: a hard-wired address would send a job to a cache the host no longer reaches. install.sh --cache sets
-    # AIRD_CACHE_ENDPOINT in the slot container (slot.py --cache-endpoint) and in the warm-up unit.
-    strip_block
-    echo "::warning::ci_remote_cache.sh: AIRD_CACHE_ENDPOINT is not set on this runner (install.sh --cache); this job runs without the remote cache (cold)"
-    exit 0
+    # A routed job (mode ro or warm) with no endpoint is a host configuration error, not a reason to run cold: the
+    # outage of the old cache host hid behind a warning. install.sh --cache sets AIRD_CACHE_ENDPOINT in the slot
+    # container (slot.py --cache-endpoint) and in the warm-up unit. Only AIRD_CACHE_MODE=off (or an event that gets no
+    # cache) runs cold on purpose, and that path never reaches here.
+    echo "::error::ci_remote_cache.sh: AIRD_CACHE_ENDPOINT is not set on this runner (mode ${mode}); reinstall the host with install.sh --cache HOST:PORT"
+    summary "Remote cache: NOT USED, AIRD_CACHE_ENDPOINT is not set on this runner (host configuration error)"
+    exit 1
 fi
 [ -r "$image_id_file" ] || { echo "ci_remote_cache.sh: $image_id_file is missing; the runner image must bake its id there" >&2; exit 1; }
 image_id="$(tr -d '[:space:]' < "$image_id_file")"
@@ -139,6 +149,7 @@ port="${endpoint##*:}"
 if ! timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2>/dev/null; then
     strip_block
     echo "::warning::ci_remote_cache.sh: remote cache ${endpoint} does not answer; this job runs without it (cold)"
+    summary "Remote cache: NOT USED, ${endpoint} did not answer a TCP connect within 5 s; this job ran cold"
     exit 0
 fi
 
