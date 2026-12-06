@@ -21,6 +21,8 @@ rc_file="${1:-${AIRD_BAZELRC:-$HOME/.bazelrc}}"
 begin="# >>> fetch resilience (ci_fetch_resilience.sh)"
 end="# <<< fetch resilience"
 
+# PowerShell hands over `C:\Users\...`: Git Bash wants `/c/Users/...`.
+if command -v cygpath >/dev/null 2>&1; then rc_file="$(cygpath -u "$rc_file")"; fi
 mkdir -p "$(dirname "$rc_file")"
 if [ -f "$rc_file" ]; then
     tmp="$(mktemp)"
