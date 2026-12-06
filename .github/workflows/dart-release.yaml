@@ -38,12 +38,21 @@ jobs:
   # on every poll, and it fails closed: a failed or cancelled run, a dispatched
   # run that never appears, or no passing run within the deadline blocks the
   # release.
+  # The exception: a failed run whose failed jobs are all infrastructure (a lost runner) has its
+  # failed jobs rerun, twice at most, while time remains.
   gate:
     if: vars.RELEASES_ENABLED == 'true'
     defaults:
       run:
         working-directory: rules_dart
     runs-on: ubuntu-latest
+    # Only what the gate does: dispatch and rerun the CI and Full workflows (`actions: write`; the rerun of failed jobs
+    # after an infrastructure failure is the new use), read a failed job's annotations (`checks: read`) and the tag's
+    # commit (`contents: read`). The workflow-level list above is for the other jobs.
+    permissions:
+      actions: write
+      checks: read
+      contents: read
     # `<S0> <run url>` when the gate took an ancestor's Full run as the macOS proof (a
     # macOS-inert diff), else empty. The release job hands it to release_prep.sh.
     outputs:

@@ -105,6 +105,19 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   `bazel_test_command`, which writes it to `.macos_proof` in the checkout root before `release_prep.sh` runs.
 - While the gate waits for a run it prints the run's job states (done, running, queued, and the queued job names), so a
   deadline hit (350 minutes) shows whether the run was stuck for a macOS runner; a timeout also writes a job summary line.
+- **Infrastructure failures.** When a required run fails and every failed job is infrastructure (the annotation "The
+  hosted runner lost communication with the server" or "The operation was canceled", or a job `cancelled` while the run
+  was not), the gate runs `gh run rerun --failed` on it and keeps polling, at most twice per workflow
+  (`RELEASE_GATE_MAX_RETRIES`) and not when fewer than 30 minutes (`RELEASE_GATE_RETRY_MIN_MINUTES`) are left before the
+  350-minute deadline. A failed push or nightly run on the tagged commit gets the same treatment before the gate
+  dispatches a second run. Any real failure (a failing test, a job timeout, a run a person cancelled) fails the gate at
+  once. Every decision is in the gate's log.
+- **Manual recovery** for what the retry does not cover (the retries ran out, the deadline was too close, the gate
+  failed in seconds because the latest run on the commit is red): rerun the failed jobs of the red run
+  (`gh run list --workflow <module>-ci.yaml --commit S --json databaseId,event,conclusion,url`, then
+  `gh run rerun <id> --failed`; do the same for `<module>-full.yaml` if it is red), wait until it is green, then rerun
+  the gate (`gh run rerun <release run id> --failed`, or push no new tag). Read each failed job's annotation first: a real
+  test failure is fixed on `main` and the release is cut from a new commit.
 - The tag job and the gate do not look at macOS or Windows: reading those jobs is a person's step.
 
 ## Rehearse (no tag is created anywhere that matters)

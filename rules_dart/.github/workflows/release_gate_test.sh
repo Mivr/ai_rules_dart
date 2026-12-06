@@ -44,6 +44,18 @@ case "$1 $2" in
   "run view")
     if [ -f "$dir/jobs.json" ]; then cat "$dir/jobs.json"; else echo '{"jobs":[]}'; fi
     ;;
+  "api repos/"*)
+    # gh api repos/<repo>/check-runs/<job id>/annotations: recorded annotations of that job
+    jobid="$(basename "$(dirname "$2")")"
+    if [ -f "$dir/annotations.$jobid.json" ]; then cat "$dir/annotations.$jobid.json"; else echo '[]'; fi
+    ;;
+  "run rerun")
+    echo "$*" >>"$dir/reruns"
+    # a rerun makes every X.afterrerun.json the X.json that later list calls serve
+    for f in "$dir"/*.afterrerun.json; do
+      if [ -f "$f" ]; then cp "$f" "${f%.afterrerun.json}.json"; fi
+    done
+    ;;
   "workflow run")
     echo "$*" >>"$dir/dispatches"
     if [ -f "$dir/$3.dispatched.json" ]; then
@@ -460,6 +472,110 @@ want_exit 0
 want_output "run 32: 1 jobs done, 1 running, 1 queued (queued: test-macos (shard 1))"
 finish_case
 sha="$saved_sha"
+
+# --- Infrastructure failures (REL-01) -------------------------------------------------------------------------
+# Annotations recorded from rules_flutter 0.47.0's release (gradle models 1 of the push run, integration_android of
+# the dispatched run), and the one a failing test leaves.
+lost_runner='[{"path":".github","start_line":1,"end_line":1,"annotation_level":"failure","title":"","message":"The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error.","raw_details":""}]'
+canceled_runner='[{"path":".github","start_line":3,"end_line":3,"annotation_level":"failure","title":"","message":"The operation was canceled.","raw_details":""}]'
+test_failed='[{"path":".github","start_line":9,"end_line":9,"annotation_level":"failure","title":"","message":"Process completed with exit code 1.","raw_details":""}]'
+jobs_json() { # jobs_json <name:id:conclusion>...
+  local out="" j
+  for j in "$@"; do
+    IFS=: read -r n i c <<<"$j"
+    out="$out{\"databaseId\":$i,\"name\":\"$n\",\"status\":\"completed\",\"conclusion\":\"$c\"},"
+  done
+  echo "{\"jobs\":[$out{\"databaseId\":1,\"name\":\"lint\",\"status\":\"completed\",\"conclusion\":\"success\"}]}"
+}
+want_reruns() {
+  local n=0
+  if [ -f "$D/reruns" ]; then n="$(wc -l <"$D/reruns" | tr -d ' ')"; fi
+  [ "$n" -eq "$1" ] || fail "$n reruns, want $1"
+}
+infra_case() { # infra_case <name> <annotations json> : a dispatched ci run failed on one job, the rerun passes
+  start_case "$1"
+  fixture "$D/ci.yaml.json" "$dispatch_fail"
+  fixture "$D/ci.yaml.afterrerun.json" "$dispatch_pass"
+  fixture "$D/full.yaml.json" "$(mkrun 12 schedule main "$sha" completed success)"
+  jobs_json "gradle models 1:5001:failure" >"$D/jobs.json"
+  echo "$2" >"$D/annotations.5001.json"
+}
+
+infra_case lost_runner_is_rerun_and_the_gate_passes "$lost_runner"
+run_gate
+want_exit 0
+want_reruns 1
+want_dispatches 0
+want_output "job 'gradle models 1' (5001): runner annotation 'The hosted runner lost communication with the server"
+want_output "reran the failed jobs of https://github.com/example/repo/actions/runs/22 (retry 1 of 2"
+finish_case
+
+infra_case operation_canceled_by_a_runner_shutdown_is_rerun "$canceled_runner"
+run_gate
+want_exit 0
+want_reruns 1
+finish_case
+
+infra_case a_failing_test_fails_at_once "$test_failed"
+run_gate
+want_exit 1
+want_reruns 0
+want_output "failed with no runner-loss annotation: a real failure"
+want_output "refusing to release $tag"
+finish_case
+
+infra_case one_real_failure_among_infrastructure_ones_fails "$lost_runner"
+jobs_json "gradle models 1:5001:failure" "unit tests:5002:failure" >"$D/jobs.json"
+echo "$test_failed" >"$D/annotations.5002.json"
+run_gate
+want_exit 1
+want_reruns 0
+finish_case
+
+infra_case a_cancelled_job_in_a_failed_run_is_rerun "[]"
+jobs_json "integration_android:5003:cancelled" >"$D/jobs.json"
+run_gate
+want_exit 0
+want_reruns 1
+want_output "cancelled while the run was not: infrastructure"
+finish_case
+
+start_case a_cancelled_run_is_a_person_and_is_not_rerun
+fixture "$D/ci.yaml.json" "$(mkrun 24 workflow_dispatch "$tag" "$sha" completed cancelled)"
+fixture "$D/full.yaml.json" "$(mkrun 12 schedule main "$sha" completed success)"
+jobs_json "integration_android:5003:cancelled" >"$D/jobs.json"
+run_gate
+want_exit 1
+want_reruns 0
+want_output "cancelled and so is the run"
+finish_case
+
+infra_case retries_are_capped_at_two "$lost_runner"
+rm "$D/ci.yaml.afterrerun.json"
+run_gate RELEASE_GATE_APPEAR_SECONDS=1
+want_exit 1
+want_reruns 2
+want_output "already rerun 2 times"
+finish_case
+
+infra_case no_rerun_when_the_deadline_is_too_close "$lost_runner"
+run_gate RELEASE_GATE_RETRY_MIN_MINUTES=100000
+want_exit 1
+want_reruns 0
+want_output "minutes left before the deadline"
+finish_case
+
+start_case failed_push_run_on_main_is_rerun_before_any_dispatch
+fixture "$D/ci.yaml.json" "$(mkrun 13 push main "$sha" completed failure)"
+fixture "$D/ci.yaml.afterrerun.json" "$(mkrun 13 push main "$sha" completed success)"
+fixture "$D/full.yaml.json" "$(mkrun 12 schedule main "$sha" completed success)"
+jobs_json "gradle models 1:5001:failure" >"$D/jobs.json"
+echo "$lost_runner" >"$D/annotations.5001.json"
+run_gate
+want_exit 0
+want_reruns 1
+want_dispatches 0
+finish_case
 
 echo "release_gate_test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]
