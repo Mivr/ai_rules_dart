@@ -13,6 +13,7 @@ import 'package:_fe_analyzer_shared/src/scanner/token.dart'
     show Token, TokenType;
 import 'package:kernel/ast.dart';
 import 'package:kernel/src/printer.dart' show AstTextStrategy;
+import 'package:kernel/text/ast_to_text.dart' show NameSystem, Printer;
 
 /// The shard of [name] among [shards]: FNV-1a of its UTF-8 bytes. The module
 /// that writes a shard and each dependant that reads one agree on it.
@@ -157,6 +158,84 @@ Set<String>? lookedUpNames(
       }
       before2 = before;
       before = token;
+    }
+  }
+  return names;
+}
+
+/// The text of each top-level declaration of [library], by a key made of
+/// what it is and its name: a measurement (`--dep-edit-probe`) compares two
+/// outlines of one library by it, declaration by declaration.
+Map<String, String> declarationTexts(Library library) => {
+  for (final Class node in library.classes) 'class ${node.name}': _print(node),
+  for (final Typedef node in library.typedefs)
+    'typedef ${node.name}': _print(node),
+  for (final Extension node in library.extensions)
+    'extension ${node.name}': _print(node),
+  for (final ExtensionTypeDeclaration node in library.extensionTypeDeclarations)
+    'extension type ${node.name}': _print(node),
+  for (final Procedure node in library.procedures)
+    '${node.kind.name} ${node.name.text}': _print(node),
+  for (final Field node in library.fields)
+    'field ${node.name.text}': _print(node),
+};
+
+String _print(Node node) {
+  final buffer = StringBuffer();
+  Printer(buffer, syntheticNames: NameSystem()).writeNode(node);
+  // The printer names a constant by its place in the component's table, so
+  // its value is written out too.
+  node.accept(_ConstantValues(buffer));
+  return '$buffer';
+}
+
+class _ConstantValues extends RecursiveVisitor {
+  _ConstantValues(this._out);
+
+  final StringSink _out;
+
+  @override
+  void visitConstantExpression(ConstantExpression node) {
+    _out.write('\n${node.constant.toText(_text)}');
+  }
+}
+
+/// The key [declarationTexts] gives the declaration [node] belongs to, or
+/// null when it is none of those.
+String? declarationKey(TreeNode? node) {
+  for (TreeNode? at = node; at != null; at = at.parent) {
+    switch (at) {
+      case Class():
+        return 'class ${at.name}';
+      case Typedef():
+        return 'typedef ${at.name}';
+      case Extension():
+        return 'extension ${at.name}';
+      case ExtensionTypeDeclaration():
+        return 'extension type ${at.name}';
+      case Procedure() when at.parent is Library:
+        return '${at.kind.name} ${at.name.text}';
+      case Field() when at.parent is Library:
+        return 'field ${at.name.text}';
+      case Library():
+        return null;
+    }
+  }
+  return null;
+}
+
+/// Every identifier in [files], the sources of one library: the names its
+/// code may look up, a member's name too. Null when a file has no source.
+Set<String>? identifiersOf(
+  List<Uri> files,
+  Uint8List? Function(Uri file) sourceOf,
+) {
+  final names = <String>{};
+  for (final Uri file in files) {
+    final Uint8List? source = sourceOf(file);
+    if (source == null) return null;
+    for (Token token = scan(source).tokens; !token.isEof; token = token.next!) {
+      if (token.isIdentifier) names.add(token.lexeme);
     }
   }
   return names;

@@ -565,6 +565,8 @@ class Compiler {
     this.evictOthersAboveMb,
     this.timing = false,
     this.depEditProbe = false,
+    this.depEditRule = 'used',
+    this.depEditClosurePercent = 50,
     this.keepModuleMinSources = defaultKeepModuleMinSources,
     int moduleBudgetMb = defaultModuleBudgetMb,
     int moduleKbPerSource = defaultModuleKbPerSource,
@@ -615,6 +617,20 @@ class Compiler {
   /// (`--dep-edit-probe`, a measurement: it adds work and changes no
   /// output).
   final bool depEditProbe;
+
+  /// Which libraries the probe invalidates: `used` (the default: one that
+  /// refers to a declaration that changed or went away, or has an identifier
+  /// that names a declaration that changed, went away or was added, or
+  /// exports a library whose exported names changed), `used-no-negative` (the
+  /// same without the names that were added: a known hole, to show the
+  /// series finds it) or `direct` (one that names or imports a library whose
+  /// outline changed: another, it misses a constant folded through a
+  /// barrel).
+  final String depEditRule;
+
+  /// The share of a module's libraries, in percent, that the importer closure
+  /// of the invalidated ones may reach before the probe starts over.
+  final int depEditClosurePercent;
 
   /// What the seed of the request being compiled wrote, to compare.
   List<Uint8List>? _probeGroups;
@@ -1017,6 +1033,7 @@ class Compiler {
     String? moduleKey;
     String? ownKey;
     _ModuleState? seedFrom;
+    final seedChanged = <Uri>{};
     Map<String, String>? sourceDigests;
     _ModuleState? module;
     var moduleBytes = 0;
@@ -1048,7 +1065,24 @@ class Compiler {
             'changed (a dependency, the SDK, an option or the list of '
             'sources)';
         moduleBytes = 0;
-        if (depEditProbe && previous.ownKey == ownKey) seedFrom = previous;
+        if (depEditProbe && previous.ownKey == ownKey) {
+          seedFrom = previous;
+          for (final MapEntry(key: String path, value: String digest)
+              in sourceDigests.entries) {
+            if (previous.sources[path] == digest) continue;
+            final Uri file = _fileUri(path);
+            seedChanged.add(file);
+            for (final Uri root in r.roots) {
+              if ('$file'.startsWith('$root')) {
+                seedChanged.add(
+                  Uri.parse(
+                    '${r.scheme}:///${'$file'.substring('$root'.length)}',
+                  ),
+                );
+              }
+            }
+          }
+        }
       } else if (previous != null) {
         module = previous;
         for (final MapEntry(key: String path, value: String digest)
@@ -1118,6 +1152,7 @@ class Compiler {
         files,
         fileSystem,
         newTarget,
+        seedChanged,
       );
       timing?.lap('probe');
     }
@@ -1686,6 +1721,7 @@ class Compiler {
     _DeclaredFileSystem files,
     FileSystem fileSystem,
     Target Function() newTarget,
+    Set<Uri> changedFiles,
   ) async {
     final WorkerTiming? timing = _timing;
     final started = Stopwatch()..start();
@@ -1754,15 +1790,24 @@ class Compiler {
         }
       }
       changed.addAll(oldDeps.keys.where((Uri uri) => !newUris.contains(uri)));
-      final affected = <Uri>{};
-      for (final Library library in from.libraries) {
-        final named = _NamedLibraries()..collect(library);
-        if (named.libraries.any((l) => changed.contains(l.importUri)) ||
-            library.dependencies.any(
-              (d) => changed.contains(d.targetLibrary.importUri),
-            )) {
-          affected.add(library.importUri);
-        }
+      final Set<Uri> affected = await _probeAffected(
+        from,
+        oldDeps,
+        cache,
+        outlines,
+        changed,
+        changedFiles,
+        fileSystem,
+      );
+      final Set<Uri> closure = _importerClosure(from.libraries, affected);
+      timing?.fact('seedclosure', '${closure.length}/${from.libraries.length}');
+      if (closure.length * 100 >
+          depEditClosurePercent * from.libraries.length) {
+        // What imports an affected library compiles again: past half the
+        // module, starting over costs about what the seed does (the percent is
+        // `--dep-edit-probe-closure-percent`, 50 by default).
+        timing?.fact('seedskip', 'closure-over-half');
+        return;
       }
       final Set<Library> seedNodes = Set.identity()
         ..addAll([
@@ -1865,6 +1910,150 @@ class Compiler {
         files.declared.remove(seed);
       }
     }
+  }
+
+  /// The libraries of [from] a request invalidates under [depEditRule], of
+  /// the dependency libraries in [changed] (by import URI, with their older
+  /// outlines in [oldDeps] and the ones [outlines] load in [cache]) and the
+  /// sources in [changedFiles].
+  Future<Set<Uri>> _probeAffected(
+    _ModuleState from,
+    Map<Uri, Library> oldDeps,
+    Map<Uri, WorkerInputComponent> cache,
+    List<Uri> outlines,
+    Set<Uri> changed,
+    Set<Uri> changedFiles,
+    FileSystem fileSystem,
+  ) async {
+    final affected = <Uri>{
+      for (final Library library in from.libraries)
+        if (_filesOf(library).any(changedFiles.contains)) library.importUri,
+    };
+    if (depEditRule == 'direct') {
+      for (final Library library in from.libraries) {
+        final named = _NamedLibraries()..collect(library);
+        if (named.libraries.any((l) => changed.contains(l.importUri)) ||
+            library.dependencies.any(
+              (d) => changed.contains(d.targetLibrary.importUri),
+            )) {
+          affected.add(library.importUri);
+        }
+      }
+      return affected;
+    }
+    if (depEditRule != 'used' && depEditRule != 'used-no-negative') {
+      throw ArgumentError('unknown --dep-edit-probe-rule=$depEditRule');
+    }
+    final newDeps = <Uri, Library>{
+      for (final Uri dill in outlines)
+        for (final Library library in cache[dill]!.component.libraries)
+          library.importUri: library,
+    };
+    final changedDecls = <String>{};
+    final gone = <String>{}; // names of declarations that changed or went
+    final added = <String>{};
+    final renamed = <Uri>{}; // libraries whose exported names changed
+    for (final Uri uri in changed) {
+      final Library? before = oldDeps[uri];
+      final Library? after = newDeps[uri];
+      final Map<String, String> was = before == null
+          ? {}
+          : declarationTexts(before);
+      final Map<String, String> now = after == null
+          ? {}
+          : declarationTexts(after);
+      for (final String key in {...was.keys, ...now.keys}) {
+        if (was[key] == now[key]) continue;
+        changedDecls.add('$uri|$key');
+        final String name = key.substring(key.lastIndexOf(' ') + 1);
+        (was.containsKey(key) ? gone : added).add(name);
+        if (key.startsWith('extension ') && !key.startsWith('extension type')) {
+          for (final Library? library in [before, after]) {
+            for (final Extension extension
+                in library?.extensions ?? <Extension>[]) {
+              if ('extension ${extension.name}' != key) continue;
+              for (final ExtensionMemberDescriptor member
+                  in extension.memberDescriptors) {
+                (was.containsKey(key) ? gone : added).add(member.name.text);
+              }
+            }
+          }
+        }
+      }
+      final oldNames = <String>{
+        for (final ExportedName e
+            in before == null ? [] : exportedNames(before))
+          '${e.name} ${e.kind} ${e.declaring}',
+      };
+      final newNames = <String>{
+        for (final ExportedName e in after == null ? [] : exportedNames(after))
+          '${e.name} ${e.kind} ${e.declaring}',
+      };
+      for (final String entry in oldNames.difference(newNames)) {
+        gone.add(entry.split(' ').first);
+      }
+      for (final String entry in newNames.difference(oldNames)) {
+        added.add(entry.split(' ').first);
+      }
+      if (oldNames.length != newNames.length ||
+          !oldNames.containsAll(newNames)) {
+        renamed.add(uri);
+      }
+    }
+    final Set<String> names = depEditRule == 'used'
+        ? {...gone, ...added}
+        : gone;
+    _timing
+      ?..fact('seeddecls', changedDecls.length)
+      ..fact('seednames', '+${added.length}-${gone.length}');
+    for (final Library library in from.libraries) {
+      if (affected.contains(library.importUri)) continue;
+      // What a library exports of another's names changes with them.
+      if (library.dependencies.any(
+        (d) => d.isExport && renamed.contains(d.targetLibrary.importUri),
+      )) {
+        affected.add(library.importUri);
+        continue;
+      }
+      final refs = _ReferencedDecls()..collect(library);
+      if (refs.keys.any(changedDecls.contains)) {
+        affected.add(library.importUri);
+        continue;
+      }
+      final sources = <Uri, Uint8List>{
+        for (final Uri file in _filesOf(library))
+          file: await fileSystem.entityForUri(file).readAsBytes(),
+      };
+      final Set<String>? identifiers = identifiersOf(
+        _filesOf(library),
+        (file) => sources[file],
+      );
+      if (identifiers == null || identifiers.any(names.contains)) {
+        affected.add(library.importUri);
+      }
+    }
+    return affected;
+  }
+
+  /// [affected] and every library of [own] that imports or exports one of
+  /// them, again and again: what the front end compiles again.
+  Set<Uri> _importerClosure(Iterable<Library> own, Set<Uri> affected) {
+    final importers = <Uri, List<Uri>>{};
+    for (final Library library in own) {
+      for (final LibraryDependency dependency in library.dependencies) {
+        (importers[dependency.targetLibrary.importUri] ??= []).add(
+          library.importUri,
+        );
+      }
+    }
+    final closure = {...affected};
+    final List<Uri> queue = [...affected];
+    while (queue.isNotEmpty) {
+      for (final Uri importer in importers[queue.removeLast()] ?? <Uri>[]) {
+        if (closure.add(importer)) queue.add(importer);
+      }
+    }
+    return closure;
   }
 
   /// The digest of [library]'s outline by itself: its kernel without
@@ -3104,6 +3293,57 @@ class _NamedLibraries extends RecursiveVisitor {
   }
 }
 
+/// Collects, by `<library import URI>|<declaration key>`, every top-level
+/// declaration the trees it visits refer to (see [declarationKey]), the
+/// classes of constants and their super classes included.
+class _ReferencedDecls extends RecursiveVisitor {
+  final Set<String> keys = {};
+  final Set<Constant> _seen = Set.identity();
+
+  void collect(Library library) => library.visitChildren(this);
+
+  void _add(TreeNode node, Library library) {
+    if (declarationKey(node) case final String key) {
+      keys.add('${library.importUri}|$key');
+    }
+  }
+
+  @override
+  void defaultMemberReference(Member node) => _add(node, node.enclosingLibrary);
+
+  @override
+  void visitClassReference(Class node) => _add(node, node.enclosingLibrary);
+
+  @override
+  void visitTypedefReference(Typedef node) => _add(node, node.enclosingLibrary);
+
+  @override
+  void visitExtensionReference(Extension node) =>
+      _add(node, node.enclosingLibrary);
+
+  @override
+  void visitExtensionTypeDeclarationReference(ExtensionTypeDeclaration node) =>
+      _add(node, node.enclosingLibrary);
+
+  @override
+  void defaultConstantReference(Constant constant) {
+    if (!_seen.add(constant)) return;
+    if (constant is InstanceConstant) {
+      for (Class? c = constant.classNode; c != null; c = c.superclass) {
+        _add(c, c.enclosingLibrary);
+        if (c.mixedInClass case final Class mixin) {
+          _add(mixin, mixin.enclosingLibrary);
+        }
+        if (c.isEliminatedMixin && c.implementedTypes.isNotEmpty) {
+          final Class mixin = c.implementedTypes.last.classNode;
+          _add(mixin, mixin.enclosingLibrary);
+        }
+      }
+    }
+    constant.visitChildren(this);
+  }
+}
+
 /// Keeps the front end's cache of loaded outlines at one outline per library.
 ///
 /// Every outline the front end loads binds the shared references of its
@@ -3747,6 +3987,8 @@ Future<void> main(List<String> argv) async {
   int moduleKbPerSource = Compiler.defaultModuleKbPerSource;
   var persistent = false;
   var depEditProbe = false;
+  var depEditRule = 'used';
+  var depEditClosurePercent = 50;
   final rest = <String>[];
   final args = argv.toList();
   final bool timing = takeWorkerTiming(args);
@@ -3755,6 +3997,12 @@ Future<void> main(List<String> argv) async {
       persistent = true;
     } else if (arg == '--dep-edit-probe') {
       depEditProbe = true;
+    } else if (arg.startsWith('--dep-edit-probe-closure-percent=')) {
+      depEditClosurePercent = int.parse(
+        arg.substring('--dep-edit-probe-closure-percent='.length),
+      );
+    } else if (arg.startsWith('--dep-edit-probe-rule=')) {
+      depEditRule = arg.substring('--dep-edit-probe-rule='.length);
     } else if (arg.startsWith('--max-rss-mb=')) {
       maxRssMb = _megabytes(arg);
     } else if (arg.startsWith('--evict-others-above-mb=')) {
@@ -3782,6 +4030,8 @@ Future<void> main(List<String> argv) async {
     evictOthersAboveMb: evictOthersAboveMb,
     timing: timing,
     depEditProbe: depEditProbe,
+    depEditRule: depEditRule,
+    depEditClosurePercent: depEditClosurePercent,
     keepModuleMinSources: keepModuleMinSources,
     moduleBudgetMb: moduleBudgetMb,
     moduleKbPerSource: moduleKbPerSource,
