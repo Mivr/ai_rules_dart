@@ -157,7 +157,7 @@ repos:
         name: flutter-ci disk cache saves tests
         entry: bash .github/workflows/disk_cache_save_test.sh
         language: system
-        files: ^(\.github/workflows/(disk_cache_save_test\.sh|flutter-ci\.yaml)|rules_flutter/\.github/actions/disk-cache-save/action\.yml)$
+        files: ^(\.github/workflows/(disk_cache_save_test\.sh|flutter-ci\.yaml|dart-ci\.yaml)|rules_flutter/\.github/actions/disk-cache-save/action\.yml)$
         pass_filenames: false
       - id: ci-scope-test
         name: ci scope (pull request job gating) tests

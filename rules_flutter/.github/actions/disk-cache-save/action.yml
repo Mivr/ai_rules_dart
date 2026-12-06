@@ -32,5 +32,5 @@ runs:
           exit 0
         fi
         echo "saved $SAVE_KEY: $(gh api "$list" --jq '.actions_caches[] | select(.key == env.SAVE_KEY and .ref == env.REF) | (.size_in_bytes / 1048576 | floor | tostring) + " MiB"')"
-        ids=$(CREATED="$created" gh api "$list" --jq '.actions_caches[] | select(.key != env.SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
+        ids=$(PREFIX="$prefix" CREATED="$created" gh api "$list" --jq '.actions_caches[] | select((.key | startswith(env.PREFIX)) and .key != env.SAVE_KEY and .ref == env.REF and .created_at < env.CREATED) | .id')
         for id in $ids; do gh api -X DELETE "repos/$REPO/actions/caches/$id" > /dev/null || echo "::warning::could not delete cache $id"; done

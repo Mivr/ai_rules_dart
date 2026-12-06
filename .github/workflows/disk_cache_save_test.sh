@@ -54,15 +54,17 @@ cat > "$tmp/list.json" <<'J'
  {"id": 8, "key": "ff-disk-Linux-linux-app-abc-400-1", "ref": "refs/heads/main", "created_at": "2026-12-06T09:00:00Z", "size_in_bytes": 1},
  {"id": 7, "key": "ff-disk-Linux-linux-app-old-300-1", "ref": "refs/heads/main", "created_at": "2026-12-05T09:00:00Z", "size_in_bytes": 1},
  {"id": 6, "key": "ff-disk-Linux-linux-app-abc-450-1", "ref": "refs/pull/1/merge", "created_at": "2026-12-06T08:00:00Z", "size_in_bytes": 1},
+ {"id": 4, "key": "ff-disk-Linux-linux-small-tools-abc-300-1", "ref": "refs/heads/main", "created_at": "2026-12-05T08:00:00Z", "size_in_bytes": 1},
  {"id": 5, "key": "ff-disk-Linux-linux-app-zzz-600-1", "ref": "refs/heads/main", "created_at": "2026-12-06T11:00:00Z", "size_in_bytes": 1}
 ]}
 J
 : > "$tmp/deletes"
 FAKE_LIST="$tmp/list.json" FAKE_DELETES="$tmp/deletes" PATH="$tmp/bin:$PATH" REPO=o/r REF=refs/heads/main SAVE_KEY=ff-disk-Linux-linux-app-abc-500-1 \
   DISK_CACHE_KEY=ff-disk-Linux-linux-app-abc GH_TOKEN=x bash -e "$tmp/prune.sh" > "$tmp/out" 2>&1 || bad "prune step failed: $(cat "$tmp/out")"
-# jq's `.actions_caches[]` over the fixture object: the fake returns the filter's lines. Older entries of main: 8 and 7; not 6 (other ref), not 5 (newer).
+# The fake ignores the server-side `?key=` filter, so only the jq filter protects entry 4 (another leg, older, same ref).
+# Older entries of this shard on main: 8 and 7; not 6 (other ref), not 5 (newer), not 4 (another shard).
 got="$(sed 's#.*/##' "$tmp/deletes" | sort | paste -sd, -)"
-[ "$got" = "7,8" ] || bad "prune deleted [$got], want 7 and 8 only"
+[ "$got" = "7,8" ] || bad "prune deleted [$got], want 7 and 8 only (4 is another leg: it must survive)"
 grep -q 'MiB' "$tmp/out" || bad "prune does not report the saved size: $(cat "$tmp/out")"
 : > "$tmp/deletes"
 FAKE_LIST="$tmp/list.json" FAKE_DELETES="$tmp/deletes" PATH="$tmp/bin:$PATH" REPO=o/r REF=refs/heads/main SAVE_KEY=ff-disk-Linux-linux-app-abc-999-1 \
