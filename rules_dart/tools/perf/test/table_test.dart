@@ -221,4 +221,54 @@ void main() {
       );
     },
   );
+
+  test('an iOS simulator flow row names its three largest mnemonics', () {
+    final row = Row(
+      date: '',
+      tool: 'rules_flutter',
+      sdk: '',
+      corpus: '',
+      flow: '',
+      state: '',
+      id: 'ios.sim_body.rules',
+      unit: 's',
+      runs: [20.0, 21.0, 22.0],
+      notes: '',
+      noisy: false,
+      extra: {
+        'critical_path_s': [
+          for (final k in [20.0, 21.0, 22.0])
+            {
+              'DartKernel': k - 12,
+              'FlutterIOSDebugAssets': 3.0,
+              'FlutterIOSCopyAssets': 2.0,
+              'FlutterPlistMerge': 0.2,
+            },
+        ],
+        'peak_rss_mb': [0.0, 0.0, 0.0],
+      },
+    );
+    final md = attributionTable([row]);
+    expect(
+      md,
+      contains(
+        '| ios.sim_body.rules | 21.0 | DartKernel 9.00, FlutterIOSDebugAssets 3.00, '
+        'FlutterIOSCopyAssets 2.00 |',
+      ),
+    );
+    expect(md, isNot(contains('FlutterPlistMerge')));
+    expect(dartMnemonics, containsAll(iosPackagingMnemonics));
+    // Peak memory is not measured where there is no /proc: a 0 is a dash.
+    expect(md, contains('| - | - | - | - |'));
+  });
+
+  test('the plan table shows the iOS simulator edits', () {
+    final md = planTable([
+      _r('ios.sim_body.rules', [2.0, 2.2, 2.1]),
+      _r('ios.sim_api.rules', [3.0, 3.2, 3.1]),
+    ]);
+    expect(md, contains('Dart-only update, iOS simulator'));
+    expect(md, contains(RegExp(r'2\.1\d* s[^|]*body edit, 3\.1\d* s')));
+    expect(md, contains('app edit (build only, 500 libraries)'));
+  });
 }

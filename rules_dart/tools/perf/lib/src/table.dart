@@ -15,6 +15,17 @@ const dartMnemonics = {
   'FlutterKernelCompile',
   'RdfApk',
   'RdfZip',
+  ...iosPackagingMnemonics,
+};
+
+/// The iOS simulator app's packaging actions: the debug assets, their copy
+/// into the bundle, the plist merge, and rules_apple's bundling and signing.
+const iosPackagingMnemonics = {
+  'BundleApp',
+  'FlutterIOSCopyAssets',
+  'FlutterIOSDebugAssets',
+  'FlutterPlistMerge',
+  'ProcessAndSign',
 };
 
 String _fmt(Row? r) {
@@ -199,8 +210,10 @@ String planTable(List<Row> rows) {
   row(
     'Dart-only update, iOS simulator',
     'kernel plus at most 1 s',
-    'not available here',
-    'not available here (no Mac)',
+    'not measured (needs stock Flutter and a booted simulator)',
+    '${_fmt(r['ios.sim_body.rules'])} body edit, '
+        '${_fmt(r['ios.sim_api.rules'])} API edit, '
+        '${_fmt(r['ios.sim_app.rules'])} app edit (build only, 500 libraries)',
   );
   row(
     'Edit to the app\'s own Kotlin',
@@ -448,7 +461,8 @@ String attributionTable(List<Row> rows) {
   for (final r in shown) {
     final spawns = _medianByKey(r.extra['spawns']);
     final handle = _numbers(r.extra['handle_diffs_s']);
-    final rss = _numbers(r.extra['peak_rss_mb']);
+    // A host without /proc (macOS) records 0: no measurement.
+    final rss = _numbers(r.extra['peak_rss_mb']).where((v) => v > 0).toList();
     final largest = [
       if (r.extra['largest_action'] case final List l)
         for (final a in l)

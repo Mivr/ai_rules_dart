@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:perf/bench.dart';
 import 'package:perf/src/flow.dart';
 import 'package:perf/src/flows/catalogue.dart';
 import 'package:perf/src/flows/common.dart';
@@ -149,5 +150,172 @@ void main() {
         ),
       ),
     );
+  });
+
+  group('the iOS simulator flows', () {
+    test('ids, command, targets, edits and tags', () {
+      final flows = {for (final f in iosFlows()) f.id: f as MnemonicFlow};
+      expect(flows.keys, [
+        'ios.sim_body.rules',
+        'ios.sim_api.rules',
+        'ios.sim_app.rules',
+      ]);
+      for (final f in flows.values) {
+        expect(f.command, ['build', '-c', 'dbg', '--ios_multi_cpus=sim_arm64']);
+        expect(f.targets, ['//:ios']);
+        expect(f.corpus, endsWith('-ios'));
+        expect(f.tags, containsAll(['ios', 'macos', 'on_request', 'mobile']));
+        expect(f.splitMnemonics, iosSplitMnemonics);
+        expect(f.warm, isTrue);
+        expect(f.tool, 'rules_flutter');
+        expect(f.precheck, isNotNull);
+      }
+      expect(flows['ios.sim_body.rules']!.edits.single.kind, EditKind.body);
+      expect(
+        flows['ios.sim_body.rules']!.edits.single.file,
+        'l0/p0_0/lib/x.dart',
+      );
+      expect(flows['ios.sim_api.rules']!.edits.single.kind, EditKind.api);
+      expect(
+        flows['ios.sim_app.rules']!.edits.single.file,
+        'app/lib/main.dart',
+      );
+    });
+
+    test('the catalogue registers them, and `all` leaves them out', () {
+      final all = catalogue();
+      final ids = [for (final f in all) f.id];
+      expect(ids, containsAll(['ios.sim_body.rules', 'ios.sim_api.rules']));
+      expect(ids.toSet(), hasLength(ids.length));
+      final selected = selectFlows(all, 'all').map((f) => f.id);
+      expect(selected, isNot(contains('ios.sim_body.rules')));
+      expect(selectFlows(all, 'tag:ios').map((f) => f.id), [
+        'ios.sim_body.rules',
+        'ios.sim_api.rules',
+        'ios.sim_app.rules',
+      ]);
+    });
+
+    test('they are not available on a host that is not a Mac', () async {
+      final was = hostIsMacOS;
+      addTearDown(() => hostIsMacOS = was);
+      hostIsMacOS = () => false;
+      final c = Ctx(
+        repo: '/repo',
+        scratch: Directory.systemTemp.createTempSync('ios_scratch').path,
+        bazel: const ['bazel'],
+        stockEnv: const {},
+        runs: 1,
+        noisyLoad: 1,
+      );
+      addTearDown(() => Directory(c.scratch).deleteSync(recursive: true));
+      final flow = iosFlows().first;
+      await expectLater(
+        flow.setUp(c),
+        throwsA(
+          isA<NotAvailable>().having(
+            (e) => e.reason,
+            'reason',
+            contains('macOS'),
+          ),
+        ),
+      );
+      final rows = await measureArms(flow, c);
+      expect(rows.single.status, 'not_available');
+      expect(rows.single.notes, contains('NOT AVAILABLE HERE'));
+    });
+
+    test('the overlay adds the Apple modules, the engine and the app', () {
+      final dir = Directory.systemTemp.createTempSync('ios_overlay');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      File('${dir.path}/MODULE.bazel').writeAsStringSync(
+        'module(name = "bench_graph")\n\n'
+        'flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")\n'
+        'flutter.pub(name = "deps", lock = "//:pubspec.lock")\n'
+        'use_repo(flutter, "deps", "flutter_toolchains")\n',
+      );
+      File('${dir.path}/BUILD.bazel')
+          .writeAsStringSync('exports_files(["pubspec.lock"])\n');
+      Directory('${dir.path}/app').createSync();
+      File('${dir.path}/app/BUILD.bazel').writeAsStringSync(
+        'flutter_application(\n    name = "app",\n    package_name = "app",\n)\n',
+      );
+      overlayIosFiles(dir.path, const [
+        'bazel_dep(name = "rules_apple", version = "9.9.9")',
+        'bazel_dep(name = "rules_swift", version = "8.8.8")',
+      ]);
+      final m = File('${dir.path}/MODULE.bazel').readAsStringSync();
+      expect(m, contains('bazel_dep(name = "rules_apple", version = "9.9.9")'));
+      expect(m, contains('bazel_dep(name = "rules_swift"'));
+      expect(
+        m,
+        contains(
+          'use_repo(flutter, "deps", "flutter_ios_engine", "flutter_toolchains")',
+        ),
+      );
+      final b = File('${dir.path}/BUILD.bazel').readAsStringSync();
+      expect(
+        b,
+        startsWith(
+          'load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app")',
+        ),
+      );
+      expect(b, contains('application = "//app:app"'));
+      expect(b, contains('bundle_id = "$iosBundleId"'));
+      expect(
+        File('${dir.path}/app/BUILD.bazel').readAsStringSync(),
+        contains('visibility = ["//visibility:public"]'),
+      );
+    });
+
+    test('the overlay names a generator that no longer matches', () {
+      final dir = Directory.systemTemp.createTempSync('ios_overlay');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      File('${dir.path}/MODULE.bazel')
+          .writeAsStringSync('module(name = "bench_graph")\n');
+      expect(
+        () => overlayIosFiles(dir.path, const []),
+        throwsA(
+          isA<StateError>().having(
+            (e) => '$e',
+            'message',
+            contains('use_repo'),
+          ),
+        ),
+      );
+    });
+
+    const template =
+        'module(name = "t")\n'
+        'bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")\n'
+        'bazel_dep(name = "apple_support", version = "2.9.1")\n'
+        'bazel_dep(name = "rules_apple", version = "5.2.0")\n'
+        'bazel_dep(name = "rules_cc", version = "0.2.26")\n'
+        'bazel_dep(name = "rules_swift", version = "4.1.2", repo_name = "build_bazel_rules_swift")\n'
+        'bazel_dep(name = "platforms", version = "1.1.0")\n'
+        'bazel_dep(name = "llvm", version = "0.8.19", dev_dependency = True)\n';
+
+    test('the Apple modules are the template\'s own lines', () {
+      expect(appleDepLines(template), [
+        'bazel_dep(name = "apple_support", version = "2.9.1")',
+        'bazel_dep(name = "rules_apple", version = "5.2.0")',
+        'bazel_dep(name = "rules_cc", version = "0.2.26")',
+        'bazel_dep(name = "rules_swift", version = "4.1.2", repo_name = "build_bazel_rules_swift")',
+        'bazel_dep(name = "platforms", version = "1.1.0")',
+      ]);
+    });
+
+    test('a template without one of them names it', () {
+      expect(
+        () => appleDepLines(template.replaceAll('rules_cc', 'rules_cx')),
+        throwsA(
+          isA<StateError>().having(
+            (e) => '$e',
+            'message',
+            contains('rules_cc'),
+          ),
+        ),
+      );
+    });
   });
 }
