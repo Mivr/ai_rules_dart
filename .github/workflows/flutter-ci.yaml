@@ -1178,9 +1178,10 @@ jobs:
           # Each emulator boot appends its time to this file (the launcher's report); the summary
           # step below prints it. The e2e workspaces' Bazel runs read ~/.bazelrc.
           echo "test --test_env=FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_REPORT=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
-          # The test's sandbox writes nowhere else than its own directory.
-          echo "test --sandbox_writable_path=${RUNNER_TEMP}" >> ~/.bazelrc
+          # The tests run in a sandbox that writes only to its own directory: open this one file,
+          # not RUNNER_TEMP (which holds the files behind GITHUB_ENV, GITHUB_PATH and the summary).
           touch "${RUNNER_TEMP}/android_boot.txt"
+          echo "test --sandbox_writable_path=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

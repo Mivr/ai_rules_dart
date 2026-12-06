@@ -97,7 +97,7 @@ cleanup() {
   # One row of the job's step summary, when the caller names the row: a summary written by a
   # step is kept even when a later step fails or the leg is cancelled.
   if [[ -s "$stats_file" && -n "${SUMMARY_LABEL:-}" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    sed -E "s/^peak used ([0-9]+)M, peak swap ([0-9]+)M, min available ([0-9]+)M$/| ${SUMMARY_LABEL} | \\1 | \\2 | \\3 |/" "$stats_file" >> "$GITHUB_STEP_SUMMARY"
+    sed -E "s/^peak used ([0-9]+)M, peak swap ([0-9]+)M, min available ([0-9]+)M$/| ${SUMMARY_LABEL} | \\1 | \\2 | \\3 |/" "$stats_file" >> "$GITHUB_STEP_SUMMARY" || true
   fi
   rm -f "$stats_file"
 }
