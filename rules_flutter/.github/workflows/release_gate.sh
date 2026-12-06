@@ -81,7 +81,7 @@ deadline=$(( $(date +%s) + ${RELEASE_GATE_DEADLINE_MINUTES:-350} * 60 ))
 list_runs() {
   gh run list --repo "$REPO" --workflow "$1" --commit "${2:-$sha}" --limit 50 \
     --json databaseId,createdAt,status,conclusion,event,headBranch,headSha,url,displayTitle |
-    jq -c '[.[] | select(((.displayTitle // "") | contains("partial:")) | not)]'
+    jq -c '[.[] | select(((.displayTitle // "") | startswith("Flutter Full (partial: ")) | not)]'
 }
 
 # A run that proves the sha: a nightly, a push to main, or a dispatch on the tag

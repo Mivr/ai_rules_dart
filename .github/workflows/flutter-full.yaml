@@ -217,6 +217,9 @@ jobs:
           LEGS_EOF
       # Unknown leg names fail the dispatch here, before a macOS runner is asked for.
       - id: partial
+        # `shell: bash` is `bash -eo pipefail`; the default `bash -e` has no pipefail and the exit 2 of an
+        # unknown leg would be swallowed by the `tee` (full_legs_test.sh runs this step as written).
+        shell: bash
         env:
           LEGS_INPUT: ${{ inputs.legs }}
         run: bash .github/workflows/full_legs.sh "$LEGS_INPUT" "$RUNNER_TEMP/legs.json" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -2606,10 +2609,12 @@ jobs:
       # Unmistakable: the summary and the `partial` output say so, and the run is titled `partial: ...`.
       - name: Mark a partial run
         if: needs.dedupe.outputs.partial == 'true'
+        shell: bash
         env:
           TITLE: ${{ needs.dedupe.outputs.partial-title }}
         run: |
           echo "### PARTIAL RUN ($TITLE): not a proof. Never counts for the macOS skip, release_gate.sh or auto-release." | tee -a "$GITHUB_STEP_SUMMARY"
           echo "::warning title=partial run::$TITLE is not a proof of this commit"
       - name: Fail if any job failed
+        shell: bash
         run: echo '${{ toJSON(needs) }}' | jq -e 'with_entries(select(.value.result != "success" and .value.result != "skipped")) | length == 0'

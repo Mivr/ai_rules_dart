@@ -67,7 +67,7 @@ fi
 # A PARTIAL RUN IS NEVER A PROOF: a run of a Full workflow titled "partial: <legs>" (a dispatch that
 # named `legs`: flutter-full.yaml's run-name) ran only some legs, so whatever its conclusion, it
 # proves nothing about the legs it did not run. Every list of runs below leaves it out.
-not_partial='((.displayTitle // "") | contains("partial:") | not)'
+not_partial='((.displayTitle // "") | startswith("Flutter Full (partial: ") | not)'
 
 # macos_passed <run id>: true when the run's macOS job(s) exist and all succeeded.
 macos_passed() {

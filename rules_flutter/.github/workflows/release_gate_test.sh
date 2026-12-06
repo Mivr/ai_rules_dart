@@ -184,7 +184,7 @@ finish_case
 # Its green run, on the tag or listed as a nightly or main push, is not reused: the gate dispatches its own.
 start_case partial_tag_dispatch_is_no_proof
 fixture "$D/ci.yaml.json" "$(mkrun 11 schedule main "$sha" completed success)"
-fixture "$D/full.yaml.json" "$(mkrun 31 workflow_dispatch "$tag" "$sha" completed success "Full (partial: toolchains)")"
+fixture "$D/full.yaml.json" "$(mkrun 31 workflow_dispatch "$tag" "$sha" completed success "Flutter Full (partial: toolchains)")"
 fixture "$D/full.yaml.dispatched.json" "$dispatch_pass"
 run_gate
 want_exit 0
@@ -194,7 +194,7 @@ finish_case
 
 start_case partial_run_listed_as_nightly_or_push_is_no_proof
 fixture "$D/ci.yaml.json" "$(mkrun 11 schedule main "$sha" completed success)"
-fixture "$D/full.yaml.json" "$(mkrun 32 schedule main "$sha" completed success "Full (partial: macos)")" "$(mkrun 33 push main "$sha" completed success "Full (partial: toolchains,hello_world)")"
+fixture "$D/full.yaml.json" "$(mkrun 32 schedule main "$sha" completed success "Flutter Full (partial: macos)")" "$(mkrun 33 push main "$sha" completed success "Flutter Full (partial: toolchains,hello_world)")"
 fixture "$D/full.yaml.dispatched.json" "$dispatch_pass"
 run_gate
 want_exit 0
@@ -203,7 +203,7 @@ finish_case
 
 start_case partial_beside_real_nightly_reuses_the_real_one
 fixture "$D/ci.yaml.json" "$(mkrun 11 schedule main "$sha" completed success)"
-fixture "$D/full.yaml.json" "$(mkrun 34 workflow_dispatch "$tag" "$sha" completed failure "Full (partial: toolchains)")" "$(mkrun 12 schedule main "$sha" completed success)"
+fixture "$D/full.yaml.json" "$(mkrun 34 workflow_dispatch "$tag" "$sha" completed failure "Flutter Full (partial: toolchains)")" "$(mkrun 12 schedule main "$sha" completed success)"
 run_gate
 want_exit 0
 want_dispatches 0

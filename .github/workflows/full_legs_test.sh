@@ -60,6 +60,28 @@ n="$(matrix_for '["core"]' "" "toolchains" | jq '.include | length')"
 [ "$(matrix_for '["core"]' "ios_pods toolchains" "toolchains" | jq '.include | length')" = 1 ] || bad "ids narrow what the skip plan lets run"
 [ "$(matrix_for '["core"]' "ios_pods" "toolchains" | jq '.include | length')" = 0 ] || bad "a leg the plan skipped must not run for a partial dispatch"
 
+# THE STEP AS GITHUB RUNS IT. The script exits 2 on an unknown leg, but the step pipes it into `tee`: under the
+# default `bash -e {0}` (no pipefail) the exit is swallowed, the dispatch runs the default five legs and is titled
+# partial. Only `shell: bash` (`bash -eo pipefail {0}`) keeps it. Run the step's own `run:` text, as written.
+step="$(awk '/^      - id: partial$/ {on=1; next} on && /^      - / {exit} on {print}' "$wf")"
+[ -n "$step" ] || bad "the partial step is not in flutter-full.yaml"
+step_run="$(sed -n 's/^        run: //p' <<<"$step")"
+[ -n "$step_run" ] || bad "the partial step has no one-line run:"
+shell_line="$(sed -n 's/^        shell: //p' <<<"$step")"
+case "$shell_line" in
+  bash) gh_shell=(bash --noprofile --norc -eo pipefail) ;;  # what `shell: bash` runs
+  "")   gh_shell=(bash -e) ;;                                # GitHub's default on Linux
+  *)    bad "the partial step uses shell: $shell_line"; gh_shell=(bash -e) ;;
+esac
+run_step() { # <legs input>; prints nothing, returns the step's exit code
+  ( cd "$here/../.." && RUNNER_TEMP="$work" GITHUB_STEP_SUMMARY="$work/summary.md" LEGS_INPUT="$1" \
+      "${gh_shell[@]}" -c "$step_run" >"$work/step.out" 2>&1 )
+}
+run_step "toolchain" && bad "the step passed an unknown leg (typo) under ${gh_shell[*]}: the dispatch would run all five legs"
+grep -q "toolchain" "$work/step.out" || bad "the step's failure does not name the leg"
+run_step "toolchains" || bad "the step failed a valid leg: $(cat "$work/step.out")"
+run_step "all" || bad "the step failed for all legs"
+
 # The workflow carries the markers the proof readers look for.
 grep -q "partial: " "$wf" || bad "flutter-full.yaml has no partial run name"
 grep -q "^run-name:" "$wf" || bad "flutter-full.yaml has no run-name"

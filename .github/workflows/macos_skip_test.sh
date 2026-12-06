@@ -308,9 +308,13 @@ printf '{"jobs": %s}\n' "$every_job" >"$work/data/jobs.61"
 perleg partial_run_is_no_nightly_proof false "$all_legs" "" "macOS legs without a push pass" "$p2" schedule
 # Whole-job mode (Dart Full): the same rule.
 reset
-printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "Dart Full matrix (partial: macos)"}]\n' >"$work/data/runs.$c1"
+printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "Dart Full matrix"}]\n' >"$work/data/runs.$c1"
 printf '{"jobs": [{"name": "test-macos (shard 1)", "conclusion": "success"}]}\n' >"$work/data/jobs.63"
-case_ partial_run_is_no_dart_proof false "" "macOS runs" "$c2" push
+case_ dart_run_is_a_proof_whatever_its_title_says true "$c1" "macOS skipped" "$c2" push
+# Only the real Flutter Full run-name marks a partial run: a commit subject (the title of a push run) that says
+# "partial:" is an ordinary run.
+printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "fix: partial: legs in Full"}]\n' >"$work/data/runs.$c1"
+case_ commit_subject_with_partial_is_no_partial_run true "$c1" "macOS skipped" "$c2" push
 printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "Dart Full matrix"}]\n' >"$work/data/runs.$c1"
 case_ dart_plain_title_control_skips true "$c1" "macOS skipped" "$c2" push
 
