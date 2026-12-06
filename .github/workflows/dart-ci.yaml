@@ -258,9 +258,11 @@ jobs:
             cpu: 4
             memory: HOST_RAM*.7
             heap: 4g
-            # Xeon slot (8 GB): 1 server, 2 GB heap + 3.2 GB scheduled + off-heap = about 6.2 GB.
-            xeon_memory: HOST_RAM*.4
+            # Xeon slot (8 GB): 1 server = 2 GB heap + 2.4 GB scheduled (30%) + 2 GB workers + 1 GB
+            # off-heap = 7.5 GB. `xeon_worker_mb` bounds the Bazel workers' total RSS per server.
+            xeon_memory: HOST_RAM*.3
             xeon_heap: 2g
+            xeon_worker_mb: 2048
             cache: test-linux-1
             folders: |
               .
@@ -274,9 +276,11 @@ jobs:
             parallelism: 2
             cpu: 2
             memory: HOST_RAM*.3
-            # Xeon slot (8 GB): 2 servers x (1.5 GB heap + 1.2 GB scheduled) + off-heap = about 6.4 GB.
-            xeon_memory: HOST_RAM*.15
-            xeon_heap: 1500m
+            # Xeon slot (8 GB): 2 servers x (1.2 GB heap + 0.8 GB scheduled (10%) + 1.3 GB workers) +
+            # 1 GB off-heap = 7.3 GB.
+            xeon_memory: HOST_RAM*.1
+            xeon_heap: 1200m
+            xeon_worker_mb: 1300
             cache: test-linux-2
             folders: |
               .github/workflows
@@ -388,6 +392,12 @@ jobs:
             startup --host_jvm_args=-Xmx${{ runner.environment == 'github-hosted' && (matrix.heap || '2g') || (fromJSON(toJSON(matrix)).xeon_heap || '1g') }}
             build --local_resources=cpu=${{ matrix.cpu || 1 }}
             build --local_resources=memory=${{ runner.environment == 'github-hosted' && (matrix.memory || 'HOST_RAM*.15') || (fromJSON(toJSON(matrix)).xeon_memory || 'HOST_RAM*.1') }}
+            # Worker JVMs (DartKernel and the other Dart mnemonics) are outside --local_resources: Bazel
+            # books 250 MB per action, a worker holds 0.6-2 GB. On a Xeon slot at most 2 per key and a
+            # total RSS bound per server (idle workers are shrunk). Hosted values are Bazel's defaults.
+            build --worker_max_instances=${{ runner.environment == 'github-hosted' && '4' || '2' }}
+            build --experimental_total_worker_memory_limit_mb=${{ runner.environment == 'github-hosted' && '0' || (fromJSON(toJSON(matrix)).xeon_worker_mb || '1000') }}
+            build --experimental_shrink_worker_pool=${{ runner.environment == 'github-hosted' && 'false' || 'true' }}
             # Disk-cache garbage collection (flags checked against
             # `bazel help build` at 9.3.0). Disk is not the limit: an
             # ubuntu-latest runner starts with ~86 GB free (was ~14 GB when
@@ -678,9 +688,9 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           status=0
-          # A Xeon slot has 8 GB: the lone server gets 40% there (its heap is the shard's `xeon_heap`).
+          # A Xeon slot has 8 GB: the lone server gets 30% there (heap and workers: the shard's `xeon_heap` and `xeon_worker_mb`).
           ram='HOST_RAM*.7'
-          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || ram='HOST_RAM*.4'
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || ram='HOST_RAM*.3'
           bazel --max_idle_secs=60 test "--local_resources=memory=$ram" //dart/tests/corpus:... || status=$?
           bazel --max_idle_secs=60 shutdown || echo "::warning::bazel shutdown failed after Corpus tests"
           exit "$status"
@@ -1067,10 +1077,14 @@ jobs:
             common --color=yes
             common --enable_bzlmod=true
             # Memory bounds for three concurrent folders, as in the `test` job.
-            # Xeon slot (8 GB): 3 servers x (1 GB heap + 0.8 GB scheduled) + off-heap = about 6.9 GB.
-            startup --host_jvm_args=-Xmx${{ runner.environment == 'github-hosted' && '2g' || '1g' }}
+            # Xeon slot (8 GB): 3 servers x (0.75 GB heap + 0.65 GB scheduled (8%) + 0.78 GB workers) +
+            # 1 GB off-heap = 7.5 GB; workers: at most 2 per key and a total RSS bound per server.
+            startup --host_jvm_args=-Xmx${{ runner.environment == 'github-hosted' && '2g' || '768m' }}
             build --local_resources=cpu=1
-            build --local_resources=memory=${{ runner.environment == 'github-hosted' && 'HOST_RAM*.15' || 'HOST_RAM*.1' }}
+            build --local_resources=memory=${{ runner.environment == 'github-hosted' && 'HOST_RAM*.15' || 'HOST_RAM*.08' }}
+            build --worker_max_instances=${{ runner.environment == 'github-hosted' && '4' || '2' }}
+            build --experimental_total_worker_memory_limit_mb=${{ runner.environment == 'github-hosted' && '0' || '780' }}
+            build --experimental_shrink_worker_pool=${{ runner.environment == 'github-hosted' && 'false' || 'true' }}
             build --experimental_disk_cache_gc_max_size=4G
             build --experimental_disk_cache_gc_max_age=7d
             build --experimental_disk_cache_gc_idle_delay=5m
