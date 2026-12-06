@@ -8,7 +8,6 @@ import 'dart:io';
 
 import '../flow.dart';
 import '../profile.dart';
-import 'analysis.dart';
 import 'common.dart';
 
 /// The profile of the tier.
@@ -22,7 +21,14 @@ const app61kAnchor = '  int body(int x) {';
 
 /// Makes (once) the workspace of the tier under the scratch directory.
 Future<String> app61kWorkspace(Ctx c) async {
-  final dir = '${c.scratch}/gen/${app61kProfile.name}';
+  // `--option=rules_archives=dart@0.43.0:sha256-...,flutter@0.48.0:sha256-...`
+  // makes a workspace of the released rules, with their prebuilt tools.
+  final spec = c.options['rules_archives'];
+  final archives = spec == null
+      ? <String, RuleArchive>{}
+      : parseRuleArchives(spec);
+  final dir =
+      '${c.scratch}/gen/${app61kProfile.name}${archives.isEmpty ? '' : '-release'}';
   final stamp = File('$dir/.bench-generated');
   if (!stamp.existsSync()) {
     rmrf(dir);
@@ -31,6 +37,7 @@ Future<String> app61kWorkspace(Ctx c) async {
       dir,
       c.repo,
       lock: '${c.repo}/rules_dart/tools/perf/data/app61k.pubspec.lock',
+      archives: archives,
     );
     stamp.writeAsStringSync(app61kProfile.name);
   }
@@ -86,6 +93,13 @@ final testBody = EditSpec(
   anchor: 'void main() {',
 );
 
+/// The analyze aspect without the format check: the generated files are not
+/// `dart format` clean, so the format group fails on them at once.
+const analyzeOnly = [
+  '--aspects=@rules_dart//dart:analyze.bzl%dart_analyze',
+  '--output_groups=+dart_analyze',
+];
+
 BazelFlow _flow(
   String id,
   String flow,
@@ -135,7 +149,7 @@ List<Flow> app61kFlows() => [
     'lint_after_edit',
     'edit_body',
     [bigBody],
-    command: const ['build', ...aspectFlags],
+    command: const ['build', ...analyzeOnly],
     targets: const ['//pkgs/core_big'],
   ),
   _flow('app61k.cold_body.rules', 'cold_server_edit', 'edit_body', [

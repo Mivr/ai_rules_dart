@@ -1,5 +1,4 @@
 import 'package:perf/src/flow.dart';
-import 'package:perf/src/flows/analysis.dart';
 import 'package:perf/src/flows/app61k.dart';
 import 'package:perf/src/flows/catalogue.dart';
 import 'package:perf/src/flows/common.dart';
@@ -62,7 +61,7 @@ void main() {
       flows['app61k.test_body.rules']!.targets.single,
       endsWith(':t0_test'),
     );
-    expect(flows['app61k.lint_body.rules']!.command, ['build', ...aspectFlags]);
+    expect(flows['app61k.lint_body.rules']!.command, ['build', ...analyzeOnly]);
     expect(flows['app61k.cold_body.rules']!.coldServer, isTrue);
     expect(flows['app61k.big_body.rules']!.coldServer, isFalse);
   });

@@ -546,7 +546,9 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
     ..writeln('/// Function $m.')
     ..write('int g$m(int x) => const C$m($m).body(x)');
   for (final j in imports) {
-    b.write(' + g$j(x)');
+    // Named, never run: a call here would make every g exponential in the
+    // depth of the import tree (a widget test calls g).
+    b.write(' + (x < 0 ? g$j(x) : 0)');
   }
   for (final c in callDeps) {
     b.write(' + $c');
@@ -765,18 +767,76 @@ void writePackage(AppPlan plan, PkgPlan pkg, String out) {
   }
 }
 
+/// A released rule set a workspace fetches instead of reading `repo`: what a
+/// consumer of the release has, with the release's prebuilt tools. The
+/// integrity is the sha256 of the release archive, pinned by the caller.
+final class RuleArchive {
+  /// The release [version] of [name] (`rules_dart` or `rules_flutter`).
+  const RuleArchive(this.name, this.version, this.integrity);
+
+  /// `rules_dart` or `rules_flutter`.
+  final String name;
+
+  /// The version without the tag prefix (`0.43.0`).
+  final String version;
+
+  /// The archive's integrity, `sha256-<base64>`.
+  final String integrity;
+
+  /// The Bazel module's name.
+  String get module => 'ai_$name';
+
+  /// The archive's URL in the GitHub release.
+  String get url =>
+      'https://github.com/Mivr/ai_rules_dart/releases/download/'
+      '$name-v$version/$name-v$version.tar.gz';
+
+  /// The `archive_override` line.
+  String get override =>
+      'archive_override(\n'
+      '    module_name = "$module",\n'
+      '    urls = ["$url"],\n'
+      '    integrity = "$integrity",\n'
+      '    strip_prefix = "$name-$version",\n'
+      ')\n';
+}
+
+/// Parses `--rules-archives=dart@0.43.0:sha256-...,flutter@0.48.0:sha256-...`.
+/// An archive without an integrity is an error: nothing is fetched unpinned.
+Map<String, RuleArchive> parseRuleArchives(String spec) {
+  final out = <String, RuleArchive>{};
+  for (final item in spec.split(',')) {
+    final m = RegExp(r'^(dart|flutter)@([0-9.]+):(sha256-[A-Za-z0-9+/]+=*)$')
+        .firstMatch(item);
+    if (m == null) {
+      throw ArgumentError(
+        'rule archive "$item": want dart@VERSION:sha256-INTEGRITY (or flutter)',
+      );
+    }
+    out[m[1]!] = RuleArchive('rules_${m[1]}', m[2]!, m[3]!);
+  }
+  return out;
+}
+
 /// Writes the workspace of [plan] at [out], using the rules of [repo] and
-/// the pub lock [lock].
-void writeApp(AppPlan plan, String out, String repo, {required String lock}) {
+/// the pub lock [lock]. [archives] replaces `repo`'s rule sets by released
+/// archives (keys `dart` and `flutter`).
+void writeApp(
+  AppPlan plan,
+  String out,
+  String repo, {
+  required String lock,
+  Map<String, RuleArchive> archives = const {},
+}) {
   Directory(out).createSync(recursive: true);
   _write(
     out,
     'MODULE.bazel',
     'module(name = "bench_app")\n\n'
         'bazel_dep(name = "ai_rules_dart", version = "0.0.0", repo_name = "rules_dart")\n'
-        'local_path_override(module_name = "ai_rules_dart", path = "$repo/rules_dart")\n'
+        '${archives['dart']?.override ?? 'local_path_override(module_name = "ai_rules_dart", path = "$repo/rules_dart")\n'}'
         'bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")\n'
-        'local_path_override(module_name = "ai_rules_flutter", path = "$repo/rules_flutter")\n\n'
+        '${archives['flutter']?.override ?? 'local_path_override(module_name = "ai_rules_flutter", path = "$repo/rules_flutter")\n'}\n'
         'flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")\n'
         'flutter.pub(name = "deps", lock = "//:pubspec.lock")\n'
         'use_repo(flutter, "deps", "flutter_toolchains")\n'
