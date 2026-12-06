@@ -99,7 +99,7 @@ class _Kernel {
 /// give `offset` and `length` as whole numbers: one that does not fails the
 /// link naming the kernel and its bundle.
 _Kernel _kernelOf(String dir, Map<String, dynamic> scc) {
-  final String key = '$dir:${scc['dill']}';
+  final key = '$dir:${scc['dill']}';
   final Object? bundle = scc['bundle'];
   int? offset;
   int? length;
