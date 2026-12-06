@@ -47,5 +47,18 @@ while IFS= read -r w; do
 done <<< "$workspaces"
 ( cd "$ws" && bazel shutdown ) > /dev/null 2>&1 || echo "warm: bazel shutdown failed in rules_flutter" >&2
 
+# --- rules_flutter Android legs (CI-AND3b): only what the jobs download and unpack ---
+# `--nobuild` loads and analyses every target, which fetches and unpacks all the repositories of the workspace into the
+# seed and builds nothing: the Android legs of a routed job start with these in the overlay of the seed, not cold.
+android="$(yq -r '.jobs.e2e-linux-android.strategy.matrix.include[].workspaces' "$dir/.github/workflows/flutter-ci.yaml" | tr ' ' '\n' | awk 'NF && !seen[$0]++')" \
+    || { echo "warm: cannot read the e2e-linux-android workspaces from flutter-ci.yaml" >&2; exit 1; }
+[ -n "$android" ] || { echo "warm: flutter-ci.yaml has no e2e-linux-android workspaces" >&2; exit 1; }
+while IFS= read -r w; do
+    [ -n "$w" ] || continue
+    ( cd "$ws/e2e/$w" && bazel build --nobuild //... ) > "$report/flutter_android_${w}.log" 2>&1 \
+        || { echo "warm: rules_flutter android fetch of e2e/$w FAILED (see $report/flutter_android_${w}.log)" >&2; fail=1; }
+    ( cd "$ws/e2e/$w" && bazel shutdown ) > /dev/null 2>&1 || echo "warm: bazel shutdown failed in e2e/$w" >&2
+done <<< "$android"
+
 "$dir/.github/scripts/ci_cache_report.sh" "warm-up $(date -u +%F)" "$report" || fail=1
 exit "$fail"
