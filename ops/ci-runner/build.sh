@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build aird-ci-runner:<image id> from ops/ci-runner with the pins in pins.json and the host user's uid/gid.
 #
-# The image id is the first 12 hex digits of sha256 over pins.json, Dockerfile, sudo-shim.sh and entrypoint.sh.
+# The image id is the first 12 hex digits of sha256 over pins.json, Dockerfile, sudo-shim.sh, entrypoint.sh, install-pinned-archive.sh and android-licenses/*.
 # It is baked into /etc/aird-image-id and names the remote-cache keyspace. Nothing is downloaded here: docker does
 # that inside the build and checks every file against the sha256 passed below. Prints the image name on the last
 # line of stdout.
@@ -24,7 +24,7 @@ uid="$(id -u)"
 gid="$(id -g)"
 [ "$uid" -ne 0 ] || die "do not build as root: the image user must own the cache directory on the host"
 
-id="$(cat pins.json Dockerfile sudo-shim.sh entrypoint.sh | sha256sum | cut -c1-12)"
+id="$(cat pins.json Dockerfile sudo-shim.sh entrypoint.sh install-pinned-archive.sh android-licenses/* | sha256sum | cut -c1-12)"
 image="aird-ci-runner:${id}"
 printf 'build.sh: building %s (uid=%s, gid=%s)\n' "$image" "$uid" "$gid" >&2
 docker build \
@@ -34,6 +34,15 @@ docker build \
     --build-arg "BAZELISK_VERSION=${BAZELISK_VERSION}" --build-arg "BAZELISK_URL=${BAZELISK_URL}" --build-arg "BAZELISK_SHA256=${BAZELISK_SHA256}" \
     --build-arg "ACTIONLINT_VERSION=${ACTIONLINT_VERSION}" --build-arg "ACTIONLINT_URL=${ACTIONLINT_URL}" --build-arg "ACTIONLINT_SHA256=${ACTIONLINT_SHA256}" \
     --build-arg "YQ_VERSION=${YQ_VERSION}" --build-arg "YQ_URL=${YQ_URL}" --build-arg "YQ_SHA256=${YQ_SHA256}" \
+    --build-arg "JDK_VERSION=${JDK_VERSION}" --build-arg "JDK_URL=${JDK_URL}" --build-arg "JDK_SHA256=${JDK_SHA256}" \
+    --build-arg "ANDROID_CMDLINE_TOOLS_VERSION=${ANDROID_CMDLINE_TOOLS_VERSION}" --build-arg "ANDROID_CMDLINE_TOOLS_URL=${ANDROID_CMDLINE_TOOLS_URL}" --build-arg "ANDROID_CMDLINE_TOOLS_SHA256=${ANDROID_CMDLINE_TOOLS_SHA256}" \
+    --build-arg "ANDROID_PLATFORM_TOOLS_VERSION=${ANDROID_PLATFORM_TOOLS_VERSION}" --build-arg "ANDROID_PLATFORM_TOOLS_URL=${ANDROID_PLATFORM_TOOLS_URL}" --build-arg "ANDROID_PLATFORM_TOOLS_SHA256=${ANDROID_PLATFORM_TOOLS_SHA256}" \
+    --build-arg "ANDROID_PLATFORM_34_VERSION=${ANDROID_PLATFORM_34_VERSION}" --build-arg "ANDROID_PLATFORM_34_URL=${ANDROID_PLATFORM_34_URL}" --build-arg "ANDROID_PLATFORM_34_SHA256=${ANDROID_PLATFORM_34_SHA256}" \
+    --build-arg "ANDROID_PLATFORM_35_VERSION=${ANDROID_PLATFORM_35_VERSION}" --build-arg "ANDROID_PLATFORM_35_URL=${ANDROID_PLATFORM_35_URL}" --build-arg "ANDROID_PLATFORM_35_SHA256=${ANDROID_PLATFORM_35_SHA256}" \
+    --build-arg "ANDROID_PLATFORM_36_VERSION=${ANDROID_PLATFORM_36_VERSION}" --build-arg "ANDROID_PLATFORM_36_URL=${ANDROID_PLATFORM_36_URL}" --build-arg "ANDROID_PLATFORM_36_SHA256=${ANDROID_PLATFORM_36_SHA256}" \
+    --build-arg "ANDROID_BUILD_TOOLS_35_VERSION=${ANDROID_BUILD_TOOLS_35_VERSION}" --build-arg "ANDROID_BUILD_TOOLS_35_URL=${ANDROID_BUILD_TOOLS_35_URL}" --build-arg "ANDROID_BUILD_TOOLS_35_SHA256=${ANDROID_BUILD_TOOLS_35_SHA256}" \
+    --build-arg "ANDROID_BUILD_TOOLS_36_VERSION=${ANDROID_BUILD_TOOLS_36_VERSION}" --build-arg "ANDROID_BUILD_TOOLS_36_URL=${ANDROID_BUILD_TOOLS_36_URL}" --build-arg "ANDROID_BUILD_TOOLS_36_SHA256=${ANDROID_BUILD_TOOLS_36_SHA256}" \
+    --build-arg "ANDROID_NDK_VERSION=${ANDROID_NDK_VERSION}" --build-arg "ANDROID_NDK_URL=${ANDROID_NDK_URL}" --build-arg "ANDROID_NDK_SHA256=${ANDROID_NDK_SHA256}" \
     -t "$image" . >&2
 printf 'build.sh: built %s\n' "$image" >&2
 printf '%s\n' "$image"

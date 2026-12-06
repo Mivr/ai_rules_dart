@@ -1066,7 +1066,11 @@ jobs:
       run:
         working-directory: rules_flutter
     name: E2E Linux Android (${{ matrix.leg }})
-    runs-on: ubuntu-latest
+    # Legs with `xeon: true` run on the Xeon runners (image with the Android SDK, JDK 21 and
+    # KVM; ops/ci-runner/README.md) while the repository variable CI_PR_RUNNER is `xeon`, for
+    # same-repository pull requests only. Every other leg, event and fork pull request runs
+    # on ubuntu-latest. To move a leg, add or remove its `xeon: true` line.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || 'ubuntu-latest' }}
     timeout-minutes: 90
     # One leg per runner: the emulator legs lost their runner ("received a
     # shutdown signal", no log) in 4 of 8 runs at the first emulator test, and
@@ -1079,6 +1083,7 @@ jobs:
           - leg: integration_android
             shard: android-integration
             workspaces: integration_android
+            xeon: true
           - leg: aar_host
             shard: android-aar-host
             workspaces: aar_host
@@ -1091,6 +1096,7 @@ jobs:
           - leg: gradle models 1
             shard: android-models-1
             workspaces: android_plugins android_sharedprefs android_agp8 android_model_red
+            xeon: true
           - leg: gradle models 2
             shard: android-models-2
             workspaces: other_line android_modules stock_dev_loop

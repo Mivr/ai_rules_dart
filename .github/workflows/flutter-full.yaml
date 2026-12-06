@@ -2370,7 +2370,9 @@ jobs:
       run:
         working-directory: rules_flutter
     name: E2E nightly (android_example, ubuntu-latest)
-    runs-on: ubuntu-latest
+    # On the Xeon runners while the repository variable CI_LINUX_RUNNER is `xeon`
+    # (ops/ci-runner/README.md); unset, or a pull request from a fork, it is the hosted runner.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_LINUX_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
     # Cold nightly and `uncached` runs rebuild the APK actions from scratch; fork
     # policy caps every job at 300 minutes on the free runners, and a cold
     # leg takes under an hour.
@@ -2382,7 +2384,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./rules_flutter/.github/actions/android-ndk
-      - uses: ./rules_flutter/.github/actions/free-disk
+      # Removes preinstalled toolchains with sudo; the Xeon image has none of them.
+      - if: runner.environment == 'github-hosted'
+        uses: ./rules_flutter/.github/actions/free-disk
       - name: Enable Linux sandbox user namespaces
         run: .github/scripts/enable_linux_sandbox.sh
       - name: Set disk cache key

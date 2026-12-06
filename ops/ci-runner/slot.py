@@ -114,7 +114,7 @@ def docker_args(name: str, opts: argparse.Namespace) -> list[str]:
         # default profile plus those syscalls, and AppArmor/maskedpaths must not block the mounts.
         "--security-opt", f"seccomp={opts.seccomp}", "--security-opt", "apparmor=unconfined",
         "--security-opt", "systempaths=unconfined", "--security-opt", "no-new-privileges",
-        "--label", "aird-ci=1", "--stop-timeout", "30",
+        "--label", "aird-ci=1", "--label", f"aird-slot={opts.slot}", "--stop-timeout", "30",
         "-v", "/home/runner/work",  # anonymous volume, removed with the container by --rm
         "--tmpfs", "/tmp:rw,exec,size=8g",
     ]
@@ -126,8 +126,28 @@ def docker_args(name: str, opts: argparse.Namespace) -> list[str]:
     return args
 
 
+# The container this process started and has not seen exit; a stop signal removes it (see stop_handler).
+ACTIVE: dict[str, str | None] = {"name": None}
+
+
+def remove_active(run=subprocess.run) -> None:
+    """`docker rm -f` the running job container, if any. `docker run -i` outlives this process, and so would its
+    registered runner, so every exit path of a stop signal goes through here."""
+    name = ACTIVE["name"]
+    if not name:
+        return
+    try:
+        done = run(["docker", "rm", "-f", name], check=False, capture_output=True, text=True)
+    except OSError as exc:
+        print(f"slot: WARNING: cannot run docker to remove {name}: {exc.strerror or exc}", file=sys.stderr, flush=True)
+        return
+    if done.returncode != 0:
+        print(f"slot: WARNING: docker rm -f {name} failed: {(done.stderr or '').strip()}", file=sys.stderr, flush=True)
+
+
 def run_job(name: str, jit: str, opts: argparse.Namespace, run=subprocess.run) -> int:
     """Run one container to completion; kill it if it outlives the job limit. Returns docker's exit code."""
+    ACTIVE["name"] = name
     try:
         done = run(docker_args(name, opts), input=jit + "\n", text=True, timeout=opts.max_job_seconds, check=False)
     except subprocess.TimeoutExpired:
@@ -135,6 +155,8 @@ def run_job(name: str, jit: str, opts: argparse.Namespace, run=subprocess.run) -
         raise SlotError(f"container {name} ran longer than {opts.max_job_seconds}s and was removed") from None
     except OSError as exc:
         raise SlotError(f"cannot start docker for {name}: {exc.strerror or exc}") from exc
+    finally:
+        ACTIVE["name"] = None
     return done.returncode
 
 
@@ -201,7 +223,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     opts = parse(argv)
     stop = {"now": False}
-    signal.signal(signal.SIGTERM, lambda *_: stop.update(now=True))
+
+    def stop_handler(*_):
+        stop.update(now=True)
+        remove_active()
+
+    signal.signal(signal.SIGTERM, stop_handler)
+    signal.signal(signal.SIGINT, stop_handler)
     n, failures = 0, 0
     while not stop["now"]:
         if opts.pause_file and opts.pause_file.exists():

@@ -1,4 +1,6 @@
 """slot.py with a fake GitHub API and a fake docker: no network, no docker."""
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
@@ -137,6 +139,32 @@ class SlotTest(unittest.TestCase):
         with self.assertRaisesRegex(slot.SlotError, "cannot start docker"):
             slot.one_round(opts(self.tmp), 1, api, no_docker)
         self.assertEqual(api.calls[-1][0], "DELETE")
+
+    def test_stop_signal_removes_the_running_container(self):
+        calls = []
+
+        def fake_run(args, **kw):
+            calls.append(args)
+            if args[:2] == ["docker", "run"]:
+                self.assertEqual(slot.ACTIVE["name"], "n")
+                slot.remove_active(fake_run)  # what the SIGTERM handler does while docker run is waiting
+            return subprocess.CompletedProcess(args, 0, "", "")
+        slot.run_job("n", "J", opts(self.tmp), fake_run)
+        self.assertEqual(calls[-1], ["docker", "rm", "-f", "n"])
+        self.assertIsNone(slot.ACTIVE["name"])
+        slot.remove_active(fake_run)  # nothing running: no docker call
+        self.assertEqual(len(calls), 2)
+
+    def test_failed_removal_is_reported_not_swallowed(self):
+        slot.ACTIVE["name"] = "n"
+        self.addCleanup(slot.ACTIVE.update, name=None)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            slot.remove_active(lambda a, **kw: subprocess.CompletedProcess(a, 1, "", "no such container"))
+        self.assertIn("docker rm -f n failed: no such container", err.getvalue())
+
+    def test_job_containers_carry_the_slot_label(self):
+        self.assertIn("aird-slot=aird-x-1", slot.docker_args("n", opts(self.tmp)))
 
     def test_job_over_the_limit_is_removed(self):
         calls = []

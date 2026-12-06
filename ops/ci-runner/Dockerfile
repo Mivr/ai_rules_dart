@@ -1,6 +1,7 @@
 # Ephemeral CI runner image for Mivr/ai_rules_dart on the Xeon hosts: Ubuntu 24.04 + the actions runner + the
 # tools the hosted ubuntu image gives the workflows (git, jq, yq, unzip, zip, rsync, python3, a C toolchain, gh,
-# bazelisk, actionlint).
+# bazelisk, actionlint) plus the Android toolchain the hosted image has: JDK 21, the SDK (cmdline-tools,
+# platform-tools, platforms 34-36, build-tools 35 and 36, NDK 28.2) in /opt/android-sdk.
 #
 # Built by build.sh, which reads pins.json and passes every version, URL and sha256 as a build arg. The base is
 # pinned by digest here, and build.sh refuses to build unless that digest equals the "ubuntu" pin. The defaults
@@ -25,9 +26,33 @@ ARG ACTIONLINT_SHA256
 ARG YQ_VERSION
 ARG YQ_URL
 ARG YQ_SHA256
-# Identifies this image's inputs (pins, Dockerfile, shim, entrypoint). The remote-cache keyspace includes it, so an
-# image change starts a fresh keyspace (.github/scripts/ci_remote_cache.sh reads /etc/aird-image-id).
-ARG AIRD_IMAGE_ID
+ARG JDK_VERSION
+ARG JDK_URL
+ARG JDK_SHA256
+ARG ANDROID_CMDLINE_TOOLS_VERSION
+ARG ANDROID_CMDLINE_TOOLS_URL
+ARG ANDROID_CMDLINE_TOOLS_SHA256
+ARG ANDROID_PLATFORM_TOOLS_VERSION
+ARG ANDROID_PLATFORM_TOOLS_URL
+ARG ANDROID_PLATFORM_TOOLS_SHA256
+ARG ANDROID_PLATFORM_34_VERSION
+ARG ANDROID_PLATFORM_34_URL
+ARG ANDROID_PLATFORM_34_SHA256
+ARG ANDROID_PLATFORM_35_VERSION
+ARG ANDROID_PLATFORM_35_URL
+ARG ANDROID_PLATFORM_35_SHA256
+ARG ANDROID_PLATFORM_36_VERSION
+ARG ANDROID_PLATFORM_36_URL
+ARG ANDROID_PLATFORM_36_SHA256
+ARG ANDROID_BUILD_TOOLS_35_VERSION
+ARG ANDROID_BUILD_TOOLS_35_URL
+ARG ANDROID_BUILD_TOOLS_35_SHA256
+ARG ANDROID_BUILD_TOOLS_36_VERSION
+ARG ANDROID_BUILD_TOOLS_36_URL
+ARG ANDROID_BUILD_TOOLS_36_SHA256
+ARG ANDROID_NDK_VERSION
+ARG ANDROID_NDK_URL
+ARG ANDROID_NDK_SHA256
 # The container user gets the host user's ids so the bind-mounted cache directory stays owned by that user.
 ARG UID=1000
 ARG GID=1000
@@ -95,19 +120,106 @@ RUN set -eux; \
     echo "$YQ_SHA256  /usr/local/bin/yq" | sha256sum -c -; \
     chmod 0755 /usr/local/bin/yq
 
-# One non-root user with the host user's ids and no supplementary group. /etc/bazel.bazelrc exists and is
-# writable so the android-ndk action's `sudo install ... /etc/bazel.bazelrc` works through the shim.
+# One non-root user with the host user's ids and no supplementary group. Created before the Android layers so they
+# can be owned by it without a second copy of the SDK in a chown layer (the SDK stays writable: the android-ndk
+# action runs `sdkmanager` for a package the image lacks).
 RUN set -eux; \
-    : "${AIRD_IMAGE_ID:?AIRD_IMAGE_ID is required}"; \
     if getent group "${GID}" >/dev/null; then groupmod --new-name runner "$(getent group "${GID}" | cut -d: -f1)"; \
     else groupadd --gid "${GID}" runner; fi; \
     if getent passwd "${UID}" >/dev/null; then \
         usermod --login runner --gid "${GID}" --home /home/runner --move-home "$(getent passwd "${UID}" | cut -d: -f1)"; \
     else useradd --uid "${UID}" --gid "${GID}" --create-home --shell /bin/bash runner; fi; \
-    usermod --groups '' runner; \
+    usermod --groups '' runner
+
+COPY install-pinned-archive.sh /usr/local/bin/aird-install-pinned-archive
+
+# JDK 21 (Temurin) and the Android SDK, one layer per pin so a version bump rebuilds only its own layer and the
+# layers above it are reused. Baked into the image, not mounted: the android-ndk action writes into the SDK when a
+# package is missing, a mounted volume would be shared between the slots, and an image is the unit the cache
+# keyspace (/etc/aird-image-id) already names. Every archive is checked against its pinned sha256 twice (here and in
+# the helper). The emulator and its system image are not in the SDK: the rules fetch their own pinned copies through
+# Bazel (flutter/private/android_headless_runtime_repo.bzl).
+RUN set -eux; \
+    : "${JDK_VERSION:?JDK_VERSION is required}"; \
+    : "${JDK_URL:?JDK_URL is required}"; \
+    case "${JDK_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: jdk-21 sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive jdk-21 "${JDK_URL}" "${JDK_SHA256}" /opt/jdk "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_CMDLINE_TOOLS_VERSION:?ANDROID_CMDLINE_TOOLS_VERSION is required}"; \
+    : "${ANDROID_CMDLINE_TOOLS_URL:?ANDROID_CMDLINE_TOOLS_URL is required}"; \
+    case "${ANDROID_CMDLINE_TOOLS_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: cmdline-tools sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive cmdline-tools "${ANDROID_CMDLINE_TOOLS_URL}" "${ANDROID_CMDLINE_TOOLS_SHA256}" /opt/android-sdk/cmdline-tools/latest "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_PLATFORM_TOOLS_VERSION:?ANDROID_PLATFORM_TOOLS_VERSION is required}"; \
+    : "${ANDROID_PLATFORM_TOOLS_URL:?ANDROID_PLATFORM_TOOLS_URL is required}"; \
+    case "${ANDROID_PLATFORM_TOOLS_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: platform-tools sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive platform-tools "${ANDROID_PLATFORM_TOOLS_URL}" "${ANDROID_PLATFORM_TOOLS_SHA256}" /opt/android-sdk/platform-tools "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_PLATFORM_34_VERSION:?ANDROID_PLATFORM_34_VERSION is required}"; \
+    : "${ANDROID_PLATFORM_34_URL:?ANDROID_PLATFORM_34_URL is required}"; \
+    case "${ANDROID_PLATFORM_34_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: platform-34 sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive platform-34 "${ANDROID_PLATFORM_34_URL}" "${ANDROID_PLATFORM_34_SHA256}" /opt/android-sdk/platforms/android-34 "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_PLATFORM_35_VERSION:?ANDROID_PLATFORM_35_VERSION is required}"; \
+    : "${ANDROID_PLATFORM_35_URL:?ANDROID_PLATFORM_35_URL is required}"; \
+    case "${ANDROID_PLATFORM_35_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: platform-35 sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive platform-35 "${ANDROID_PLATFORM_35_URL}" "${ANDROID_PLATFORM_35_SHA256}" /opt/android-sdk/platforms/android-35 "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_PLATFORM_36_VERSION:?ANDROID_PLATFORM_36_VERSION is required}"; \
+    : "${ANDROID_PLATFORM_36_URL:?ANDROID_PLATFORM_36_URL is required}"; \
+    case "${ANDROID_PLATFORM_36_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: platform-36 sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive platform-36 "${ANDROID_PLATFORM_36_URL}" "${ANDROID_PLATFORM_36_SHA256}" /opt/android-sdk/platforms/android-36 "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_BUILD_TOOLS_35_VERSION:?ANDROID_BUILD_TOOLS_35_VERSION is required}"; \
+    : "${ANDROID_BUILD_TOOLS_35_URL:?ANDROID_BUILD_TOOLS_35_URL is required}"; \
+    case "${ANDROID_BUILD_TOOLS_35_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: build-tools-35 sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive build-tools-35 "${ANDROID_BUILD_TOOLS_35_URL}" "${ANDROID_BUILD_TOOLS_35_SHA256}" /opt/android-sdk/build-tools/35.0.0 "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_BUILD_TOOLS_36_VERSION:?ANDROID_BUILD_TOOLS_36_VERSION is required}"; \
+    : "${ANDROID_BUILD_TOOLS_36_URL:?ANDROID_BUILD_TOOLS_36_URL is required}"; \
+    case "${ANDROID_BUILD_TOOLS_36_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: build-tools-36 sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive build-tools-36 "${ANDROID_BUILD_TOOLS_36_URL}" "${ANDROID_BUILD_TOOLS_36_SHA256}" /opt/android-sdk/build-tools/36.0.0 "${UID}" "${GID}"
+
+RUN set -eux; \
+    : "${ANDROID_NDK_VERSION:?ANDROID_NDK_VERSION is required}"; \
+    : "${ANDROID_NDK_URL:?ANDROID_NDK_URL is required}"; \
+    case "${ANDROID_NDK_SHA256:-}" in ""|UNPINNED) echo "Dockerfile: ndk sha256 is empty or UNPINNED; pins.json must pin it" >&2; exit 1;; esac; \
+    aird-install-pinned-archive ndk "${ANDROID_NDK_URL}" "${ANDROID_NDK_SHA256}" /opt/android-sdk/ndk/28.2.13676358 "${UID}" "${GID}"
+
+# The accepted SDK licences of the hosted image's SDK (Gradle's automatic package downloads need them).
+COPY --chown=${UID}:${GID} android-licenses/ /opt/android-sdk/licenses/
+
+ENV JAVA_HOME=/opt/jdk \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    ANDROID_NDK_HOME=/opt/android-sdk/ndk/28.2.13676358 \
+    ANDROID_NDK_ROOT=/opt/android-sdk/ndk/28.2.13676358 \
+    ANDROID_NDK_LATEST_HOME=/opt/android-sdk/ndk/28.2.13676358 \
+    TMPDIR=/home/runner/tmp \
+    PATH=/opt/jdk/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:${PATH}
+
+# Identifies this image's inputs (pins, Dockerfile, shim, entrypoint). The remote-cache keyspace includes it, so an
+# image change starts a fresh keyspace (.github/scripts/ci_remote_cache.sh reads /etc/aird-image-id).
+ARG AIRD_IMAGE_ID
+# Declared here, not at the top: with the classic builder every declared ARG is part of the cache key of every later RUN,
+# and the id changes with each edit, so a top declaration rebuilt the apt layer and the SDK layers every time.
+# TMPDIR is on the container's disk: the job container mounts an 8 GB tmpfs on /tmp (slot.py), too small for the
+# emulator's disk check, which refuses to boot when the e2e runner's output base and AVD sit there.
+# The image id, then the files that change most often. /etc/bazel.bazelrc exists and is writable so the android-ndk
+# action's `sudo install ... /etc/bazel.bazelrc` works through the shim.
+RUN set -eux; \
+    : "${AIRD_IMAGE_ID:?AIRD_IMAGE_ID is required}"; \
     printf '%s\n' "$AIRD_IMAGE_ID" > /etc/aird-image-id; \
     install -m 0666 /dev/null /etc/bazel.bazelrc; \
-    install -d -o runner -g runner -m 0755 /home/runner/work
+    chown "${UID}:${GID}" /opt/android-sdk; \
+    install -d -o runner -g runner -m 0755 /home/runner/work /home/runner/tmp
 
 COPY sudo-shim.sh /usr/local/bin/sudo
 COPY entrypoint.sh /usr/local/bin/aird-entrypoint
