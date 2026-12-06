@@ -3,6 +3,10 @@
 # what the next PR and push jobs need. Started by aird-ci-warm.timer on the host; no GitHub credential is involved
 # (the repository is public and the cache is on the LAN). Also usable by hand: warm_cache.sh <state dir>
 #
+# The repository cache the jobs seed from is filled here: $state/ro-cache is mounted writable at /opt/aird-cache and
+# AIRD_CACHE_MODE=warm makes ci_remote_cache.sh use /opt/aird-cache/repos as --repository_cache (CI-NET). Slots mount
+# the same directory read-only.
+#
 # The container has the same limits and security options as a job container (slot.py docker_args). Uploads go to
 # the keyspace of the image that runs this (aird_image=<image id>).
 set -euo pipefail
@@ -14,7 +18,10 @@ cache_endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
 name="aird-warm-$(date +%s)"
 report="$state/warm-report"
 rm -rf "${report:?}"
-mkdir -p "$report"
+mkdir -p "$report" "$state/ro-cache"
+# The warm-up fills a new directory; publish_seed.sh swaps it in atomically after the run (a job copying the seed
+# sees a whole one) and prunes it to the size cap.
+seed_name="repos.$(date +%s)"
 
 args=(
     docker run --rm --name "$name" --label aird-ci=1
@@ -22,12 +29,23 @@ args=(
     --security-opt "seccomp=$(pwd)/seccomp-ci.json" --security-opt apparmor=unconfined
     --security-opt systempaths=unconfined --security-opt no-new-privileges
     -v /home/runner/work --tmpfs '/tmp:rw,exec,size=8g'
-    -v "$(pwd):/opt/aird-ops:ro" -v "$report:/home/runner/report"
-    -e "AIRD_CACHE_ENDPOINT=$cache_endpoint" -e AIRD_CACHE_MODE=warm
+    -v "$state/ro-cache:/opt/aird-cache" -v "$(pwd):/opt/aird-ops:ro" -v "$report:/home/runner/report"
+    -e "AIRD_CACHE_ENDPOINT=$cache_endpoint" -e AIRD_CACHE_MODE=warm -e "AIRD_REPO_CACHE_SEED=/opt/aird-cache/$seed_name"
     --entrypoint bash "$image" -c '
         set -euo pipefail
         git clone --quiet --depth 1 https://github.com/Mivr/ai_rules_dart.git /home/runner/work/repo
         exec /opt/aird-ops/warm_in_container.sh /home/runner/work/repo /home/runner/report'
 )
 echo "warm_cache.sh: $image, cache $cache_endpoint, report $report"
-exec timeout --kill-after=60 10800 "${args[@]}"
+rc=0
+timeout --kill-after=60 10800 "${args[@]}" || rc=$?
+# Publish only after a clean fill. rc 0: everything ran. rc 1: warm_in_container.sh ran to its end and one workspace
+# failed (its build or test, not a download: Bazel writes each downloaded file after its checksum matched, and the other
+# workspaces finished), so every entry is whole. Anything else (124 or 137 from the timeout kill, 125-127 from docker,
+# a signal) can leave a truncated entry: the old seed stays and the reason is logged.
+case "$rc" in
+    0|1) ./publish_seed.sh "$state/ro-cache" "$seed_name" || { echo "warm_cache.sh: publishing the seed $seed_name failed" >&2; rc=1; } ;;
+    *) echo "warm_cache.sh: the warm-up container exited with $rc (timeout kill is 124 or 137); not publishing $seed_name, the old seed stays" >&2
+       rm -rf "${state:?}/ro-cache/${seed_name:?}" ;;
+esac
+exit "$rc"

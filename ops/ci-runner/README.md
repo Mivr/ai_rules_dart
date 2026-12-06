@@ -16,7 +16,7 @@ repository settings or edits a workflow**: the manager does those steps (below).
 | `install.sh`, `systemd/*` | host installer and units: N slots, firewall, weekly maintenance, nightly warm-up |
 | `cache/` | the dedicated NativeLink cache (`server.json5`, `install_cache.sh`): port 47093, instance `aird`, 40 GB |
 | `maintain.sh` | weekly image rebuild and prune |
-| `warm_cache.sh`, `warm_in_container.sh` | CI-16: run the main workloads with cache upload on |
+| `warm_cache.sh`, `warm_in_container.sh`, `publish_seed.sh` | CI-16: run the main workloads with cache upload on; CI-NET: publish the repository-cache seed |
 | `SECURITY.md` | CI-13: the security model, with the settings the owner must make |
 | `tests/` | offline tests: `python3 -m unittest discover -s ops/ci-runner/tests -p 'test_*.py'` |
 
@@ -82,6 +82,26 @@ real slots were busy, host load average 40-52): the `integration_android` leg's 
 + 1259 s (workspace) = 24 min, and all six tests passed (46-96 s each). An earlier run with 12 CPUs / 24 GB at load 22 took
 14.1 min. The hosted median of the whole job is 13.2 min, so on a loaded host the leg is not faster than hosted;
 the warm remote cache (CI-17) and an unloaded host are what should change that.
+
+## Downloads (CI-NET)
+
+A job container starts with no Bazel repository cache, so it used to download everything a hosted job restores. Two
+things changed, both in `.github/scripts/ci_remote_cache.sh` (Xeon runners only, whatever the remote-cache mode):
+
+- `common --experimental_repository_downloader_retries=5` and `--http_timeout_scaling=2`: a transient `Connect timed
+  out` or TLS handshake timeout from bcr.bazel.build, github.com, storage.googleapis.com or proxy.golang.org is retried.
+- `--repository_cache` is a per-job writable directory seeded (`cp --reflink=auto`) from `content_addressable/` of the
+  host cache `$STATE/ro-cache/repos`, which every slot mounts read-only at `/opt/aird-cache/repos` (slot.py
+  `--ro-cache`). Bazel writes to its repository cache, so the read-only mount is only the seed, never the cache itself.
+  The nightly `warm_cache.sh` mounts `$STATE/ro-cache` writable and fills a new `repos.<time>` directory
+  (`AIRD_CACHE_MODE=warm` makes the script use `AIRD_REPO_CACHE_SEED` as the repository cache), then
+  `publish_seed.sh` drops the extracted `contents/` tree, prunes the oldest files above `AIRD_SEED_MAX_MB` (3072),
+  and swaps the `repos` symlink with an atomic rename; the previous directory stays one round for a job still copying
+  it. A fresh directory every night also forgets what main no longer fetches. Measured seed on 2026-12-06: 1043 MB of
+  `content_addressable` (the 5.2 GB `contents/` is not copied). A job copies it with `cp --reflink=auto
+  --no-preserve=mode` (Bazel's read-only entries become writable); a failed or partial copy warns and the job runs
+  cold. Hardlinks do not work across the bind mount. Gazelle's Go modules come through Bazel's downloader, so the
+  same cache covers them; `GOPROXY` is unchanged.
 
 ## Which jobs run here (CI-14), and the two kill switches
 

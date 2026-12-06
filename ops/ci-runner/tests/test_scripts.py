@@ -35,7 +35,8 @@ class CacheScriptTest(unittest.TestCase):
         self.port = self.srv.getsockname()[1]
 
     def run_cache(self, module="rules_dart", **env):
-        base = {"RUNNER_ENVIRONMENT": "self-hosted", "AIRD_BAZELRC": str(self.rc),
+        base = {"AIRD_REPO_CACHE": str(self.tmp / "job-repos"), "AIRD_REPO_CACHE_SEED": str(self.tmp / "seed"),
+                "RUNNER_ENVIRONMENT": "self-hosted", "AIRD_BAZELRC": str(self.rc),
                 "AIRD_IMAGE_ID_FILE": str(self.tmp / "image-id"), "AIRD_CACHE_ENDPOINT": f"127.0.0.1:{self.port}",
                 "GITHUB_REPOSITORY": "Mivr/ai_rules_dart"}
         base.update(env)
@@ -43,6 +44,72 @@ class CacheScriptTest(unittest.TestCase):
 
     def rcfile(self):
         return self.rc.read_text() if self.rc.exists() else ""
+
+    def run_dl(self, **env):
+        self.seed = self.tmp / "seed"
+        self.cache = self.tmp / "job-repos"
+        return self.run_cache(**env)
+
+    def test_downloads_are_retried_even_when_the_remote_cache_is_off(self):
+        r = self.run_dl(GITHUB_EVENT_NAME="schedule", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rc = self.rcfile()
+        self.assertIn("common --experimental_repository_downloader_retries=5\n", rc)
+        self.assertIn("common --http_timeout_scaling=2\n", rc)
+        self.assertIn(f"common --repository_cache={self.cache}\n", rc)
+        self.assertNotIn("--remote_cache", rc)
+
+    def test_job_repository_cache_is_a_writable_copy_of_the_seed(self):
+        seed = self.tmp / "seed" / "content_addressable" / "sha256"
+        seed.mkdir(parents=True)
+        (seed / "abc").write_text("archive")
+        (self.tmp / "seed").chmod(0o555)
+        self.addCleanup((self.tmp / "seed").chmod, 0o755)
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.cache / "content_addressable" / "sha256" / "abc").read_text(), "archive")
+        (self.cache / "new").write_text("x")  # writable
+        again = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.rcfile().count("repository_cache="), 1)
+        self.assertEqual(self.rcfile().count("--remote_cache="), 1)
+
+    def test_read_only_seed_entries_give_a_writable_job_cache(self):
+        seed = self.tmp / "seed" / "content_addressable" / "sha256" / "ab"
+        seed.mkdir(parents=True)
+        (seed / "file").write_text("archive")
+        (seed / "file").chmod(0o444)
+        for d in (seed, seed.parent, seed.parent.parent):
+            d.chmod(0o555)
+        self.addCleanup(lambda: [d.chmod(0o755) for d in (seed, seed.parent, seed.parent.parent)])
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        job = self.cache / "content_addressable" / "sha256"
+        (job / "ab" / "second").write_text("new entry")  # a new entry lands next to a copied one
+        (job / "cd").mkdir()
+        self.assertEqual((job / "ab" / "file").read_text(), "archive")
+        subprocess.run(["rm", "-rf", str(self.cache)], check=True)  # the job dir is removable with the container
+
+    def test_failed_copy_warns_and_runs_cold(self):
+        (self.tmp / "seed" / "content_addressable").mkdir(parents=True)
+        bad = self.tmp / "seed" / "content_addressable" / "unreadable"
+        bad.write_text("x")
+        bad.chmod(0)
+        self.addCleanup(bad.chmod, 0o644)
+        if os.geteuid() == 0:
+            self.skipTest("root reads an unreadable file")
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("::warning::", r.stdout)
+        self.assertIn("downloads cold", r.stdout)
+        self.assertFalse((self.cache / "content_addressable").exists())
+        self.assertIn(f"common --repository_cache={self.cache}", self.rcfile())
+
+    def test_warm_mode_fills_the_seed_directory_itself(self):
+        r = self.run_dl(AIRD_CACHE_MODE="warm", RUNNER_ENVIRONMENT="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"common --repository_cache={self.seed}\n", self.rcfile())
+        self.assertFalse(self.cache.exists())
 
     def test_hosted_runner_gets_nothing(self):
         r = self.run_cache(RUNNER_ENVIRONMENT="github-hosted", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
@@ -86,7 +153,7 @@ class CacheScriptTest(unittest.TestCase):
             r = self.run_cache(**env)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("mode off", r.stdout)
-            self.assertEqual(self.rcfile(), "")
+            self.assertNotIn("--remote_cache", self.rcfile())
 
     def test_host_warm_mode_uploads_without_an_event(self):
         r = self.run_cache(AIRD_CACHE_MODE="warm", RUNNER_ENVIRONMENT="")
@@ -99,7 +166,7 @@ class CacheScriptTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("::warning::", r.stdout)
         self.assertIn(f"127.0.0.1:{self.port}", r.stdout)
-        self.assertNotIn("remote_cache", self.rcfile())
+        self.assertNotIn("--remote_cache", self.rcfile())
 
     def test_rerun_replaces_the_block_and_keeps_other_lines(self):
         self.rc.write_text("build --disk_cache=/x\n")
@@ -107,7 +174,7 @@ class CacheScriptTest(unittest.TestCase):
         self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
         rc = self.rcfile()
         self.assertIn("build --disk_cache=/x", rc)
-        self.assertEqual(rc.count("remote_cache="), 1)
+        self.assertEqual(rc.count("--remote_cache="), 1)
         self.assertIn("upload_local_results=false", rc)
         self.assertNotIn("upload_local_results=true", rc)
 
@@ -214,6 +281,12 @@ class HostFilesTest(unittest.TestCase):
             if path.is_file() and "__pycache__" not in str(path):
                 self.assertIsNone(pat.search(path.read_text()), path)
 
+    def test_warm_up_fills_the_directory_the_slots_mount_read_only(self):
+        warm = (OPS / "warm_cache.sh").read_text()
+        self.assertIn('-v "$state/ro-cache:/opt/aird-cache"', warm)
+        unit = (OPS / "systemd" / "aird-runner@.service").read_text()
+        self.assertIn("--ro-cache @STATE@/ro-cache", unit)
+
     def test_job_container_flags_match_the_warm_up_container(self):
         warm = (OPS / "warm_cache.sh").read_text()
         for flag in ("--cap-drop ALL", "--security-opt apparmor=unconfined", "--security-opt systempaths=unconfined",
@@ -252,3 +325,114 @@ class WorkflowWiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishSeedTest(unittest.TestCase):
+    PUBLISH = OPS / "publish_seed.sh"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def fill(self, name, files):
+        base = self.dir / name / "content_addressable" / "sha256"
+        base.mkdir(parents=True)
+        for i, (fname, size, age) in enumerate(files):
+            f = base / fname
+            f.write_bytes(b"x" * size)
+            f.chmod(0o444)
+            os.utime(f, (1_000_000 - age, 1_000_000 - age))
+        (self.dir / name / "contents").mkdir()
+        (self.dir / name / "contents" / "big").write_text("extracted")
+        base.chmod(0o555)  # Bazel's read-only directories must not stop the pruning or the removal
+        self.addCleanup(lambda: base.chmod(0o755) if base.exists() else None)
+
+    def publish(self, name, **env):
+        return sh([str(self.PUBLISH), str(self.dir), name], env)
+
+    def test_publish_points_repos_at_the_new_directory_and_drops_contents(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        r = self.publish("repos.100")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.100")
+        self.assertTrue((self.dir / "repos" / "content_addressable" / "sha256" / "a").exists())
+        self.assertFalse((self.dir / "repos.100" / "contents").exists())
+
+    def test_previous_seed_is_kept_one_round_and_older_ones_removed(self):
+        for n in (100, 200, 300):
+            self.fill(f"repos.{n}", [("a", 10, 0)])
+            self.assertEqual(self.publish(f"repos.{n}").returncode, 0)
+        self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.200", "repos.300"])
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.300")
+
+    def test_size_cap_prunes_the_oldest_files_first(self):
+        mb = 1048576
+        self.fill("repos.100", [("new", mb, 0), ("mid", mb, 100), ("old", mb, 200)])
+        r = self.publish("repos.100", AIRD_SEED_MAX_MB="2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        left = sorted(p.name for p in (self.dir / "repos" / "content_addressable" / "sha256").iterdir())
+        self.assertEqual(left, ["mid", "new"])
+
+    def test_nothing_fetched_is_an_error_and_keeps_the_old_seed(self):
+        self.fill("repos.100", [("a", 1, 0)])
+        self.publish("repos.100")
+        (self.dir / "repos.200").mkdir()
+        r = self.publish("repos.200")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("fetched nothing", r.stderr)
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.100")
+
+    def test_bad_arguments_are_named(self):
+        self.assertEqual(self.publish("repos").returncode, 2)
+        self.fill("repos.1", [("a", 1, 0)])
+        r = self.publish("repos.1", AIRD_SEED_MAX_MB="lots")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("AIRD_SEED_MAX_MB", r.stderr)
+
+
+class WarmPublishTest(unittest.TestCase):
+    """warm_cache.sh with a fake docker: when does the seed it filled become the shared one?"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.state = self.tmp / "state"
+        (self.state / "ro-cache" / "repos.1" / "content_addressable").mkdir(parents=True)
+        (self.state / "ro-cache" / "repos.1" / "content_addressable" / "old").write_text("o")
+        (self.state / "ro-cache" / "repos").symlink_to("repos.1")
+        (self.state / "image").write_text("aird-ci-runner:0123456789ab\n")
+        fake = self.tmp / "bin"
+        fake.mkdir()
+        (fake / "docker").write_text(
+            "#!/usr/bin/env bash\n"
+            'for a in "$@"; do case "$a" in AIRD_REPO_CACHE_SEED=*) d="${a#*=/opt/aird-cache/}";'
+            ' mkdir -p "$STATE_DIR/ro-cache/$d/content_addressable"; echo new > "$STATE_DIR/ro-cache/$d/content_addressable/new";;'
+            " esac; done\n"
+            'exit "${FAKE_RC:-0}"\n')
+        (fake / "docker").chmod(0o755)
+        self.fake = fake
+
+    def warm(self, rc):
+        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc)}
+        return sh([str(OPS / "warm_cache.sh"), str(self.state)], env)
+
+    def current(self):
+        return os.readlink(self.state / "ro-cache" / "repos")
+
+    def test_clean_fill_and_a_failed_workspace_publish(self):
+        for rc in (0, 1):
+            r = self.warm(rc)
+            self.assertEqual(r.returncode, rc, r.stderr)  # the exit code still reports the failed workspace
+            self.assertNotEqual(self.current(), "repos.1", f"rc {rc}")
+            (self.state / "ro-cache" / "repos").unlink()
+            (self.state / "ro-cache" / "repos").symlink_to("repos.1")
+
+    def test_timeout_kill_and_docker_errors_keep_the_old_seed(self):
+        for rc in (124, 137, 125):
+            r = self.warm(rc)
+            self.assertEqual(r.returncode, rc, r.stderr)
+            self.assertEqual(self.current(), "repos.1", f"rc {rc}")
+            self.assertIn(f"exited with {rc}", r.stderr)
+            self.assertEqual([p.name for p in (self.state / "ro-cache").glob("repos.*")], ["repos.1"], f"rc {rc}")
