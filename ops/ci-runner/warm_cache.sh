@@ -3,6 +3,10 @@
 # what the next PR and push jobs need. Started by aird-ci-warm.timer on the host; no GitHub credential is involved
 # (the repository is public and the cache is on the LAN). Also usable by hand: warm_cache.sh <state dir>
 #
+# The repository cache the jobs seed from is filled here: $state/ro-cache is mounted writable at /opt/aird-cache and
+# AIRD_CACHE_MODE=warm makes ci_remote_cache.sh use /opt/aird-cache/repos as --repository_cache (CI-NET). Slots mount
+# the same directory read-only.
+#
 # The container has the same limits and security options as a job container (slot.py docker_args). Uploads go to
 # the keyspace of the image that runs this (aird_image=<image id>).
 set -euo pipefail
@@ -14,7 +18,7 @@ cache_endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
 name="aird-warm-$(date +%s)"
 report="$state/warm-report"
 rm -rf "${report:?}"
-mkdir -p "$report"
+mkdir -p "$report" "$state/ro-cache/repos"
 
 args=(
     docker run --rm --name "$name" --label aird-ci=1
@@ -22,7 +26,7 @@ args=(
     --security-opt "seccomp=$(pwd)/seccomp-ci.json" --security-opt apparmor=unconfined
     --security-opt systempaths=unconfined --security-opt no-new-privileges
     -v /home/runner/work --tmpfs '/tmp:rw,exec,size=8g'
-    -v "$(pwd):/opt/aird-ops:ro" -v "$report:/home/runner/report"
+    -v "$state/ro-cache:/opt/aird-cache" -v "$(pwd):/opt/aird-ops:ro" -v "$report:/home/runner/report"
     -e "AIRD_CACHE_ENDPOINT=$cache_endpoint" -e AIRD_CACHE_MODE=warm
     --entrypoint bash "$image" -c '
         set -euo pipefail

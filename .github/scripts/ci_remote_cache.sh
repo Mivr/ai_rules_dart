@@ -20,6 +20,14 @@
 # No --remote_cache_compression: the NativeLink at 10.42.0.72:47093 does not support it (Bazel 9.3 fails the build
 # with "remote does not support compression"; measured by the CI-18 spike).
 #
+# Downloads (CI-NET): a second marked block, written on every self-hosted run whatever the cache mode, sets
+# --experimental_repository_downloader_retries=5 and --http_timeout_scaling=2 (a blip on bcr.bazel.build, github.com,
+# storage.googleapis.com or proxy.golang.org is retried, not fatal) and points --repository_cache at a per-job
+# writable directory seeded with the content_addressable/ entries of the host's warmed read-only cache
+# (/opt/aird-cache/repos, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. In
+# AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
+# (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
+#
 # If the cache endpoint does not answer a TCP connect within 5 s, no cache flag is written, the job runs cold and
 # a ::warning:: names the endpoint. `--remote_local_fallback` covers a cache that fails later.
 set -euo pipefail
@@ -49,6 +57,37 @@ if [ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" ] && [ -z "${AIRD_CACHE_MODE:-}"
     exit 0
 fi
 
+dl_begin="# >>> aird downloads (ci_remote_cache.sh)"
+dl_end="# <<< aird downloads"
+seed="${AIRD_REPO_CACHE_SEED:-/opt/aird-cache/repos}"
+repo_cache="${AIRD_REPO_CACHE:-$HOME/.cache/aird-repos}"
+write_download_block() {
+    local tmp
+    mkdir -p "$(dirname "$rc_file")"
+    if [ -f "$rc_file" ]; then
+        tmp="$(mktemp)"
+        awk -v b="$dl_begin" -v e="$dl_end" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$rc_file" > "$tmp"
+        cat "$tmp" > "$rc_file"
+        rm -f "$tmp"
+    fi
+    if [ "${AIRD_CACHE_MODE:-}" = warm ]; then
+        repo_cache="$seed"
+    fi
+    mkdir -p "$repo_cache"
+    if [ "$repo_cache" != "$seed" ] && [ -d "$seed/content_addressable" ] && [ ! -e "$repo_cache/content_addressable" ]; then
+        cp -a --reflink=auto "$seed/content_addressable" "$repo_cache/content_addressable" \
+            || { echo "ci_remote_cache.sh: cannot seed $repo_cache from $seed" >&2; exit 1; }
+    fi
+    {
+        echo "$dl_begin"
+        echo "common --experimental_repository_downloader_retries=5"
+        echo "common --http_timeout_scaling=2"
+        echo "common --repository_cache=${repo_cache}"
+        echo "$dl_end"
+    } >> "$rc_file"
+    echo "ci_remote_cache.sh: downloads retried 5x, timeouts x2, repository cache ${repo_cache} (seed $seed: $( [ -d "$seed/content_addressable" ] && echo present || echo absent ))"
+}
+
 mode="${AIRD_CACHE_MODE:-}"
 if [ -z "$mode" ]; then
     case "$event:$ref" in
@@ -67,6 +106,7 @@ if [ -z "$mode" ]; then
     if [ "$event" = "workflow_dispatch" ] && [ "${AIRD_UNCACHED:-}" = "true" ]; then mode=off; fi
 fi
 
+write_download_block
 case "$mode" in
     off) strip_block; echo "ci_remote_cache.sh: no remote cache for event '${event}' on '${ref}' (mode off)"; exit 0 ;;
     ro|warm) ;;

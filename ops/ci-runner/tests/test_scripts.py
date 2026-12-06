@@ -35,7 +35,8 @@ class CacheScriptTest(unittest.TestCase):
         self.port = self.srv.getsockname()[1]
 
     def run_cache(self, module="rules_dart", **env):
-        base = {"RUNNER_ENVIRONMENT": "self-hosted", "AIRD_BAZELRC": str(self.rc),
+        base = {"AIRD_REPO_CACHE": str(self.tmp / "job-repos"), "AIRD_REPO_CACHE_SEED": str(self.tmp / "seed"),
+                "RUNNER_ENVIRONMENT": "self-hosted", "AIRD_BAZELRC": str(self.rc),
                 "AIRD_IMAGE_ID_FILE": str(self.tmp / "image-id"), "AIRD_CACHE_ENDPOINT": f"127.0.0.1:{self.port}",
                 "GITHUB_REPOSITORY": "Mivr/ai_rules_dart"}
         base.update(env)
@@ -43,6 +44,41 @@ class CacheScriptTest(unittest.TestCase):
 
     def rcfile(self):
         return self.rc.read_text() if self.rc.exists() else ""
+
+    def run_dl(self, **env):
+        self.seed = self.tmp / "seed"
+        self.cache = self.tmp / "job-repos"
+        return self.run_cache(**env)
+
+    def test_downloads_are_retried_even_when_the_remote_cache_is_off(self):
+        r = self.run_dl(GITHUB_EVENT_NAME="schedule", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rc = self.rcfile()
+        self.assertIn("common --experimental_repository_downloader_retries=5\n", rc)
+        self.assertIn("common --http_timeout_scaling=2\n", rc)
+        self.assertIn(f"common --repository_cache={self.cache}\n", rc)
+        self.assertNotIn("--remote_cache", rc)
+
+    def test_job_repository_cache_is_a_writable_copy_of_the_seed(self):
+        seed = self.tmp / "seed" / "content_addressable" / "sha256"
+        seed.mkdir(parents=True)
+        (seed / "abc").write_text("archive")
+        (self.tmp / "seed").chmod(0o555)
+        self.addCleanup((self.tmp / "seed").chmod, 0o755)
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.cache / "content_addressable" / "sha256" / "abc").read_text(), "archive")
+        (self.cache / "new").write_text("x")  # writable
+        again = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.rcfile().count("repository_cache="), 1)
+        self.assertEqual(self.rcfile().count("--remote_cache="), 1)
+
+    def test_warm_mode_fills_the_seed_directory_itself(self):
+        r = self.run_dl(AIRD_CACHE_MODE="warm", RUNNER_ENVIRONMENT="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"common --repository_cache={self.seed}\n", self.rcfile())
+        self.assertFalse(self.cache.exists())
 
     def test_hosted_runner_gets_nothing(self):
         r = self.run_cache(RUNNER_ENVIRONMENT="github-hosted", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
@@ -86,7 +122,7 @@ class CacheScriptTest(unittest.TestCase):
             r = self.run_cache(**env)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("mode off", r.stdout)
-            self.assertEqual(self.rcfile(), "")
+            self.assertNotIn("--remote_cache", self.rcfile())
 
     def test_host_warm_mode_uploads_without_an_event(self):
         r = self.run_cache(AIRD_CACHE_MODE="warm", RUNNER_ENVIRONMENT="")
@@ -99,7 +135,7 @@ class CacheScriptTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("::warning::", r.stdout)
         self.assertIn(f"127.0.0.1:{self.port}", r.stdout)
-        self.assertNotIn("remote_cache", self.rcfile())
+        self.assertNotIn("--remote_cache", self.rcfile())
 
     def test_rerun_replaces_the_block_and_keeps_other_lines(self):
         self.rc.write_text("build --disk_cache=/x\n")
@@ -107,7 +143,7 @@ class CacheScriptTest(unittest.TestCase):
         self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
         rc = self.rcfile()
         self.assertIn("build --disk_cache=/x", rc)
-        self.assertEqual(rc.count("remote_cache="), 1)
+        self.assertEqual(rc.count("--remote_cache="), 1)
         self.assertIn("upload_local_results=false", rc)
         self.assertNotIn("upload_local_results=true", rc)
 
@@ -213,6 +249,12 @@ class HostFilesTest(unittest.TestCase):
         for path in list(OPS.rglob("*")) + list(SCRIPTS.glob("ci_*")):
             if path.is_file() and "__pycache__" not in str(path):
                 self.assertIsNone(pat.search(path.read_text()), path)
+
+    def test_warm_up_fills_the_directory_the_slots_mount_read_only(self):
+        warm = (OPS / "warm_cache.sh").read_text()
+        self.assertIn('-v "$state/ro-cache:/opt/aird-cache"', warm)
+        unit = (OPS / "systemd" / "aird-runner@.service").read_text()
+        self.assertIn("--ro-cache @STATE@/ro-cache", unit)
 
     def test_job_container_flags_match_the_warm_up_container(self):
         warm = (OPS / "warm_cache.sh").read_text()

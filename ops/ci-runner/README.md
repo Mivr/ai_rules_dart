@@ -83,6 +83,20 @@ real slots were busy, host load average 40-52): the `integration_android` leg's 
 14.1 min. The hosted median of the whole job is 13.2 min, so on a loaded host the leg is not faster than hosted;
 the warm remote cache (CI-17) and an unloaded host are what should change that.
 
+## Downloads (CI-NET)
+
+A job container starts with no Bazel repository cache, so it used to download everything a hosted job restores. Two
+things changed, both in `.github/scripts/ci_remote_cache.sh` (Xeon runners only, whatever the remote-cache mode):
+
+- `common --experimental_repository_downloader_retries=5` and `--http_timeout_scaling=2`: a transient `Connect timed
+  out` or TLS handshake timeout from bcr.bazel.build, github.com, storage.googleapis.com or proxy.golang.org is retried.
+- `--repository_cache` is a per-job writable directory seeded (`cp --reflink=auto`) from `content_addressable/` of the
+  host cache `$STATE/ro-cache/repos`, which every slot mounts read-only at `/opt/aird-cache/repos` (slot.py
+  `--ro-cache`). Bazel writes to its repository cache, so the read-only mount is only the seed, never the cache itself.
+  The nightly `warm_cache.sh` mounts `$STATE/ro-cache` writable and fills `repos/` (`AIRD_CACHE_MODE=warm` makes the
+  script point `--repository_cache` there), so the seed holds what main's workloads fetch. Gazelle's Go modules come
+  through Bazel's downloader, so the same cache covers them; `GOPROXY` is unchanged.
+
 ## Which jobs run here (CI-14), and the two kill switches
 
 Two repository variables, both unset by default, which means every job runs on its hosted runner. Only the value
