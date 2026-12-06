@@ -754,10 +754,13 @@ Both run as persistent workers that keep state between requests:
   but the module's own sources must be as it was (the dependency outlines,
   the SDK, the options and the list of sources), or the module starts over.
   The worker keeps several such modules, the least recently used going first
-  once their estimated cost (about 120 MB per 300 sources) passes 768 MB; the
-  module in use stays whatever it costs. Set another budget with
+  once their estimated cost (what the module's first compile added to the
+  worker, and at least 360 KB per source) passes 768 MB; the module in use
+  stays whatever it costs. Set another budget with
   `--worker_extra_flag=DartKernel=--module-budget-mb=N` (`0` keeps one module;
-  `RULES_DART_MODULE_BUDGET_MB` sets it for a measurement, and the flag wins).
+  `RULES_DART_MODULE_BUDGET_MB` sets it for a measurement, and the flag wins)
+  and another per-source cost with `--module-kb-per-source=N` (a 20,000-file
+  package held 39 KB per source).
   `--evict-others-above-mb` leaves them, `--max-rss-mb` drops them. Set
   another size with
   `--worker_extra_flag=DartKernel=--keep-module-min-sources=N`, or keep none

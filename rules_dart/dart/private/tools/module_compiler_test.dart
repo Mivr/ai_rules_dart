@@ -1768,6 +1768,72 @@ class UsesM with M {}
       ]);
     });
 
+    test('rejects a --module-kb-per-source that is not positive, naming '
+        'the flag', () async {
+      for (final value in ['0', '-5']) {
+        final ProcessResult result = await Process.run(_dartaotruntime, [
+          _tool,
+          '--module-kb-per-source=$value',
+        ], workingDirectory: _ws.path);
+        expect(result.exitCode, isNot(0), reason: value);
+        expect(
+          '${result.stderr}',
+          contains('--module-kb-per-source must be a positive number'),
+        );
+      }
+    });
+
+    test('drops the oldest module once the modules cost more than the budget, '
+        'and keeps both within it', () async {
+      const both = '--keep-module-min-sources=2';
+      // Every source costs 1 MB, so the two modules cost at least 3 MB or
+      // more together (`kdep` has two sources, `kbig` more).
+      final _Worker over = await _Worker.start(
+        flags: [
+          '--worker-timing',
+          both,
+          '--module-kb-per-source=1024',
+          '--module-budget-mb=4',
+        ],
+      );
+      final _Worker within = await _Worker.start(
+        flags: [
+          '--worker-timing',
+          both,
+          '--module-kb-per-source=1024',
+          '--module-budget-mb=4096',
+        ],
+      );
+      _compile(big('cold'));
+      for (final worker in [over, within]) {
+        for (final List<String> args in [
+          big('kept'),
+          _moduleArgs('kdep', out: 'between'),
+          big('kept'),
+        ]) {
+          final ({int exitCode, String output}) result = await worker.request(
+            args,
+          );
+          expect(result.exitCode, 0, reason: result.output);
+        }
+        expect(await worker.close(), 0);
+        expect(_sameTree('cold/kbig.kmod', 'kept/kbig.kmod'), isTrue);
+      }
+      expect(bigLines(within), [
+        matches(' state=module-fresh '),
+        matches(' state=module-kept '),
+      ]);
+      expect(bigLines(over), [
+        matches(' state=module-fresh '),
+        matches(
+          RegExp(
+            ' state=module-fresh .* reason=module-evicted: other kept '
+            r'modules came since and the worker keeps up to 4 MB of modules$',
+          ),
+        ),
+      ]);
+    });
+
     test('keeps no module with --keep-module-min-sources=0', () async {
       final _Worker worker = await _Worker.start(
         flags: ['--worker-timing', '--keep-module-min-sources=0'],
