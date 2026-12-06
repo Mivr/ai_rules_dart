@@ -91,5 +91,8 @@ jobs:
       attestations: write
       # The dart-release.yaml gate job dispatches and polls the CI and Full runs.
       actions: write
+      # The gate job also reads a failed job's annotations to tell a lost runner from a real failure. A called
+      # workflow cannot ask for more than this job grants, so without it the run fails at startup.
+      checks: read
       # Its floor-pr job opens the floor pull request.
       pull-requests: write
