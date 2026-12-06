@@ -1175,6 +1175,13 @@ jobs:
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
           echo "build --disk_cache=$dir" >> ~/.bazelrc
+          # Each emulator boot appends its time to this file (the launcher's report); the summary
+          # step below prints it. The e2e workspaces' Bazel runs read ~/.bazelrc.
+          echo "test --test_env=FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_REPORT=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
+          # The tests run in a sandbox that writes only to its own directory: open this one file,
+          # not RUNNER_TEMP (which holds the files behind GITHUB_ENV, GITHUB_PATH and the summary).
+          touch "${RUNNER_TEMP}/android_boot.txt"
+          echo "test --sandbox_writable_path=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -1225,9 +1232,14 @@ jobs:
           timeout --kill-after=30 900 bazel build //tools/e2e_runner
           runner="$PWD/bazel-bin/tools/e2e_runner/e2e_runner"
           bazel shutdown
+          {
+            echo "### Memory per workspace (${{ matrix.leg }})"
+            echo "| workspace | peak used MB | peak swap MB | min available MB |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
           for ws in $WORKSPACES; do
             echo "::group::e2e/$ws"
-            .github/scripts/with_resource_sampler.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
+            SUMMARY_LABEL="$ws" .github/scripts/with_resource_sampler.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
             echo "::endgroup::"
           done
       # What the host holds when the leg ends, failed, cancelled or timed out: the step's own
@@ -1235,6 +1247,22 @@ jobs:
       - name: Memory report (after the workspaces)
         if: always()
         run: .github/scripts/host_memory_report.sh "end of the leg"
+      - name: Emulator boot times (summary)
+        if: always()
+        run: |
+          f="${RUNNER_TEMP}/android_boot.txt"
+          echo "emulator boots in this leg:"
+          cat "$f" || true
+          {
+            echo "### Emulator boots (${{ matrix.leg }})"
+            if [ -s "$f" ]; then
+              echo '```'
+              cat "$f"
+              echo '```'
+            else
+              echo "no emulator booted in this leg"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Disk report (after the workspaces)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report

@@ -49,6 +49,8 @@ void main() {
       expect(args, containsAllInOrder(['-gpu', 'swiftshader_indirect']));
       expect(args, containsAllInOrder(['-accel', 'on']));
       expect(args, containsAllInOrder(['-ports', '5554,5555']));
+      expect(args, containsAllInOrder(['-cores', '2']));
+      expect(args, contains('-no-boot-anim'));
 
       final String avdIni = android.buildAndroidAvdIniContent(
         avdDir: '/tmp/android_scratch/.android/avd/test.avd',
@@ -66,6 +68,33 @@ void main() {
         avdConfig,
         contains('image.sysdir.1=system-images/android-35/aosp_atd/x86_64/'),
       );
+    });
+
+    test('androidBootTimeout: default, override and refusals', () {
+      expect(
+        android.androidBootTimeout(const <String, String>{}),
+        android.defaultAndroidBootTimeout,
+      );
+      expect(
+        android.androidBootTimeout(const <String, String>{
+          'FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT': '300',
+        }),
+        const Duration(seconds: 300),
+      );
+      for (final bad in <String>['abc', '10', '-5']) {
+        expect(
+          () => android.androidBootTimeout(<String, String>{
+            'FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT': bad,
+          }),
+          throwsA(
+            isA<FormatException>().having(
+              (FormatException e) => e.message,
+              'message',
+              contains('FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT'),
+            ),
+          ),
+        );
+      }
     });
 
     test('verifyKvmAvailable fails clearly when KVM device is missing', () {

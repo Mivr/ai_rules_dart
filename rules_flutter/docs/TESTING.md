@@ -159,6 +159,9 @@ cd e2e/integration_ios && bazel test //...  # macOS-only (iOS simulator); Linux 
 cd e2e/linux_example && bazel test //...    # Linux-only (target_compatible_with)
 cd e2e/cross_compile_example && bazel test //...    # Linux-only (target_compatible_with)
 cd e2e/windows_example && bazel test //...  # Windows-only (target_compatible_with)
+# A slow or loaded machine may need longer than the default 300 s to boot the emulator; each boot
+# prints its time ("Android emulator booted in N s") and a timeout names the stage it stopped in:
+#   bazel test //... --test_env=FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT=300
 ```
 
 **Platform notes:**
