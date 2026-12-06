@@ -9,6 +9,7 @@
 /// bazel run //perf:bench -- run --flows=all --scratch=... --out=rows.jsonl
 /// bazel run //perf:bench -- check --flows=tag:cheap --baseline=rows.jsonl --scratch=...
 /// bazel run //perf:bench -- agree --a=pass1.jsonl --b=pass2.jsonl
+/// bazel run //perf:bench -- gate --rows=tonight.jsonl --history=nights/ --sha=SHA --out=gate-out
 /// bazel run //perf:bench -- table --rows=rows.jsonl --out=table.md
 /// bazel run //perf:bench -- generate --libraries=2000 --shape=deep --out=DIR [--twin=DIR]
 /// ```
@@ -21,6 +22,7 @@ import 'src/check.dart';
 import 'src/flow.dart';
 import 'src/flows/catalogue.dart';
 import 'src/flows/device.dart';
+import 'src/gate.dart';
 import 'src/generate.dart';
 import 'src/ledger.dart';
 import 'src/proc.dart';
@@ -28,6 +30,7 @@ import 'src/stats.dart';
 import 'src/table.dart';
 
 export 'src/check.dart';
+export 'src/gate.dart';
 export 'src/flow.dart';
 export 'src/ledger.dart';
 export 'src/stats.dart';
@@ -51,7 +54,17 @@ flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "all"; an item starting with "-" removes what it matches
 ("analysis.,-tag:stock").
 
-run and check options:
+run and gate options (the nightly 61k gate, ai-docs/performance/perf-gate-61k.md):
+  --rows=FILE            tonight's rows (JSON lines)
+  --history=DIR          the earlier nights (night-*.json, as `gate` writes them)
+  --sha=SHA --date=ISO   the commit measured and the night's date
+  --out=DIR              writes summary.md, verdict.json and night.json here
+  --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
+                         exceed by more than --budget
+  --window=N --min-nights=N --min-margin=X --sigmas=X --min-floor=S --budget=X
+                         the thresholds (defaults 14, 5, 0.10, 3, 3, 0.25)
+                         exit 1 when a flow is red; 0 otherwise
+check options:
   --scratch=DIR          workspaces, copies and logs (required)
   --repo=DIR             the repository with rules_dart/ and rules_flutter/
                          (default: two levels above the tools workspace)
@@ -120,6 +133,8 @@ Future<int> bench(List<String> args) async {
         return rows.every((r) => r.status != 'failed') ? 0 : 1;
       case 'check':
         return await _check(opts);
+      case 'gate':
+        return _gate(opts);
       case 'agree':
         return _agree(opts);
       case 'table':
@@ -362,6 +377,59 @@ Future<List<Row>> _measure(_Opts o) async {
     }
   }
   return rows;
+}
+
+List<Night> _readNights(String dir) => [
+  for (final f
+      in Directory(dir).listSync().whereType<File>().toList()
+        ..sort((a, b) => a.path.compareTo(b.path)))
+    if (f.uri.pathSegments.last.startsWith('night-') &&
+        f.path.endsWith('.json'))
+      Night.fromJson(
+        (jsonDecode(f.readAsStringSync()) as Map).cast<String, Object?>(),
+      ),
+];
+
+int _gate(_Opts o) {
+  final sha = o.required('sha');
+  final tonight = Night(
+    date: o['date'] ?? DateTime.now().toIso8601String(),
+    sha: sha,
+    rows: readRows(o.required('rows')),
+  );
+  final history = o['history'] == null ? <Night>[] : _readNights(o['history']!);
+  final pinned = o['pinned'] == null
+      ? <String, double>{}
+      : {
+          for (final e in (jsonDecode(
+            File(o['pinned']!).readAsStringSync(),
+          ) as Map).entries)
+            e.key as String: (e.value as num).toDouble(),
+        };
+  double d(String k, double dflt) => double.parse(o[k] ?? '$dflt');
+  final verdicts = judge(
+    tonight,
+    history,
+    pinned: pinned,
+    config: GateConfig(
+      window: int.parse(o['window'] ?? '14'),
+      minNights: int.parse(o['min-nights'] ?? '5'),
+      minMargin: d('min-margin', 0.10),
+      sigmas: d('sigmas', 3.0),
+      minFloorSeconds: d('min-floor', 3.0),
+      budget: d('budget', 0.25),
+    ),
+  );
+  final since = lastGreenSha(history);
+  final md = summaryTable(verdicts, sha: sha, since: since);
+  final out = Directory(o.required('out'))..createSync(recursive: true);
+  File('${out.path}/summary.md').writeAsStringSync(md);
+  File('${out.path}/verdict.json')
+      .writeAsStringSync(verdictJson(verdicts, sha: sha, since: since));
+  File('${out.path}/night.json')
+      .writeAsStringSync(jsonEncode(recorded(tonight, verdicts).toJson()));
+  stdout.write(md);
+  return verdicts.any((v) => v.red) ? 1 : 0;
 }
 
 Future<int> _check(_Opts o) async {

@@ -1,0 +1,135 @@
+# The nightly 61k performance gate: design
+
+Status: design plus a dispatch-only skeleton. Nothing has run on the Xeon, and no threshold below is measured at
+this tier yet. It answers `scale-audit.md` item 7 ("no performance gate") for the 61k-file tier
+(`perf-tier-61k.md`, `bench generate --profile=app61k`), which is where the owner wants perf work judged.
+
+What is built (this change): `.github/workflows/dart-perf-61k.yaml` (dispatch only), `bench gate`
+(`tools/perf/lib/src/gate.dart`, unit tests in `tools/perf/test/gate_test.dart`), and
+`.github/scripts/perf_gate_issue.sh` (test against a fake `gh`: `.github/perf_gate_issue_test.sh`).
+What waits for the reference baseline (L5's `t61k-baseline.md`, released rules_flutter 0.48.0 and rules_dart 0.43.0):
+every number marked "provisional", the schedule, the `perf61k` slot, the first real nights.
+
+## 1. Where it runs
+
+On the Xeon host that carries the CI slots (.244), as a job that runs alone, at night. Hosted runners are out: the
+clean build is 31 minutes and peaks at 15 GB, and a shared 4-core VM cannot hold a 10 % margin.
+
+- **A third, dedicated slot with its own label.** `runs-on` is `self-hosted, linux, x64, aird-xeon, perf61k`.
+  The slot is a separate `aird-runner` unit (`ops/ci-runner`) that registers with the extra label and a bigger
+  container (24 CPUs, 32 GB, cpuset chosen as below). PR slots keep the `aird-xeon` label only, so a PR job can
+  never land on the perf slot, and the perf job can never wait for a PR slot. `ops/ci-runner/README.md` says "no
+  third slot" because the lane agents' Bazel runs on the host; that holds by day. The perf slot is therefore
+  **enabled only inside the night window** by a timer (`systemctl start aird-runner-perf@` at 01:30, stop at 06:00),
+  so by day the host is as it is today.
+- **Isolation for stable timings.**
+  - Exclusive host for the window: before the job starts, a pre-job hook (`flock /run/aird-perf.lock`) stops the
+    two PR slots from taking new jobs (they are drained, not killed) and refuses to start while the lane agents'
+    Bazel servers or NativeLink workers are busy; the bench's own `--settle` then waits for the 1-minute load to fall
+    under the threshold before each timed run. Lane agents are told the window (01:30 to 06:00 local) and keep off it.
+  - A dedicated cpuset (`--cpuset-cpus`, whole physical cores, one NUMA node, no SMT siblings shared with anything
+    else) and `--cpus` equal to that set, so the timed runs see a fixed CPU count.
+  - `nice -n -5` is not used (it needs privilege and changes what is measured); the job runs at normal priority on
+    an otherwise idle host. `--noisy-load` is set to the idle level of the host plus headroom (measured, provisional).
+  - Frequency: the host governor is `performance` in the window (`cpupower frequency-set -g performance`, set and
+    restored by the same timer); turbo stays on (pinning it off makes timings unlike what developers see, and the
+    gate judges change, not absolutes). The row notes record the governor and the processor count.
+  - Memory: the output base and the workspace live on one local NVMe volume, never tmpfs; the disk cache is private
+    to the job. No remote cache, no remote execution: the flows must measure local work.
+- **Kept from blocking PR slots** by: the separate label; the night window; `concurrency: perf-gate-61k` with
+  `cancel-in-progress: false` (one night at a time, a late run never kills a running one); a 240 minute timeout; and
+  a drain that only waits for PR jobs already running (a PR started at 01:29 delays the gate, never the other way
+  round). If the host is still busy at 03:00 the job gives up and the night is reported `unusable`, not red.
+
+## 2. What it measures
+
+Every night, on the tip of `main`, in a warm workspace:
+
+| Flow | Why |
+|---|---|
+| `app61k.big_body.rules` | body edit in the 20k-file package, the widest rebuild |
+| `app61k.models_api.rules` | API edit behind the 10,082-file barrel, 56 importers |
+| `app61k.models_name.rules` | a name added to the barrel (the P9 cost, about 1 in 20 reruns nearly every importer) |
+| `app61k.feature_body.rules` | app widget edit in a feature module, then `//app:app` |
+| `app61k.test_body.rules` | a widget test edit, `bazel test` of that one test |
+| `app61k.cold_body.rules` | the big edit after a server restart: the restart / no-op cost |
+
+`lint_body` (analyze and format aspects) is added once its figures are stable. About 2 minutes to 10 minutes per
+run per flow at 5 runs (provisional; the first baseline says); the six flows are about 1.5 to 2 hours.
+**Weekly, not nightly:** the clean build (`setup_build_s`, 31 min) and the `--lint` flow, on Sundays, in the same
+job after the edit flows. The clean build is also the one number a night can lose to a cold disk cache, so it has its
+own, wider threshold (25 %).
+
+The unit of a night is the median of N alternating runs of one flow (the bench's `--runs`, 5 for now). The metric
+set per flow is the median seconds plus the Bazel profile attribution the bench already writes (critical path,
+spawns, `handleDiffs`, peak RSS, mnemonics). A new action mnemonic fails the flow, as in `bench check`.
+
+## 3. Noise and thresholds
+
+There is **no variance data at this tier yet.** What exists is at the 2k tier: T10 (`perf-gate.md`) passed a 25 %
+margin by 1 point at host load 20 to 38 and marked almost every row noisy, which is why the gate runs on a drained
+host. L5's reference baseline must supply, before the schedule is turned on, the repeated same-commit runs below.
+
+Procedure (the numbers fall out of it, they are not guessed): 10 nights' worth (or one afternoon: 10 repetitions of
+each flow's 5-run median with a restart between) on the isolated slot at one commit. For each flow compute the
+median of the medians and the robust sigma (`1.4826 * MAD`). The gate's rule is then, per flow:
+
+> fail when `now > baseline * (1 + m)` **and** `now - baseline > f`, with
+> `m = max(10 %, 3 sigma / baseline)` and `f = max(3 s, 3 sigma)`.
+
+`m` and `f` follow the flow's own spread: a flow with 1 % spread is held to 10 % (the floor of the margin, so a
+real 15 % regression is seen), a flow with 8 % spread is held to 24 %. The 3 s floor stops a 1 s flow from failing on
+a 0.4 s jitter. **Provisional defaults** in `GateConfig`: 14 nights, at least 5, 10 %, 3 sigma, 3 s. Re-derive them
+from the repeated runs and put the result in this section.
+
+- **A rolling baseline, not a file.** The baseline of a flow is the median of the medians of its last 14 usable
+  nights on main (`--window`). A night is usable when its row is `ok`, not noisy, and the gate did **not** fail it
+  (so a regression never becomes the baseline it is judged by). A flow with fewer than 5 usable nights is
+  `collecting`: it prints, never fails.
+- **A slow creep** (1 % a night forever) is invisible to a moving baseline, so a flow may also carry a **pinned
+  reference** (`--pinned`, JSON `{flow: seconds}`, the released rules' number from `t61k-baseline.md`) and fails when
+  more than 25 % over it (`--budget`). The pin is moved by a reviewed change, which is the one place a human accepts
+  a slower number (the P9 cost was accepted that way).
+- **Noisy or unfinished nights** are `unusable`: reported in the table, never red, never a baseline.
+- **Alternating runs:** `bench run --runs=N` already alternates when a pair is measured (`--arm`); for the gate the
+  alternation that matters is baseline-vs-head on a suspected red. On a red night the follow-up (a manual dispatch
+  with `head_ref=<last green sha>` against `head_ref=<red sha>`, 2 times each, alternating) confirms or clears it
+  before anyone is assigned; that is a human step, not part of the nightly.
+
+## 4. Output
+
+1. **Step summary**: one line per flow, red first: result, now, baseline, change, the margin and floor in force,
+   nights in the baseline, and the reasons (`bench gate` writes `summary.md`; the workflow appends it).
+2. **Trend artifact** `perf61k-night` (90 days): `rows.jsonl`, `night.json` (the rows and the per-flow outcomes),
+   `verdict.json`, `summary.md`. The next night downloads the last 30 successful runs' `night-*.json` as its history.
+   (An artifact is the first cut; a `perf-trend` branch or a release asset keeps longer than 90 days and is the
+   upgrade when the trend page is wanted.)
+3. **A red nightly** fails the run and `perf_gate_issue.sh` opens, or comments on, the issue "Perf gate 61k:
+   nightly regression" (label `perf-gate-61k`): flow, now, baseline, change, reasons, and the **commit range**
+   `last-green-sha..red-sha` from `lastGreenSha`. A green night with an open issue comments "green again" and closes
+   it. Two red nights in a row are one issue with two comments, not two issues.
+
+## 5. Cost
+
+- **.244 hours:** about 2 hours a night for the edit flows (6 flows), plus about 1 hour on Sundays for the clean
+  build and the lint flow; roughly 17 host-hours a week, all inside 01:30 to 06:00 when the lanes are idle. While it
+  runs the host's two PR slots are drained, so a PR opened in the window waits (it would otherwise wait on the
+  hosted queue for a similar time, and the window is when none are normally open).
+- **Warm workspace on disk:** the generated app (61,000 files, about 2.5 million lines, about 150 MB of source), its
+  Bazel output base after one clean build (the 15 GB peak is memory; the on-disk base is of the order of 20 to 30 GB,
+  provisional), and a private disk cache (10 to 20 GB). In total about 60 GB, kept in `/var/lib/aird-perf61k` between
+  nights, outside the job container. It is **not** rebuilt nightly: the edit flows restore their edit and rebuild, so
+  they measure the edit loop. It is regenerated when the generator's seed or `app61k` profile changes (the workspace
+  records the generator's hash; a mismatch regenerates, loudly) and weekly with the clean build. The disk hygiene
+  rule applies: 15 GB free on `/` is checked first, and the job fails with that sentence rather than fill the disk.
+- **Runner minutes:** none (self-hosted); no change to the hosted-minutes budget.
+
+## Open items (need the baseline or the owner)
+
+1. The repeated-run variance at 61k and the thresholds it gives (section 3). Owner: L5's baseline run.
+2. The `perf61k` slot unit and the night-window timer in `ops/ci-runner` (a change to the host install: reviewed
+   by the manager, not in this change). Until then the workflow cannot find a runner, by design.
+3. The workspace volume and its generator-hash guard (a small step in the workflow, left out until the volume exists).
+4. The pinned references (`--pinned`), after the first week of nights.
+5. The history download step in the workflow is written but has never run; it needs one dry dispatch.
+6. Turning on `schedule:` (a single cron line, suggested `30 1 * * *`) once items 1 to 3 are done.

@@ -147,6 +147,12 @@ repos:
         language: system
         files: ^\.github/(ci_scope(_test)?\.sh|ci_scope_fixtures/.*)$
         pass_filenames: false
+      - id: perf-gate-issue-test
+        name: perf gate 61k issue step tests
+        entry: bash .github/perf_gate_issue_test.sh
+        language: system
+        files: ^\.github/(perf_gate_issue_test\.sh|scripts/perf_gate_issue\.sh)$
+        pass_filenames: false
       - id: ci-retry-on-fetch-failure-test
         name: ci retry on a fetch failure and fetch resilience tests
         entry: bash .github/ci_retry_on_fetch_failure_test.sh

@@ -1,0 +1,103 @@
+name: Dart Perf 61k Gate
+# The nightly regression gate of the 61k-file tier. Design:
+# rules_dart/ai-docs/performance/perf-gate-61k.md. SKELETON: dispatch only. There is no schedule until the
+# reference baseline (L5's t61k-baseline.md) has fixed the thresholds, and the job has not run on the Xeon yet.
+# It runs alone on the aird-xeon host (the `perf61k` slot of the design), never on a hosted runner: a hosted
+# runner is too small (15 GB peak, 31 min clean build) and too noisy for the timings.
+on:
+  workflow_dispatch:
+    inputs:
+      head_ref:
+        description: "Git ref under measurement (default: main)"
+        required: false
+        default: main
+        type: string
+      flows:
+        description: "Flows to measure (the edit set; `app61k.cold_body.rules` is the restart no-op)"
+        required: false
+        default: "app61k.big_body.rules,app61k.models_api.rules,app61k.models_name.rules,app61k.feature_body.rules,app61k.test_body.rules,app61k.cold_body.rules"
+        type: string
+      runs:
+        description: "Alternating runs per flow (the median of these is the night's number)"
+        required: false
+        default: "5"
+        type: string
+      report:
+        description: "Judge the rows against the earlier nights and open or update the issue (off: only measure and print)"
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  # One gate at a time, and it never cancels a running one: a night is 2 hours of the host.
+  group: perf-gate-61k
+  cancel-in-progress: false
+jobs:
+  gate:
+    # fromJSON: actionlint does not know the custom labels.
+    runs-on: ${{ fromJSON('["self-hosted","linux","x64","aird-xeon","perf61k"]') }}
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PERF_FLOWS: ${{ inputs.flows }}
+      PERF_RUNS: ${{ inputs.runs }}
+      # The warm workspace (the generated app, its output base, its disk cache) stays on the host's volume
+      # between nights; see "Cost" in the design.
+      PERF_SCRATCH: /var/lib/aird-perf61k
+    steps:
+      - name: Checkout the rules under measurement
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.head_ref }}
+          fetch-depth: 0
+      - name: Record the commit and the host
+        run: |
+          echo "PERF_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "PERF_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          { nproc; uptime; } | tee host.txt
+      - name: Measure the flows
+        run: |
+          mkdir -p gate-out
+          (cd rules_dart/tools && bazel run //perf:bench -- run \
+            --flows="$PERF_FLOWS" --runs="$PERF_RUNS" \
+            --settle=300 --scratch="$PERF_SCRATCH" \
+            --out="$GITHUB_WORKSPACE/gate-out/rows.jsonl")
+      - name: Fetch the earlier nights
+        if: ${{ inputs.report }}
+        run: |
+          mkdir -p history
+          gh run list --workflow dart-perf-61k.yaml --branch main --status success --limit 30 \
+            --json databaseId --jq '.[].databaseId' | while read -r id; do
+            gh run download "$id" --name perf61k-night --dir "history/$id" \
+              || echo "no perf61k-night artifact in run $id" >&2
+          done
+          find history -name 'night-*.json' -exec cp {} history/ \;
+      - name: Judge the night
+        id: judge
+        if: ${{ inputs.report }}
+        run: |
+          rc=0
+          (cd rules_dart/tools && bazel run //perf:bench -- gate \
+            --rows="$GITHUB_WORKSPACE/gate-out/rows.jsonl" --history="$GITHUB_WORKSPACE/history" \
+            --sha="$PERF_SHA" --date="$PERF_DATE" --out="$GITHUB_WORKSPACE/gate-out") || rc=$?
+          cp gate-out/night.json "gate-out/night-$PERF_DATE.json"
+          cat gate-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the issue
+        if: ${{ inputs.report && !cancelled() }}
+        run: |
+          .github/scripts/perf_gate_issue.sh gate-out/verdict.json \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Upload the rows and the night
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: perf61k-night
+          path: gate-out
+          if-no-files-found: error
+          retention-days: 90
+      - name: Fail the night when a flow is red
+        if: ${{ inputs.report && steps.judge.outputs.rc != '0' }}
+        run: exit 1
