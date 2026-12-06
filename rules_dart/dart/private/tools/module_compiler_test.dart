@@ -740,6 +740,33 @@ const Point origin = Point(0, 0);
       _compile(_moduleArgs('client', deps: ['reexport'], extra: closed));
     });
 
+    test('a static module is carried by no outline, and a dependant that '
+        'declares it compiles to the same bytes', () {
+      _compile(_moduleArgs('leaf', extra: ['--static-outline']));
+      expect(index('leaf')['static'], isTrue);
+      _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));
+      // `mid` names `leaf`'s classes, and carries none of it.
+      expect(index('mid')['closure'], isEmpty);
+      expect(index('mid')['refs'], isNotEmpty);
+      final carried = Directory('${_ws.path}/out/mid.koutline/closure');
+      expect(
+        carried.existsSync() ? carried.listSync() : <FileSystemEntity>[],
+        isEmpty,
+      );
+      _compile(_moduleArgs('top', deps: ['leaf', 'mid'], extra: closed));
+      _compile(
+        _moduleArgs(
+          'top',
+          deps: ['leaf', 'mid'],
+          out: 'full',
+          inputs: {'leaf': 'out/leaf.koutline', 'mid': 'out/mid.koutline'},
+        ),
+      );
+      for (final String dill in _dills('full/top.kmod')) {
+        expect(_read('out/top.kmod/$dill'), _read('full/top.kmod/$dill'));
+      }
+    });
+
     test('compiles a dependant to the bytes the whole closure gives', () {
       _compile(_moduleArgs('leaf', extra: closed));
       _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));

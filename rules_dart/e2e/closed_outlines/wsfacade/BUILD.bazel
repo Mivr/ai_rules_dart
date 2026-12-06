@@ -1,0 +1,16 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# The shape behind the `QuantizerResult` crash (#128): a facade of the workspace
+# re-exports a class of its own package from a library only `ws_impl.dart`
+# imports. Its outline keeps those imports and exports, so a dependent that
+# names the class in a signature loads it.
+dart_library(
+    name = "wsfacade",
+    package_name = "wsfacade",
+    srcs = [
+        "lib/src/ws_impl.dart",
+        "lib/src/ws_result.dart",
+        "lib/wsfacade.dart",
+    ],
+    visibility = ["//visibility:public"],
+)

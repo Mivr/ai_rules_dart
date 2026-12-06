@@ -1,0 +1,9 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "uses_facade",
+    package_name = "uses_facade",
+    srcs = ["lib/uses_facade.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["@closed_outlines_ext//:facade"],
+)

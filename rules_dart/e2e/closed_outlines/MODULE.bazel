@@ -6,6 +6,12 @@ local_path_override(
     path = "../..",
 )
 
+bazel_dep(name = "closed_outlines_ext", version = "0.0.0")
+local_path_override(
+    module_name = "closed_outlines_ext",
+    path = "ext",
+)
+
 dart = use_extension("@rules_dart//dart:extensions.bzl", "dart")
 use_repo(dart, "dart_toolchains")
 

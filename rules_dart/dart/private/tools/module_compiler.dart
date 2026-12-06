@@ -157,6 +157,8 @@ class Request {
           inputModules.add(value(++i));
         case '--write-closure':
           writeClosure = true;
+        case '--static-outline':
+          staticOutline = true;
         case '--source':
           sources.add(Uri.parse(value(++i)));
         case '--input-source':
@@ -332,6 +334,10 @@ class Request {
   /// declares only the outlines of its direct dependencies (see
   /// `module_closure.dart`).
   bool writeClosure = false;
+
+  /// Whether the outline is one no outline carries: every dependant declares
+  /// it (see `module_closure.dart`). Its index says `static`.
+  bool staticOutline = false;
 
   /// The URI each source compiles under. An entry's entry point comes first.
   final List<Uri> sources = [];
@@ -1452,6 +1458,10 @@ class Compiler {
                 for (final String dir in depModules.dirs)
                   dir: indexRefs(parsedIndexes[dir]),
               },
+              {
+                for (final String dir in depModules.dirs)
+                  if (isStaticIndex(parsedIndexes[dir])) dir,
+              },
             )
           : null;
       _Written? written;
@@ -2441,7 +2451,7 @@ class Compiler {
         : _reachedDirs(closure, own, named);
     if (closure != null) {
       final Set<Library> ownSet = own.toSet();
-      final carriedSet = carriedDirs!.toSet();
+      final carriedSet = {...carriedDirs!, ...closure.staticDirs};
       restore.addAll(
         own.map(
           (Library l) =>
@@ -2517,6 +2527,7 @@ class Compiler {
         'outline': own.isEmpty ? null : _outlineDill,
         'excluded': staged..sort(),
         'reasons': {for (final String key in staged) key: reasons[key]},
+        if (r.staticOutline) 'static': true,
         ...carried,
       })}\n',
     );
@@ -3695,7 +3706,7 @@ String _moduleKey(
 /// its dependency modules: where they are, which module defines each
 /// library, and what each names.
 class _ClosureRequest {
-  _ClosureRequest(this.modules, this.moduleOf, this.refsOf);
+  _ClosureRequest(this.modules, this.moduleOf, this.refsOf, this.staticDirs);
 
   final InputModules modules;
 
@@ -3704,6 +3715,9 @@ class _ClosureRequest {
 
   /// The libraries each module's outline names, or null when it records none.
   final Map<String, Set<String>?> refsOf;
+
+  /// The modules every dependant declares: no outline carries them.
+  final Set<String> staticDirs;
 }
 
 /// The library of the node [reference] names, or null when it is bound to
@@ -3759,15 +3773,21 @@ List<String> _reachedDirs(
   Set<String>? named,
 ) {
   final inside = {for (final Library library in own) '${library.importUri}'};
+  final List<String> all = [
+    for (final String dir in request.modules.dirs)
+      if (!request.staticDirs.contains(dir)) dir,
+  ];
   return named == null
-      ? request.modules.dirs
+      ? all
       : reachedModules(
           named: named,
           moduleOf: request.moduleOf,
           refsOf: request.refsOf,
-          all: request.modules.dirs,
+          all: all,
           ignored: (String library) =>
-              inside.contains(library) || library.startsWith('dart:'),
+              inside.contains(library) ||
+              library.startsWith('dart:') ||
+              request.staticDirs.contains(request.moduleOf[library]),
         );
 }
 

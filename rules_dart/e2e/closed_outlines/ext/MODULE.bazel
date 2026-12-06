@@ -1,0 +1,8 @@
+# A sibling Bazel module: its repository is external (`workspace_name` is not
+# empty), so closed outlines treat it as a static module (see ../README.md).
+module(
+    name = "closed_outlines_ext",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "ai_rules_dart", version = "0.0.0", repo_name = "rules_dart")

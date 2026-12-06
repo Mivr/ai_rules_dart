@@ -1030,7 +1030,9 @@ def _kmod_args(ctx, args, request):
     args.add("--output", request.output.path)
     if request.koutline != None:
         args.add("--output-outline", request.koutline.path)
-        if request.closed_outline:
+        if request.closed_outline == "static":
+            args.add("--static-outline")
+        elif request.closed_outline:
             args.add("--write-closure")
     args.add("--excluded-output", request.excluded)
     if request.unused_inputs_list != None:
@@ -1969,6 +1971,11 @@ def library_kernel_info(ctx, library, compile, options):
     kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
     closed = library_closed_outlines(ctx)
 
+    # An external module (another repository) is declared in full by every
+    # dependant and carried by no outline, so it exists once: see
+    # `ai-docs/performance/kernel-closure.md`.
+    static = closed and bool(ctx.label.workspace_name)
+
     # The compile writes the outline to a private directory and a copy action
     # publishes it as the directory dependants declare: see `publish_outline`.
     koutline_raw = ctx.actions.declare_directory(ctx.label.name + ".koutline.raw")
@@ -1985,7 +1992,7 @@ def library_kernel_info(ctx, library, compile, options):
         kernel_module_inputs(
             sources = sources,
             packages = state.module_packages,
-            dep_kmods = graph.dep_outline_inputs if closed else graph.dep_outline_closure,
+            dep_kmods = depset(transitive = [graph.dep_outline_inputs, graph.dep_static_outlines]) if closed and not static else graph.dep_outline_closure,
             extra_inputs = dep_cross_pkg_srcs,
             dep_library_digests = dep_library_digests(dep_kernels) if options.unused_inputs else (),
         ),
@@ -1994,7 +2001,7 @@ def library_kernel_info(ctx, library, compile, options):
             koutline = koutline_raw,
             unused_inputs = options.unused_inputs,
             library_digests = library_digests,
-            closed_outline = closed,
+            closed_outline = "static" if static else closed,
         ),
         kernel_module_options(
             defines = env.defines,
@@ -2018,7 +2025,8 @@ def library_kernel_info(ctx, library, compile, options):
         library_digests = library_digests,
         transitive_kmods = depset(order = "postorder", direct = [kmod], transitive = [graph.dep_closure]),
         transitive_koutlines = depset(order = "postorder", direct = [koutline], transitive = [graph.dep_outline_closure]),
-        outline_inputs = depset([koutline]) if closed else None,
+        outline_inputs = depset([koutline]) if closed and not static else None,
+        static_outlines = (depset(order = "postorder", direct = [koutline], transitive = [graph.dep_outline_closure]) if static else graph.dep_static_outlines) if closed else None,
         modular = True,
         closure_excluded = depset(direct = [excluded], transitive = [graph.upstream_excluded]),
         cross_pkg_srcs = cross_pkg_srcs,
