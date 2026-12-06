@@ -63,9 +63,9 @@ under 1 is faster; two identical commands paired against each other ranged
 So `--watchfs` saves 13-23% on kernel, library and analyze edits (about 0.15 s
 on a 0.75 s edit), 3-6% on one test, and nothing clear on a command that spends
 its time compiling. The
-nightly run now repeats the pairing every night on T1
-([#109](https://github.com/Mivr/ai_rules_dart/pull/109)); its first rows agree
-(kernel body 0.80, one test 0.90, analyze body 0.77).
+nightly scale workflow repeats the pairing on T1 every night
+([#109](https://github.com/Mivr/ai_rules_dart/pull/109)); a manual run of its
+flows agrees (kernel body 0.80, one test 0.90, analyze body 0.77).
 
 Do not use the preset on CI: a fresh checkout has no edit loop to speed up.
 The README's [Recommended Bazel settings](../README.md#recommended-bazel-settings)
@@ -149,8 +149,8 @@ binaries](dev-loop.md).
 ## 4. Tests
 
 `bazel test //app:one_test` after a leaf body edit takes about 1.7 s on T1
-(1.72 s in [#88](https://github.com/Mivr/ai_rules_dart/pull/88), 1.69 s in the
-nightly rows of [#109](https://github.com/Mivr/ai_rules_dart/pull/109)), 1.62 s
+(1.72 s in [#88](https://github.com/Mivr/ai_rules_dart/pull/88), 1.69 s measured
+with the nightly's flows in [#109](https://github.com/Mivr/ai_rules_dart/pull/109)), 1.62 s
 with `--watchfs`. Run one test, not the directory: the benchmark's `dart.test1`
 flow is one test of the closure.
 
@@ -161,9 +161,6 @@ times as long in three paired runs (1.72 s against 1.93 s in the quietest).
 `--config` cannot remove a flag, so give those lines their own config
 (`test:lint ...`) and run `bazel test //app/... --config=lint` before you push
 and on CI; the README shows the three lines.
-
-<!-- TODO(manager): DEV-19b (test edit path) has not merged; add its section
-here once it has, with its measured number and PR link. -->
 
 ## 5. Large workspaces
 
@@ -176,15 +173,16 @@ dependent declares its direct dependencies' outlines only. On T2, alternating
 arms, one server each: ([#117](https://github.com/Mivr/ai_rules_dart/pull/117),
 [report](../ai-docs/performance/kernel-closure.md))
 
-| T2 edit                                   | default | `closed_outlines` |
-| ----------------------------------------- | ------- | ----------------- |
-| API edit (6 pairs, load 24-28)            | 6.45 s  | **3.0 s** (-53%)  |
-| cold-server edit (10 pairs, quiet rounds) | 27.7 s  | 19.5 s            |
-| body edit                                 | 2.4 s   | 2.5 s (no change) |
+| T2 edit                              | default | `closed_outlines` |
+| ------------------------------------ | ------- | ----------------- |
+| API edit (6 pairs, load 24-28)       | 6.45 s  | **3.0 s** (-53%)  |
+| cold-server edit (all 10 pairs)      | 27.7 s  | 19.5 s            |
+| cold-server edit (quiet rounds only) | 25.2 s  | 16.7 s            |
+| body edit                            | 2.4 s   | 2.5 s (no change) |
 
 The built kernels are byte-identical. Cost: a shape where signatures chain
 through the whole cone pays for the carried copies, +38% on a clean build (111
-to 153 s) on a 100-deep signature chain, and an outline directory of 1.2 MB
+to 153 s; a single run each, on a loaded host) on a 100-deep signature chain, and an outline directory of 1.2 MB
 instead of 12 KB; T2's generated libraries, whose signatures name no
 dependency, pay nothing. It is a clear win above about 5,000 libraries where
 outlines name few dependencies; smaller workspaces were not measured.
