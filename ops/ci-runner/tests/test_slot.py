@@ -255,6 +255,58 @@ class SlotTest(unittest.TestCase):
         with self.assertRaisesRegex(slot.SlotError, "must hold aird-ci-runner"):
             slot.read_image(f)
 
+    def overlay_opts(self):
+        cache = self.tmp / "ro"
+        (cache / "repos.1").mkdir(parents=True)
+        (cache / "repos").symlink_to("repos.1")
+        return opts(self.tmp, "--ro-cache", str(cache), "--repo-overlay-dir", str(self.tmp / "ov")), cache
+
+    def test_job_gets_an_overlay_of_the_seed_and_it_is_removed_after(self):
+        o, cache = self.overlay_opts()
+        (self.tmp / "ov").mkdir()
+        calls = []
+
+        def fake_run(args, **kw):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+        slot.one_round(o, 1, FakeApi(), fake_run)
+        create = next(c for c in calls if c[:3] == ["docker", "volume", "create"])
+        opt = next(x for x in create if x.startswith("o=lowerdir="))
+        self.assertIn(f"lowerdir={(cache / 'repos.1').resolve()},", opt)
+        self.assertRegex(opt, r"upperdir=.*/ov/aird-x-1-\d+-1/upper,workdir=.*/ov/aird-x-1-\d+-1/work")
+        run = next(c for c in calls if c[:2] == ["docker", "run"] and "-i" in c)
+        vol = create[-1]
+        self.assertIn(f"{vol}:{slot.OVERLAY_MOUNT}", run)
+        self.assertIn(f"AIRD_REPO_OVERLAY={slot.OVERLAY_MOUNT}", run)
+        self.assertEqual(calls[-1][:3], ["docker", "run", "--rm"])  # the root cleanup is the last call
+        self.assertIn("--user", calls[-1])
+        self.assertTrue(any(c[:3] == ["docker", "volume", "rm"] for c in calls))
+
+    def test_no_seed_means_no_overlay_and_a_warning(self):
+        o = opts(self.tmp, "--ro-cache", str(self.tmp / "ro"), "--repo-overlay-dir", str(self.tmp / "ov"))
+        (self.tmp / "ro").mkdir()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertIsNone(slot.make_overlay("n", o, lambda *a, **k: self.fail("docker was called")))
+        self.assertIn("no repository seed", err.getvalue())
+        self.assertNotIn("AIRD_REPO_OVERLAY", " ".join(slot.docker_args("n", o)))
+
+    def test_failed_volume_create_names_the_volume_and_cleans_up(self):
+        o, _ = self.overlay_opts()
+        (self.tmp / "ov").mkdir()
+        calls = []
+
+        def fake_run(args, **kw):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 1 if args[:3] == ["docker", "volume", "create"] else 0, "", "boom")
+        with self.assertRaisesRegex(slot.SlotError, "docker volume create aird-repos-n .*boom"):
+            slot.make_overlay("n", o, fake_run)
+        self.assertTrue(any(c[:3] == ["docker", "volume", "rm"] for c in calls))
+
+    def test_overlay_dir_needs_the_ro_cache(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            opts(self.tmp, "--repo-overlay-dir", "/x")
+
 
 if __name__ == "__main__":
     unittest.main()

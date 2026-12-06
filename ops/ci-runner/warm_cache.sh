@@ -12,6 +12,15 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 state="${1:?usage: warm_cache.sh <state dir>}"
+# The warm-up runs after the 61k-file measurements' priority: it needs this much memory available (GB), or it does not
+# run (the old seed stays, the unit succeeds, and this line is in its journal).
+min_gb="${AIRD_WARM_MIN_AVAIL_GB:-24}"
+[[ "$min_gb" =~ ^[0-9]+$ ]] || { echo "warm_cache.sh: AIRD_WARM_MIN_AVAIL_GB must be a number, got '$min_gb'" >&2; exit 2; }
+avail_gb=$(( $(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo) / 1048576 ))
+if (( avail_gb < min_gb )); then
+    echo "warm_cache.sh: SKIPPED, ${avail_gb} GB of memory available, ${min_gb} GB needed (AIRD_WARM_MIN_AVAIL_GB); the previous seed stays" >&2
+    exit 0
+fi
 image="$(tr -d '[:space:]' < "$state/image")"
 [[ "$image" =~ ^aird-ci-runner:[0-9a-f]{12}$ ]] || { echo "warm_cache.sh: $state/image does not name an aird-ci-runner image" >&2; exit 1; }
 cache_endpoint="${AIRD_CACHE_ENDPOINT:-}"

@@ -1182,6 +1182,15 @@ jobs:
           # not RUNNER_TEMP (which holds the files behind GITHUB_ENV, GITHUB_PATH and the summary).
           touch "${RUNNER_TEMP}/android_boot.txt"
           echo "test --sandbox_writable_path=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
+      # Xeon runners only: the slot lays a writable overlay over the host's repository seed, which this makes the
+      # repository cache, so the leg does not download and unpack the workspaces' repositories cold (33 min
+      # cold, 2.3 min with the seed). Hosted runs skip the step.
+      - name: Point Bazel at the Xeon repository cache
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          AIRD_UNCACHED: ${{ inputs.uncached }}
+        run: ../.github/scripts/ci_remote_cache.sh rules_flutter
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

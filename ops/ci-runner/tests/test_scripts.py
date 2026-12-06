@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -89,6 +90,24 @@ class CacheScriptTest(unittest.TestCase):
         (job / "cd").mkdir()
         self.assertEqual((job / "ab" / "file").read_text(), "archive")
         subprocess.run(["rm", "-rf", str(self.cache)], check=True)  # the job dir is removable with the container
+
+    def test_overlay_is_the_job_cache_and_nothing_is_copied(self):
+        seed = self.tmp / "seed" / "content_addressable" / "sha256"
+        seed.mkdir(parents=True)
+        (seed / "abc").write_text("archive")
+        overlay = self.tmp / "overlay"
+        overlay.mkdir()
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", AIRD_REPO_OVERLAY=str(overlay))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"common --repository_cache={overlay}\n", self.rcfile())
+        self.assertFalse((self.cache / "content_addressable").exists())
+        self.assertFalse((overlay / "content_addressable").exists())
+
+    def test_overlay_that_is_not_a_directory_is_an_error(self):
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature",
+                        AIRD_REPO_OVERLAY=str(self.tmp / "missing"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("AIRD_REPO_OVERLAY", r.stderr)
 
     def test_failed_copy_warns_and_runs_cold(self):
         (self.tmp / "seed" / "content_addressable").mkdir(parents=True)
@@ -425,6 +444,24 @@ class HostFilesTest(unittest.TestCase):
         unit = (OPS / "systemd" / "aird-runner@.service").read_text()
         self.assertIn("--ro-cache @STATE@/ro-cache", unit)
 
+    def test_slots_get_the_overlay_directory_and_the_warm_up_reads_the_android_workspaces(self):
+        unit = (OPS / "systemd" / "aird-runner@.service").read_text()
+        self.assertIn("--repo-overlay-dir @STATE@/overlay", unit)
+        self.assertIn('"$STATE/overlay"', (OPS / "install.sh").read_text())
+        in_container = (OPS / "warm_in_container.sh").read_text()
+        self.assertIn(".jobs.e2e-linux-android.strategy.matrix.include[].workspaces", in_container)
+        self.assertIn("bazel build --nobuild //...", in_container)
+
+    def test_warm_up_does_not_run_without_the_memory(self):
+        state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state)
+        r = sh([str(OPS / "warm_cache.sh"), state], {"AIRD_WARM_MIN_AVAIL_GB": "100000"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("SKIPPED", r.stderr)
+        self.assertIn("100000 GB needed", r.stderr)
+        bad = sh([str(OPS / "warm_cache.sh"), state], {"AIRD_WARM_MIN_AVAIL_GB": "lots"})
+        self.assertEqual(bad.returncode, 2)
+
     def test_job_container_flags_match_the_warm_up_container(self):
         warm = (OPS / "warm_cache.sh").read_text()
         for flag in ("--cap-drop ALL", "--security-opt apparmor=unconfined", "--security-opt systempaths=unconfined",
@@ -489,13 +526,25 @@ class PublishSeedTest(unittest.TestCase):
     def publish(self, name, **env):
         return sh([str(self.PUBLISH), str(self.dir), name], env)
 
-    def test_publish_points_repos_at_the_new_directory_and_drops_contents(self):
+    def test_publish_points_repos_at_the_new_directory_and_can_drop_contents(self):
         self.fill("repos.100", [("a", 10, 0)])
-        r = self.publish("repos.100")
+        r = self.publish("repos.100", AIRD_SEED_KEEP_CONTENTS="0")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(os.readlink(self.dir / "repos"), "repos.100")
         self.assertTrue((self.dir / "repos" / "content_addressable" / "sha256" / "a").exists())
         self.assertFalse((self.dir / "repos.100" / "contents").exists())
+
+    def test_publish_keeps_the_unpacked_repositories_by_default(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        r = self.publish("repos.100")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.dir / "repos" / "contents" / "big").read_text(), "extracted")
+
+    def test_bad_keep_contents_is_refused(self):
+        self.fill("repos.1", [("a", 10, 0)])
+        r = self.publish("repos.1", AIRD_SEED_KEEP_CONTENTS="maybe")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("AIRD_SEED_KEEP_CONTENTS", r.stderr)
 
     def test_previous_seed_is_kept_one_round_and_older_ones_removed(self):
         for n in (100, 200, 300):

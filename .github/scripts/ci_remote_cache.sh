@@ -24,7 +24,7 @@
 # --experimental_repository_downloader_retries=5 and --http_timeout_scaling=2 (a blip on bcr.bazel.build, github.com,
 # storage.googleapis.com or proxy.golang.org is retried, not fatal) and points --repository_cache at a per-job
 # writable directory seeded with the content_addressable/ entries of the host's warmed read-only cache
-# (/opt/aird-cache/repos, a symlink the warm-up swaps atomically, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. In
+# (/opt/aird-cache/repos, a symlink the warm-up swaps atomically, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. Where the slot lays a writable overlay over the seed (AIRD_REPO_OVERLAY, slot.py --repo-overlay-dir) that overlay is the job's cache and nothing is copied, so the seed may hold the unpacked repositories too. In
 # AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
 # (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
 #
@@ -79,9 +79,14 @@ write_download_block() {
     fi
     if [ "${AIRD_CACHE_MODE:-}" = warm ]; then
         repo_cache="$seed"
+    elif [ -n "${AIRD_REPO_OVERLAY:-}" ]; then
+        # The slot laid a writable overlay over the seed (slot.py --repo-overlay-dir): the job's cache is that
+        # directory, with the seed's downloads and unpacked repositories in it and nothing copied.
+        [ -d "$AIRD_REPO_OVERLAY" ] || { echo "ci_remote_cache.sh: AIRD_REPO_OVERLAY=${AIRD_REPO_OVERLAY} is not a directory" >&2; exit 1; }
+        repo_cache="$AIRD_REPO_OVERLAY"
     fi
     mkdir -p "$repo_cache"
-    if [ "$repo_cache" != "$seed" ] && [ -d "$seed/content_addressable" ] && [ ! -e "$repo_cache/content_addressable" ]; then
+    if [ -z "${AIRD_REPO_OVERLAY:-}" ] && [ "$repo_cache" != "$seed" ] && [ -d "$seed/content_addressable" ] && [ ! -e "$repo_cache/content_addressable" ]; then
         # Bazel makes cache entries read-only: --no-preserve=mode gives the job's copy normal permissions. A failed
         # or partial copy (the seed was swapped away, the disk is full) is removed and the job runs cold: every
         # download is still verified, so cold is only slower.
