@@ -1097,6 +1097,8 @@ jobs:
         include:
           - leg: integration_android
             shard: android-integration
+            # No leg is routed to the Xeon (xeon_route_test.py); `false` keeps `matrix.xeon` defined.
+            xeon: false
             workspaces: integration_android
             timeout: 30
           - leg: aar_host
