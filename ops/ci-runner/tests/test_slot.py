@@ -1,6 +1,7 @@
 """slot.py with a fake GitHub API and a fake docker: no network, no docker."""
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,10 @@ class FakeApi:
 
 class SlotTest(unittest.TestCase):
     def setUp(self):
+        # The Xeon host's layout, whatever machine runs the tests (a hosted runner has 4 CPUs).
+        patcher = mock.patch.dict(os.environ, {"AIRD_SLOT_HOST_CPUS": "56"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
@@ -132,6 +137,18 @@ class SlotTest(unittest.TestCase):
     def test_cpuset_auto_is_the_default(self):
         o = opts(self.tmp, "--cpus", "1")
         self.assertRegex(o.cpuset, r"^[0-9]+-[0-9]+$")
+        self.assertEqual(opts(self.tmp).cpuset, "44-55")  # 12 CPUs, slot 1 of the injected 56-CPU host
+
+    def test_cpuset_auto_rejects_a_layout_that_does_not_fit_the_host(self):
+        with mock.patch.dict(os.environ, {"AIRD_SLOT_HOST_CPUS": "4"}):
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                opts(self.tmp)
+        self.assertIn("1 slots of 12 CPUs do not fit in 4 host CPUs", err.getvalue())
+        with mock.patch.dict(os.environ, {"AIRD_SLOT_HOST_CPUS": "lots"}):
+            with self.assertRaises(slot.SlotError):
+                slot.host_cpu_count()
+        with mock.patch.dict(os.environ, {"AIRD_SLOT_HOST_CPUS": ""}):
+            self.assertEqual(slot.host_cpu_count(), os.cpu_count() or 1)
 
     def test_kvm_and_ro_cache_are_opt_in_and_read_only(self):
         args = slot.docker_args("n", opts(self.tmp, "--kvm-gid", "992", "--ro-cache", "/srv/cache"))

@@ -89,6 +89,17 @@ def jit_config(name: str, labels: tuple[str, ...], token: str, api=github) -> tu
         raise SlotError(f"generate-jitconfig for {name} returned no runner id or configuration") from exc
 
 
+def host_cpu_count() -> int:
+    """The host's CPU count for `--cpuset auto`. AIRD_SLOT_HOST_CPUS replaces it (the tests pin the layout of the
+    Xeon host whatever machine they run on); production leaves it unset and reads the real count."""
+    raw = os.environ.get("AIRD_SLOT_HOST_CPUS", "")
+    if not raw:
+        return os.cpu_count() or 1
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise SlotError(f"AIRD_SLOT_HOST_CPUS must be a positive integer, got {raw!r}")
+    return int(raw)
+
+
 def cpuset_for(slot: str, cpus: int, host_cpus: int) -> str:
     """The CPU block of slot N (the number after the slot name's last '-'): slot 1 takes the top `cpus` CPUs,
     slot 2 the block below it, and so on, so the slots of one host never share a CPU."""
@@ -344,7 +355,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
         opts.cpuset = ""
     elif opts.cpuset == "auto":
         try:
-            opts.cpuset = cpuset_for(opts.slot, opts.cpus, os.cpu_count() or 1)
+            opts.cpuset = cpuset_for(opts.slot, opts.cpus, host_cpu_count())
         except SlotError as exc:
             p.error(str(exc))
     elif not re.fullmatch(r"[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*", opts.cpuset):

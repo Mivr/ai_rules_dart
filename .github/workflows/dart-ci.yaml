@@ -809,6 +809,7 @@ jobs:
       dart: ${{ steps.classify.outputs.dart }}
       windows: ${{ steps.classify.outputs.dart }}
       lint: ${{ steps.classify.outputs.lint }}
+      ops: ${{ steps.classify.outputs.ops }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         if: github.event_name == 'pull_request'
@@ -825,6 +826,7 @@ jobs:
         run: |
           dart=true
           lint=true
+          ops=true
           if [ "$EVENT" = pull_request ]; then
             git rev-parse --verify -q 'HEAD^2' > /dev/null || { echo "::error::no merge commit to diff"; exit 1; }
             # The classifier is the BASE commit's copy, not the merge commit's: a pull request that edits
@@ -854,9 +856,18 @@ jobs:
               1) ;;
               *) echo "::error::ci_scope.sh lint failed (exit $rc)"; exit 1 ;;
             esac
+            # The runner infrastructure tests (job `ops-tests`) run only when a file they read changes: the
+            # runner sources, .github/scripts and workflows (test_scripts.py, test_android_image.py), and the
+            # Flutter composite actions. ci_scope_test.sh derives the repository paths the tests open and
+            # checks each matches this pattern. It is here, not in ci_scope.sh, so that the base commit's
+            # copy of the classifier does not have to know it. ci_scope.sh itself is not read by the tests.
+            OPS_RE='^(ops/ci-runner/|\.github/(scripts/|workflows/)|rules_flutter/\.github/actions/)'
+            if printf '%s\n' "$files" | grep -Eq "$OPS_RE"; then ops=true; else ops=false; fi
+            echo "ops: $ops"
           fi
           echo "dart=$dart" | tee -a "$GITHUB_OUTPUT"
           echo "lint=$lint" | tee -a "$GITHUB_OUTPUT"
+          echo "ops=$ops" | tee -a "$GITHUB_OUTPUT"
   test-windows:
     defaults:
       run:
@@ -2726,6 +2737,25 @@ jobs:
         shell: bash
         working-directory: rules_dart/tools
         run: bazel --max_idle_secs=60 run //inventory:lint
+  # The runner infrastructure's own tests (ops/ci-runner/tests: unittest, offline, fake docker and gh,
+  # about a minute). They guard the Xeon runner scripts, the image pins and the cache scripts, and
+  # nothing else ran them. On a pull request only when the runner sources, the classifier or this
+  # workflow change (the `ops` output of `changes`); pushes, the nightly and dispatches run them.
+  ops-tests:
+    name: ops tests (ops/ci-runner)
+    needs: changes
+    if: needs.changes.outputs.ops == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run the runner tests
+        working-directory: ops/ci-runner
+        run: python3 -m unittest discover -s tests
   # For branch protection settings, this job provides a "stable" name that can be used to gate PR merges
   # on "all matrix jobs were successful".
   conclusion:
@@ -2743,6 +2773,7 @@ jobs:
       - mod-tidy
       - flake-sweep
       - ban-list-lint
+      - ops-tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()

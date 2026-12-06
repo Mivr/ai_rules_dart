@@ -248,6 +248,45 @@ expect "lint: markdown and workflows only" lint 0 inert $'rules_flutter/docs/and
 expect "lint: one source among inert files" lint 1 "relevant rules_flutter/flutter/a.bzl" $'README.md\nrules_flutter/flutter/a.bzl'
 expect "lint: empty list" lint 2 "" ""
 
+# --- the `ops` output of dart-ci.yaml's `changes` job: ops-tests run only for the runner sources ------
+# The pattern lives in the workflow (the base commit's classifier must not need to know it): read it.
+ops_re="$(sed -n "s/^ *OPS_RE='\(.*\)'$/\1/p" "$here/workflows/dart-ci.yaml")"
+if [ -z "$ops_re" ]; then
+  FAILS=$((FAILS + 1))
+  echo "FAIL ops: no OPS_RE in dart-ci.yaml"
+else
+  for p in ops/ci-runner/slot.py ops/ci-runner/tests/test_scripts.py .github/scripts/ci_remote_cache.sh .github/scripts/ci_cache_report.sh \
+    .github/workflows/dart-full.yaml .github/workflows/flutter-ci.yaml .github/workflows/flutter-full.yaml .github/workflows/dart-ci.yaml \
+    rules_flutter/.github/actions/android-ndk/action.yml; do
+    if printf '%s\n' "$p" | grep -Eq "$ops_re"; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL ops: $p must run the ops tests"; fi
+  done
+  for p in rules_dart/dart/defs.bzl README.md ops/other/x.py .github/ci_scope.sh .github/ci_scope_test.sh rules_dart/.github/workflows/release_gate.sh; do
+    if printf '%s\n' "$p" | grep -Eq "$ops_re"; then FAILS=$((FAILS + 1)); echo "FAIL ops: $p must not run the ops tests"; else PASS=$((PASS + 1)); fi
+  done
+  # Derived: every repository path the ops tests open (a `.github` or `rules_*/.github` path written as
+  # string pieces or `/` joins) must match, so a new dependency of the tests cannot escape the pattern.
+  derived="$(python3 -I - "$here/../ops/ci-runner/tests" <<'PY'
+import pathlib, re, sys
+seen = set()
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*.py")):
+    text = re.sub(r'"\s*/\s*"', "/", f.read_text()).replace("\\.", ".")
+    for m in re.finditer(r'(?<![A-Za-z0-9_])(?:rules_[a-z]+/)?\.github(?:/[A-Za-z0-9_.-]+)*', text):
+        p = m.group(0)
+        seen.add(p if re.search(r"\.[a-z]{2,4}$", p) else p + "/x")
+print("\n".join(sorted(seen)))
+PY
+)"
+  n=0
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    n=$((n + 1))
+    if printf '%s\n' "$p" | grep -Eq "$ops_re"; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL ops: the tests open $p, which OPS_RE does not match"; fi
+  done <<<"$derived"
+  [ "$n" -ge 5 ] && PASS=$((PASS + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL ops: derived only $n test paths (the derivation is broken)"; }
+fi
+grep -q 'ops-tests' "$here/workflows/dart-ci.yaml" && sed -n '/^  conclusion:/,/runs-on/p' "$here/workflows/dart-ci.yaml" | grep -q -- '- ops-tests' \
+  && PASS=$((PASS + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL ops: ops-tests is not in the conclusion job's needs"; }
+
 # --- both modules read the same diff differently ------------------------------------------------
 expect "both: a rules_flutter-only PR is inert for dart, relevant for flutter" dart 0 inert "rules_flutter/flutter/a.bzl"
 expect "both: a bench-only PR is relevant for dart" dart 1 "relevant rules_dart/tools/perf/lib/bench.dart" "rules_dart/tools/perf/lib/bench.dart"

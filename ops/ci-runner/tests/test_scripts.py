@@ -1,4 +1,5 @@
 """The shell scripts of the Xeon runners, run offline against fake environments."""
+import atexit
 import json
 import os
 import re
@@ -17,9 +18,22 @@ REPORT = SCRIPTS / "ci_cache_report.sh"
 IMAGE_ID = "0123456789ab"
 
 
+def fake_meminfo(avail_gb):
+    """A meminfo file that reports `avail_gb` GB available: the warm-up's memory check must not read the test host."""
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    path = Path(d) / "meminfo"
+    path.write_text(f"MemTotal: {avail_gb * 2 * 1048576} kB\nMemAvailable: {avail_gb * 1048576} kB\n")
+    return str(path)
+
+
+PLENTY_MEM = fake_meminfo(64)
+
+
 def sh(cmd, env=None, **kw):
-    # The disk gates measure the machine the tests run on: off unless a test turns them on.
-    full = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "AIRD_SEED_MIN_FREE_MB": "0", "AIRD_WARM_MIN_FREE_GB": "0"}
+    # The disk and memory gates measure the machine the tests run on: pinned to fixed numbers unless a test sets them.
+    full = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "AIRD_SEED_MIN_FREE_MB": "0", "AIRD_WARM_MIN_FREE_GB": "0",
+            "AIRD_WARM_MEMINFO": PLENTY_MEM}
     full.update(env or {})
     return subprocess.run(cmd, env=full, capture_output=True, text=True, **kw)
 
@@ -508,6 +522,20 @@ class HostFilesTest(unittest.TestCase):
         self.assertIn("GB free under", disk.stderr)
         bad = sh([str(OPS / "warm_cache.sh"), state], {"AIRD_WARM_MIN_AVAIL_GB": "lots"})
         self.assertEqual(bad.returncode, 2)
+
+    def test_warm_up_memory_threshold_both_sides(self):
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, state)
+        (state / "image").write_text("aird-ci-runner:0123456789ab\n")
+        below = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": fake_meminfo(23)})
+        self.assertEqual(below.returncode, 0, below.stderr)
+        self.assertIn("23 GB of memory available, 24 GB needed", below.stderr)
+        at = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": fake_meminfo(24)})
+        self.assertNotIn("SKIPPED", at.stderr)  # it goes on to the endpoint check
+        self.assertIn("AIRD_CACHE_ENDPOINT is not set", at.stderr)
+        missing = sh([str(OPS / "warm_cache.sh"), str(state)], {"AIRD_WARM_MEMINFO": str(state / "nope")})
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("cannot read", missing.stderr)
 
     def test_job_container_flags_match_the_warm_up_container(self):
         warm = (OPS / "warm_cache.sh").read_text()
