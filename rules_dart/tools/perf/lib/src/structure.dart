@@ -71,7 +71,7 @@ final class Structure {
   /// The share in SCCs of 5 to 20 (median 0.03).
   final double mediumCycleShare;
 
-  /// Distinct imports and exports per library (median of the ten means: 3.8, p90 9).
+  /// Distinct imports per library, exports not counted (median of the ten means: 3.8, p90 9).
   final double meanImports;
 
   /// Extra imports between libraries of the biggest SCC, per library, beside the one that connects it (0.5).
@@ -161,14 +161,23 @@ final class PkgShape {
     // biggest SCC imports only libraries of a lower layer, so the chains stay as deep as the real ones.
     final tail = n - core;
     final layers = max(1, structure.layers);
-    int below(int m) => m < core ? m : core + ((m - core) * layers ~/ tail) * tail ~/ layers;
-    final backPerLib = (core * (1 + structure.coreBackEdges) + (structure.smallCycleShare + structure.mediumCycleShare) * tail) / n;
-    final want0 = structure.meanImports - 1.8 - backPerLib - structure.hubShare * 9.5;
-    final scale = want0 <= 0.05 ? 0.0 : 1 / log(1 + 1 / want0); // a floored exponential has this mean: want0
+    int below(int m) =>
+        m < core ? m : core + ((m - core) * layers ~/ tail) * tail ~/ layers;
+    final backPerLib =
+        (core * (1 + structure.coreBackEdges) +
+            (structure.smallCycleShare + structure.mediumCycleShare) * tail) /
+        n;
+    final want0 =
+        structure.meanImports - 1.8 - backPerLib - structure.hubShare * 9.5;
+    final scale = want0 <= 0.05
+        ? 0.0
+        : 1 / log(1 + 1 / want0); // a floored exponential has this mean: want0
     for (var m = 2; m < n; m++) {
       final base = baseImports(m).toSet();
       final hub = r.nextDouble() < structure.hubShare;
-      final want = hub ? 5 + r.nextInt(10) : (-log(1 - r.nextDouble()) * scale).floor();
+      final want = hub
+          ? 5 + r.nextInt(10)
+          : (-log(1 - r.nextDouble()) * scale).floor();
       final hi = below(m);
       final got = <int>{};
       for (var t = 0; t < want * 3 && got.length < want && hi > 0; t++) {

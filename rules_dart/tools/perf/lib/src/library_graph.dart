@@ -17,7 +17,14 @@ final _alternateUri = RegExp(r'''\)\s*r?['"]([^'"]+)['"]''');
 
 /// The libraries of one package and the edges between them.
 final class LibraryGraph {
-  LibraryGraph._(this.libraries, this._succ, this.files, this.parts, this._exports);
+  LibraryGraph._(
+    this.libraries,
+    this._succ,
+    this.files,
+    this.parts,
+    this._exports,
+    this._imports,
+  );
 
   /// Reads every `.dart` file below [libDir] (a package's `lib/`) of the package called [package].
   factory LibraryGraph.scan(String libDir, String package) {
@@ -31,6 +38,7 @@ final class LibraryGraph {
     final owner = <String, String>{};
     final edges = <String, Set<String>>{};
     final exports = <String, Set<String>>{};
+    final importsOnly = <String, Set<String>>{};
     var parts = 0;
     for (final f in files) {
       final text = File('$root/$f').readAsStringSync();
@@ -51,6 +59,7 @@ final class LibraryGraph {
             parts++;
           } else {
             (edges[f] ??= {}).add(target);
+            if (kind == 'import') (importsOnly[f] ??= {}).add(target);
             if (kind == 'export') (exports[f] ??= {}).add(target);
           }
         }
@@ -69,9 +78,16 @@ final class LibraryGraph {
       if (rep(f) != f) partsOf[rep(f)] = partsOf[rep(f)]! + 1;
     }
     final ex = <String, Set<String>>{
-      for (final e in exports.entries) rep(e.key): {for (final t in e.value) rep(t)},
+      for (final e in exports.entries)
+        rep(e.key): {for (final t in e.value) rep(t)},
     };
-    return LibraryGraph._(libs, succ, partsOf, parts, ex);
+    final imp = <String, Set<String>>{for (final l in libs) l: {}};
+    for (final e in importsOnly.entries) {
+      for (final t in e.value) {
+        if (rep(e.key) != rep(t)) imp[rep(e.key)]!.add(rep(t));
+      }
+    }
+    return LibraryGraph._(libs, succ, partsOf, parts, ex, imp);
   }
 
   static String? _resolve(String from, String uri, String package) {
@@ -104,6 +120,8 @@ final class LibraryGraph {
   final int parts;
 
   final Map<String, Set<String>> _exports;
+
+  final Map<String, Set<String>> _imports;
 
   /// All files of the package.
   int get fileCount => files.values.fold(0, (a, b) => a + b);
@@ -140,7 +158,8 @@ final class LibraryGraph {
             descended = true;
             break;
           }
-          if (onStack.contains(w)) low[v] = low[v]! < index[w]! ? low[v]! : index[w]!;
+          if (onStack.contains(w))
+            low[v] = low[v]! < index[w]! ? low[v]! : index[w]!;
         }
         if (descended) continue;
         work.removeLast();
@@ -164,7 +183,8 @@ final class LibraryGraph {
   }
 
   /// The share of the files that sit in the biggest SCC, and of the libraries.
-  ({int libraries, int files, double libraryShare, double fileShare}) get biggestScc {
+  ({int libraries, int files, double libraryShare, double fileShare})
+  get biggestScc {
     var best = const <String>[];
     for (final c in sccs()) {
       if (c.length > best.length) best = c;
@@ -179,10 +199,12 @@ final class LibraryGraph {
   }
 
   /// Library counts of every SCC, biggest first.
-  List<int> get sccSizes => [for (final c in sccs()) c.length]..sort((a, b) => b.compareTo(a));
+  List<int> get sccSizes =>
+      [for (final c in sccs()) c.length]..sort((a, b) => b.compareTo(a));
 
-  /// Distinct imports and exports of each library, sorted.
-  List<int> get fanOut => [for (final l in libraries) _succ[l]!.length]..sort();
+  /// Distinct libraries each library imports (exports not counted, as `dirgraph.py` prints it), sorted.
+  List<int> get fanOut =>
+      [for (final l in libraries) _imports[l]!.length]..sort();
 
   /// Libraries with at least one export.
   int get exporters => _exports.length;

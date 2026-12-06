@@ -436,49 +436,72 @@ int _agree(_Opts o) {
   return ok ? 0 : 1;
 }
 
+/// One `--structure=real` knob: its flag, whether it is a whole number, and its allowed range.
+typedef _Knob = ({String flag, bool whole, num min, num max});
+
+const _knobs = <_Knob>[
+  (flag: 'scc-share-big', whole: false, min: 0, max: 1),
+  (flag: 'scc-share-small', whole: false, min: 0, max: 1),
+  (flag: 'small-cycles', whole: false, min: 0, max: 1),
+  (flag: 'medium-cycles', whole: false, min: 0, max: 1),
+  (flag: 'mean-imports', whole: false, min: 0, max: 50),
+  (flag: 'back-edges', whole: false, min: 0, max: 10),
+  (flag: 'part-every', whole: true, min: 2, max: 100000),
+  (flag: 'export-share', whole: false, min: 0, max: 1),
+  (flag: 'hub-share', whole: false, min: 0, max: 1),
+  (flag: 'layers', whole: true, min: 1, max: 1000),
+];
+
+/// The value of knob [flag] in [o], or [fallback] when it is not given; a value that is not a number of the right
+/// kind or is out of range is an error naming the flag.
+num _knob(_Opts o, String flag, num fallback) {
+  final k = _knobs.firstWhere((k) => k.flag == flag);
+  final text = o[flag];
+  if (text == null) return fallback;
+  final value = k.whole ? int.tryParse(text) : double.tryParse(text);
+  final kind = k.whole ? 'a whole number' : 'a number';
+  if (value == null || !value.isFinite) {
+    throw UsageError('--$flag=$text is not $kind');
+  }
+  if (value < k.min || value > k.max) {
+    throw UsageError('--$flag=$text is out of range (${k.min} to ${k.max})');
+  }
+  return value;
+}
+
 /// The import structure `--structure=flat|real` and its knobs ask for (flat, the v1 tree, by default).
 Structure _structure(_Opts o) {
   final kind = o['structure'] ?? 'flat';
-  double d(String k, double def) {
-    final v = o[k];
-    if (v == null) return def;
-    return double.tryParse(v) ?? (throw UsageError('--$k=$v is not a number'));
-  }
-
-  const real = Structure.v3();
   if (kind == 'flat') {
-    for (final k in _structureKnobs) {
-      if (o[k] != null) throw UsageError('--$k needs --structure=real');
+    for (final k in _knobs) {
+      if (o[k.flag] != null) {
+        throw UsageError('--${k.flag} needs --structure=real');
+      }
     }
     return const Structure.v1();
   }
-  if (kind != 'real') throw UsageError('unknown --structure=$kind (flat, real)');
+  if (kind != 'real') {
+    throw UsageError('unknown --structure=$kind (flat, real)');
+  }
+  const real = Structure.v3();
+  final small = _knob(o, 'small-cycles', real.smallCycleShare).toDouble();
+  final medium = _knob(o, 'medium-cycles', real.mediumCycleShare).toDouble();
+  if (small + medium > 1) {
+    throw UsageError('--small-cycles plus --medium-cycles is more than 1');
+  }
   return Structure.v3(
-    sccShareBig: d('scc-share-big', real.sccShareBig),
-    sccShareSmall: d('scc-share-small', real.sccShareSmall),
-    smallCycleShare: d('small-cycles', real.smallCycleShare),
-    mediumCycleShare: d('medium-cycles', real.mediumCycleShare),
-    meanImports: d('mean-imports', real.meanImports),
-    coreBackEdges: d('back-edges', real.coreBackEdges),
-    partEvery: int.tryParse(o['part-every'] ?? '') ?? real.partEvery,
-    exportShare: d('export-share', real.exportShare),
-    hubShare: d('hub-share', real.hubShare),
-    layers: int.tryParse(o['layers'] ?? '') ?? real.layers,
+    sccShareBig: _knob(o, 'scc-share-big', real.sccShareBig).toDouble(),
+    sccShareSmall: _knob(o, 'scc-share-small', real.sccShareSmall).toDouble(),
+    smallCycleShare: small,
+    mediumCycleShare: medium,
+    meanImports: _knob(o, 'mean-imports', real.meanImports).toDouble(),
+    coreBackEdges: _knob(o, 'back-edges', real.coreBackEdges).toDouble(),
+    partEvery: _knob(o, 'part-every', real.partEvery).toInt(),
+    exportShare: _knob(o, 'export-share', real.exportShare).toDouble(),
+    hubShare: _knob(o, 'hub-share', real.hubShare).toDouble(),
+    layers: _knob(o, 'layers', real.layers).toInt(),
   );
 }
-
-const _structureKnobs = [
-  'scc-share-big',
-  'scc-share-small',
-  'small-cycles',
-  'medium-cycles',
-  'mean-imports',
-  'back-edges',
-  'part-every',
-  'export-share',
-  'hub-share',
-  'layers',
-];
 
 int _generateProfile(_Opts o, String repo) {
   final name = o['profile']!;

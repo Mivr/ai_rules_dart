@@ -68,7 +68,10 @@ void main() {
       for (final p in plan.packages) {
         writePackage(plan, p, dir.path);
       }
-      return LibraryGraph.scan('${dir.path}/${pkgDir(plan.pkg(name))}/lib', name);
+      return LibraryGraph.scan(
+        '${dir.path}/${pkgDir(plan.pkg(name))}/lib',
+        name,
+      );
     }
 
     test('puts 42 percent of core_big and api_models in one SCC (measured on the files)', () {
@@ -87,24 +90,29 @@ void main() {
       final small = plan.packages.firstWhere(
         (p) => p.kind == PkgKind.small && p.files >= 100,
       );
-      final b = LibraryGraph.scan('${dir.path}/${pkgDir(small)}/lib', small.name)
-          .biggestScc;
+      final b = LibraryGraph.scan(
+        '${dir.path}/${pkgDir(small)}/lib',
+        small.name,
+      ).biggestScc;
       expect(b.libraryShare, closeTo(0.25, 0.03));
     });
 
-    test('has small cycles, a fan-out near 3.8 with a tail, exports and parts', () {
-      final g = graph(bigName);
-      final sizes = g.sccSizes;
-      expect(sizes.where((s) => s >= 2 && s <= 4), isNotEmpty);
-      expect(sizes.where((s) => s >= 5 && s <= 20), isNotEmpty);
-      final f = g.fanOut;
-      final mean = f.fold(0, (a, b) => a + b) / f.length;
-      expect(mean, inInclusiveRange(3.3, 4.6));
-      expect(f[(f.length * 0.9).floor()], inInclusiveRange(6, 12));
-      expect(g.exporters / g.libraries.length, inInclusiveRange(0.015, 0.06));
-      expect(g.parts / g.fileCount, closeTo(0.024, 0.006));
-      expect(g.depth, inInclusiveRange(5, 20));
-    });
+    test(
+      'has small cycles, a fan-out near 3.8 with a tail, exports and parts',
+      () {
+        final g = graph(bigName);
+        final sizes = g.sccSizes;
+        expect(sizes.where((s) => s >= 2 && s <= 4), isNotEmpty);
+        expect(sizes.where((s) => s >= 5 && s <= 20), isNotEmpty);
+        final f = g.fanOut;
+        final mean = f.fold(0, (a, b) => a + b) / f.length;
+        expect(mean, inInclusiveRange(3.3, 4.6));
+        expect(f[(f.length * 0.9).floor()], inInclusiveRange(6, 12));
+        expect(g.exporters / g.libraries.length, inInclusiveRange(0.015, 0.06));
+        expect(g.parts / g.fileCount, closeTo(0.024, 0.006));
+        expect(g.depth, inInclusiveRange(5, 20));
+      },
+    );
 
     test('is the same tree on every run, and another for another seed', () {
       final a = _checksum(profile, dir);
