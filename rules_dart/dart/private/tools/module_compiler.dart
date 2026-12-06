@@ -537,16 +537,31 @@ class Compiler {
     this.timing = false,
     this.keepModuleMinSources = defaultKeepModuleMinSources,
     int moduleBudgetMb = defaultModuleBudgetMb,
-  }) : _modules = ModuleLru<_ModuleState>(moduleBudgetMb << 20);
+    int moduleKbPerSource = defaultModuleKbPerSource,
+  }) : _moduleBytesPerSource = moduleKbPerSource << 10,
+       _modules = ModuleLru<_ModuleState>(moduleBudgetMb << 20);
 
   /// What the kept modules of a worker may cost together, in megabytes
   /// (`--module-budget-mb=N`, or `RULES_DART_MODULE_BUDGET_MB`; 0 keeps one
   /// module). The module in use is always kept, however much it costs.
+  ///
+  /// A module is kept for the edits that come after it, and one the worker
+  /// had to drop starts over: 13 to 16 s of compile and 12 to 38 s of writing
+  /// for a 20,000-file package. The estimate of a module is below
+  /// ([defaultModuleKbPerSource]); an app with packages of thousands of files
+  /// sets a higher budget and a lower per-source cost for the worker that
+  /// compiles them (see the README).
   static const defaultModuleBudgetMb = 768;
 
-  /// What a kept module costs at least, per source, in bytes: a 300-file
-  /// module held 100 to 150 MB.
-  static const _moduleBytesPerSource = 360 << 10;
+  /// What a kept module costs at least, per source, in kilobytes
+  /// (`--module-kb-per-source=N`): what a fresh compile adds to the process
+  /// counts when it is more. A 300-file Flutter module held 100 to 150 MB
+  /// (330 to 500 KB per source, mostly the outlines it loads), which is why
+  /// the default is high; the generated 61,000-file app measured 39 KB per
+  /// source for a 20,000-file package and 27 KB for a 9,000-file one, so a
+  /// worker for such packages sets about 40.
+  static const defaultModuleKbPerSource = 360;
+  final int _moduleBytesPerSource;
 
   /// The fewest sources a library module has for the worker to keep it
   /// (`--keep-module-min-sources=N`; 0 keeps none). See [_ModuleState].
@@ -1529,8 +1544,8 @@ class Compiler {
       ]);
       if (moduleId != null) {
         // What a module costs: what its compile added to the process when
-        // it started over, at least what its sources are worth; a kept
-        // module costs what it did.
+        // it started over, at least what its sources are worth (see
+        // [defaultModuleKbPerSource]); a kept module costs what it did.
         final int cost = moduleBytes > 0
             ? moduleBytes
             : max(
@@ -3437,6 +3452,7 @@ Future<void> main(List<String> argv) async {
   int? evictOthersAboveMb;
   int keepModuleMinSources = Compiler.defaultKeepModuleMinSources;
   int moduleBudgetMb = _moduleBudgetFromEnvironment();
+  int moduleKbPerSource = Compiler.defaultModuleKbPerSource;
   var persistent = false;
   final rest = <String>[];
   final args = argv.toList();
@@ -3453,6 +3469,8 @@ Future<void> main(List<String> argv) async {
       keepModuleMinSources = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else if (arg.startsWith('--module-budget-mb=')) {
       moduleBudgetMb = int.parse(arg.substring(arg.indexOf('=') + 1));
+    } else if (arg.startsWith('--module-kb-per-source=')) {
+      moduleKbPerSource = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else {
       rest.add(arg);
     }
@@ -3464,6 +3482,7 @@ Future<void> main(List<String> argv) async {
     timing: timing,
     keepModuleMinSources: keepModuleMinSources,
     moduleBudgetMb: moduleBudgetMb,
+    moduleKbPerSource: moduleKbPerSource,
   );
   if (persistent) {
     await serveWorker(
