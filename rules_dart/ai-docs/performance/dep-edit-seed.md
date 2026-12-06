@@ -46,6 +46,7 @@ Anything the seed cannot decide starts over, and the timing line says why
 | `no-kernels` | the last compile kept no kernel bytes |
 | `no-used-sets` | a library was never scanned for the names it looks up (the request has no library digests) |
 | `closure: over N%` | the importer closure of the invalidated libraries passes `--dep-edit-closure-percent` (50) of the module |
+| `mixin-application` | an own library declares a named mixin application (`class A = B with M;`) of a mixin whose library changed or moved |
 | `errors` | the seed compile failed or lost a library: the request compiles from scratch and reports as it would without the seed |
 | `failed: <type>` | the seed threw: the request starts over |
 
@@ -107,6 +108,10 @@ not only through its exports).
 | `static` against instance, `late`, `final`, `abstract`, `external`, modifier flags | printed with the member / the class | member or header change |
 | annotations (`@pragma`, `@deprecated`, ...) | the printer writes them; `@pragma` can change kernel output | a changed annotation is a changed text of that member or class |
 | constructor added, removed or changed (`factory`, redirecting, `const`) | `Box.named()`, implicit default constructor | constructors are members: named by their name |
+| a mixin applied in an own library (`class UM extends Leaf1 with Mx`), also through an own superclass that applies it | the front end copies the mixin's members, with their **file offsets**, into the application class: a shift above `mixin Mx` in the dependency file changes the own kernel though nothing the library names changed | an own library with a class in whose superclass chain a dependency mixin is applied is affected whenever the mixin's library changed **or only moved** (`offsetsOf`: class and member offsets differ between the old and the new outline) |
+| a named mixin application (`class A = B with M;`) of a dependency mixin | such a library is written with the canonical names of the compile that made it (the kernels differ in that table alone) | fails closed: `seedskip=mixin-application` whenever the mixin's library changed or moved |
+| a superclass with a constructor that has a default value (forwarding constructor of an application class, a super parameter `super.x`) | the default expression is copied into the own constructor | an own library with such a superclass in a changed (or moved) library is affected |
+| a constant constructor call, a redirecting factory, an inlined const | constants are evaluated to values (checked: the value is in the printed constant text); a redirecting factory keeps only the target's reference | no extra rule; nothing else the series found copies a dependency offset |
 | a class the importer names | kernel reference to the class, its member or its constant instance | `changedDecls` holds the class key whenever its text, its header or a supertype's did |
 
 What the rule cannot decide cheaply fails closed: when `T` is the whole module
@@ -116,58 +121,63 @@ with a from-scratch compile.
 ## The randomized series
 
 `module_compiler_test.dart`, "a seeded compile writes the kernels of a compile
-that starts over, over a randomized series of edits". A 25-library module over a
-dependency; each step applies one or two of 13 edits, compiles from scratch and
+that starts over, over a randomized series of edits". A 36-library module over a
+dependency; each step applies one or two of 20 edits, compiles from scratch and
 in the worker, and compares the kernels, the outline, the library digests,
 `unused_inputs` and the excluded list. The default run (seed 1, 6 steps, rule
-`used`) is a CI test of a few seconds; `RDF_SERIES_*` make it the long one. On a difference it keeps the seed and the sequence and cuts the sequence
-to a minimal reproducer. `RDF_SERIES_SEED`, `RDF_SERIES_STEPS`,
-`RDF_SERIES_RULE` (`direct`, `used-no-negative`, `used`), `RDF_SERIES_SEQ` (an
-explicit sequence, `a+b,c`).
+`used`) is a CI test of a few seconds; `RDF_SERIES_*` make it the long one. On a
+difference it names the kernel that differs, keeps the seed and the sequence and
+cuts the sequence to a minimal reproducer. `RDF_SERIES_SEED`,
+`RDF_SERIES_STEPS`, `RDF_SERIES_RULE` (`direct`, `used-no-negative`, `used`),
+`RDF_SERIES_SEQ` (an explicit sequence, `a+b,c`) and `RDF_SERIES_KEEP` (a
+directory that receives the differing kernels of both sides).
 
 Edits: add or drop an unused function; add a `print` that shadows `dart:core`'s
-(reached through an own barrel with `export ... show print`, and directly);
-add an extension `on int` beside an own one `on num`; change the inferred type
-an own library takes (and the library that imports it); change a const another
-library folds; add an enum value; change a base class getter's type;
-add a name an own barrel hides; edit an own body; add or remove an own library
-or part, flip a `-D` that flips a conditional import (these change `ownKey`:
-no seed, compiled as before).
+(through an own barrel with `export ... show print`, and directly); add an
+extension `on int` beside an own one `on num`; change the inferred type an own
+library takes (and the library that imports it); change a const another library
+folds; add an enum value; change a base class getter's type; add a name an own
+barrel hides; add a member to a class an own extension call resolved on
+(`boxMember`); insert a supertype above two classes an own list literal infers
+a LUB of (`lubAdd`); add a type parameter bound (`boundAdd`); change an
+operator's return type (`opSig`); change a default value (`dfltBump`); change a
+typedef (`typedefBump`); shift the lines above a mixin an own library applies
+(`mixShift`, and `boxMember` for the one in the edited file); edit an own body;
+add or remove an own library or part; flip a `-D` that flips a conditional
+import (these change `ownKey`: no seed, compiled as before).
 
-Results of the probe that compared kernel groups only, 30 seeds of 20 steps
-each (reproduce with `RDF_SERIES_RULE`):
+### Current results (rule `used`, head of this branch)
+
+30 seeds of 8 steps, all outputs compared with a compile from scratch: **30 of
+30 seeds pass, 0 differences**. Of the 240 dependency-edit steps (the steps
+after the first), 117 were compiled from a seed, 41 started over at the
+closure threshold, 9 at `mixin-application`, 53 for `own-key` (the module
+itself changed) and 20 were no dependency edit. Both of L4's sequences
+(`boxMember`, `lubAdd`) and the `u_mx` application pass; with the mixin's
+offsets ignored `boxMember` fails (this is the L4 finding that led to
+`offsetsOf`). With `used-no-negative` a seed fails on the shadowing edits
+(minimal reproducers `shadowPrint`, `extInt`), and `--verify-dep-edit` turns
+that into a failed action (test "--verify-dep-edit fails a seeded compile ...").
+
+### History (measured before the interface rule; kept for what they showed)
+
+The first probe compared kernel groups only, 30 seeds of 20 steps with 13 edits:
 
 | rule | seeds passing | seeded steps | differences | minimal reproducers |
 | --- | --- | --- | --- | --- |
-| `used` | 30 of 30 | 364 | 0 | none |
+| `used` (names and text only) | 30 of 30 | 364 | 0 | none (but see below) |
 | `used-no-negative` (no added names) | 0 of 30 | 300 | 64 | one `shadowPrint` or one `extInt` |
 | `direct` (importers of a changed library) | 5 of 15 | 54 | 15 | one `constBump` |
 
 `direct` does not find the shadowing: it invalidates every importer of the
 changed barrel, which is over half of the module, so the closure threshold
-starts over before the shadow edits are compared (118 of 300 steps skipped).
-What it misses is a folded constant that reaches an own library through an own
-barrel (`u_hide.dart`), because the library names nothing that changed.
-
-Integrated path (`--dep-edit-seed`, all five outputs compared with a compile
-from scratch), rule `used`, 30 seeds of 20 steps: 30 of 30 pass; 364 seeded
-steps with all outputs byte-identical, 172 steps that start over because the
-module itself changed (`own-key`), 94 that were no dependency edit. With
-`used-no-negative` a seed fails on the shadowing edits again (minimal
-reproducers `shadowPrint`, `extInt`), and `--verify-dep-edit` turns that into
-a failed action (test "--verify-dep-edit fails a seeded compile ...").
-
-After L4's review (two unsound cases: a dependency class gained an instance
-member that an own extension call used to resolve to, and a dependency
-supertype chain changed so an own list literal inferred another LUB), the
-interface level was added (the channel table above) and the series gained
-`boxMember`, `lubAdd`, `boundAdd`, `opSig`, `dfltBump` and `typedefBump`.
-Rule `used`, 30 seeds of 8 steps: 30 of 30 pass; 158 seeded steps, all
-outputs byte-identical to a compile from scratch (the other 112 started over
-for `own-key` or were no dependency edit). The two L4 sequences
-(`boxMember`, `lubAdd`, and both in one step) pass too: `boxMember` is
-decided as 6 libraries affected, `lubAdd` as a header change that affects every
-importer of the declaring library, so the closure threshold decides.
+starts over before the shadow edits are compared. What it misses is a folded
+constant that reaches an own library through an own barrel (`u_hide.dart`).
+The 13 edits had no edit the interface rule exists for: L4 found two (a class
+member added, a supertype chain changed) that `used` on names and text missed,
+and then a third (a mixin applied in an own library). The step counts above
+also counted a request that started over as seeded (the label read the decision
+time); the current table does not.
 
 ## Measured on the 61k tier (2026-12-06, .244)
 

@@ -42,6 +42,22 @@ String _relative(FileSystemEntity entity, String? dir) => entity.path
     .substring('${_ws.path}/${dir == null ? '' : '$dir/'}'.length)
     .replaceAll(r'\', '/');
 
+/// The kernels of the module directories [a] and [b] that differ, as the
+/// index of `a` names them.
+String _differingKernels(String a, String b) {
+  final List<List<int>> left = _kernelsOf(a);
+  final List<List<int>> right = _kernelsOf(b);
+  final index = jsonDecode(_text('$a/index.json')) as Map<String, dynamic>;
+  final List<Map<String, dynamic>> sccs = (index['sccs'] as List)
+      .cast<Map<String, dynamic>>();
+  return [
+    for (var i = 0; i < left.length; i++)
+      if (i >= right.length || !_sameBytes(left[i], right[i]))
+        '$i ${[for (final String key in sccs[i].keys)
+          if (key != 'offset' && key != 'length') '${sccs[i][key]}'].join(' ')}',
+  ].join('; ');
+}
+
 List<String> _dills(String dir) => [
   for (final FileSystemEntity entity in Directory(
     '${_ws.path}/$dir',
@@ -1831,6 +1847,17 @@ int l${i}Value() => ${head || chain ? uses : '$i'};
         "export 'src/shape.dart';",
         "export 'src/shape.dart';\nexport 'src/more.dart';",
       );
+      const mix = 'kdep/lib/src/mix.dart';
+      _edit(
+        'kdep/lib/kdep.dart',
+        "export 'src/more.dart';",
+        "export 'src/more.dart';\nexport 'src/mix.dart';",
+      );
+      _write(mix, '''
+mixin Mx2 {
+  int m2() => 1;
+}
+''');
       _write(more, '''
 const int depK = 1;
 
@@ -1869,6 +1896,16 @@ class Gen<T> {
 }
 
 typedef Num = int;
+
+mixin Mx {
+  int mm() => 1;
+}
+
+class Dp {
+  const Dp({this.x = 1});
+
+  final int x;
+}
 ''');
       const own = 'kbig/lib/src';
       _write('$own/u_print.dart', '''
@@ -1987,6 +2024,44 @@ import 'package:kdep/kdep.dart';
 Num? nv;
 var nl = nv;
 ''');
+      // What a front end copies out of a dependency into the kernel of a
+      // library that names none of it: a mixin applied (its members, with
+      // their file offsets, become members of the application class), an
+      // application class's forwarding constructors, a super parameter's
+      // default value.
+      _write('$own/u_mx.dart', '''
+import 'package:kdep/kdep.dart';
+
+class UM extends Leaf1 with Mx {}
+
+int umm() => UM().mm();
+''');
+      _write('$own/u_mx2.dart', '''
+import 'u_mx.dart';
+
+class UM2 extends UM {}
+
+int umm2() => UM2().mm();
+''');
+      _write('$own/u_app.dart', '''
+import 'package:kdep/kdep.dart';
+
+class FW = Leaf1 with Mx2;
+
+class FP = Dp with Mx2;
+
+const FP fp = FP(x: 2);
+
+''');
+      _write('$own/u_sp.dart', '''
+import 'package:kdep/kdep.dart';
+
+class OS extends Dp {
+  const OS({super.x});
+}
+
+const OS os = OS();
+''');
       String infer2({required bool part}) =>
           '''
 import 'u_infer.dart';
@@ -2020,6 +2095,7 @@ int useInferred() => inferred.toInt();
         'opSig',
         'dfltBump',
         'typedefBump',
+        'mixShift',
         'ownBody',
         'addLib',
         'addPart',
@@ -2107,6 +2183,10 @@ int useInferred() => inferred.toInt();
                         'class Top2 extends Top0 {}',
                     'class Top1 {}\n\nclass Top2 {}',
                   );
+          case 'mixShift':
+            on
+                ? _edit(mix, 'mixin Mx2', '// shifted\nmixin Mx2')
+                : _edit(mix, '// shifted\nmixin Mx2', 'mixin Mx2');
           case 'boundAdd':
             on
                 ? _edit(more, 'class Gen<T> {', 'class Gen<T extends num> {')
@@ -2182,13 +2262,29 @@ int useInferred() => inferred.toInt();
           String fact(String key) =>
               RegExp(' $key=([^ ]*)').firstMatch(line)?[1] ?? '-';
           if (differing.isNotEmpty && diff < 0) diff = i;
-          final how = line.contains(' seed=')
-              ? 'seeded'
-              : line.contains(' seedskip=')
+          // `seed=<ms>ms` is the time the decision took, whatever it was:
+          // only `seed=<rule>` says the request was compiled from a seed.
+          final how = line.contains(' seedskip=')
               ? 'skip ${fact('seedskip')}'
+              : line.contains(' seed=$rule ')
+              ? 'seeded'
               : 'no-seed ${fact('state')}';
+          final String? keepTo = Platform.environment['RDF_SERIES_KEEP'];
+          if (differing.contains('kbig.kmod') && keepTo != null) {
+            Directory('$keepTo/$i').createSync(recursive: true);
+            for (final side in ['cold', 'kept']) {
+              for (final (k, List<int> bytes) in _kernelsOf(
+                '$side/kbig.kmod',
+              ).indexed) {
+                File('$keepTo/$i/$side-$k.dill').writeAsBytesSync(bytes);
+              }
+            }
+          }
+          final which = differing.contains('kbig.kmod')
+              ? ' [${_differingKernels('cold/kbig.kmod', 'kept/kbig.kmod')}]'
+              : '';
           outcomes.add(
-            '${differing.isEmpty ? 'same' : 'DIFF ${differing.join(',')}'} '
+            '${differing.isEmpty ? 'same' : 'DIFF ${differing.join(',')}$which'} '
             '$how affected=${fact('seedaffected')} '
             'closure=${fact('seedclosure')} '
             'recompiled=${fact('seedrecompiled')}',

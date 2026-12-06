@@ -525,3 +525,17 @@ class InterfaceChanges {
       Uri.parse(key.substring(0, key.indexOf('|'))),
   };
 }
+
+/// Where [library]'s classes and their members are in its source: what a
+/// library that copies a class's members (a mixin it applies) carries in its
+/// own kernel, whatever else the outline says.
+String offsetsOf(Library library) => [
+  for (final Class node in library.classes)
+    [
+      node.name,
+      node.fileOffset,
+      for (final Field member in node.fields) member.fileOffset,
+      for (final Procedure member in node.procedures) member.fileOffset,
+      for (final Constructor member in node.constructors) member.fileOffset,
+    ].join(' '),
+].join('\n');

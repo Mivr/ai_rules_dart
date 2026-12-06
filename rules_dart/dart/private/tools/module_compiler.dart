@@ -1892,6 +1892,10 @@ class Compiler {
           );
       final cache = decision.workerInputCache!;
       final changed = <Uri>{};
+      // The libraries of [changed], and those whose classes only moved in
+      // their source: what is copied out of them (a mixin's members, with
+      // their offsets) is different too.
+      final copied = <Uri>{};
       final newUris = <Uri>{};
       for (final Uri dill in edited) {
         for (final Library library in cache[dill]!.component.libraries) {
@@ -1899,15 +1903,21 @@ class Compiler {
           if (oldHash[library.importUri] != _outlineHash(library)) {
             changed.add(library.importUri);
           }
+          final Library? before = oldDeps[library.importUri];
+          if (before == null || offsetsOf(before) != offsetsOf(library)) {
+            copied.add(library.importUri);
+          }
         }
       }
       changed.addAll(oldDeps.keys.where((Uri uri) => !newUris.contains(uri)));
+      copied.addAll(changed);
       final Set<Uri> affected = await _probeAffected(
         from,
         oldDeps,
         cache,
         outlines,
         changed,
+        copied,
         changedFiles,
         fileSystem,
       );
@@ -1915,6 +1925,25 @@ class Compiler {
       // mixed in) is written from the compile that made it.
       for (final Library library in from.libraries) {
         if (library.classes.any(canBeMixedIn)) affected.add(library.importUri);
+      }
+      // A named mixin application (`class A = B with M;`) of a changed
+      // dependency's mixin is written with the canonical names the compile
+      // that made it had loaded, which a state started from a seed has not
+      // (the kernels differ in that table alone): start over.
+      for (final Library library in from.libraries) {
+        for (final Class declared in library.classes) {
+          final Class? mixin = declared.isAnonymousMixin
+              ? null
+              : _appliedMixin(declared);
+          if (mixin != null &&
+              copied.contains(mixin.enclosingLibrary.importUri)) {
+            timing?.fact(
+              'seedskip',
+              'mixin-application: ${declared.name} of ${library.importUri}',
+            );
+            return null;
+          }
+        }
       }
       final Set<Uri> closure = _importerClosure(from.libraries, affected);
       timing
@@ -2096,6 +2125,7 @@ class Compiler {
     Map<Uri, WorkerInputComponent> cache,
     List<Uri> outlines,
     Set<Uri> changed,
+    Set<Uri> copied,
     Set<Uri> changedFiles,
     FileSystem fileSystem,
   ) async {
@@ -2232,7 +2262,7 @@ class Compiler {
     final scanWatch = Stopwatch();
     for (final Library library in from.libraries) {
       if (affected.contains(library.importUri)) continue;
-      if (wide.contains(library.importUri)) {
+      if (wide.contains(library.importUri) || _copiesFrom(library, copied)) {
         affected.add(library.importUri);
         continue;
       }
@@ -2275,6 +2305,48 @@ class Compiler {
       ?..fact('seedrefs', '${refsWatch.elapsedMilliseconds}ms')
       ..fact('seedscan', '${scanWatch.elapsedMilliseconds}ms');
     return affected;
+  }
+
+  /// The mixin [declared] applies, if it does.
+  Class? _appliedMixin(Class declared) =>
+      declared.mixedInClass ??
+      (declared.isEliminatedMixin && declared.implementedTypes.isNotEmpty
+          ? declared.implementedTypes.last.classNode
+          : null);
+
+  /// Whether a class of [library] holds a copy of something a library of
+  /// [changed] declares, with its file offsets, whatever else changed: a mixin
+  /// applied in its chain of superclasses (the front end copies the mixin's
+  /// members into the application class), or a superclass of that chain that
+  /// declares a constructor with a default value (a forwarding constructor
+  /// or a super parameter copies it). Such a library names nothing that
+  /// changed, so only its kernel says so.
+  bool _copiesFrom(Library library, Set<Uri> changed) {
+    for (final Class declared in library.classes) {
+      for (Class? at = declared; at != null; at = at.superclass) {
+        final Class? mixin = _appliedMixin(at);
+        if (mixin != null &&
+            changed.contains(mixin.enclosingLibrary.importUri)) {
+          return true;
+        }
+        final Class? parent = at.superclass;
+        if (parent != null &&
+            changed.contains(parent.enclosingLibrary.importUri) &&
+            parent.constructors.any(
+              (Constructor constructor) =>
+                  [
+                    ...constructor.function.positionalParameters,
+                    ...constructor.function.namedParameters,
+                  ].any(
+                    (FunctionParameter parameter) =>
+                        parameter.initializer != null,
+                  ),
+            )) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// [seeds] and every library that imports or exports one of them, again and
