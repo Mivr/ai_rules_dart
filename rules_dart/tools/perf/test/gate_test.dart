@@ -368,6 +368,17 @@ void main() {
       expect(calibrationTable([c]), contains('would fail the gate (c)'));
     });
 
+    test('a flow that lost more than half of its rows is flagged', () {
+      final rows = [
+        ...repeats('f', [1, 1.01, 0.99, 1, 1, 1.02, 0.98, 1]),
+        for (var i = 0; i < 9; i++) _row('f', [9, 9, 9], noisy: true),
+      ];
+      final c = calibrate(rows).single;
+      expect(c.dropped, 9);
+      expect(c.tooManyDropped, isTrue);
+      expect(calibrationTable([c]), contains('lost more than half'));
+    });
+
     test('a flow with too few repeats is left out; noisy rows are skipped', () {
       expect(calibrate(repeats('d', [1, 1, 1])), isEmpty);
       final rows = [
@@ -377,6 +388,7 @@ void main() {
       final c = calibrate(rows).single;
       expect(c.repeats, 8);
       expect(c.dropped, 1);
+      expect(c.tooManyDropped, isFalse);
       expect(calibrationTable([c]), contains('| e | 8 | 1 |'));
     });
   });
@@ -451,10 +463,28 @@ void main() {
       expect(r.reason, isNull);
     });
 
-    test('no sample during the job says it did not check', () {
-      final r = pollution([sample(9.0, job: false)]);
-      expect(r.reason, isNull);
-      expect(r.note, contains('pollution not checked'));
+    test('samples but none during the job is an error', () {
+      expect(
+        () => pollution([sample(9.0, job: false)]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('cannot find the job container'),
+          ),
+        ),
+      );
+    });
+
+    test('samples all older than the night are an error too', () {
+      expect(
+        () => pollution([sample(0.1, t: 10)], since: 100),
+        throwsStateError,
+      );
+    });
+
+    test('an empty samples file is an error', () {
+      expect(() => pollution([]), throwsStateError);
     });
 
     test('a polluted night makes every flow unusable, never red', () {
