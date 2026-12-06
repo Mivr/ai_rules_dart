@@ -354,6 +354,10 @@ def _kernel_module_source_args(args, module, excluded, unused_inputs_list, optio
     args.add("--output", module.output.path)
     if module.koutline != None:
         args.add("--output-outline", module.koutline.path)
+        if getattr(module, "closed_outline", False) == "static":
+            args.add("--static-outline")
+        elif getattr(module, "closed_outline", False):
+            args.add("--write-closure")
 
     args.add("--excluded-output", excluded)
     if unused_inputs_list != None:
@@ -407,6 +411,79 @@ def _publish_outline(ctx, raw, published):
         # A spawn per module: no sandbox to set up, no remote execution, and the remote cache still serves the result.
         execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1"},
     )
+
+def _closed_outlines(ctx):
+    """Whether library modules write and read closed outlines (`//dart:closed_outlines`, rules_dart 0.43.0 or newer).
+
+    A rules_dart without the flag has no `_closed_outlines` attribute on the module aspects, so this is False there.
+
+    Args:
+        ctx: The aspect context.
+
+    Returns:
+        The flag's value.
+    """
+    flag = getattr(ctx.attr, "_closed_outlines", None)
+    return flag != None and flag[BuildSettingInfo].value
+
+def _field_or(k, name, fallback):
+    """`k.<name>` when the provider carries the field (even an empty depset), else `fallback`.
+
+    A missing field (a module written without closed outlines, or by a rules_dart without the flag) means "declare the whole closure"; an empty depset is a real value. Depset truthiness would conflate them, so the test is `!= None`.
+
+    Args:
+        k: A `DartKernelInfo`.
+        name: The field name.
+        fallback: What a missing field stands for.
+
+    Returns:
+        The field or `fallback`.
+    """
+    value = getattr(k, name, None)
+    return fallback if value == None else value
+
+def closed_dep_outline_inputs(dep_kernels, static = False):
+    """What a module declares as `--input-kmod` with closed outlines.
+
+    A closed module declares each dependency's `outline_inputs` (a dependency without them, written without closed outlines, contributes its whole outline closure) and the external modules its dependencies reach in full (`static_outlines`). A `static` module, which is external and carried by no outline, declares every outline of its closure as without the flag.
+
+    Args:
+        dep_kernels: The `DartKernelInfo` of the direct dependencies.
+        static: Whether the module being compiled is an external one.
+
+    Returns:
+        A postorder depset of outline directories.
+    """
+    if static:
+        return depset(order = "postorder", transitive = [k.transitive_koutlines for k in dep_kernels])
+    return depset(
+        order = "postorder",
+        transitive = [_field_or(k, "outline_inputs", k.transitive_koutlines) for k in dep_kernels] +
+                     [_field_or(k, "static_outlines", depset()) for k in dep_kernels],
+    )
+
+def closed_dep_static_outlines(dep_kernels):
+    """The external modules the dependencies reach, which every dependant declares in full.
+
+    Args:
+        dep_kernels: The `DartKernelInfo` of the direct dependencies.
+
+    Returns:
+        A postorder depset of outline directories.
+    """
+    return depset(
+        order = "postorder",
+        transitive = [_field_or(k, "static_outlines", depset()) for k in dep_kernels],
+    )
+
+def _closed_outline_fields(outline_inputs, static_outlines = None):
+    """The `DartKernelInfo` fields for closed outlines: only a closed module sets them, as rules_dart older than 0.43.0 has none."""
+    fields = {}
+    if outline_inputs != None:
+        fields["outline_inputs"] = outline_inputs
+    if static_outlines != None:
+        fields["static_outlines"] = static_outlines
+    return fields
 
 def _fixup_dep_args(dep):
     return ["--fixup-dep", dep.outline.path, dep.marker.path, dep.shared_outline.path]
@@ -748,6 +825,7 @@ def _header_only_module_info(closures, base):
                 base_keys = base.base_keys,
                 base_kmods = base.base_kmods,
                 unseeded_base_kmods = depset(),
+                **_closed_outline_fields(closures.dep_outline_inputs, closures.dep_static_outlines)
             ),
             registrant_twins = closures.twins,
             recipes = _recipes(closures.ctx, closures.recipes, None),
@@ -825,6 +903,7 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
             dep_kmods = spec.dep_outline_closure,
             output = kmod,
             koutline = koutline_raw,
+            closed_outline = spec.closed_outline,
             extra_inputs = None,
             closure_excluded = spec.upstream_excluded,
             library_digests = library_digests,
@@ -962,7 +1041,8 @@ def _compile_target_kernels(ctx, tools, flutter_sdk_info, target_name, package_n
         target_name = target_name,
         sources = sources,
         records = job.records,
-        dep_outline_closure = job.dep_outline_closure,
+        dep_outline_closure = job.dep_outline_inputs if job.dep_outline_inputs != None else job.dep_outline_closure,
+        closed_outline = ("static" if job.static_outline else True) if job.dep_outline_inputs != None else False,
         upstream_excluded = job.upstream_excluded,
         frontend_flags = job.frontend_flags,
         dep_library_digests = job.dep_library_digests,
@@ -1013,6 +1093,10 @@ def _compile_target_kernels(ctx, tools, flutter_sdk_info, target_name, package_n
                 base_keys = base_keys,
                 base_kmods = base_kmods,
                 unseeded_base_kmods = depset(),
+                **_closed_outline_fields(
+                    depset([koutline]) if job.dep_outline_inputs != None and not job.static_outline else None,
+                    depset(order = "postorder", direct = [koutline], transitive = [job.dep_outline_closure]) if job.static_outline else job.dep_static_outlines,
+                )
             ),
             registrant_twins = depset(direct = [twin] if twin else [], transitive = [job.twins]),
             recipes = _recipes(ctx, job.recipes, struct(
@@ -1085,6 +1169,12 @@ def _flutter_kernel_module_aspect_impl(target, ctx):
         own_srcs,
     )
     base_dill, base_keys, base_kmods = _find_dep_base_dill(dep.dep_kernels)
+    closed = _closed_outlines(ctx)
+
+    # An external module is declared in full by every dependant and carried by no outline.
+    static = closed and bool(own_srcs) and bool(target.label.workspace_name)
+    dep_outline_inputs = closed_dep_outline_inputs(dep.dep_kernels, static) if closed else None
+    dep_static_outlines = closed_dep_static_outlines(dep.dep_kernels) if closed else None
 
     if not own_srcs:
         return _header_only_module_info(
@@ -1094,6 +1184,8 @@ def _flutter_kernel_module_aspect_impl(target, ctx):
                 twins = dep.twins,
                 dep_closure = dep_closure,
                 dep_outline_closure = dep_outline_closure,
+                dep_outline_inputs = dep_outline_inputs,
+                dep_static_outlines = dep_static_outlines,
                 upstream_excluded = upstream_excluded,
                 cross_pkg_srcs = cross_pkg_srcs,
                 owned = owned,
@@ -1119,6 +1211,9 @@ def _flutter_kernel_module_aspect_impl(target, ctx):
             records = dep.records,
             dep_closure = dep_closure,
             dep_outline_closure = dep_outline_closure,
+            dep_outline_inputs = dep_outline_inputs,
+            dep_static_outlines = dep_static_outlines,
+            static_outline = static,
             upstream_excluded = upstream_excluded,
             cross_pkg_srcs = cross_pkg_srcs,
             owned = owned,
