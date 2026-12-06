@@ -34,6 +34,11 @@ fetch_network_error() {
 retry_on_fetch_failure() {
     local log="$1" attempts="${RETRY_FETCH_ATTEMPTS:-2}" n=1 rc start hit
     shift
+    # A non-numeric value makes `[ "$n" -ge "$attempts" ]` an error that reads as false: the loop would never end.
+    if ! [[ "$attempts" =~ ^[1-9][0-9]*$ ]]; then
+        echo "ci_retry_on_fetch_failure.sh: RETRY_FETCH_ATTEMPTS must be a positive integer, got '$attempts'" >&2
+        exit 2
+    fi
     while :; do
         start="$(wc -c <"$log" 2>/dev/null || echo 0)"
         start="${start//[[:space:]]/}"
