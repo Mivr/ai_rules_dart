@@ -169,6 +169,14 @@ def main():
             fail(f"dart-ci.yaml:{jid}: {len(ex)} of {len(es)} entries routed, expected {n} of {nall}")
         if jid == "test" and any("os: ubuntu-latest" not in e for e in ex):
             fail("dart-ci.yaml:test routes a non-Ubuntu entry")
+        if jid == "test":
+            # A Xeon slot has 8 GB and Bazel sizes itself from it: a routed entry that runs the 4 GB heap
+            # or HOST_RAM*.7 of the hosted values would be killed. Each sets the slot's own values.
+            for e in ex:
+                if "xeon_heap:" not in e or "xeon_memory:" not in e:
+                    fail("dart-ci.yaml:test: a routed entry has no xeon_heap/xeon_memory: " + e.splitlines()[0])
+    if "runner.environment == 'github-hosted' &&" not in dart["test"] or "xeon_heap" not in dart["test"]:
+        fail("dart-ci.yaml:test: the bazelrc no longer switches heap and memory on runner.environment")
     if "xeon" in dart["test-windows"]:
         fail("dart-ci.yaml:test-windows must stay hosted")
     flutter = jobs_of((WORKFLOWS / "flutter-ci.yaml").read_text())
