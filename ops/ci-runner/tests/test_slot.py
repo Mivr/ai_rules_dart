@@ -102,6 +102,20 @@ class SlotTest(unittest.TestCase):
         self.assertIn("/dev/kvm", args)
         self.assertIn("/srv/cache:/opt/aird-cache:ro", args)
 
+    def test_cache_endpoint_reaches_the_runner_container_env(self):
+        # The actions runner (run.sh) passes its process environment to every job step, as it does AIRD_SLOT, so an
+        # `-e` on the container is what `ci_remote_cache.sh` reads as AIRD_CACHE_ENDPOINT.
+        args = slot.docker_args("n", opts(self.tmp, "--cache-endpoint", "10.42.0.1:47093"))
+        i = args.index("AIRD_CACHE_ENDPOINT=10.42.0.1:47093")
+        self.assertEqual(args[i - 1], "-e")
+        self.assertLess(i, args.index(IMAGE))
+        self.assertNotIn("AIRD_CACHE_ENDPOINT", " ".join(slot.docker_args("n", opts(self.tmp))))
+
+    def test_bad_cache_endpoint_is_refused(self):
+        for bad in ("10.42.0.1", "host:port", "a b:1", "x:123456"):
+            with self.assertRaises(SystemExit, msg=bad), contextlib.redirect_stderr(io.StringIO()):
+                opts(self.tmp, "--cache-endpoint", bad)
+
     def test_jit_config_request_and_bad_answer(self):
         api = FakeApi()
         self.assertEqual(slot.jit_config("n", ("self-hosted", "aird-xeon"), "T", api), (77, "JITCONFIG"))

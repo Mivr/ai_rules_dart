@@ -111,6 +111,17 @@ class CacheScriptTest(unittest.TestCase):
         self.assertIn(f"common --repository_cache={self.seed}\n", self.rcfile())
         self.assertFalse(self.cache.exists())
 
+    def test_no_endpoint_means_cold_with_a_warning_not_a_default_address(self):
+        r = self.run_cache(AIRD_CACHE_ENDPOINT="", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("::warning::ci_remote_cache.sh: AIRD_CACHE_ENDPOINT is not set", r.stdout)
+        self.assertNotIn("--remote_cache", self.rcfile())
+        self.assertNotIn("10.42.0.72", r.stdout + self.rcfile())
+
+    def test_the_endpoint_in_use_is_logged(self):
+        r = self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertIn(f"cache endpoint 127.0.0.1:{self.port} (AIRD_CACHE_ENDPOINT)", r.stdout)
+
     def test_hosted_runner_gets_nothing(self):
         r = self.run_cache(RUNNER_ENVIRONMENT="github-hosted", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -248,6 +259,22 @@ class HostFilesTest(unittest.TestCase):
             self.assertNotIn("--kvm-gid", slot_unit)
             self.assertIn("/srv/aird/ci-runner/slot.py", slot_unit)
             self.assertRegex(slot_unit, r"ExecStopPost=.*label=aird-slot=aird-\S+-%i.*docker rm -f \$\$ids")
+
+    def test_cache_endpoint_is_rendered_into_the_slot_and_warm_units(self):
+        with tempfile.TemporaryDirectory() as out:
+            r = sh([str(OPS / "install.sh"), "--render-only", out, "--state", "/srv/aird", "--cache", "10.42.0.1:47093", "--no-kvm"])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("--cache-endpoint 10.42.0.1:47093", (Path(out) / "aird-runner@.service").read_text())
+            self.assertIn("Environment=AIRD_CACHE_ENDPOINT=10.42.0.1:47093\n", (Path(out) / "aird-ci-warm.service").read_text())
+            self.assertIn("10.42.0.1", (Path(out) / "aird-ci-firewall.service").read_text())
+
+    def test_warm_up_needs_an_endpoint(self):
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        (state / "image").write_text("aird-ci-runner:0123456789ab\n")
+        r = sh([str(OPS / "warm_cache.sh"), str(state)])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("AIRD_CACHE_ENDPOINT is not set", r.stderr)
 
     def test_installer_refuses_bad_values(self):
         for args in (["--slots", "0"], ["--cache", "host:1"], ["--state", "relative"], ["--memory", "lots"], ["--bogus"]):
@@ -415,7 +442,8 @@ class WarmPublishTest(unittest.TestCase):
         self.fake = fake
 
     def warm(self, rc):
-        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc)}
+        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc),
+               "AIRD_CACHE_ENDPOINT": "10.42.0.1:47093"}
         return sh([str(OPS / "warm_cache.sh"), str(self.state)], env)
 
     def current(self):

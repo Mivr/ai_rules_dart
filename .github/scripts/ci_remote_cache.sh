@@ -17,7 +17,7 @@
 # AIRD_CACHE_MODE (set by the host, never by a workflow) overrides: off | ro | warm (read and write; the nightly
 # warm job on the host, ops/ci-runner/warm_cache.sh).
 #
-# No --remote_cache_compression: the NativeLink at 10.42.0.72:47093 does not support it (Bazel 9.3 fails the build
+# No --remote_cache_compression: the NativeLink cache does not support it (Bazel 9.3 fails the build
 # with "remote does not support compression"; measured by the CI-18 spike).
 #
 # Downloads (CI-NET): a second marked block, written on every self-hosted run whatever the cache mode, sets
@@ -28,6 +28,9 @@
 # AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
 # (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
 #
+# AIRD_CACHE_ENDPOINT (host:port) comes from the runner container (slot.py --cache-endpoint) and has no default; without
+# it the job runs cold with a ::warning::.
+#
 # If the cache endpoint does not answer a TCP connect within 5 s, no cache flag is written, the job runs cold and
 # a ::warning:: names the endpoint. `--remote_local_fallback` covers a cache that fails later.
 set -euo pipefail
@@ -35,7 +38,7 @@ set -euo pipefail
 module="${1:?usage: ci_remote_cache.sh <rules_dart|rules_flutter>}"
 case "$module" in rules_dart|rules_flutter) ;; *) echo "ci_remote_cache.sh: unknown module '$module' (rules_dart or rules_flutter)" >&2; exit 2 ;; esac
 
-endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
+endpoint="${AIRD_CACHE_ENDPOINT:-}"
 rc_file="${AIRD_BAZELRC:-$HOME/.bazelrc}"
 image_id_file="${AIRD_IMAGE_ID_FILE:-/etc/aird-image-id}"
 event="${GITHUB_EVENT_NAME:-}"
@@ -118,6 +121,13 @@ case "$mode" in
     *) echo "ci_remote_cache.sh: AIRD_CACHE_MODE must be off, ro or warm, got '$mode'" >&2; exit 2 ;;
 esac
 
+if [ -z "$endpoint" ]; then
+    # No default: a hard-wired address would send a job to a cache the host no longer reaches. install.sh --cache sets
+    # AIRD_CACHE_ENDPOINT in the slot container (slot.py --cache-endpoint) and in the warm-up unit.
+    strip_block
+    echo "::warning::ci_remote_cache.sh: AIRD_CACHE_ENDPOINT is not set on this runner (install.sh --cache); this job runs without the remote cache (cold)"
+    exit 0
+fi
 [ -r "$image_id_file" ] || { echo "ci_remote_cache.sh: $image_id_file is missing; the runner image must bake its id there" >&2; exit 1; }
 image_id="$(tr -d '[:space:]' < "$image_id_file")"
 [[ "$image_id" =~ ^[0-9a-f]{12}$ ]] || { echo "ci_remote_cache.sh: $image_id_file does not hold a 12-hex image id" >&2; exit 1; }
@@ -147,4 +157,4 @@ mkdir -p "$(dirname "$rc_file")"
     echo "build --remote_local_fallback"
     echo "$end"
 } >> "$rc_file"
-echo "ci_remote_cache.sh: ${endpoint}, instance ${instance}/${image_id} for ${module}, upload=${upload} (event '${event}', mode ${mode})"
+echo "ci_remote_cache.sh: cache endpoint ${endpoint} (AIRD_CACHE_ENDPOINT), instance ${instance}/${image_id} for ${module}, upload=${upload} (event '${event}', mode ${mode})"

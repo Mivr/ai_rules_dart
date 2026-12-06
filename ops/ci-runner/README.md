@@ -83,6 +83,13 @@ real slots were busy, host load average 40-52): the `integration_android` leg's 
 14.1 min. The hosted median of the whole job is 13.2 min, so on a loaded host the leg is not faster than hosted;
 the warm remote cache (CI-17) and an unloaded host are what should change that.
 
+## The cache endpoint (CI-CACHE-EP)
+
+`install.sh --cache HOST:PORT` is the one place the remote cache is named. It feeds the firewall unit, the slot units
+(`slot.py --cache-endpoint`, which starts each job container with `-e AIRD_CACHE_ENDPOINT=HOST:PORT`; the actions runner
+passes its environment to every step) and the warm-up unit (`Environment=AIRD_CACHE_ENDPOINT=`). `ci_remote_cache.sh` has
+no default address: without the variable a job runs cold with a `::warning::`, and `warm_cache.sh` refuses to start.
+
 ## Downloads (CI-NET)
 
 A job container starts with no Bazel repository cache, so it used to download everything a hosted job restores. Two

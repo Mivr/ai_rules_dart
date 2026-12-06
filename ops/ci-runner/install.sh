@@ -11,7 +11,8 @@
 #   --slots N          runner slots on this host, one job container each          (default 2)
 #   --cpus C/--memory M  limits per job container                                  (default 12 / 24g)
 #   --state DIR        host directory for state and the installed copy            (default ~/aird-runner)
-#   --cache H:P        remote cache endpoint, the only private address reachable  (default 10.42.0.72:47093)
+#   --cache H:P        remote cache endpoint, the only private address reachable (default 10.42.0.72:47093); also set as
+#                      AIRD_CACHE_ENDPOINT in the job containers (slot.py --cache-endpoint) and the warm-up unit
 #   --no-kvm           do not pass /dev/kvm (Android emulator legs then cannot run)
 #   --token-from-stdin read the GitHub token from one line of stdin into <state>/gh-token (mode 600). The token is
 #                      a fine-grained PAT limited to Mivr/ai_rules_dart with "Administration: read and write"
