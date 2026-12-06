@@ -2,7 +2,7 @@ name: Dart Perf 61k Gate
 # The nightly regression gate of the 61k-file tier. Design:
 # rules_dart/ai-docs/performance/perf-gate-61k.md. SKELETON: dispatch only. There is no schedule until the
 # reference baseline (L5's t61k-baseline.md) has fixed the thresholds, and the job has not run on the Xeon yet.
-# It runs alone on the aird-xeon host (the `perf61k` slot of the design), never on a hosted runner: a hosted
+# It runs alone on the Xeon host (the `perf61k` slot of the design), never on a hosted runner: a hosted
 # runner is too small (15 GB peak, 31 min clean build) and too noisy for the timings.
 on:
   workflow_dispatch:
@@ -28,17 +28,27 @@ on:
         default: false
         type: boolean
 permissions:
+  actions: read
   contents: read
   issues: write
+defaults:
+  run:
+    # bash -eo pipefail: a failing command in a pipe fails the step.
+    shell: bash
 concurrency:
   # One gate at a time, and it never cancels a running one: a night is 2 hours of the host.
   group: perf-gate-61k
   cancel-in-progress: false
 jobs:
   gate:
-    # fromJSON: actionlint does not know the custom labels.
-    runs-on: ${{ fromJSON('["self-hosted","linux","x64","aird-xeon","perf61k"]') }}
+    # fromJSON: actionlint does not know the custom labels. NOT `aird-xeon`: a runner takes any job whose labels
+    # are a subset of its own, so the perf slot must not carry the PR slots' label (ops/ci-runner/README.md).
+    runs-on: ${{ fromJSON('["self-hosted","linux","x64","perf61k"]') }}
     timeout-minutes: 240
+    permissions:
+      actions: read # gh run list / gh run download (the earlier nights)
+      contents: read
+      issues: write # the issue step
     env:
       GH_TOKEN: ${{ github.token }}
       PERF_FLOWS: ${{ inputs.flows }}
@@ -47,6 +57,15 @@ jobs:
       # between nights; see "Cost" in the design.
       PERF_SCRATCH: /var/lib/aird-perf61k
     steps:
+      - name: Refuse a report of anything but main
+        # A night that judges or records a branch would become a baseline night. Measuring a branch (report off)
+        # is fine: it writes no night file.
+        if: ${{ inputs.report && inputs.head_ref != 'main' }}
+        env:
+          HEAD_REF: ${{ inputs.head_ref }}
+        run: |
+          echo "::error title=report needs main::report=true is only for head_ref=main (got '$HEAD_REF'): its night would enter the baseline" >&2
+          exit 1
       - name: Checkout the rules under measurement
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -66,22 +85,23 @@ jobs:
             --out="$GITHUB_WORKSPACE/gate-out/rows.jsonl")
       - name: Fetch the earlier nights
         if: ${{ inputs.report }}
-        run: |
-          mkdir -p history
-          gh run list --workflow dart-perf-61k.yaml --branch main --status success --limit 30 \
-            --json databaseId --jq '.[].databaseId' | while read -r id; do
-            gh run download "$id" --name perf61k-night --dir "history/$id" \
-              || echo "no perf61k-night artifact in run $id" >&2
-          done
-          find history -name 'night-*.json' -exec cp {} history/ \;
+        run: .github/scripts/perf_gate_history.sh history
       - name: Judge the night
         id: judge
         if: ${{ inputs.report }}
         run: |
           rc=0
+          flags=()
+          # The pinned references (the released rules' medians, the creep budget) and the accepted slowdowns
+          # (a flow's baseline restarts at a date) are committed files, changed by reviewed commits.
+          pins=rules_dart/tools/perf/data/app61k.pinned.json
+          acc=rules_dart/tools/perf/data/app61k.accepted.json
+          [ "$(jq 'length' "$pins")" -eq 0 ] || flags+=(--pinned="$GITHUB_WORKSPACE/$pins")
+          [ "$(jq 'length' "$acc")" -eq 0 ] || flags+=(--accepted="$GITHUB_WORKSPACE/$acc")
           (cd rules_dart/tools && bazel run //perf:bench -- gate \
             --rows="$GITHUB_WORKSPACE/gate-out/rows.jsonl" --history="$GITHUB_WORKSPACE/history" \
-            --sha="$PERF_SHA" --date="$PERF_DATE" --out="$GITHUB_WORKSPACE/gate-out") || rc=$?
+            --sha="$PERF_SHA" --date="$PERF_DATE" --out="$GITHUB_WORKSPACE/gate-out" "${flags[@]}") || rc=$?
+          [ -f gate-out/night.json ] || { echo "bench gate wrote no night.json (rc=$rc)" >&2; exit 1; }
           cp gate-out/night.json "gate-out/night-$PERF_DATE.json"
           cat gate-out/summary.md >> "$GITHUB_STEP_SUMMARY"
           echo "rc=$rc" >> "$GITHUB_OUTPUT"

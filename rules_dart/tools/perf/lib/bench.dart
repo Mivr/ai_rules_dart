@@ -54,17 +54,25 @@ flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "all"; an item starting with "-" removes what it matches
 ("analysis.,-tag:stock").
 
-run and gate options (the nightly 61k gate, ai-docs/performance/perf-gate-61k.md):
+gate options (the nightly 61k gate, ai-docs/performance/perf-gate-61k.md):
   --rows=FILE            tonight's rows (JSON lines)
   --history=DIR          the earlier nights (night-*.json, as `gate` writes them)
   --sha=SHA --date=ISO   the commit measured and the night's date
   --out=DIR              writes summary.md, verdict.json and night.json here
   --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
                          exceed by more than --budget
-  --window=N --min-nights=N --min-margin=X --sigmas=X --min-floor=S --budget=X
-                         the thresholds (defaults 14, 5, 0.10, 3, 3, 0.25)
-                         exit 1 when a flow is red; 0 otherwise
-check options:
+  --accepted=FILE        JSON {flow id: ISO date}: an accepted slowdown; the
+                         flow's baseline starts again from that date
+  --window=N --min-nights=N --min-margin=X --sigmas=X --min-floor=S
+  --floor-fraction=X --budget=X
+                         the thresholds (defaults 14, 5, 0.10, 3, 0.3, 0.05,
+                         0.15); the floor in seconds is the largest of
+                         --min-floor, --floor-fraction of the baseline and
+                         --sigmas robust sigmas
+                         exit 1 when a flow is red on 2 of the last 3 nights
+                         (a flow red once is SUSPECT and exits 0)
+
+run and check options:
   --scratch=DIR          workspaces, copies and logs (required)
   --repo=DIR             the repository with rules_dart/ and rules_flutter/
                          (default: two levels above the tools workspace)
@@ -406,26 +414,36 @@ int _gate(_Opts o) {
           ) as Map).entries)
             e.key as String: (e.value as num).toDouble(),
         };
+  final accepted = o['accepted'] == null
+      ? <String, String>{}
+      : {
+          for (final e in (jsonDecode(
+            File(o['accepted']!).readAsStringSync(),
+          ) as Map).entries)
+            e.key as String: e.value as String,
+        };
   double d(String k, double dflt) => double.parse(o[k] ?? '$dflt');
   final verdicts = judge(
     tonight,
     history,
     pinned: pinned,
+    accepted: accepted,
     config: GateConfig(
       window: int.parse(o['window'] ?? '14'),
       minNights: int.parse(o['min-nights'] ?? '5'),
       minMargin: d('min-margin', 0.10),
       sigmas: d('sigmas', 3.0),
-      minFloorSeconds: d('min-floor', 3.0),
-      budget: d('budget', 0.25),
+      minFloorSeconds: d('min-floor', 0.3),
+      floorFraction: d('floor-fraction', 0.05),
+      budget: d('budget', 0.15),
     ),
   );
-  final since = lastGreenSha(history);
-  final md = summaryTable(verdicts, sha: sha, since: since);
+  final allPass = lastAllPassSha(history);
+  final md = summaryTable(verdicts, sha: sha, allPass: allPass);
   final out = Directory(o.required('out'))..createSync(recursive: true);
   File('${out.path}/summary.md').writeAsStringSync(md);
   File('${out.path}/verdict.json')
-      .writeAsStringSync(verdictJson(verdicts, sha: sha, since: since));
+      .writeAsStringSync(verdictJson(verdicts, sha: sha, allPass: allPass));
   File('${out.path}/night.json')
       .writeAsStringSync(jsonEncode(recorded(tonight, verdicts).toJson()));
   stdout.write(md);

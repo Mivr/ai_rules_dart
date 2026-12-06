@@ -17,9 +17,15 @@ enum Outcome {
   /// Within the threshold.
   pass,
 
-  /// Slower than the baseline by more than the margin and the floor, over
-  /// the pinned budget, or an action of a new kind ran.
+  /// Red tonight and on at least one of the two nights before (2 of the last
+  /// 3 nights): slower than the baseline by more than the margin and the
+  /// floor, over the pinned budget, or an action of a new kind ran.
   fail,
+
+  /// Red tonight, but not on either of the two nights before: one night is
+  /// not enough to open an issue. Reported, never fails the run, and never a
+  /// baseline.
+  suspect,
 
   /// Fewer usable nights than [GateConfig.minNights]: nothing to compare yet.
   collecting,
@@ -33,14 +39,17 @@ enum Outcome {
 final class GateConfig {
   /// Defaults: the last 14 usable nights, at least 5 of them, fail at more
   /// than 10% (or three robust sigmas of the nights' own spread, whichever is
-  /// larger) and more than 3 s (or three robust sigmas in seconds).
+  /// larger) and more than max(0.3 s, 5% of the baseline, three sigmas).
+  /// The floor scales with the flow, so a 1.2 s edit flow can fail (it needs
+  /// to be 0.3 s and 10% slower) while a 60 s flow needs 3 s.
   const GateConfig({
     this.window = 14,
     this.minNights = 5,
     this.minMargin = 0.10,
     this.sigmas = 3.0,
-    this.minFloorSeconds = 3.0,
-    this.budget = 0.25,
+    this.minFloorSeconds = 0.3,
+    this.floorFraction = 0.05,
+    this.budget = 0.15,
   });
 
   /// How many usable nights make the baseline.
@@ -58,6 +67,10 @@ final class GateConfig {
 
   /// The smallest slowdown in seconds that can fail a flow.
   final double minFloorSeconds;
+
+  /// The smallest slowdown that can fail a flow, as a fraction of its
+  /// baseline (the floor is the larger of this and [minFloorSeconds]).
+  final double floorFraction;
 
   /// The allowed slowdown over the pinned reference, as a fraction. It stops
   /// a slow creep that a baseline moving with the nights never sees.
@@ -130,6 +143,7 @@ final class FlowVerdict {
     this.margin,
     this.floor,
     this.nights = 0,
+    this.lastPass,
   });
 
   /// The flow.
@@ -156,8 +170,31 @@ final class FlowVerdict {
   /// How many nights made the baseline.
   final int nights;
 
-  /// Whether the flow is red.
+  /// The commit of the newest night on which THIS flow passed, or null. The
+  /// nights after it had the flow red, noisy, collecting or missing, so it is
+  /// where a regression can have come in, not a proven good commit for the
+  /// nights between.
+  final String? lastPass;
+
+  /// Whether the flow is red (confirmed: 2 of the last 3 nights).
   bool get red => outcome == Outcome.fail;
+
+  /// Whether the flow is red tonight but not yet confirmed.
+  bool get suspect => outcome == Outcome.suspect;
+
+  /// This verdict with another outcome and extra [before] reasons first.
+  FlowVerdict as(Outcome o, {List<String> before = const [], String? pass}) =>
+      FlowVerdict(
+        id,
+        o,
+        [...before, ...reasons],
+        now: now,
+        baseline: baseline,
+        margin: margin,
+        floor: floor,
+        nights: nights,
+        lastPass: pass ?? lastPass,
+      );
 
   /// The change against the baseline as a fraction, or null.
   double? get delta => (now == null || baseline == null || baseline == 0)
@@ -178,33 +215,91 @@ String _kind(String mnemonic) => mnemonic.endsWith(' (cached)')
 /// The nights of [history] a flow's baseline may use, newest last: the row is
 /// ok and quiet and the gate did not fail it that night, so a regression
 /// never becomes the baseline it is judged by.
-List<Row> usableRows(String id, List<Night> history) {
+List<Row> usableRows(String id, List<Night> history, {String? since}) {
   final sorted = [...history]..sort((a, b) => a.date.compareTo(b.date));
-  return [
-    for (final n in sorted)
-      if (n.row(id) case final r?
-          when r.status == 'ok' &&
-              !r.noisy &&
-              r.runs.isNotEmpty &&
-              r.unit == 's' &&
-              n.outcomes[id] != Outcome.fail)
-        r,
-  ];
+  final out = <Row>[];
+  for (final n in sorted) {
+    if (since != null && n.date.compareTo(since) < 0) continue;
+    final r = n.row(id);
+    final o = n.outcomes[id];
+    if (r == null || o == Outcome.fail || o == Outcome.suspect) continue;
+    if (r.status == 'ok' && !r.noisy && r.runs.isNotEmpty && r.unit == 's') {
+      out.add(r);
+    }
+  }
+  return out;
+}
+
+/// The commit of the newest night in [history] (at or after [since]) on which
+/// flow [id] had the outcome [Outcome.pass], or null.
+String? lastPassSha(String id, List<Night> history, {String? since}) {
+  final sorted = [...history]..sort((a, b) => b.date.compareTo(a.date));
+  for (final n in sorted) {
+    if (since != null && n.date.compareTo(since) < 0) continue;
+    if (n.outcomes[id] == Outcome.pass) return n.sha;
+  }
+  return null;
+}
+
+/// Whether flow [id] was red (fail or suspect) on either of the two newest
+/// nights of [history] at or after [since].
+bool _redRecently(String id, List<Night> history, String? since) {
+  final sorted = [
+    for (final n in history)
+      if (since == null || n.date.compareTo(since) >= 0) n,
+  ]..sort((a, b) => b.date.compareTo(a.date));
+  return sorted
+      .take(2)
+      .any(
+        (n) =>
+            n.outcomes[id] == Outcome.fail || n.outcomes[id] == Outcome.suspect,
+      );
 }
 
 /// Judges tonight's [current] rows against [history].
 ///
 /// [pinned] maps a flow id to its reference median in seconds (the released
 /// versions' baseline); with it a flow also fails when it is more than
-/// [GateConfig.budget] over the reference.
+/// [GateConfig.budget] over the reference. [accepted] maps a flow id to the
+/// ISO date from which its baseline starts again (a slowdown the owners
+/// accepted: earlier nights are not compared with, and the flow reports
+/// `collecting` until it has [GateConfig.minNights] nights again).
+///
+/// A flow that is red tonight is [Outcome.suspect] unless it was red (suspect
+/// or fail) on one of the two nights before, which makes it [Outcome.fail].
 List<FlowVerdict> judge(
   Night current,
   List<Night> history, {
   GateConfig config = const GateConfig(),
   Map<String, double> pinned = const {},
-}) => [for (final r in current.rows) _judge(r, history, config, pinned[r.id])];
+  Map<String, String> accepted = const {},
+}) => [
+  for (final r in current.rows)
+    _confirm(
+      _judge(r, history, config, pinned[r.id], accepted[r.id]),
+      history,
+      accepted[r.id],
+    ),
+];
 
-FlowVerdict _judge(Row r, List<Night> history, GateConfig c, double? pinned) {
+FlowVerdict _confirm(FlowVerdict v, List<Night> history, String? since) {
+  final pass = lastPassSha(v.id, history, since: since);
+  if (v.outcome != Outcome.fail) return v.as(v.outcome, pass: pass);
+  if (_redRecently(v.id, history, since)) return v.as(Outcome.fail, pass: pass);
+  return v.as(
+    Outcome.suspect,
+    before: ['red on 1 of the last 3 nights; confirmed if red again'],
+    pass: pass,
+  );
+}
+
+FlowVerdict _judge(
+  Row r,
+  List<Night> history,
+  GateConfig c,
+  double? pinned,
+  String? since,
+) {
   if (r.status != 'ok' || r.median == null) {
     return FlowVerdict(r.id, Outcome.unusable, [
       'the flow did not run: ${r.notes}',
@@ -216,7 +311,7 @@ FlowVerdict _judge(Row r, List<Night> history, GateConfig c, double? pinned) {
       'taken above the load threshold',
     ], now: now);
   }
-  final base = usableRows(r.id, history);
+  final base = usableRows(r.id, history, since: since);
   final window = base.length > c.window
       ? base.sublist(base.length - c.window)
       : base;
@@ -243,7 +338,10 @@ FlowVerdict _compare(
   final baseline = medianOf(medians);
   final sigma = robustSigma(medians);
   final margin = math.max(c.minMargin, c.sigmas * sigma / baseline);
-  final floor = math.max(c.minFloorSeconds, c.sigmas * sigma);
+  final floor = math.max(
+    c.minFloorSeconds,
+    math.max(c.floorFraction * baseline, c.sigmas * sigma),
+  );
   final reasons = <String>[];
   if (now > baseline * (1 + margin) && now - baseline > floor) {
     reasons.add(
@@ -252,7 +350,10 @@ FlowVerdict _compare(
       '${floor.toStringAsFixed(1)} s)',
     );
   }
-  if (pinned != null && now > pinned * (1 + c.budget)) {
+  final pinFloor = math.max(c.minFloorSeconds, c.floorFraction * (pinned ?? 0));
+  if (pinned != null &&
+      now > pinned * (1 + c.budget) &&
+      now - pinned > pinFloor) {
     reasons.add(
       'over the budget: ${round3(now)} s against the pinned reference '
       '${round3(pinned)} s (more than ${(c.budget * 100).round()}%)',
@@ -294,23 +395,37 @@ String _s(double? v) => v == null ? '' : round3(v).toString();
 String _pct(double? v) =>
     v == null ? '' : '${v >= 0 ? '+' : ''}${(v * 100).toStringAsFixed(1)}%';
 
-/// The step summary: one line per flow, red ones first, then the reasons.
-String summaryTable(List<FlowVerdict> verdicts, {String? sha, String? since}) {
+/// The step summary: one line per flow, red first, then suspect, then the
+/// reasons. [allPass] is the newest earlier night on which no flow was red or
+/// suspect (see [lastAllPassSha]).
+String summaryTable(
+  List<FlowVerdict> verdicts, {
+  String? sha,
+  String? allPass,
+}) {
+  int rank(FlowVerdict v) => v.red ? 0 : (v.suspect ? 1 : 2);
   final sorted = [...verdicts]
     ..sort((a, b) {
-      final byRed = (b.red ? 1 : 0) - (a.red ? 1 : 0);
-      return byRed != 0 ? byRed : a.id.compareTo(b.id);
+      final by = rank(a) - rank(b);
+      return by != 0 ? by : a.id.compareTo(b.id);
     });
   final b = StringBuffer();
   final red = verdicts.where((v) => v.red).length;
+  final suspect = verdicts.where((v) => v.suspect).length;
   b.writeln(
     red == 0
         ? '### Perf gate 61k: green'
         : '### Perf gate 61k: RED, $red flow${red == 1 ? '' : 's'}',
   );
+  if (suspect > 0) {
+    b.writeln(
+      '\n$suspect flow${suspect == 1 ? '' : 's'} red once (SUSPECT): no issue '
+      'until red again within the next 2 nights.',
+    );
+  }
   if (sha != null) {
     b.writeln(
-      '\nCommit `$sha`${since == null ? '' : ', since the last green night `$since`'}.',
+      '\nCommit `$sha`${allPass == null ? '' : '; the last earlier night on which no flow was red or suspect was at `$allPass`'}.',
     );
   }
   b.writeln(
@@ -320,7 +435,7 @@ String summaryTable(List<FlowVerdict> verdicts, {String? sha, String? since}) {
   for (final v in sorted) {
     final needs = v.margin == null
         ? ''
-        : '> ${(v.margin! * 100).toStringAsFixed(1)}% and > ${v.floor!.toStringAsFixed(1)} s';
+        : '> ${(v.margin! * 100).toStringAsFixed(1)}% and > ${v.floor!.toStringAsFixed(2)} s';
     b.writeln(
       '| ${v.id} | ${v.outcome.name.toUpperCase()} | ${_s(v.now)} | '
       '${_s(v.baseline)} | ${_pct(v.delta)} | $needs | ${v.nights} |',
@@ -332,14 +447,16 @@ String summaryTable(List<FlowVerdict> verdicts, {String? sha, String? since}) {
   return b.toString();
 }
 
-/// The machine-readable verdict the issue step reads.
+/// The machine-readable verdict the issue step reads. `last_pass` of a red
+/// flow is the newest night on which that flow passed; `all_pass` is
+/// [lastAllPassSha]. Neither says every night between was good.
 String verdictJson(
   List<FlowVerdict> verdicts, {
   required String sha,
-  String? since,
+  String? allPass,
 }) => const JsonEncoder.withIndent('  ').convert({
   'sha': sha,
-  'since': since,
+  'all_pass': allPass,
   'red': [
     for (final v in verdicts)
       if (v.red)
@@ -348,8 +465,13 @@ String verdictJson(
           'now': v.now,
           'baseline': v.baseline,
           'delta': v.delta,
+          'last_pass': v.lastPass,
           'reasons': v.reasons,
         },
+  ],
+  'suspect': [
+    for (final v in verdicts)
+      if (v.suspect) {'id': v.id, 'delta': v.delta, 'reasons': v.reasons},
   ],
   'unusable': [
     for (final v in verdicts)
@@ -361,12 +483,16 @@ String verdictJson(
   ],
 });
 
-/// The commit of the newest night in [history] that had no red flow, or null.
-String? lastGreenSha(List<Night> history) {
+/// The commit of the newest night in [history] on which no flow was red or
+/// suspect and at least one passed, or null. Other flows may have been noisy
+/// or collecting that night; it says nothing about the nights after it.
+String? lastAllPassSha(List<Night> history) {
   final sorted = [...history]..sort((a, b) => b.date.compareTo(a.date));
   for (final n in sorted) {
-    if (n.outcomes.isNotEmpty &&
-        n.outcomes.values.every((o) => o != Outcome.fail)) {
+    final o = n.outcomes.values;
+    if (o.contains(Outcome.pass) &&
+        !o.contains(Outcome.fail) &&
+        !o.contains(Outcome.suspect)) {
       return n.sha;
     }
   }

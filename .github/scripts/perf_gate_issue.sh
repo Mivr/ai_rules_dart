@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Opens or updates the issue of the nightly 61k perf gate from its verdict.json (written by `bench gate`).
 #   perf_gate_issue.sh VERDICT_JSON RUN_URL
-# red verdict, no open issue   -> creates one (title below, label perf-gate-61k)
-# red verdict, issue open      -> comments with the flows, the delta and the commit range
-# green verdict, issue open    -> comments "green again" and closes it
-# green or red with nothing open and nothing red -> does nothing
+# confirmed red (2 of the last 3 nights), no open issue -> creates one (title below, label perf-gate-61k)
+# confirmed red, issue open                            -> comments with the flows, the delta and the commits
+# nothing red, issue open                              -> comments "no confirmed red flow" and closes it
+# nothing red, nothing open                            -> does nothing
+# A flow that is red once is "suspect" in the verdict: it never opens an issue.
 # Needs: gh (GH_TOKEN, GH_REPO), jq. Every failure names the call that failed.
 set -euo pipefail
 verdict="${1:?usage: perf_gate_issue.sh VERDICT_JSON RUN_URL}"
@@ -14,36 +15,45 @@ label="perf-gate-61k"
 
 [ -f "$verdict" ] || { echo "perf_gate_issue: no verdict file $verdict" >&2; exit 2; }
 sha="$(jq -r '.sha' "$verdict")"
-since="$(jq -r '.since // empty' "$verdict")"
+all_pass="$(jq -r '.all_pass // empty' "$verdict")"
 nred="$(jq '.red | length' "$verdict")"
 
-range="commit \`$sha\`"
-if [ -n "$since" ]; then range="commits \`$since\`..\`$sha\` (the last green night to this one)"; fi
-
-open="$(gh issue list --label "$label" --state open --search "$title in:title" --json number --jq '.[0].number // empty')" \
+# The open issue with exactly this title. `gh issue list --search` parses "61k:" as a qualifier, so the title is
+# matched here, on the exact string, among the open issues.
+open="$(gh issue list --state open --limit 200 --json number,title \
+    --jq "[.[] | select(.title == \"$title\")][0].number // empty")" \
     || { echo "perf_gate_issue: gh issue list failed" >&2; exit 2; }
 
 if [ "$nred" -eq 0 ]; then
     if [ -n "$open" ]; then
-        gh issue comment "$open" --body "Green again on $range. Run: $run_url" \
+        gh issue comment "$open" --body "No flow is red on commit \`$sha\` (no confirmed regression tonight). Run: $run_url" \
             || { echo "perf_gate_issue: gh issue comment failed" >&2; exit 2; }
         gh issue close "$open" \
             || { echo "perf_gate_issue: gh issue close failed" >&2; exit 2; }
     else
-        echo "perf_gate_issue: green and no open issue, nothing to do"
+        echo "perf_gate_issue: nothing red and no open issue, nothing to do"
     fi
     exit 0
 fi
 
-body="$(jq -r --arg range "$range" --arg url "$run_url" '
-    "Red on \($range). Run: \($url)\n\n| flow | now (s) | baseline (s) | change | why |\n|---|---:|---:|---:|---|\n"
-    + ([.red[] | "| \(.id) | \(.now) | \(.baseline) | \(if .delta == null then "" else "\((.delta * 1000 | round) / 10)%" end) | \(.reasons | join("; ")) |"] | join("\n"))
+# Per flow: the newest night on which THAT flow passed. The nights after it had the flow red, suspect, noisy or
+# collecting, so the regression came in somewhere after that commit; it is not a proven good commit for the nights
+# between.
+body="$(jq -r --arg sha "$sha" --arg all "$all_pass" --arg url "$run_url" '
+    "Confirmed red (on 2 of the last 3 nights) at commit `\($sha)`. Run: \($url)\n\n"
+    + "| flow | now (s) | baseline (s) | change | last night this flow passed | why |\n|---|---:|---:|---:|---|---|\n"
+    + ([.red[] | "| \(.id) | \(.now) | \(.baseline) | \(if .delta == null then "" else "\((.delta * 1000 | round) / 10)%" end) | \(if .last_pass == null then "none recorded" else "`\(.last_pass)`" end) | \(.reasons | join("; ")) |"] | join("\n"))
+    + "\n\nThe regression came in after the flow'"'"'s last passing commit and no later than `\($sha)`. Commits of main in that range: `git log <last pass>..\($sha)`."
+    + (if $all == "" then "" else "\nThe last earlier night on which no flow at all was red or suspect was at `\($all)`." end)
 ' "$verdict")"
 
 if [ -n "$open" ]; then
     gh issue comment "$open" --body "$body" \
         || { echo "perf_gate_issue: gh issue comment failed" >&2; exit 2; }
 else
+    # --label fails when the label does not exist; --force makes this idempotent.
+    gh label create "$label" --force --color D93F0B --description "Nightly 61k perf gate regression" \
+        || { echo "perf_gate_issue: gh label create failed" >&2; exit 2; }
     gh issue create --title "$title" --label "$label" --body "$body" \
         || { echo "perf_gate_issue: gh issue create failed" >&2; exit 2; }
 fi
