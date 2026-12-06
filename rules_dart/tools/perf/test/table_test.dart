@@ -221,4 +221,41 @@ void main() {
       );
     },
   );
+
+  test('an iOS simulator flow row names its three largest mnemonics', () {
+    final row = Row(
+      date: '',
+      tool: 'rules_flutter',
+      sdk: '',
+      corpus: '',
+      flow: '',
+      state: '',
+      id: 'ios.sim_body.rules',
+      unit: 's',
+      runs: [20.0, 21.0, 22.0],
+      notes: '',
+      noisy: false,
+      extra: {
+        'critical_path_s': [
+          for (final k in [20.0, 21.0, 22.0])
+            {
+              'DartKernel': k - 12,
+              'FlutterIOSDebugAssets': 3.0,
+              'FlutterIOSCopyAssets': 2.0,
+              'FlutterPlistMerge': 0.2,
+            },
+        ],
+      },
+    );
+    final md = attributionTable([row]);
+    expect(
+      md,
+      contains(
+        '| ios.sim_body.rules | 21.0 | DartKernel 9.00, FlutterIOSDebugAssets 3.00, '
+        'FlutterIOSCopyAssets 2.00 |',
+      ),
+    );
+    expect(md, isNot(contains('FlutterPlistMerge')));
+    expect(dartMnemonics, containsAll(iosPackagingMnemonics));
+  });
 }

@@ -383,6 +383,7 @@ List<Flow> catalogue() {
   flows.addAll(binaryFlows());
   flows.addAll(analyzeApiFlows());
   flows.addAll(mobileFlows());
+  flows.addAll(iosFlows());
   flows.addAll(scaleFlows());
 
   // Flutter debug app edits.

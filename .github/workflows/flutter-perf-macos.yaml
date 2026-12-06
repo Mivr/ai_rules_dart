@@ -1,0 +1,115 @@
+name: Flutter Perf macOS
+# The iOS simulator edit flows of the bench harness (rules_dart/tools/perf)
+# against a ref, on a hosted macOS runner: ios.sim_body.rules (a leaf body edit),
+# ios.sim_api.rules (an API edit) and ios.sim_app.rules (an edit of the app's
+# main.dart), each `bazel build -c dbg --ios_multi_cpus=sim_arm64 //:ios` of a
+# generated 500-library Flutter app, with the wall of every action mnemonic.
+# Build only: the rules have no run or install path for the simulator, so there
+# is no first-frame flow. The rows and the plan's table, with the three largest
+# critical-path mnemonics of each flow, are uploaded and put in the step summary.
+#
+# The macOS runners are the scarce ones (at most 5 at once for the account, shared
+# with Flutter Full and Dart CI), so this workflow takes one, runs one job at a
+# time (the concurrency group) and is scheduled away from the other nightlies:
+# Flutter CI 05:00, Flutter Full 06:00 (its macOS legs run to about 08:30),
+# Dart CI 09:00, Dart Full 10:00, Dart Perf Scale Linux 03:17 (Linux).
+on:
+  # TEMPORARY: a new workflow cannot be dispatched from a branch until it is on
+  # the default branch, so a push of this file to the branch runs it. Removed
+  # before the merge.
+  push:
+    branches: [perf/ios-sim-bench]
+    paths: [.github/workflows/flutter-perf-macos.yaml]
+  schedule:
+    - cron: "40 12 * * *"
+  workflow_dispatch:
+    inputs:
+      head_ref:
+        description: "Git ref under measurement"
+        required: true
+        type: string
+      flows:
+        description: "Flow selection (see `bench list`), e.g. ios.sim_body.rules or tag:ios."
+        required: false
+        default: "ios.sim_body.rules,ios.sim_api.rules,ios.sim_app.rules"
+        type: string
+      runs:
+        description: "Runs per flow (at least 5 for a baseline)"
+        required: false
+        default: "5"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: flutter-perf-macos
+  cancel-in-progress: false
+jobs:
+  bench:
+    # A fork has no macOS minutes to spend on a nightly.
+    if: ${{ github.event_name != 'schedule' || github.repository == 'Mivr/ai_rules_dart' }}
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout bench tooling
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: tools-src
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          external-cache: false
+          repository-cache: false
+          cache-save: false
+      - name: Configure tooling Bazel version
+        run: |
+          if [ -f tools-src/rules_dart/.bazelversion ]; then
+            cp tools-src/rules_dart/.bazelversion tools-src/rules_dart/tools/.bazelversion
+          fi
+      - name: Checkout rules under measurement
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.head_ref || github.sha }}
+          path: rules-head
+          fetch-depth: 0
+      - name: Record the Xcode and the simulator SDK
+        # The runner image's Xcode is the one every other macOS job uses; the
+        # rows' notes are only as good as this line.
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun --find simctl
+      - name: Run the bench
+        env:
+          FLOWS: ${{ inputs.flows || 'ios.sim_body.rules,ios.sim_api.rules,ios.sim_app.rules' }}
+          RUNS: ${{ inputs.runs || '5' }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/bench-out"
+          (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" run //perf:bench -- run \
+            --flows="$FLOWS" \
+            --runs="$RUNS" \
+            --repo="$GITHUB_WORKSPACE/rules-head" \
+            --scratch="$RUNNER_TEMP/bench" \
+            --out="$GITHUB_WORKSPACE/bench-out/rows.jsonl")
+      - name: Render the table
+        if: ${{ !cancelled() }}
+        run: |
+          (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" run //perf:bench -- table \
+            --rows="$GITHUB_WORKSPACE/bench-out/rows.jsonl" \
+            --out="$GITHUB_WORKSPACE/bench-out/table.md")
+          cat "$GITHUB_WORKSPACE/bench-out/table.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Shut down tooling Bazel server
+        if: ${{ always() }}
+        run: |
+          if [ -d tools-src/rules_dart/tools ]; then
+            (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" shutdown) || echo "bazel shutdown failed" >&2
+          fi
+      - name: Upload the rows
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-rows-ios
+          path: bench-out
+          if-no-files-found: error
+          retention-days: 7

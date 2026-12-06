@@ -15,6 +15,15 @@ const dartMnemonics = {
   'FlutterKernelCompile',
   'RdfApk',
   'RdfZip',
+  ...iosPackagingMnemonics,
+};
+
+/// The iOS simulator app's packaging actions: the debug assets, their copy
+/// into the bundle and the plist merge.
+const iosPackagingMnemonics = {
+  'FlutterIOSCopyAssets',
+  'FlutterIOSDebugAssets',
+  'FlutterPlistMerge',
 };
 
 String _fmt(Row? r) {

@@ -106,7 +106,7 @@ double _r3(double v) => double.parse(v.toStringAsFixed(3));
 /// each action mnemonic in the row: `mnemonic_wall_s` (the sum of the
 /// durations), `mnemonic_span_s` (the time one was running at least),
 /// `mnemonic_count`, and `wall.<M>` and `span.<M>` for each of
-/// [dartSplitMnemonics].
+/// [splitMnemonics] (the Dart split chain by default).
 final class MnemonicFlow extends Flow {
   /// A flow of the given [id] that builds [targets] with [command] after
   /// [edits], in the workspace [workspace].
@@ -120,6 +120,8 @@ final class MnemonicFlow extends Flow {
     required this.command,
     required this.targets,
     required this.edits,
+    this.splitMnemonics = dartSplitMnemonics,
+    this.precheck,
   });
 
   @override
@@ -150,6 +152,13 @@ final class MnemonicFlow extends Flow {
 
   /// Edits made before each run.
   final List<EditSpec> edits;
+
+  /// The mnemonics that get a `wall.<M>` and `span.<M>` entry of their own.
+  final List<String> splitMnemonics;
+
+  /// Run before the workspace is made: throws [NotAvailable] where the flow
+  /// cannot run (the iOS simulator flows on a host that is not a Mac).
+  final Future<void> Function(Ctx c)? precheck;
 
   BazelFlow? _inner;
   Arm? _arm;
@@ -189,7 +198,10 @@ final class MnemonicFlow extends Flow {
       '(the sum of the durations of the actions of each mnemonic)';
 
   @override
-  Future<void> setUp(Ctx c) => _bazelFlow(c).setUp(c);
+  Future<void> setUp(Ctx c) async {
+    await precheck?.call(c);
+    await _bazelFlow(c).setUp(c);
+  }
 
   @override
   Future<void> prepare(Ctx c, int run) => _bazelFlow(c).prepare(c, run);
@@ -210,7 +222,7 @@ final class MnemonicFlow extends Flow {
         'mnemonic_wall_s': walls.seconds,
         'mnemonic_span_s': walls.span,
         'mnemonic_count': walls.count,
-        for (final k in dartSplitMnemonics) ...{
+        for (final k in splitMnemonics) ...{
           'wall.$k': walls.seconds[k] ?? 0.0,
           'span.$k': walls.span[k] ?? 0.0,
         },
@@ -356,4 +368,166 @@ List<Flow> mobileFlows() => [
     _appBody,
     android: false,
   ),
+];
+
+// ---------------------------------------------------------------------------
+// The iOS simulator app.
+
+/// The 500-library Flutter graph (about 125,000 lines) the iOS simulator
+/// flows build. The hosted macOS runners have 3 cores and 7 GB, so this tier
+/// is a quarter of the Android one (2,000 libraries); the flows and the
+/// mnemonics line up, the walls do not.
+final flutterIosGraph = GraphSpec(
+  libraries: 500,
+  methods: GraphSpec.methodsFor(125000, 500),
+  flutter: true,
+);
+
+/// The mnemonics of the iOS simulator chain, in the order an edit runs them:
+/// the Dart kernel, its link, then the assets and the plist the bundle takes.
+const iosSplitMnemonics = [
+  'DartKernel',
+  'DartKernelLink',
+  'FlutterIOSDebugAssets',
+  'FlutterIOSCopyAssets',
+  'FlutterPlistMerge',
+];
+
+/// The iOS project (`ios/Runner`, the Swift runner `flutter create` writes)
+/// and the pinned pub lock of the template workspace the generated app is
+/// built with.
+const iosTemplate = 'rules_flutter/e2e/ios_example';
+
+/// The bundle id of the generated app.
+const iosBundleId = 'com.rulesflutter.bench.ios';
+
+/// The Apple modules the template pins; the overlay adds the same versions.
+const iosAppleDeps = [
+  'bazel_dep(name = "apple_support", version = "2.9.1")',
+  'bazel_dep(name = "rules_apple", version = "5.2.0")',
+  'bazel_dep(name = "rules_cc", version = "0.2.26")',
+  'bazel_dep(name = "rules_swift", version = "4.1.2")',
+  'bazel_dep(name = "platforms", version = "1.1.0")',
+];
+
+/// The flags of a simulator build: debug, the arm64 simulator slice.
+const iosSimulatorFlags = ['-c', 'dbg', '--ios_multi_cpus=sim_arm64'];
+
+/// Whether the host is a Mac. A test replaces it.
+bool Function() hostIsMacOS = () => Platform.isMacOS;
+
+/// Throws [NotAvailable] unless the host can build an iOS simulator app: a
+/// Mac with Xcode's `simctl`. The Linux harness and the unit tests reach
+/// the flows through this and record `not_available` rows.
+Future<void> requireIosSimulator(Ctx c) async {
+  if (!hostIsMacOS()) {
+    throw const NotAvailable('the iOS simulator flows run on macOS only');
+  }
+  final r = await runCmd(
+    Cmd(['xcrun', '--find', 'simctl'], cwd: c.scratch, env: c.stockEnv),
+  );
+  if (!r.ok) {
+    throw NotAvailable('no Xcode simctl on this Mac: ${r.tail(3)}');
+  }
+}
+
+/// The generated Flutter app with the iOS project of [iosTemplate], so
+/// `//:ios` builds the simulator app of `//app:app`. Made once under
+/// `<scratch>/gen/<name>-ios` from the plain graph generator, then overlaid
+/// (see [overlayIosFiles]).
+Future<String> iosGraphWorkspace(Ctx c, GraphSpec s) async {
+  final dir = '${c.scratch}/gen/${s.name}-ios';
+  final stamp = File('$dir/.bench-generated');
+  if (!stamp.existsSync()) {
+    rmrf(dir);
+    final tpl = '${c.repo}/$iosTemplate';
+    writeBazelGraph(s, dir, c.repo, lock: '$tpl/pubspec.lock');
+    copyTree('$tpl/ios', '$dir/ios');
+    overlayIosFiles(dir);
+    stamp.writeAsStringSync(s.name);
+  }
+  writeBazelrcUser(dir, c.repo, c.bazelrcLines, flutter: true);
+  return dir;
+}
+
+/// Edits the generated `MODULE.bazel`, `BUILD.bazel` and `app/BUILD.bazel`
+/// of the workspace at [dir] for the iOS app (see [iosGraphWorkspace]): the
+/// Apple modules, the iOS engine repository, the app visible to the root
+/// package, and a `flutter_ios_app` over it.
+void overlayIosFiles(String dir) {
+  final module = File('$dir/MODULE.bazel');
+  var m = module.readAsStringSync();
+  const hub = 'use_repo(flutter, "deps", "flutter_toolchains")';
+  if (!m.contains(hub)) {
+    throw StateError('${module.path} has no `$hub`: the generator changed');
+  }
+  m = m.replaceFirst(
+    hub,
+    'use_repo(flutter, "deps", "flutter_ios_engine", "flutter_toolchains")',
+  );
+  const head = 'module(name = "bench_graph")';
+  if (!m.contains(head)) {
+    throw StateError('${module.path} has no `$head`: the generator changed');
+  }
+  m = m.replaceFirst(head, '$head\n\n${iosAppleDeps.join('\n')}');
+  module.writeAsStringSync(m);
+  final app = File('$dir/app/BUILD.bazel');
+  const pkg = '    package_name = "app",\n';
+  final a = app.readAsStringSync();
+  if (!a.contains(pkg)) {
+    throw StateError(
+      '${app.path} has no `package_name = "app"`: the generator changed',
+    );
+  }
+  app.writeAsStringSync(
+    a.replaceFirst(pkg, '$pkg    visibility = ["//visibility:public"],\n'),
+  );
+  final build = File('$dir/BUILD.bazel');
+  build.writeAsStringSync(
+    'load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app")\n'
+    '${build.readAsStringSync()}\n'
+    '# The debug simulator app: the Dart payload is App.framework.\n'
+    'flutter_ios_app(\n'
+    '    name = "ios",\n'
+    '    application = "//app:app",\n'
+    '    bundle_id = "$iosBundleId",\n'
+    ')\n',
+  );
+}
+
+MnemonicFlow _iosFlow(String id, String flowName, String state, EditSpec edit) {
+  final g = flutterIosGraph;
+  return MnemonicFlow(
+    id: id,
+    corpus: 'gen-${g.name}-ios',
+    flow: flowName,
+    state: state,
+    tags: const {'heavy', '125k', 'mobile', 'ios', 'macos', 'on_request'},
+    workspace: (c) => iosGraphWorkspace(c, g),
+    command: ['build', ...iosSimulatorFlags],
+    targets: const ['//:ios'],
+    edits: [edit],
+    splitMnemonics: iosSplitMnemonics,
+    precheck: requireIosSimulator,
+  );
+}
+
+/// The iOS simulator edit flows, each `bazel build -c dbg
+/// --ios_multi_cpus=sim_arm64 //:ios` after one edit, with the wall of every
+/// action mnemonic: `ios.sim_body.rules` (a leaf body edit),
+/// `ios.sim_api.rules` (a public function appended to the leaf) and
+/// `ios.sim_app.rules` (an edit of the app's own `main.dart`). Build only:
+/// the rules have no `bazel run` or install path for the simulator (the
+/// README installs with `xcrun simctl`), so there is no first-frame flow.
+/// They run on macOS and record `not_available` anywhere else; tagged
+/// `on_request`, so `--flows=all` leaves them out.
+List<Flow> iosFlows() => [
+  _iosFlow('ios.sim_body.rules', 'ios_sim_edit', 'edit_body', _leafBody),
+  _iosFlow(
+    'ios.sim_api.rules',
+    'ios_sim_edit',
+    'edit_api',
+    const EditSpec('$leafDir/lib/x.dart', EditKind.api),
+  ),
+  _iosFlow('ios.sim_app.rules', 'ios_sim_edit', 'edit_body_app', _appBody),
 ];
