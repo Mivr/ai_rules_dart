@@ -2,7 +2,7 @@
 /// like the uniform layered graph of `generate.dart`.
 ///
 /// Facts of the audit (`docs/scale-audit.md`) the profile reproduces, and what
-/// it only guesses, are in `docs/perf-tier-61k.md`. In short: the totals (about
+/// it only guesses, are in the perf tier doc. In short: the totals (about
 /// 61,000 `.dart` files, a 15k-file Flutter app in feature modules, one
 /// 20k-file package, one 10,082-file package behind a barrel with 56
 /// importers, about 500 widget tests) come from the audit; the long tail of

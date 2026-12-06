@@ -1,5 +1,5 @@
 /// The 61k-file tier: a generated Flutter app shaped like the audited one
-/// (see `profile.dart` and `docs/perf-tier-61k.md`), with the edit flows a
+/// (see `profile.dart` and the perf tier doc), with the edit flows a
 /// developer of that app runs. One clean build is long and large, so every
 /// flow is `on_request` and a scratch can be kept (`--reuse-scratch`).
 library;

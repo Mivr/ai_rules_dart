@@ -48,7 +48,7 @@ commands:
             (--libraries=N --shape=deep|wide --lines=N --flutter --package-test
             --binary --out=DIR [--twin=DIR] [--repo=DIR]), or
             --profile=app61k|app61k-tiny [--seed=N] --out=DIR: the 61k-file
-            Flutter app of docs/perf-tier-61k.md
+            Flutter app (see the perf tier doc)
 
 flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "dart.bin_"; an exact id wins over a longer id it prefixes), "tag:<tag>", or

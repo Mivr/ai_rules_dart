@@ -113,7 +113,9 @@ void main() {
       expect(dartFiles(out), hasLength(610));
       expect(
         dartFiles(out).where(
-          (f) => f.path.contains('/tests/') && f.path.endsWith('_test.dart'),
+          (f) =>
+              f.path.replaceAll('\\', '/').contains('/tests/') &&
+              f.path.endsWith('_test.dart'),
         ),
         hasLength(20),
       );
