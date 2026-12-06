@@ -647,6 +647,37 @@ void main(List<String> args) {
       );
     });
 
+    test('a dependant compiles against a module whose imports it does not '
+        'carry', () {
+      // `body` imports `leaf` and uses it in a body only: its outline names
+      // nothing of `leaf`, so a dependant has no `leaf` to bind its import to.
+      _write('body/lib/body.dart', '''
+import 'package:leaf/leaf.dart';
+
+String shout() => greet('body');
+''');
+      _write('user/lib/user.dart', '''
+import 'package:body/body.dart';
+
+String twice() => shout() + shout();
+''');
+      _compile(_moduleArgs('leaf', extra: closed));
+      _compile(_moduleArgs('body', deps: ['leaf'], extra: closed));
+      expect(index('body')['closure'], isEmpty);
+      _compile(_moduleArgs('user', deps: ['body'], extra: closed));
+      _compile(
+        _moduleArgs(
+          'user',
+          deps: ['leaf', 'body'],
+          out: 'full',
+          inputs: {'leaf': 'out/leaf.koutline', 'body': 'out/body.koutline'},
+        ),
+      );
+      for (final String dill in _dills('full/user.kmod')) {
+        expect(_read('out/user.kmod/$dill'), _read('full/user.kmod/$dill'));
+      }
+    });
+
     test('compiles a dependant to the bytes the whole closure gives', () {
       _compile(_moduleArgs('leaf', extra: closed));
       _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));

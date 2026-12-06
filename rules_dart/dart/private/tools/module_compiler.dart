@@ -2431,6 +2431,11 @@ class Compiler {
     // next request on them (see [_ModuleState]). All are stripped before any
     // is serialized, as the digests and the outline expect.
     final List<void Function()> restore = own.map(stripToOutline).toList();
+    // A closed outline names only the modules its declarations reach, so the
+    // imports it keeps would name libraries no module carries: the front end
+    // binds the target of every import of a library it loads. A dependant
+    // reads declarations, never what its dependency imports.
+    if (closure != null) restore.addAll(own.map(_withoutImports));
     Map<String, Object?> carried = const {};
 
     try {
@@ -3770,4 +3775,12 @@ Map<String, Object?> _writeClosure(
     'refs': ?(named == null ? null : (named.toList()..sort())),
     'closure': ids,
   };
+}
+
+/// Drops [library]'s imports and exports (not what it re-exports), and
+/// returns what puts them back.
+void Function() _withoutImports(Library library) {
+  final List<LibraryDependency> dependencies = List.of(library.dependencies);
+  library.dependencies.clear();
+  return () => library.dependencies.addAll(dependencies);
 }
