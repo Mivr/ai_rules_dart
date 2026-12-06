@@ -97,6 +97,23 @@ commit_files ciscaffold \
 expect "ops, prek, CI scripts and the CI workflows are inert (flutter)" 0 "" "$repo" "$C^" "$C" --module flutter
 expect "ops, prek, CI scripts and the CI workflows are inert (dart)" 0 "" "$repo" "$C^" "$C" --module dart
 expect "ops, prek, CI scripts and the CI workflows are inert (no module)" 0 "" "$repo" "$C^" "$C"
+# CI plumbing only the CI workflows, prek and the perf gate read (CI-MAC cut 2).
+commit_files plumbing \
+  ".github/ci_scope.sh=y" ".github/ci_scope_test.sh=y" ".github/ci_scope_fixtures/pr-1.files=y" \
+  ".github/ci_retry_on_fetch_failure_test.sh=y" ".github/perf_gate_history_test.sh=y" ".github/perf_gate_issue_test.sh=y" \
+  ".github/workflow_permissions_test.py=y" ".github/patches/apple-hooks-on.patch=y" \
+  ".github/workflows/flutter-perf-macos.yaml=y" ".github/workflows/flutter-perf-linux.yaml=y" \
+  "rules_flutter/.github/scripts/with_resource_sampler.sh=y" "rules_flutter/.github/scripts/host_memory_report.sh=y"
+expect "CI plumbing is inert (flutter)" 0 "" "$repo" "$C^" "$C" --module flutter
+expect "CI plumbing is inert (dart)" 0 "" "$repo" "$C^" "$C" --module dart
+# What the legs do read stays relevant, next to the plumbing: the diff names only the relevant paths.
+commit_files plumbing_and_leg_files \
+  ".github/ci_scope.sh=z" ".github/workflows/flutter-full.yaml=z" "rules_flutter/.github/actions/android-ndk/action.yaml=z" \
+  "rules_flutter/.github/scripts/enable_linux_sandbox.sh=z"
+expect "plumbing beside a leg's own files names only the leg's files" 1 \
+  ".github/workflows/flutter-full.yaml
+rules_flutter/.github/actions/android-ndk/action.yaml
+rules_flutter/.github/scripts/enable_linux_sandbox.sh" "$repo" "$C^" "$C" --module flutter
 # The Full workflows hold the legs' steps; the dedupe step and its classifier decide what runs. All stay relevant.
 for rel in .github/workflows/dart-full.yaml .github/workflows/flutter-full.yaml .github/workflows/macos_skip.sh \
   .github/scripts_extra/a.sh .github/actions/x/action.yaml ops_extra/a.txt; do
@@ -142,6 +159,21 @@ if [ "$rc" -eq 2 ] && grep -q "bad inert line" <<<"$got"; then ok; else bad "a m
 
 # Every rule names a scope and shape the script knows (a typo would otherwise be silent).
 if grep -vE '^(#|$)' "$rules" | awk '$1 == "inert" && ($2 ~ /^(both|dart|flutter)$/) && NF == 3 {next} $1 == "floor" && ($2 ~ /^(both|dart|flutter)$/) && ($4 == "dep" || $4 == "json") && NF == 4 {next} {print; bad = 1} END {exit bad}'; then ok; else bad "macos_inert_paths.txt has a malformed line (above)"; fi
+
+# Evidence guard: no file under a CI-plumbing inert line is named by a Full workflow or by an action a
+# macOS leg uses. A leg that starts to call one of them must take its line out of macos_inert_paths.txt.
+top="$(git -C "$here" rev-parse --show-toplevel)"
+plumbing="ci_scope.sh ci_scope_test.sh ci_retry_on_fetch_failure_test.sh perf_gate_history_test.sh perf_gate_issue_test.sh workflow_permissions_test.py apple-hooks-on.patch with_resource_sampler.sh host_memory_report.sh"
+readers=("$top/.github/workflows/flutter-full.yaml" "$top/.github/workflows/dart-full.yaml")
+while IFS= read -r action; do readers+=("$action"); done < <(find "$top/rules_flutter/.github/actions" "$top/rules_dart/.github/actions" -type f 2>/dev/null)
+for name in $plumbing; do
+  if grep -qF -- "$name" "${readers[@]}" 2>/dev/null; then bad "plumbing file $name is named by a Full workflow or a leg action: it is not inert"; else ok; fi
+  # ... and every inert line for it exists in the rules file (a deleted line would leave it relevant).
+  if grep -qE "^inert (both|flutter) .*$name$" "$rules"; then ok; else bad "no inert line for $name in macos_inert_paths.txt"; fi
+done
+for pat in '.github/ci_scope_fixtures/*' '.github/workflows/flutter-perf-*.yaml'; do
+  if grep -qxF "inert both $pat" "$rules" || grep -qxF "inert flutter $pat" "$rules"; then ok; else bad "no inert line for $pat"; fi
+done
 
 # --- the last 100 first-parent commits of main ---------------------------------------------------------
 # <commit> <dart> <flutter>: exit codes of `macos_relevance.sh <commit>^1 <commit> --module <m>` (0 inert,
