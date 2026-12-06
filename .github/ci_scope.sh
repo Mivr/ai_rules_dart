@@ -20,7 +20,8 @@
 # workflow or a renamed file runs the module's jobs until a line is added with its
 # evidence. Patterns are bash `case` patterns over the path; `*` also matches `/`.
 #
-# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml, which skip the module's
+# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml (the base commit's copy of this file, read
+# lazily from a blob-less sparse checkout), which skip the module's
 # jobs on a pull request that is inert for it. Push, nightly, dispatch and tag runs never
 # call it: they run everything. Editing this file, its test or the two CI workflows is
 # never inert, so a change to the classifier runs both modules in full.
