@@ -16,7 +16,12 @@ state="${1:?usage: warm_cache.sh <state dir>}"
 # run (the old seed stays, the unit succeeds, and this line is in its journal).
 min_gb="${AIRD_WARM_MIN_AVAIL_GB:-24}"
 [[ "$min_gb" =~ ^[0-9]+$ ]] || { echo "warm_cache.sh: AIRD_WARM_MIN_AVAIL_GB must be a number, got '$min_gb'" >&2; exit 2; }
-avail_gb=$(( $(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo) / 1048576 ))
+# AIRD_WARM_MEMINFO names another meminfo file: the tests feed fixed numbers, production reads /proc/meminfo.
+meminfo="${AIRD_WARM_MEMINFO:-/proc/meminfo}"
+[[ -r "$meminfo" ]] || { echo "warm_cache.sh: cannot read $meminfo (AIRD_WARM_MEMINFO)" >&2; exit 2; }
+avail_kb=$(awk '/^MemAvailable:/ { print $2 }' "$meminfo")
+[[ "$avail_kb" =~ ^[0-9]+$ ]] || { echo "warm_cache.sh: no MemAvailable line in $meminfo" >&2; exit 2; }
+avail_gb=$(( avail_kb / 1048576 ))
 # The seed (about 12 GB), the one it replaces and the overlays of running jobs need disk too.
 min_free_gb="${AIRD_WARM_MIN_FREE_GB:-45}"
 [[ "$min_free_gb" =~ ^[0-9]+$ ]] || { echo "warm_cache.sh: AIRD_WARM_MIN_FREE_GB must be a number, got '$min_free_gb'" >&2; exit 2; }
