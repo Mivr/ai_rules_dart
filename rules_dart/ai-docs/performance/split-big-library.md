@@ -169,7 +169,7 @@ the 40 KB figure change with module size?
 ## 6. Recommendation
 
 1. **Run the report on the owner's 20k package now** (`python3 -I harness/split/dirgraph.py <dir holding lib/> <package
-   name>`; it reads files as text only and prints the table of section 2 for that package). The decision hinges on its
+name>`; it reads files as text only and prints the table of section 2 for that package). The decision hinges on its
    biggest library cycle, as a share of the files (the script prints the share of libraries and of files; use the
    files): over about 50 percent, stop (best case cold_body 65 s to about 59 s); under 15
    percent, go on.
