@@ -66,9 +66,10 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           proven=true
+          # A partial Full run (a dispatch with `legs`, titled "partial: ...") is never a proof.
           for wf in flutter-ci.yaml flutter-full.yaml; do
-            n=$(gh run list --repo "$REPO" --workflow "$wf" --commit "$SHA" --limit 50 --json event,headBranch,conclusion \
-              --jq '[.[] | select(.conclusion == "success" and (.event == "schedule" or (.event == "push" and .headBranch == "main")))] | length')
+            n=$(gh run list --repo "$REPO" --workflow "$wf" --commit "$SHA" --limit 50 --json event,headBranch,conclusion,displayTitle \
+              --jq '[.[] | select(.conclusion == "success" and ((.displayTitle // "") | startswith("Flutter Full (partial: ") | not) and (.event == "schedule" or (.event == "push" and .headBranch == "main")))] | length')
             echo "$wf: $n passing push or nightly run(s) on $SHA"
             [ "$n" -gt 0 ] || proven=false
           done

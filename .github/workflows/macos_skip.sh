@@ -64,6 +64,11 @@ if [ -n "${MACOS_LEGS_JSON:-}" ]; then
   [ -n "$leg_ids" ] || { echo "macos_skip: MACOS_LEGS_JSON lists no legs" >&2; exit 2; }
 fi
 
+# A PARTIAL RUN IS NEVER A PROOF: a run of a Full workflow titled "partial: <legs>" (a dispatch that
+# named `legs`: flutter-full.yaml's run-name) ran only some legs, so whatever its conclusion, it
+# proves nothing about the legs it did not run. Every list of runs below leaves it out.
+not_partial='((.displayTitle // "") | startswith("Flutter Full (partial: ") | not)'
+
 # macos_passed <run id>: true when the run's macOS job(s) exist and all succeeded.
 macos_passed() {
   local jobs
@@ -75,7 +80,7 @@ macos_passed() {
 passing_push_run() {
   local runs id rc
   runs="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --commit "$1" --event push --status success --limit 20 \
-    --json databaseId,headBranch --jq '[.[] | select(.headBranch == "main")] | .[].databaseId')" || return 2
+    --json databaseId,headBranch,displayTitle --jq "[.[] | select(.headBranch == \"main\" and $not_partial)] | .[].databaseId")" || return 2
   for id in $runs; do
     rc=0
     macos_passed "$id" || rc=$?
@@ -89,7 +94,7 @@ passing_push_run() {
 passed_legs() {
   local runs id jobs
   runs="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --commit "$1" --event push --status success --limit 20 \
-    --json databaseId,headBranch --jq '[.[] | select(.headBranch == "main")] | .[].databaseId')" || return 2
+    --json databaseId,headBranch,displayTitle --jq "[.[] | select(.headBranch == \"main\" and $not_partial)] | .[].databaseId")" || return 2
   for id in $runs; do
     jobs="$(gh run view "$id" --repo "$REPO" --json jobs)" || return 2
     jq -r --argjson legs "$MACOS_LEGS_JSON" '.jobs as $j | $legs[] | select(.job as $n | any($j[]; .name == $n and .conclusion == "success")) | "\(.id)"' <<<"$jobs"

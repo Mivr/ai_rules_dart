@@ -74,9 +74,14 @@ deadline=$(( $(date +%s) + ${RELEASE_GATE_DEADLINE_MINUTES:-350} * 60 ))
 
 # list_runs <workflow> [commit]: the workflow's runs on the commit (default: the
 # tagged sha), as a JSON array.
+#
+# A PARTIAL RUN IS NEVER A PROOF: a dispatch of Full that named `legs` is titled "... (partial: <legs>)"
+# (flutter-full.yaml's run-name) and ran only some legs. Every reader below works on this list, so it
+# leaves such runs out, whatever their conclusion or event.
 list_runs() {
   gh run list --repo "$REPO" --workflow "$1" --commit "${2:-$sha}" --limit 50 \
-    --json databaseId,createdAt,status,conclusion,event,headBranch,headSha,url
+    --json databaseId,createdAt,status,conclusion,event,headBranch,headSha,url,displayTitle |
+    jq -c '[.[] | select(((.displayTitle // "") | startswith("Flutter Full (partial: ")) | not)]'
 }
 
 # A run that proves the sha: a nightly, a push to main, or a dispatch on the tag

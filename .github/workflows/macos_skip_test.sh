@@ -288,6 +288,36 @@ for bad_json in 'nope' '[]'; do
   if [ "$rc" -eq 2 ] && grep -q "MACOS_LEGS_JSON" "$work/log"; then ok; else bad "bad MACOS_LEGS_JSON '$bad_json': exit $rc: $(cat "$work/log")"; fi
 done
 
+# A PARTIAL RUN IS NEVER A PROOF. Recorded shape of `gh run list --json databaseId,headBranch,displayTitle`: a
+# run titled "Flutter Full (partial: toolchains)" (a dispatch with `legs`) whose jobs all passed. Even listed as a
+# main run on the commit, it must not let a later push skip a leg, in either mode.
+reset
+printf '[{"databaseId": 61, "headBranch": "main", "displayTitle": "Flutter Full (partial: toolchains)"}]\n' >"$work/data/runs.$p1"
+printf '{"jobs": %s}\n' "$every_job" >"$work/data/jobs.61"
+perleg partial_run_is_no_leg_proof false "$all_legs" "" "macOS runs" "$p2" push
+# The same run under the plain title is a proof (control: the fixture itself is sound).
+printf '[{"databaseId": 61, "headBranch": "main", "displayTitle": "Flutter Full"}]\n' >"$work/data/runs.$p1"
+perleg plain_title_control_skips true "" "$p1" "macOS skipped" "$p2" push
+# A partial run beside a real one: only the real one counts, and it is named.
+printf '[{"databaseId": 61, "headBranch": "main", "displayTitle": "Flutter Full (partial: toolchains)"}, {"databaseId": 62, "headBranch": "main", "displayTitle": "Flutter Full"}]\n' >"$work/data/runs.$p1"
+printf '{"jobs": %s}\n' "$every_job" >"$work/data/jobs.62"
+perleg partial_beside_real_run_uses_the_real_one true "" "$p1" "macOS skipped" "$p2" push
+# The nightly does not count a partial run's passed legs either.
+printf '[{"databaseId": 61, "headBranch": "main", "displayTitle": "Flutter Full (partial: toolchains)"}]\n' >"$work/data/runs.$p2"
+printf '{"jobs": %s}\n' "$every_job" >"$work/data/jobs.61"
+perleg partial_run_is_no_nightly_proof false "$all_legs" "" "macOS legs without a push pass" "$p2" schedule
+# Whole-job mode (Dart Full): the same rule.
+reset
+printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "Dart Full matrix"}]\n' >"$work/data/runs.$c1"
+printf '{"jobs": [{"name": "test-macos (shard 1)", "conclusion": "success"}]}\n' >"$work/data/jobs.63"
+case_ dart_run_is_a_proof_whatever_its_title_says true "$c1" "macOS skipped" "$c2" push
+# Only the real Flutter Full run-name marks a partial run: a commit subject (the title of a push run) that says
+# "partial:" is an ordinary run.
+printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "fix: partial: legs in Full"}]\n' >"$work/data/runs.$c1"
+case_ commit_subject_with_partial_is_no_partial_run true "$c1" "macOS skipped" "$c2" push
+printf '[{"databaseId": 63, "headBranch": "main", "displayTitle": "Dart Full matrix"}]\n' >"$work/data/runs.$c1"
+case_ dart_plain_title_control_skips true "$c1" "macOS skipped" "$c2" push
+
 # Errors never skip: a failing API, a missing classifier, a shallow checkout.
 reset
 passing "$c1" 20
