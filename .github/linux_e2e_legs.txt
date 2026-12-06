@@ -1,0 +1,74 @@
+# Which Linux e2e legs of flutter-ci.yaml a changed path belongs to. Read by linux_e2e_legs.sh on pull
+# requests (the BASE commit's copy, like ci_scope.sh); push, nightly, dispatch and tag runs run every leg.
+# DEFAULT-DENY: a path no line names belongs to EVERY leg (shared code, rules_dart, the workflow, the e2e
+# helpers `_*`, tools/e2e_runner, a new directory). Only a path inside one workspace's own tree is narrowed.
+#
+# Format, one rule per line (blank lines and # comments are ignored):
+#   own <pattern> <leg>[,<leg>...]   the path changes only what these legs build or run
+#   own <pattern> -                  the workspace runs in no gated leg (unit-tests, Windows, macOS only)
+# <leg>: an id of linux_e2e_matrix.json or one of the single-job legs app, integration, examples, pub_scc.
+# <pattern>: a bash `case` pattern over the repo-relative path; `*` also matches `/`. Several matches: union.
+#
+# Evidence (2026-12-06 tree): no file of any workspace under rules_flutter/e2e names a path of a sibling
+# workspace except comments and run_home/audit.tsv (a list of labels run_home_test.sh checks against its OWN
+# workspace's `bazel query`, never reading the sibling); every symlink in a workspace points inside it; each
+# workspace's MODULE.bazel reaches rules_dart and rules_flutter by `../../../` paths, which no line here
+# narrows. linux_e2e_legs_test.sh fails when a workspace directory has no line, or a leg's workspaces in the
+# workflow differ from the lines.
+
+# --- app job ------------------------------------------------------------------------------
+own rules_flutter/e2e/hello_world/* app
+own rules_flutter/e2e/codegen/* app
+# --- e2e-linux-small -----------------------------------------------------------------------
+own rules_flutter/e2e/ffi_plugin_example/* small_tools
+own rules_flutter/e2e/web_example/* small_tools
+own rules_flutter/e2e/build_hooks/* small_tools
+own rules_flutter/e2e/build_runner/* small_tools
+own rules_flutter/e2e/pub_sources/* small_tools
+own rules_flutter/e2e/pub_hosted_escape/* small_tools
+own rules_flutter/e2e/smoke/* small_apple
+own rules_flutter/e2e/dual_hub/* small_apple
+own rules_flutter/e2e/pubspec_assets/* small_apple
+own rules_flutter/e2e/ffi_example/* small_apple
+own rules_flutter/e2e/ios_pods/* small_apple
+own rules_flutter/e2e/ios_lock_refusals/* small_apple
+own rules_flutter/e2e/ios_path_plugin/* small_apple
+own rules_flutter/e2e/apple_pin/* small_apple
+# --- e2e-linux-integration, examples, pub_scc ----------------------------------------------
+own rules_flutter/e2e/integration_web/* integration
+own rules_flutter/e2e/integration_linux/* integration
+own rules_flutter/e2e/federated_plugins/* integration
+own rules_flutter/e2e/min_versions/* integration
+own rules_flutter/e2e/run_home/* integration
+own rules_flutter/e2e/linux_example/* examples
+own rules_flutter/e2e/cross_compile_example/* examples
+own rules_flutter/e2e/pub_scc/* pub_scc
+# --- e2e-linux-android ---------------------------------------------------------------------
+own rules_flutter/e2e/integration_android/* integration_android
+own rules_flutter/e2e/aar_host/* aar_host
+own rules_flutter/e2e/android_plugins/* gradle_models_1
+own rules_flutter/e2e/android_sharedprefs/* gradle_models_1
+own rules_flutter/e2e/android_agp8/* gradle_models_1
+own rules_flutter/e2e/android_model_red/* gradle_models_1
+own rules_flutter/e2e/other_line/* gradle_models_2
+own rules_flutter/e2e/android_modules/* gradle_models_2
+own rules_flutter/e2e/stock_dev_loop/* gradle_models_2
+own rules_flutter/e2e/android_template/* gradle_models_3
+own rules_flutter/e2e/android_gradle_fallback/* gradle_models_3
+# --- workspaces no gated leg runs ------------------------------------------------------------
+own rules_flutter/e2e/android_example/* -
+own rules_flutter/e2e/digest_mismatch/* -
+own rules_flutter/e2e/drive_ios/* -
+own rules_flutter/e2e/integration_ios/* -
+own rules_flutter/e2e/ios_example/* -
+own rules_flutter/e2e/ios_framework/* -
+own rules_flutter/e2e/ios_plugin_matrix/* -
+own rules_flutter/e2e/macos_example/* -
+own rules_flutter/e2e/multi_window_example/* -
+own rules_flutter/e2e/plugin_example/* -
+own rules_flutter/e2e/podfile_lock_red/* -
+own rules_flutter/e2e/pub_cycle_breaks/* -
+own rules_flutter/e2e/pub_flutter_shape_red/* -
+own rules_flutter/e2e/repro_canary/* -
+own rules_flutter/e2e/windows_example/* -
+own rules_flutter/e2e/xtool_sdk_invalid/* -

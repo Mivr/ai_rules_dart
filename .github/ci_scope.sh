@@ -71,6 +71,7 @@ inert_both() {
 inert_dart() {
   case "$1" in
     rules_flutter/* | .github/workflows/flutter-*.yaml) return 0 ;;
+    .github/linux_e2e_legs.sh | .github/linux_e2e_legs_test.sh | .github/linux_e2e_legs.txt | .github/linux_e2e_matrix.json) return 0 ;;
     rules_dart/docs/*.md | rules_dart/ai-docs/*.md | rules_dart/ai-docs/performance/results/*.json) return 0 ;;
     rules_dart/README.md | rules_dart/AGENTS.md | rules_dart/CLAUDE.md | rules_dart/CONTRIBUTING.md | rules_dart/SECURITY.md) return 0 ;;
     rules_dart/tools/closed_outlines_survey.sh) return 0 ;;

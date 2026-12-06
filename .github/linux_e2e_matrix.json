@@ -1,0 +1,45 @@
+{
+  "small": [
+    { "id": "small_tools", "leg": "tools", "shard": "linux-small-tools" },
+    { "id": "small_apple", "leg": "apple", "shard": "linux-small-apple" }
+  ],
+  "android": [
+    {
+      "id": "integration_android",
+      "leg": "integration_android",
+      "shard": "android-integration",
+      "workspaces": "integration_android",
+      "timeout": 30,
+      "xeon": true
+    },
+    {
+      "id": "aar_host",
+      "leg": "aar_host",
+      "shard": "android-aar-host",
+      "workspaces": "aar_host",
+      "timeout": 20
+    },
+    {
+      "id": "gradle_models_1",
+      "leg": "gradle models 1",
+      "shard": "android-models-1",
+      "workspaces": "android_plugins android_sharedprefs android_agp8 android_model_red",
+      "timeout": 30,
+      "xeon": true
+    },
+    {
+      "id": "gradle_models_2",
+      "leg": "gradle models 2",
+      "shard": "android-models-2",
+      "workspaces": "other_line android_modules stock_dev_loop",
+      "timeout": 30
+    },
+    {
+      "id": "gradle_models_3",
+      "leg": "gradle models 3",
+      "shard": "android-models-3",
+      "workspaces": "android_template android_gradle_fallback",
+      "timeout": 25
+    }
+  ]
+}

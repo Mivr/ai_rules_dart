@@ -38,6 +38,11 @@
 #     (e2e/pub_flutter_shape_red, expected to fail on the malformed
 #     `flutter.assets`/`flutter.fonts` sections and the unreadable
 #     `environment.sdk` constraints)
+# The e2e-linux-* jobs (and the legs of the small and Android matrices) run on a pull request only when the diff
+# can reach them: `changes` applies .github/linux_e2e_legs.txt (the base commit's copy; default-deny: shared
+# code, rules_dart and an unlisted path run every leg) to the diff. Push, nightly, dispatch and tag runs run
+# every leg. A skipped job counts as success in `conclusion`. linux_e2e_legs_test.sh fails when a workspace
+# lacks a line.
 #   e2e-linux-app:       hello_world, codegen
 #   e2e-linux-small:     two legs. `tools`: ffi_plugin_example,
 #     web_example, build_hooks, build_runner, pub_sources, pub_hosted_escape. `apple`:
@@ -636,7 +641,7 @@ jobs:
           fi
   e2e-linux-app:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && contains(fromJSON(needs.changes.outputs.legs), 'app')
     defaults:
       run:
         working-directory: rules_flutter
@@ -737,7 +742,7 @@ jobs:
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-small:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && needs.changes.outputs.small_any == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -749,14 +754,11 @@ jobs:
     # job): `tools` runs the Dart/FFI/web/hook workspaces, `apple` the smoke
     # workspace, the Apple model's Linux half, dual_hub and the asset check.
     # Every workspace runs in exactly one leg.
+    # The legs come from .github/linux_e2e_matrix.json, narrowed by `changes` on a pull request to the legs
+    # the diff can reach (linux_e2e_legs.txt); every other event runs both.
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - leg: tools
-            shard: linux-small-tools
-          - leg: apple
-            shard: linux-small-apple
+      matrix: ${{ fromJSON(needs.changes.outputs.small_matrix) }}
     env:
       GUARD_MIN_AVAIL_MB: "250"
       WITH_TIMEOUT: "1500"
@@ -990,7 +992,7 @@ jobs:
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-integration:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && contains(fromJSON(needs.changes.outputs.legs), 'integration')
     defaults:
       run:
         working-directory: rules_flutter
@@ -1072,7 +1074,7 @@ jobs:
   # CI at 12-16 min warm; split, each half is about 6 min.
   e2e-linux-android:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && needs.changes.outputs.android_any == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1090,39 +1092,16 @@ jobs:
     # One leg per runner: the emulator legs lost their runner ("received a
     # shutdown signal", no log) in 4 of 8 runs at the first emulator test, and
     # a lost runner now costs one workspace and a rerun of one job. The
-    # Gradle-model workspaces boot no emulator and share three legs.
+    # Gradle-model workspaces boot no emulator and share three legs, balanced
+    # by the per-workspace times of run 47515421216 (s: plugins 474, template
+    # 400, other_line 377, fallback 248, modules ~180, stock_dev_loop 140,
+    # sharedprefs 131, model_red ~100, agp8 24). Each workspace runs in
+    # exactly one leg. The legs (with their `timeout` in minutes, `xeon: true` for the Xeon runners and the
+    # `workspaces` they run) are in .github/linux_e2e_matrix.json; on a pull request `changes` narrows them to
+    # the legs the diff can reach (linux_e2e_legs.txt).
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - leg: integration_android
-            shard: android-integration
-            workspaces: integration_android
-            timeout: 30
-            xeon: true
-          - leg: aar_host
-            shard: android-aar-host
-            workspaces: aar_host
-            timeout: 20
-          # The Gradle-model workspaces were one leg of nine workspaces run one
-          # after another (1348 s median); three legs, one runner each, balanced
-          # by the per-workspace times of run 47515421216 (s: plugins 474, template
-          # 400, other_line 377, fallback 248, modules ~180, stock_dev_loop 140,
-          # sharedprefs 131, model_red ~100, agp8 24). Each workspace runs in
-          # exactly one leg.
-          - leg: gradle models 1
-            shard: android-models-1
-            workspaces: android_plugins android_sharedprefs android_agp8 android_model_red
-            timeout: 30
-            xeon: true
-          - leg: gradle models 2
-            shard: android-models-2
-            workspaces: other_line android_modules stock_dev_loop
-            timeout: 30
-          - leg: gradle models 3
-            shard: android-models-3
-            workspaces: android_template android_gradle_fallback
-            timeout: 25
+      matrix: ${{ fromJSON(needs.changes.outputs.android_matrix) }}
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}
@@ -1278,7 +1257,7 @@ jobs:
   # actions would make this the longest push job.
   e2e-linux-examples:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && contains(fromJSON(needs.changes.outputs.legs), 'examples')
     defaults:
       run:
         working-directory: rules_flutter
@@ -1338,7 +1317,7 @@ jobs:
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-pub-scc:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && contains(fromJSON(needs.changes.outputs.legs), 'pub_scc')
     defaults:
       run:
         working-directory: rules_flutter
@@ -1410,9 +1389,14 @@ jobs:
     outputs:
       windows: ${{ steps.diff.outputs.windows }}
       flutter: ${{ steps.diff.outputs.flutter }}
+      legs: ${{ steps.diff.outputs.legs }}
+      small_any: ${{ steps.diff.outputs.small_any }}
+      small_matrix: ${{ steps.diff.outputs.small_matrix }}
+      android_any: ${{ steps.diff.outputs.android_any }}
+      android_matrix: ${{ steps.diff.outputs.android_matrix }}
     steps:
+      # Every event checks .github out: the Linux e2e matrices (linux_e2e_matrix.json) are read from it.
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2
           filter: blob:none
@@ -1423,9 +1407,25 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -eu
+          # The Linux e2e legs (linux_e2e_legs.txt): the job ids below plus the ids of linux_e2e_matrix.json.
+          # `emit_legs <comma list>` writes the outputs of the legs that run; every path that does not narrow
+          # them calls `emit_legs "$all_legs"`.
+          matrix=.github/linux_e2e_matrix.json
+          all_legs="app,integration,examples,pub_scc,$(jq -r '[.small[].id, .android[].id] | join(",")' "$matrix")"
+          emit_legs() {
+            {
+              echo "legs=$(jq -cn --arg l "$1" '$l | split(",")')"
+              for kind in small android; do
+                m="$(jq -c --arg k "$kind" --arg l "$1" '($l | split(",")) as $r | {include: [.[$k][] | select(.id as $i | $r | index($i))]}' "$matrix")"
+                echo "${kind}_matrix=$m"
+                echo "${kind}_any=$(jq -r '.include | length > 0' <<< "$m")"
+              done
+            } >> "$GITHUB_OUTPUT"
+          }
           if [ "$EVENT_NAME" != pull_request ]; then
             echo "windows=true" >> "$GITHUB_OUTPUT"
             echo "flutter=true" >> "$GITHUB_OUTPUT"
+            emit_legs "$all_legs"
             exit 0
           fi
           # The checkout is the merge commit: parent 1 is the base, so this
@@ -1434,6 +1434,7 @@ jobs:
             echo "::notice::no merge commit to diff; running everything"
             echo "windows=true" >> "$GITHUB_OUTPUT"
             echo "flutter=true" >> "$GITHUB_OUTPUT"
+            emit_legs "$all_legs"
             exit 0
           fi
           # The classifier is the BASE commit's copy, not the merge commit's: a pull request that edits
@@ -1452,11 +1453,31 @@ jobs:
             0)
               echo "flutter=false" >> "$GITHUB_OUTPUT"
               echo "windows=false" >> "$GITHUB_OUTPUT"
+              emit_legs ""
               exit 0
               ;;
             1) echo "flutter=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::ci_scope.sh failed (exit $rc)"; exit 1 ;;
           esac
+          # Which Linux e2e legs can the diff reach? The BASE commit's classifier and rules, like ci_scope.sh. When
+          # the base has none (the pull request that adds them) or they fail, every leg runs: the sound direction.
+          legs_sh="$RUNNER_TEMP/linux_e2e_legs.sh"
+          legs_txt="$RUNNER_TEMP/linux_e2e_legs.txt"
+          if git show HEAD^1:.github/linux_e2e_legs.sh > "$legs_sh" 2> /dev/null \
+            && git show HEAD^1:.github/linux_e2e_legs.txt > "$legs_txt" 2> /dev/null; then
+            lrc=0
+            legs="$(printf '%s\n' "$files" | bash "$legs_sh" "$scope" "$legs_txt" "$all_legs" | paste -sd, -)" || lrc=$?
+            if [ "$lrc" -eq 0 ]; then
+              echo "linux e2e legs: ${legs:-none}"
+              emit_legs "$legs"
+            else
+              echo "::warning::linux_e2e_legs.sh failed (exit $lrc); running every Linux e2e leg"
+              emit_legs "$all_legs"
+            fi
+          else
+            echo "::notice::the base commit has no linux_e2e_legs.sh or linux_e2e_legs.txt; running every Linux e2e leg"
+            emit_legs "$all_legs"
+          fi
           relevant=false
           while IFS= read -r f; do
             case "$f" in
