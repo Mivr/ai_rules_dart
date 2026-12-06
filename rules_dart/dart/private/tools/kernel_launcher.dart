@@ -84,7 +84,7 @@ Future<void> main(List<String> args) async {
 
   // On Windows the launcher cannot forward a kill to the VM, so the VM joins a
   // job that ends with the launcher, whatever ends it.
-  final WindowsJob? job = Platform.isWindows ? _adoptJob() : null;
+  final WindowsJob? job = Platform.isWindows ? adoptJob() : null;
   final Process vm = await Process.start(
     scratch == null ? dart : File(dart).absolute.path,
     [scratch == null ? dill : File(dill).absolute.path, ...args],
@@ -96,7 +96,9 @@ Future<void> main(List<String> args) async {
   final int status;
   try {
     status = await relay.wait(vm);
-    job?.disarm();
+    // A VM the relay had to kill after the grace keeps the job armed, so what
+    // it started dies with the launcher; after a normal end the job lets go.
+    if (job != null && !relay.killedVm) disarmJob(job.disarm);
   } finally {
     if (scratch != null && !env.containsKey('TEST_TMPDIR')) {
       deleteScratchQuietly(scratch);
@@ -107,16 +109,43 @@ Future<void> main(List<String> args) async {
   exit(status);
 }
 
+void _stderrLine(String line) => stderr.writeln('kernel_launcher: $line');
+
 /// Puts the launcher in a kill-on-close job; a failure is reported, not hidden:
 /// the program still runs, but ending the launcher may leave the VM behind.
-WindowsJob? _adoptJob() {
+/// [create] and [log] are replaced by tests.
+WindowsJob? adoptJob({
+  WindowsJob Function() create = WindowsJob.adoptCurrentProcess,
+  void Function(String) log = _stderrLine,
+}) {
   try {
-    return WindowsJob.adoptCurrentProcess();
+    return create();
   } on WindowsJobException catch (e) {
-    stderr.writeln(
-      'kernel_launcher: $e; the VM will keep running if the launcher is killed',
+    log('$e; the VM will keep running if the launcher is killed');
+  } on ArgumentError catch (e) {
+    // `kernel32.dll` or one of its functions could not be looked up.
+    log(
+      'Job Object API unavailable ($e); the VM will keep running if the launcher is killed',
     );
-    return null;
+  }
+  return null;
+}
+
+/// Lets the job go after the VM ended normally. The program has run and its
+/// exit status is what the caller waits for, so a failure here is reported and
+/// never replaces that status. [disarm] and [log] are replaced by tests.
+void disarmJob(
+  void Function() disarm, {
+  void Function(String) log = _stderrLine,
+}) {
+  try {
+    disarm();
+  } on WindowsJobException catch (e) {
+    log('$e; processes the program left running may end with the launcher');
+  } on ArgumentError catch (e) {
+    log(
+      'Job Object API unavailable ($e); processes the program left running may end with the launcher',
+    );
   }
 }
 
@@ -179,6 +208,16 @@ class SignalRelay {
 
   late final bool _windows;
   Timer? _grace;
+  bool _killedVm = false;
+
+  /// Whether the relay had to end the VM itself (it outlived a console
+  /// interrupt), so the VM's own children are not to be let go of.
+  bool get killedVm => _killedVm;
+
+  void _killVm(Process vm) {
+    _killedVm = true;
+    vm.kill();
+  }
 
   /// What to undo (the staged workspace) before an interrupt ends a launcher
   /// that has not started its VM.
@@ -225,7 +264,13 @@ class SignalRelay {
       }
       return;
     }
-    _grace ??= Timer(interruptGrace, child.kill);
+    // A second interrupt means the user wants it over now.
+    if (_grace != null) {
+      _grace!.cancel();
+      _killVm(child);
+      return;
+    }
+    _grace = Timer(interruptGrace, () => _killVm(child));
   }
 
   /// Delivers what arrived before the start, then waits for [vm] and returns
@@ -233,7 +278,9 @@ class SignalRelay {
   Future<int> wait(Process vm) async {
     _child = vm;
     if (_windows) {
-      if (_pending.isNotEmpty) _grace = Timer(interruptGrace, vm.kill);
+      if (_pending.isNotEmpty) {
+        _grace = Timer(interruptGrace, () => _killVm(vm));
+      }
     } else {
       _pending.forEach(vm.kill);
     }
