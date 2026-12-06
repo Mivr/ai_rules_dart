@@ -2,7 +2,7 @@
 Description=Weekly rebuild of the AIRD CI runner image
 
 [Timer]
-OnCalendar=Sun 03:30
+OnCalendar=Sun 07:30
 RandomizedDelaySec=20min
 Persistent=true
 

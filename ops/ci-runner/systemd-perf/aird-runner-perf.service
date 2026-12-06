@@ -1,0 +1,21 @@
+[Unit]
+Description=AIRD CI perf61k slot (one ephemeral GitHub runner container at a time, started by the night window only)
+After=docker.service aird-ci-firewall.service network-online.target
+Requires=docker.service aird-ci-firewall.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+# Labels: perf61k WITHOUT aird-xeon. A runner takes every job whose labels are a subset of its own, so with
+# aird-xeon it would run pull request jobs; slot.py refuses that combination.
+# No remote cache endpoint and no read-only repository seed: the perf flows must measure local work.
+# The two mounts are the warm workspace (the generated 61k app, its Bazel output base) and the private disk cache.
+ExecStart=/usr/bin/python3 @DIR@/slot.py --slot aird-@HOST@-perf --labels self-hosted,linux,x64,perf61k --image-file @STATE@/image --token-file @STATE@/gh-token --seccomp @DIR@/seccomp-ci.json --cpus @PERF_CPUS@ --cpuset @PERF_CPUSET@ --memory @PERF_MEMORY@ --max-job-seconds 16200 --mount @STATE@/perf61k/work:/var/lib/aird-perf61k --mount @STATE@/perf61k/cache:/var/cache/aird-perf61k --pause-file @STATE@/PAUSE --pause-file @STATE@/PAUSE-PERF
+ExecStopPost=/bin/sh -c 'ids=$$(/usr/bin/docker ps -aq --filter label=aird-slot=aird-@HOST@-perf); [ -z "$$ids" ] || /usr/bin/docker rm -f $$ids'
+Restart=always
+RestartSec=10
+TimeoutStopSec=60
+KillMode=mixed
+
+# No [Install]: this unit is never enabled. aird-perf61k-start.service starts it, aird-perf61k-stop.service stops it.

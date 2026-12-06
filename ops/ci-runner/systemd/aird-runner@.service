@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=@USER@
-ExecStart=/usr/bin/python3 @DIR@/slot.py --slot aird-@HOST@-%i --image-file @STATE@/image --token-file @STATE@/gh-token --seccomp @DIR@/seccomp-ci.json --cpus @CPUS@ --memory @MEMORY@ --kvm-gid @KVM_GID@ --ro-cache @STATE@/ro-cache --cache-endpoint @CACHE_HOST@:@CACHE_PORT@ --pause-file @STATE@/PAUSE
+ExecStart=/usr/bin/python3 @DIR@/slot.py --slot aird-@HOST@-%i --image-file @STATE@/image --token-file @STATE@/gh-token --seccomp @DIR@/seccomp-ci.json --cpus @CPUS@ --memory @MEMORY@ --kvm-gid @KVM_GID@ --ro-cache @STATE@/ro-cache --cache-endpoint @CACHE_HOST@:@CACHE_PORT@ --pause-file @STATE@/PAUSE --pause-file @STATE@/PAUSE-PR
 # Whatever way the slot stops (a crash, SIGKILL after the timeout, `systemctl restart`), no job container of this
 # slot is left running: `docker run -i` survives its client, and its runner would stay registered on GitHub.
 ExecStopPost=/bin/sh -c 'ids=$$(/usr/bin/docker ps -aq --filter label=aird-slot=aird-@HOST@-%i); [ -z "$$ids" ] || /usr/bin/docker rm -f $$ids'

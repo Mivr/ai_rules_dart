@@ -1,0 +1,8 @@
+[Unit]
+Description=AIRD perf61k night window closes: stop the perf slot (a hard stop after the grace), resume the PR slots
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 @DIR@/perf_window.py stop --state @STATE@ --perf-slot-name aird-@HOST@-perf --cpuset @PERF_CPUSET@ --grace-seconds 1800
+TimeoutStartSec=2400

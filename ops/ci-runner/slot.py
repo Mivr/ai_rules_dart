@@ -122,6 +122,11 @@ def docker_args(name: str, opts: argparse.Namespace) -> list[str]:
         args += ["--device", "/dev/kvm", "--group-add", str(opts.kvm_gid)]
     if opts.ro_cache:
         args += ["-v", f"{opts.ro_cache}:/opt/aird-cache:ro"]
+    for m in opts.mount:
+        host = m.split(":", 1)[0]
+        if not Path(host).is_dir():
+            raise SlotError(f"--mount {m}: {host} is not a directory (install.sh creates it; docker would make a root-owned one)")
+        args += ["-v", m]
     if opts.cache_endpoint:
         # The runner process inherits the container environment and hands it to every job step, so
         # ci_remote_cache.sh reads the endpoint the host was installed with (install.sh --cache).
@@ -204,7 +209,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--cache-endpoint", default="", help="HOST:PORT of the remote cache, passed to jobs as AIRD_CACHE_ENDPOINT")
     p.add_argument("--labels", default=",".join(DEFAULT_LABELS))
     p.add_argument("--max-job-seconds", type=int, default=7 * 3600)
-    p.add_argument("--pause-file", type=Path, default=None, help="while this file exists no runner is registered")
+    p.add_argument("--pause-file", type=Path, action="append", default=[],
+                   help="while any of these files exists no runner is registered (repeatable)")
+    p.add_argument("--mount", action="append", default=[], metavar="HOST:CONTAINER",
+                   help="a read-write host directory mounted into the job container (repeatable; absolute paths)")
     opts = p.parse_args(argv)
     if bool(opts.image) == bool(opts.image_file):
         p.error("give exactly one of --image and --image-file")
@@ -222,8 +230,15 @@ def parse(argv: list[str]) -> argparse.Namespace:
     elif not re.fullmatch(r"[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*", opts.cpuset):
         p.error(f"--cpuset must be auto, none or a CPU list such as 0-9, got {opts.cpuset!r}")
     opts.labels = tuple(x for x in opts.labels.split(",") if x)
-    if "aird-xeon" not in opts.labels:
-        p.error("--labels must include aird-xeon so no other repository's job can land here")
+    # A runner takes every job whose labels are a subset of its own, so the labels decide which jobs land here.
+    if "perf61k" in opts.labels:
+        if "aird-xeon" in opts.labels:
+            p.error("a perf61k slot must not carry aird-xeon: it would take pull request jobs")
+    elif "aird-xeon" not in opts.labels:
+        p.error("--labels must include aird-xeon (or perf61k) so no other repository's job can land here")
+    for m in opts.mount:
+        if not re.fullmatch(r"/[A-Za-z0-9_./-]+:/[A-Za-z0-9_./-]+", m):
+            p.error(f"--mount must be /host/dir:/container/dir, got {m!r}")
     return opts
 
 
@@ -239,8 +254,9 @@ def main(argv: list[str]) -> int:
     signal.signal(signal.SIGINT, stop_handler)
     n, failures = 0, 0
     while not stop["now"]:
-        if opts.pause_file and opts.pause_file.exists():
-            print(f"slot: paused ({opts.pause_file} exists)", flush=True)
+        held = [f for f in opts.pause_file if f.exists()]
+        if held:
+            print(f"slot: paused ({held[0]} exists)", flush=True)
             time.sleep(30)
             continue
         n += 1
