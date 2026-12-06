@@ -2581,9 +2581,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # Pull requests only restore the prek environment (the newest main entry of the same python location, whatever
+      # its config hash); only main saves it, through the action's own cache. Each pull request that changed a hook
+      # config used to save its own 91 MB entry (about 30 of them held 2.7 GB of the 10 GB repository cache cap).
+      - name: Restore the prek environment (pull requests)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/prek
+          key: prek-restore-only-${{ github.run_id }}
+          restore-keys: prek-v1|${{ runner.os }}|${{ runner.arch }}|${{ env.pythonLocation }}|
       - uses: j178/prek-action@v3.0.1
         with:
-          # Pull requests would each save a 91 MB entry (about 30 of them held 2.7 GB of the 10 GB cap): only main saves.
           cache: ${{ github.event_name != 'pull_request' }}
           # Keep in step with prek in multitool.lock.json
           prek-version: 0.5.5
