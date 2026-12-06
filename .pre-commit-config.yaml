@@ -134,5 +134,5 @@ repos:
         name: ci scope (pull request job gating) tests
         entry: bash .github/ci_scope_test.sh
         language: system
-        files: ^\.github/ci_scope(_test)?\.sh$
+        files: ^\.github/(ci_scope(_test)?\.sh|ci_scope_fixtures/.*)$
         pass_filenames: false

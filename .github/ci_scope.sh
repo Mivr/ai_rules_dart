@@ -55,9 +55,23 @@ inert_both() {
 
 # dart-ci.yaml: no rules_dart test on any host reads the other module or the Flutter
 # workflows (the same list that skipped the Windows shards since CI-09).
+#
+# rules_dart's own prose and measurements are inert too (CI-QUEUE2). Evidence, from the
+# 2026-12-06 tree: no BUILD file, .bzl file, test or e2e spec of rules_dart names a Markdown
+# file under docs/ or ai-docs/ or one of its top-level notes as an input (`grep` for `.md`,
+# `docs/` and `ai-docs` in BUILD.bazel, *.bzl, *.dart, *.sh and e2e.yaml finds comments and
+# one rules_flutter path in tools/release, which tests it in a temporary tree);
+# `dart/tests/dev_bazelrc_test.dart` only cites README.md in a comment. docs/BUILD.bazel (the
+# Starlark doc extraction) is NOT inert: only the `.md` files are listed. The perf result JSON
+# under ai-docs/performance/results/ is read by no tool. `tools/closed_outlines_survey.sh`
+# is a manual survey script that nothing runs or loads. The ban-list lint still sees these
+# paths through `ci_scope.sh lint`, which has its own list.
 inert_dart() {
   case "$1" in
     rules_flutter/* | .github/workflows/flutter-*.yaml) return 0 ;;
+    rules_dart/docs/*.md | rules_dart/ai-docs/*.md | rules_dart/ai-docs/performance/results/*.json) return 0 ;;
+    rules_dart/README.md | rules_dart/AGENTS.md | rules_dart/CLAUDE.md | rules_dart/CONTRIBUTING.md | rules_dart/SECURITY.md) return 0 ;;
+    rules_dart/tools/closed_outlines_survey.sh) return 0 ;;
   esac
   return 1
 }
@@ -78,6 +92,13 @@ inert_flutter() {
     rules_dart/tools/changelog/* | rules_dart/tools/conformance/* | rules_dart/tools/e2e_sweep/*) return 0 ;;
     rules_dart/tools/inventory/* | rules_dart/tools/perf/* | rules_dart/tools/refresh_locks/*) return 0 ;;
     rules_dart/tools/release/*) return 0 ;;
+    rules_dart/tools/closed_outlines_survey.sh) return 0 ;;
+    rules_dart/.github/*) return 0 ;;
+    # Unit tests of the module compiler: each is the `main` of one dart_test of its package and named
+    # nowhere else (ci_scope_test.sh checks that against the BUILD files). A Flutter job loads the package
+    # but builds no test of it. NOT a pattern over *_test.dart: runner_training_test.dart trains every
+    # dart_test's runner, and other test files are exported or passed to macros.
+    rules_dart/dart/private/tools/module_compiler_test.dart | rules_dart/dart/private/tools/module_closure_test.dart) return 0 ;;
     .github/workflows/dart-*.yaml | .github/workflows/flutter-full.yaml) return 0 ;;
   esac
   return 1

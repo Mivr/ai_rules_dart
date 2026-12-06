@@ -1,0 +1,16 @@
+rules_dart/README.md
+rules_dart/dart/BUILD.bazel
+rules_dart/dart/private/build_settings.bzl
+rules_dart/dart/private/dart_binary.bzl
+rules_dart/dart/tests/dart_binary_test.bzl
+rules_dart/docs/adr/0005-compilation-modes-and-modular-kernels.md
+rules_dart/docs/dev-loop.md
+rules_dart/docs/fast-edit-loops.md
+rules_dart/e2e/hello_world/BUILD.bazel
+rules_dart/e2e/hello_world/audit.dart
+rules_dart/e2e/hello_world/audit_wrap_test.dart
+rules_dart/e2e/hello_world/e2e.yaml
+rules_dart/e2e/hello_world/e2e_hello_world_marker.txt
+rules_dart/e2e/hello_world/mirrors.dart
+rules_dart/tools/perf/lib/src/flows/dart_binary.dart
+rules_dart/tools/perf/lib/src/generate.dart

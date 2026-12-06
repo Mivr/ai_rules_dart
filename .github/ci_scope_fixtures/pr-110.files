@@ -1,0 +1,5 @@
+.github/ci_scope.sh
+.github/ci_scope_test.sh
+.github/workflows/dart-ci.yaml
+.github/workflows/flutter-ci.yaml
+.pre-commit-config.yaml

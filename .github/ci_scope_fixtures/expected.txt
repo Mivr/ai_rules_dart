@@ -1,0 +1,29 @@
+# PR number, then ci_scope.sh dart and flutter verdicts of its changed paths (pr-<n>.files, the final diff of each
+# pull request that ran CI on 2026-12-06). Reviewed by hand; a change of a verdict here is a change of what CI runs.
+108 dart=relevant flutter=relevant
+110 dart=relevant flutter=relevant
+116 dart=inert flutter=inert
+117 dart=relevant flutter=relevant
+118 dart=relevant flutter=inert
+119 dart=inert flutter=relevant
+120 dart=inert flutter=relevant
+121 dart=inert flutter=inert
+122 dart=inert flutter=inert
+123 dart=relevant flutter=relevant
+124 dart=relevant flutter=relevant
+125 dart=relevant flutter=relevant
+126 dart=relevant flutter=inert
+127 dart=relevant flutter=relevant
+128 dart=relevant flutter=relevant
+129 dart=relevant flutter=inert
+130 dart=inert flutter=inert
+131 dart=relevant flutter=inert
+132 dart=inert flutter=relevant
+133 dart=relevant flutter=relevant
+134 dart=inert flutter=inert
+135 dart=relevant flutter=relevant
+136 dart=inert flutter=inert
+137 dart=relevant flutter=relevant
+138 dart=relevant flutter=relevant
+139 dart=relevant flutter=relevant
+140 dart=relevant flutter=inert

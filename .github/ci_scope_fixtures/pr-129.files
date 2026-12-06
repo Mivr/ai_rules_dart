@@ -1,0 +1,3 @@
+rules_dart/tools/release/bin/release.dart
+rules_dart/tools/release/lib/macho.dart
+rules_dart/tools/release/test/release_test.dart

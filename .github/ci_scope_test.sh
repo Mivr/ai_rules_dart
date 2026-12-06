@@ -27,7 +27,11 @@ expect "dart: release workflows" dart 0 inert $'.github/workflows/dart-release.y
 expect "dart: macos classifiers incl. legs" dart 0 inert $'.github/macos_relevance_legs.sh\n.github/macos_relevance_legs.txt\n.github/macos_relevance_legs_test.sh\n.github/macos_inert_paths.txt'
 expect "dart: ops and root notes" dart 0 inert $'ops/ci-runner/Dockerfile\nRELEASING.md\nREADME.md\n.bcr/metadata.json'
 expect "dart: rules_dart source" dart 1 "relevant rules_dart/dart/defs.bzl" $'rules_flutter/flutter/defs.bzl\nrules_dart/dart/defs.bzl'
-expect "dart: rules_dart docs are not inert" dart 1 "relevant rules_dart/docs/ARCHITECTURE.md" "rules_dart/docs/ARCHITECTURE.md"
+expect "dart: rules_dart docs BUILD.bazel is not inert" dart 1 "relevant rules_dart/docs/BUILD.bazel" $'rules_dart/docs/ARCHITECTURE.md\nrules_dart/docs/BUILD.bazel'
+expect "dart: rules_dart docs, ai-docs and notes are inert" dart 0 inert $'rules_dart/docs/ARCHITECTURE.md\nrules_dart/docs/adr/0001.md\nrules_dart/ai-docs/performance/kernel-closure.md\nrules_dart/ai-docs/performance/results/main_6d99c78.json\nrules_dart/README.md\nrules_dart/CONTRIBUTING.md\nrules_dart/tools/closed_outlines_survey.sh'
+expect "dart: ai-docs harness scripts stay relevant" dart 1 "relevant rules_dart/ai-docs/performance/harness/run.py" "rules_dart/ai-docs/performance/harness/run.py"
+expect "dart: another tools script stays relevant" dart 1 "relevant rules_dart/tools/other.sh" "rules_dart/tools/other.sh"
+expect "dart: an e2e README stays relevant" dart 1 "relevant rules_dart/e2e/closed_outlines/README.md" "rules_dart/e2e/closed_outlines/README.md"
 expect "dart: rules_dart LICENSE is not inert" dart 1 "relevant rules_dart/LICENSE" "rules_dart/LICENSE"
 expect "dart: its own workflow" dart 1 "relevant .github/workflows/dart-ci.yaml" ".github/workflows/dart-ci.yaml"
 expect "dart: the classifier itself" dart 1 "relevant .github/ci_scope.sh" ".github/ci_scope.sh"
@@ -35,11 +39,13 @@ expect "dart: the classifier test" dart 1 "relevant .github/ci_scope_test.sh" ".
 expect "dart: shared CI scripts" dart 1 "relevant .github/scripts/ci_remote_cache.sh" ".github/scripts/ci_remote_cache.sh"
 expect "dart: a new top-level directory" dart 1 "relevant newdir/file" "newdir/file"
 expect "dart: pre-commit config" dart 1 "relevant .pre-commit-config.yaml" ".pre-commit-config.yaml"
-expect "dart: nested README is not the root one" dart 1 "relevant rules_dart/README.md" "rules_dart/README.md"
+expect "dart: nested README is not a top-level note" dart 1 "relevant rules_dart/dart/README.md" "rules_dart/dart/README.md"
 
 # --- flutter: rules_dart outside dart/ is inert, rules_flutter and shared code are not -------
 expect "flutter: dart docs and bench PR" flutter 0 inert $'rules_dart/docs/perf-gate.md\nrules_dart/tools/perf/lib/bench.dart\nrules_dart/tools/perf/test/bench_test.dart\nrules_dart/ai-docs/performance/cold-edit.md'
 expect "flutter: dart e2e and dev" flutter 0 inert $'rules_dart/e2e/hello_world/BUILD.bazel\nrules_dart/dev/BUILD.bazel\nrules_dart/tool/x.dart'
+expect "flutter: the survey script and rules_dart/.github" flutter 0 inert $'rules_dart/tools/closed_outlines_survey.sh\nrules_dart/.github/scripts/ci_disk_report.sh\nrules_dart/.github/workflows/release_gate.sh'
+expect "flutter: rules_flutter/.github is not inert" flutter 1 "relevant rules_flutter/.github/scripts/with_resource_sampler.sh" "rules_flutter/.github/scripts/with_resource_sampler.sh"
 expect "flutter: dart workflows" flutter 0 inert $'.github/workflows/dart-ci.yaml\n.github/workflows/dart-full.yaml\n.github/workflows/flutter-full.yaml'
 expect "flutter: rules_flutter/docs BUILD is not inert" flutter 1 "relevant rules_flutter/docs/BUILD.bazel" "rules_flutter/docs/BUILD.bazel"
 expect "flutter: docs of both modules" flutter 0 inert $'rules_flutter/docs/android-model.md\nrules_flutter/README.md\nrules_dart/README.md\nCHANGELOG.md\nrules_dart/LICENSE'
@@ -56,6 +62,39 @@ expect "flutter: the classifier itself" flutter 1 "relevant .github/ci_scope.sh"
 expect "flutter: shared CI scripts" flutter 1 "relevant .github/scripts/ci_cache_report.sh" ".github/scripts/ci_cache_report.sh"
 expect "flutter: a new top-level directory" flutter 1 "relevant newdir/file" "newdir/file"
 expect "flutter: pre-commit config" flutter 1 "relevant .pre-commit-config.yaml" ".pre-commit-config.yaml"
+
+expect "flutter: module compiler unit tests only" flutter 0 inert $'rules_dart/dart/private/tools/module_compiler_test.dart\nrules_dart/dart/private/tools/module_closure_test.dart'
+expect "flutter: runner_training_test.dart trains every runner" flutter 1 "relevant rules_dart/dart/private/tools/runner_training_test.dart" "rules_dart/dart/private/tools/runner_training_test.dart"
+expect "flutter: other dart tests stay relevant" flutter 1 "relevant rules_dart/dart/pub/private/pub_scan_test.dart" "rules_dart/dart/pub/private/pub_scan_test.dart"
+
+# The evidence of the two test files above: no BUILD file or .bzl file of either module names them except as
+# the `main` of a dart_test, in the one BUILD file of their package. Skipped outside a git checkout.
+root="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "$root" ]; then
+  for t in module_compiler_test.dart module_closure_test.dart; do
+    other="$(git -C "$root" grep -n -F "$t" -- '*.bazel' '*.bzl' 'BUILD' | grep -v "rules_dart/dart/private/tools/BUILD.bazel:[0-9]*:    main = \"$t\"," || true)"
+    if [ -n "$other" ]; then
+      FAILS=$((FAILS + 1))
+      echo "FAIL $t is named outside its dart_test main: $other"
+    else
+      PASS=$((PASS + 1))
+    fi
+  done
+fi
+
+# --- The pull requests that ran CI on 2026-12-06 (ci_scope_fixtures/pr-<n>.files, their final diffs) -------------
+# expected.txt pins what each one would run. A hand-reviewed table: a verdict that changes here changes what CI runs.
+while read -r n dart_want flutter_want; do
+  case "$n" in '#'* | '') continue ;; esac
+  for module in dart flutter; do
+    want="${dart_want#dart=}"
+    [ "$module" = flutter ] && want="${flutter_want#flutter=}"
+    rc=0
+    got="$(bash "$script" "$module" <"$here/ci_scope_fixtures/pr-$n.files" 2>/dev/null)" || rc=$?
+    got="${got%% *}"
+    if [ "$got" = "$want" ]; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL PR #$n $module: $got (want $want)"; fi
+  done
+done <"$here/ci_scope_fixtures/expected.txt"
 
 # --- lint: the ban-list lint reads the sources of both modules -----------------------------------
 expect "lint: flutter source" lint 1 "relevant rules_flutter/flutter/defs.bzl" "rules_flutter/flutter/defs.bzl"

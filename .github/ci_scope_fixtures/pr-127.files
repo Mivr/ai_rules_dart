@@ -1,0 +1,9 @@
+RELEASING.md
+rules_dart/MODULE.bazel
+rules_dart/README.md
+rules_dart/dart/private/module_compiler_versions.bzl
+rules_dart/dart/private/versions.bzl
+rules_dart/docs/CHORES.md
+rules_dart/e2e/other_sdk/MODULE.bazel
+rules_dart/e2e/other_sdk/e2e.yaml
+rules_dart/e2e/other_sdk/test/other_sdk_test.dart

@@ -1,0 +1,10 @@
+rules_dart/dart/private/tools/module_compiler.dart
+rules_dart/dart/private/tools/module_compiler_test.dart
+rules_dart/e2e/closed_outlines/README.md
+rules_dart/e2e/closed_outlines/app/BUILD.bazel
+rules_dart/e2e/closed_outlines/app/bin/main.dart
+rules_dart/e2e/closed_outlines/app/lib/app.dart
+rules_dart/e2e/closed_outlines/facade/BUILD.bazel
+rules_dart/e2e/closed_outlines/facade/lib/facade.dart
+rules_dart/e2e/closed_outlines/facade/lib/src/impl.dart
+rules_dart/e2e/closed_outlines/facade/lib/src/result.dart

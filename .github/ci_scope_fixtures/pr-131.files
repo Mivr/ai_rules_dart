@@ -1,0 +1,8 @@
+rules_dart/ai-docs/performance/kernel-closure.md
+rules_dart/dart/private/tools/module_compiler_test.dart
+rules_dart/e2e/closed_outlines/README.md
+rules_dart/e2e/closed_outlines/e2e.yaml
+rules_dart/e2e/closed_outlines/loose/BUILD.bazel
+rules_dart/e2e/closed_outlines/loose/bin/main.dart
+rules_dart/e2e/closed_outlines/loose/lib/loose.dart
+rules_dart/tools/closed_outlines_survey.sh
