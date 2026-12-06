@@ -34,6 +34,17 @@ MODULE_COMPILER_SDK_PACKAGES = [
 ]
 
 MODULE_COMPILER_SOURCES = {
+    "3.14.2": struct(
+        sha256 = "72357b13499d2fd63c5cf2304c461e25f33707854ce1f4effcb9e2fb513d25f5",
+        revision = "00891b1a251ec6b56a9819c6e2fedad7a9de5372",
+        language_versions = {
+            "_fe_analyzer_shared": "3.11",
+            "build_integration": "3.13",
+            "front_end": "3.13",
+            "kernel": "3.13",
+            "vm": "3.12",
+        },
+    ),
     "3.14.1": struct(
         sha256 = "eb16c29569bc8ebe9e88add7387cbc2d7dcfb0e0edec855b8b758575c0a7c4cc",
         revision = "c8a0db5978a68d4037f7e5294ffc79867935c8c2",

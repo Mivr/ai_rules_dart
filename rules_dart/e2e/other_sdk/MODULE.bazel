@@ -6,14 +6,14 @@ local_path_override(
     path = "../..",
 )
 
-# The other listed line, the one that is not the default: the default is the
-# customers' line (3.13.5), and this workspace selects the newer 3.14.1, which
-# the rules list beside it. Stock Dart 3.14.1's `dart pub get` leaves the lock
-# byte for byte as it is (stock 3.13.5's wrote it). When the default moves to
-# this line, pin the listed line that is then not the default and relock with
-# its stock SDK; delete the workspace when only one line is listed.
+# The other listed line, the one that is not the default: the default is 3.14.2,
+# and this workspace selects the older 3.13.5 (the Dart of Flutter 3.47.7),
+# which the rules list beside it. Stock Dart 3.13.5 wrote the lock. When the
+# default moves to this line, pin the listed line that is then not the default
+# and relock with its stock SDK; delete the workspace when only one line is
+# listed.
 dart = use_extension("@rules_dart//dart:extensions.bzl", "dart")
-dart.toolchain(dart_version = "3.14.1")
+dart.toolchain(dart_version = "3.13.5")
 use_repo(dart, "dart_toolchains")
 
 register_toolchains("@dart_toolchains//:all")
