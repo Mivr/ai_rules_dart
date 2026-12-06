@@ -2219,6 +2219,9 @@ The Bazel half of the loop has a preset: rules_dart's `dart/dev.bazelrc` (`--con
 "Recommended Bazel settings" in rules_dart's README. Its measurements are of Dart edits; an
 Android or iOS edit was not measured with it.
 
+For everything that shortens an edit (the preset, a long-lived Bazel server, `bazel run //:app_install`, hot reload
+instead), see [Fast edit loops](https://github.com/Mivr/ai_rules_dart/blob/main/rules_dart/docs/fast-edit-loops.md).
+
 ### Driving the app from a script
 
 Coding agents and end-to-end tests drive a running app through the stock tool's `--machine`
