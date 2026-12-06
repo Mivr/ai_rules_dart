@@ -122,7 +122,7 @@ request workflows only; the other for the Full workflows.
 |---|---|---|
 | `CI_LINUX_RUNNER` | `dart-full.yaml`: `coverage`, `flake-sweep-nightly` | push to main, nightly, dispatch, release gate (never a fork pull request) |
 | `CI_LINUX_RUNNER` | `flutter-full.yaml`: `e2e-linux-nightly` (android_example) | same as above |
-| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)`, `flake-sweep`; `flutter-ci.yaml`: `E2E Linux Android` legs `integration_android` and `gradle models 1` | same-repository pull requests only |
+| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)` (`flake-sweep` has the same expression but runs on pushes to main only, hosted); `flutter-ci.yaml`: `E2E Linux Android` legs `integration_android` and `gradle models 1` | same-repository pull requests only |
 
 Fork pull requests are always hosted: both expressions compare `github.event.pull_request.head.repo.full_name` with
 `github.repository`. A job that is not routed keeps the `runs-on` it had (`ubuntu-latest`). The jobs that name a
@@ -132,7 +132,7 @@ Set and unset: `gh variable set CI_PR_RUNNER --body xeon`, `gh variable delete C
 a job is queued, so a running job is not moved; a job already queued for a runner that is offline stays queued, so
 flip the variable and re-run it. Check where a job ran: `gh run view <id> --json jobs --jq '.jobs[]|[.name,.runnerName]'`.
 
-Capacity: 4 slots (2 per host). A pull request routes 3 jobs at once (shard 1, floor shard 3, flake-sweep), so a
+Capacity: 4 slots (2 per host). A pull request routes 2 Dart jobs at once (shard 1, floor shard 3), so a
 second pull request queues behind it; the Full run routes 2. Do not route more jobs without more slots.
 
 Which Android legs are routed is the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in

@@ -48,6 +48,12 @@ on:
         required: false
         default: false
         type: boolean
+      # The `flake-sweep` job runs on pushes to main only; this runs it on a branch on demand.
+      flake_sweep:
+        description: Also run the flake sweep (two runs of every test; a push to main runs it, a pull request does not)
+        required: false
+        default: false
+        type: boolean
 concurrency:
   # Cancel previous actions from the same PR or branch except 'main' branch.
   # Tag runs (release dispatches) are never cancelled. On main, push runs share
@@ -2439,14 +2445,16 @@ jobs:
             fmtpkg \
             pub_deps \
             --probe probe
-  # Flake sweep for pull requests: every non-`manual` test in the root
-  # workspace runs five times, uncached and with no retry, so a test that
+  # Flake sweep: every non-`manual` test in the root workspace runs twice, uncached and with no retry, so a test that
   # passes in some runs and fails in others is reported FLAKY instead of
   # shipping on a lucky pass. Bazel counts a FLAKY test as passed in its exit
   # code, so the second step reads each test's status from the build event
   # protocol and fails on any FLAKY one; exit code 4 (no test ran) fails the
-  # sweep step like any other non-zero exit, with its own message. Pull
-  # requests only: the nightly ten-run sweep, with the cases in random order
+  # sweep step like any other non-zero exit, with its own message. Pushes to
+  # main, and a dispatch with `flake_sweep` on a branch: in 2 weeks of pull request runs
+  # (267, 8 with a red sweep) it never failed while the test shards were green, and it was
+  # the longest job of a pull request (14.5 min), so a pull request no longer runs it; a
+  # new flake shows within hours of the merge. The nightly ten-run sweep, with the cases in random order
   # and each test's p95 checked against its `size` and `shard_count`, is
   # `flake-sweep-nightly` in full.yaml. The cache inputs follow the `test`
   # shards': the build is restored from this job's own disk cache, and
@@ -2456,12 +2464,11 @@ jobs:
       run:
         working-directory: rules_dart
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.dart == 'true'
-    # On the Xeon runners while CI_PR_RUNNER is `xeon` (same-repository pull requests only).
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.flake_sweep)) && needs.changes.outputs.dart == 'true'
+    # Pushes to main and dispatches run it on the hosted runner (the `CI_PR_RUNNER` branch of `runs-on` below applies to pull requests, which no longer run it).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
-    # Two runs of every test on a pull request (CI-04: five runs took 19 of
-    # this job's 20-25 min and set the pull request's wall time). Pushes to
-    # main run no sweep; the nightly and tag runs of dart-full.yaml sweep ten
+    # Two runs of every test (CI-04: five runs took 19 of this job's 20-25 min). A pull request
+    # runs no sweep any more (see above); the nightly and tag runs of dart-full.yaml sweep ten
     # times. A hung test still fails the job instead of holding the runner for
     # GitHub's 6 h cap.
     timeout-minutes: 120

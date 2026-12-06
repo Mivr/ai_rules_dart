@@ -153,6 +153,12 @@ repos:
   # flutter-ci.yaml run: no git, no network, under a second.
   - repo: local
     hooks:
+      - id: flake-sweep-scope-test
+        name: dart flake sweep scope (not on pull requests) tests
+        entry: bash .github/workflows/flake_sweep_scope_test.sh
+        language: system
+        files: ^(\.github/workflows/(flake_sweep_scope_test\.sh|dart-ci\.yaml|dart-full\.yaml)|RELEASING\.md)$
+        pass_filenames: false
       - id: ci-scope-test
         name: ci scope (pull request job gating) tests
         entry: bash .github/ci_scope_test.sh
