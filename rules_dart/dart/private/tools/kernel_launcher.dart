@@ -6,6 +6,7 @@ import 'package:runfiles/runfiles.dart';
 
 import 'private_home.dart';
 import 'test_runner_workspace.dart' as staging;
+import 'windows_job.dart';
 
 /// Runs a `dart_binary(compile_mode = "kernel", launcher = True)` kernel with
 /// the Dart VM that compiled it.
@@ -81,6 +82,9 @@ Future<void> main(List<String> args) async {
     if (manifestFile != null) 'RUNFILES_MANIFEST_FILE': manifestFile,
   };
 
+  // On Windows the launcher cannot forward a kill to the VM, so the VM joins a
+  // job that ends with the launcher, whatever ends it.
+  final WindowsJob? job = Platform.isWindows ? _adoptJob() : null;
   final Process vm = await Process.start(
     scratch == null ? dart : File(dart).absolute.path,
     [scratch == null ? dill : File(dill).absolute.path, ...args],
@@ -92,6 +96,7 @@ Future<void> main(List<String> args) async {
   final int status;
   try {
     status = await relay.wait(vm);
+    job?.disarm();
   } finally {
     if (scratch != null && !env.containsKey('TEST_TMPDIR')) {
       deleteScratchQuietly(scratch);
@@ -100,6 +105,19 @@ Future<void> main(List<String> args) async {
 
   // `exit` ends the process without unwinding, so it comes after the cleanup.
   exit(status);
+}
+
+/// Puts the launcher in a kill-on-close job; a failure is reported, not hidden:
+/// the program still runs, but ending the launcher may leave the VM behind.
+WindowsJob? _adoptJob() {
+  try {
+    return WindowsJob.adoptCurrentProcess();
+  } on WindowsJobException catch (e) {
+    stderr.writeln(
+      'kernel_launcher: $e; the VM will keep running if the launcher is killed',
+    );
+    return null;
+  }
 }
 
 /// Whether fd 0 is a terminal. A launcher started with a closed stdin
@@ -124,15 +142,27 @@ bool stdinIsTerminal() {
 /// foreground process group, VM included, and a second SIGINT would cut a
 /// clean shutdown short.
 ///
-/// Windows has no such signals: a console Ctrl-C reaches every process
-/// attached to the console and the launcher returns the VM's status, but
-/// ending the launcher itself (`taskkill`, a job's termination) leaves the VM
-/// running.
+/// Windows has no such signals. A console Ctrl-C or Ctrl-Break reaches every
+/// process attached to the console, the VM included, so the launcher watches it
+/// (it does not die of it) and returns the VM's status; if the VM is still
+/// running [interruptGrace] later (it was started in another console group and
+/// never saw the event), the launcher ends it. Ending the launcher itself
+/// (`taskkill`, `bazel run` being stopped) ends the VM through the job object
+/// of `windows_job.dart`.
 class SignalRelay {
   /// Starts watching the signals; call before the child starts.
-  new({required this.stdinIsTerminal, this.exitProcess = exit}) {
-    if (Platform.isWindows) return;
-    for (final ProcessSignal signal in watchedSignals) {
+  new({
+    required this.stdinIsTerminal,
+    this.exitProcess = exit,
+    bool? windows,
+    this.interruptGrace = const Duration(seconds: 10),
+  }) {
+    _windows = windows ?? Platform.isWindows;
+    // Dart reports Ctrl-C and Ctrl-Break as SIGINT on Windows, and nothing else.
+    final signals = _windows
+        ? const <ProcessSignal>[ProcessSignal.sigint]
+        : watchedSignals;
+    for (final ProcessSignal signal in signals) {
       _subscriptions.add(signal.watch().listen(handle));
     }
   }
@@ -142,6 +172,13 @@ class SignalRelay {
 
   /// Ends the process; a test replaces it.
   final void Function(int) exitProcess;
+
+  /// On Windows, how long the VM has to end after a console interrupt before
+  /// the launcher ends it.
+  final Duration interruptGrace;
+
+  late final bool _windows;
+  Timer? _grace;
 
   /// What to undo (the staged workspace) before an interrupt ends a launcher
   /// that has not started its VM.
@@ -154,6 +191,10 @@ class SignalRelay {
   /// Handles [signal]: forwards it to the child, or holds it until there is one.
   void handle(ProcessSignal signal) {
     final Process? child = _child;
+    if (_windows) {
+      _handleOnWindows(signal, child);
+      return;
+    }
 
     // Ctrl-C on a terminal reaches the launcher and, once there is one, the
     // VM. Before the VM exists nothing else will act on it: the user wanted
@@ -173,15 +214,34 @@ class SignalRelay {
     }
   }
 
+  void _handleOnWindows(ProcessSignal signal, Process? child) {
+    if (signal != ProcessSignal.sigint) return;
+    if (child == null) {
+      if (stdinIsTerminal) {
+        onEarlyInterrupt?.call();
+        exitProcess(130);
+      } else {
+        _pending.add(signal);
+      }
+      return;
+    }
+    _grace ??= Timer(interruptGrace, child.kill);
+  }
+
   /// Delivers what arrived before the start, then waits for [vm] and returns
   /// the launcher's exit status.
   Future<int> wait(Process vm) async {
     _child = vm;
-    _pending.forEach(vm.kill);
+    if (_windows) {
+      if (_pending.isNotEmpty) _grace = Timer(interruptGrace, vm.kill);
+    } else {
+      _pending.forEach(vm.kill);
+    }
     _pending.clear();
     try {
       return exitStatus(await vm.exitCode);
     } finally {
+      _grace?.cancel();
       for (final StreamSubscription<ProcessSignal> subscription
           in _subscriptions) {
         await subscription.cancel();

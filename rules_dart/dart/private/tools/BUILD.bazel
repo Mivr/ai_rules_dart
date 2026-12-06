@@ -403,6 +403,7 @@ dart_binary(
     srcs = [
         "private_home.dart",
         "test_runner_workspace.dart",
+        "windows_job.dart",
     ],
     code_assets_from_deps = False,
     compile_mode = "exe",
@@ -1142,6 +1143,7 @@ dart_test(
         "kernel_launcher.dart",
         "private_home.dart",
         "test_runner_workspace.dart",
+        "windows_job.dart",
     ],
     # The launcher binary itself: the signal tests start it and signal it.
     data = [":kernel_launcher"],
