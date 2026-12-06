@@ -100,6 +100,15 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   path `macos_relevance_legs.txt` assigns to other legs is found by the nightly. Step d (the ancestor proof) is unchanged:
   it accepts a partial ancestor run because the diff from it to the tag is inert for every leg. If you do not want the gate
   to rest on a partial run, dispatch Flutter Full on the tag (it always runs every leg).
+- **Verification dispatches pass `legs` (Flutter Full).** `gh workflow run flutter-full.yaml --ref <branch> -f legs=toolchains`
+  (comma separated core leg ids: `ios_pods`, `hello_world`, `ios_path_plugin`, `plugin_example`, `toolchains`) runs only
+  those legs and no Linux job, so a check of one change does not take five of the account's macOS slots. A name that is no
+  core leg fails the first job (`full_legs.sh`) before any Mac is asked for. **A partial run is never a proof.** Its run is
+  titled `Flutter Full (partial: <legs>)`, the `Conclusion` job writes a PARTIAL RUN line to the summary and sets its
+  `partial` output, and `macos_skip.sh` (the nearest passing ancestor, and the nightly's skip), `release_gate.sh` and
+  `flutter-auto-release.yaml` leave every run with that title out, whatever its conclusion. A release still needs a whole
+  run on the tagged commit: the gate dispatches one when it finds none. `legs=macos` (what Flutter CI's `full` call passes)
+  is partial too.
 - **The notes name the proof.** `dart-release.yaml` and `flutter-release.yaml` pass the gate's `macos-proof` output
   (`<S0> <run url>`, empty when the gate used the commit's own run) to the reusable release workflow's
   `bazel_test_command`, which writes it to `.macos_proof` in the checkout root before `release_prep.sh` runs.

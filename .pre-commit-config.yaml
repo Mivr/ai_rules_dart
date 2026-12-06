@@ -106,6 +106,18 @@ repos:
         language: system
         files: ^\.github/macos_(relevance(_test)?\.sh|inert_paths\.txt)$
         pass_filenames: false
+      - id: full-legs-test
+        name: flutter full partial dispatch (legs) tests
+        entry: bash .github/workflows/full_legs_test.sh
+        language: system
+        files: ^\.github/workflows/(full_legs(_test)?\.sh|flutter-full\.yaml)$
+        pass_filenames: false
+      - id: flutter-release-gate-test
+        name: flutter release gate tests
+        entry: bash rules_flutter/.github/workflows/release_gate_test.sh
+        language: system
+        files: ^rules_flutter/\.github/workflows/release_gate(_test)?\.sh$
+        pass_filenames: false
       - id: macos-skip-test
         name: macos skip (dedupe) tests
         entry: bash .github/workflows/macos_skip_test.sh

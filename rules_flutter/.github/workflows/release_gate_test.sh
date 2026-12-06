@@ -75,10 +75,11 @@ mkrun() {
   local created
   created="$(printf '2026-11-04T00:%02d:00Z' "$1")"
   jq -nc --argjson id "$1" --arg event "$2" --arg branch "$3" --arg sha "$4" \
-    --arg status "$5" --arg conclusion "$6" --arg created "$created" '{
+    --arg status "$5" --arg conclusion "$6" --arg created "$created" --arg title "${7:-}" '{
       databaseId: $id, createdAt: $created, status: $status,
       conclusion: (if $conclusion == "" then null else $conclusion end),
       event: $event, headBranch: $branch, headSha: $sha,
+      displayTitle: (if $title == "" then "Flutter Full" else $title end),
       url: ("https://github.com/example/repo/actions/runs/" + ($id | tostring))}'
 }
 
@@ -177,6 +178,36 @@ want_exit 0
 want_dispatches 2
 want_dispatch "run ci.yaml --repo example/repo --ref $tag"
 want_dispatch "run full.yaml --repo example/repo --ref $tag"
+finish_case
+
+# A PARTIAL RUN IS NEVER A PROOF: a Full dispatch that named `legs` is titled "... (partial: <legs>)".
+# Its green run, on the tag or listed as a nightly or main push, is not reused: the gate dispatches its own.
+start_case partial_tag_dispatch_is_no_proof
+fixture "$D/ci.yaml.json" "$(mkrun 11 schedule main "$sha" completed success)"
+fixture "$D/full.yaml.json" "$(mkrun 31 workflow_dispatch "$tag" "$sha" completed success "Full (partial: toolchains)")"
+fixture "$D/full.yaml.dispatched.json" "$dispatch_pass"
+run_gate
+want_exit 0
+want_dispatches 1
+want_dispatch "run full.yaml --repo example/repo --ref $tag"
+finish_case
+
+start_case partial_run_listed_as_nightly_or_push_is_no_proof
+fixture "$D/ci.yaml.json" "$(mkrun 11 schedule main "$sha" completed success)"
+fixture "$D/full.yaml.json" "$(mkrun 32 schedule main "$sha" completed success "Full (partial: macos)")" "$(mkrun 33 push main "$sha" completed success "Full (partial: toolchains,hello_world)")"
+fixture "$D/full.yaml.dispatched.json" "$dispatch_pass"
+run_gate
+want_exit 0
+want_dispatches 1
+finish_case
+
+start_case partial_beside_real_nightly_reuses_the_real_one
+fixture "$D/ci.yaml.json" "$(mkrun 11 schedule main "$sha" completed success)"
+fixture "$D/full.yaml.json" "$(mkrun 34 workflow_dispatch "$tag" "$sha" completed failure "Full (partial: toolchains)")" "$(mkrun 12 schedule main "$sha" completed success)"
+run_gate
+want_exit 0
+want_dispatches 0
+want_output "release_gate: full.yaml: reusing nightly run https://github.com/example/repo/actions/runs/12"
 finish_case
 
 start_case dispatch_fails

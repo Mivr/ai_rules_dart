@@ -1439,7 +1439,7 @@ jobs:
               # no Windows job, the other workflows, and this module's other e2e workspaces.
               *.md|docs/*|*/docs/*|.claude/*|*/.claude/*|LICENSE*|rules_dart/e2e/*|rules_flutter/e2e/*/*|\
               .github/workflows/dart-*.yaml|.github/workflows/flutter-full.yaml|.github/workflows/*release*.yaml|.github/workflows/*tag.yaml|.github/workflows/*publish.yaml|.github/workflows/*commit-messages.yaml|\
-              .github/workflows/macos_skip*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt|\
+              .github/workflows/macos_skip*.sh|.github/workflows/full_legs*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt|\
               .github/macos_relevance_legs.txt|.github/workflows/floor_pr*.sh|ops/*)
                 ;;
               *) echo "windows-relevant: $f"; relevant=true ;;
