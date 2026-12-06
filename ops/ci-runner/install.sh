@@ -17,7 +17,9 @@
 #   --no-kvm           do not pass /dev/kvm (Android emulator legs then cannot run)
 #   --token-from-stdin read the GitHub token from one line of stdin into <state>/gh-token (mode 600). The token is
 #                      a fine-grained PAT limited to Mivr/ai_rules_dart with "Administration: read and write"
-#                      (needed to create runner configurations). Never put it on a command line.
+#                      (needed to create runner configurations) and "Variables: read and write" (the perf night
+#                      window switches the repo variable CI_PR_RUNNER to hosted and back; without it that switch logs
+#                      `ERROR route` nightly and does nothing). Never put it on a command line.
 #   --perf-slot        OPT-IN (default off): also install the perf61k night slot: a third slot with label perf61k
 #                      (never aird-xeon), its own cpuset, memory cap, private disk-cache and warm-workspace volumes under
 #                      <state>/perf61k, and the two timers that open the window at 02:00 and close it at 06:30

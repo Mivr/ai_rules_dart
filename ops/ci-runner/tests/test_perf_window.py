@@ -26,6 +26,9 @@ class Host:
         self.fail = dict(fail or {})
         self.calls = []
         self.api_calls = []
+        self.variables = {"CI_PR_RUNNER": "hosted"}
+        self.var_calls = []
+        self.fail_variables = False
         self.now = 0.0
         self.on_sleep = None
         self.active = systemctl_active
@@ -58,6 +61,15 @@ class Host:
         return subprocess.CompletedProcess(argv, 0, out, "")
 
     def api(self, method, path, token, body=None):
+        if "/actions/variables/" in path:
+            self.var_calls.append((method, body and body["value"], token))
+            if self.fail_variables:
+                raise slot.SlotError(f"GitHub {method} {path} failed: HTTP 403 Forbidden")
+            name = path.rsplit("/", 1)[1]
+            if method == "PATCH":
+                self.variables[name] = body["value"]
+                return {}
+            return {"name": name, "value": self.variables[name]}
         self.api_calls.append((method, path))
         if method == "GET":
             return {"runners": [{"id": i, "name": n} for n, i in self.runners.items()]}
@@ -594,3 +606,158 @@ class SamplerTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteTest(Base):
+    """CI_PR_RUNNER is hosted while the PR slots are paused and is restored only if it was xeon and is still hosted."""
+
+    prev = property(lambda self: self.state / "perf61k" / "route-prev")
+
+    def test_night_sets_hosted_and_morning_restores_xeon(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        self.go(self.window(host))
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "hosted")
+        self.assertEqual(self.prev.read_text().strip(), "xeon")
+        self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        self.assertFalse(self.prev.exists())
+        self.assertEqual({t for _, _, t in host.var_calls}, {"ghp_fake"})
+
+    def test_hosted_before_the_night_stays_hosted(self):
+        host = Host()
+        self.go(self.window(host))
+        self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "hosted")
+        self.assertNotIn("PATCH", [m for m, _, _ in host.var_calls])
+        self.assertFalse(self.prev.exists())
+
+    def test_a_value_changed_during_the_night_is_left_alone(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        self.go(self.window(host))
+        host.variables["CI_PR_RUNNER"] = "off"
+        _, out = self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "off")
+        self.assertIn("changed during the night", out)
+        self.assertFalse(self.prev.exists())
+
+    def test_a_skipped_night_restores_at_once(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        rc, out = self.go(self.window(host, sampler=Quiet(util=90.0), extra=("--drain-seconds", "0")))
+        self.assertIn("SKIP", out.upper())
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        self.assertFalse(self.prev.exists())
+
+    def test_an_api_failure_is_loud_and_does_not_stop_the_night(self):
+        host = Host()
+        host.fail_variables = True
+        rc, out = self.go(self.window(host))
+        self.assertEqual(rc, 0)
+        self.assertIn("ERROR route", out)
+        self.assertTrue(self.pr_paused())
+
+    def test_a_failed_restore_keeps_the_state_file_for_a_retry(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        self.go(self.window(host))
+        host.fail_variables = True
+        _, out = self.go(self.window(host, "stop"), "stop")
+        self.assertIn("ERROR route", out)
+        self.assertTrue(self.prev.exists())
+        host.fail_variables = False
+        self.go(self.window(host, "guard"), "guard")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+
+
+class RouteRobustnessTest(Base):
+    """Stale state, crashes, a bad body, a reboot, and the token never leaving the API header."""
+
+    prev = property(lambda self: self.state / "perf61k" / "route-prev")
+
+    def test_stale_route_prev_does_not_block_the_night(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"  # set by hand after a failed morning restore
+        self.prev.parent.mkdir(parents=True, exist_ok=True)
+        self.prev.write_text("xeon\n")
+        _, out = self.go(self.window(host))
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "hosted")
+        self.assertEqual(self.prev.read_text().strip(), "xeon")
+        self.assertIn("xeon -> hosted", out)
+
+    def test_hosted_with_a_stale_file_keeps_the_file_and_says_so(self):
+        host = Host()
+        self.prev.parent.mkdir(parents=True, exist_ok=True)
+        self.prev.write_text("xeon\n")
+        _, out = self.go(self.window(host))
+        self.assertTrue(self.prev.exists())
+        self.assertIn("left alone; route-prev kept", out)
+        self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+
+    def test_a_crash_between_the_file_write_and_the_patch(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        orig = host.api
+
+        def api(method, path, token, body=None):
+            if method == "PATCH":
+                raise slot.SlotError("GitHub PATCH failed: HTTP 500")
+            return orig(method, path, token, body)
+
+        host.api = api
+        _, out = self.go(self.window(host))
+        self.assertIn("ERROR route", out)
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        host.api = orig
+        _, out = self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        self.assertFalse(self.prev.exists())
+
+    def test_a_reboot_in_the_night_restores_on_the_next_guard(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        self.go(self.window(host))
+        for f in self.run_dir.glob("PAUSE-*"):  # /run is cleared; the state directory is not
+            f.unlink()
+        host.active = "inactive"  # the perf unit is not running after the reboot
+        self.assertTrue(self.prev.exists())
+        self.go(self.window(host, "guard"), "guard")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        self.assertFalse(self.prev.exists())
+
+    def test_a_body_that_is_not_json_is_a_slot_error_naming_the_call(self):
+        class Resp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b"<html>oops</html>"
+
+        with self.assertRaises(slot.SlotError) as cm:
+            slot.github("GET", "/repos/x/actions/variables/V", "ghp_fake", opener=lambda req, timeout: Resp())
+        self.assertIn("GET /repos/x/actions/variables/V", str(cm.exception))
+        self.assertIn("HTTP 200", str(cm.exception))
+        self.assertNotIn("ghp_fake", str(cm.exception))
+
+    def test_a_bad_body_does_not_kill_start(self):
+        host = Host()
+        host.api = lambda *a, **k: (_ for _ in ()).throw(slot.SlotError("GitHub GET failed: HTTP 200 with a body that is not JSON"))
+        rc, out = self.go(self.window(host))
+        self.assertEqual(rc, 0)
+        self.assertIn("ERROR route", out)
+
+    def test_the_token_is_not_in_argv_or_the_log(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        _, out1 = self.go(self.window(host))
+        _, out2 = self.go(self.window(host, "stop"), "stop")
+        self.assertNotIn("ghp_fake", " ".join(" ".join(c) for c in host.calls))
+        self.assertNotIn("ghp_fake", out1 + out2)
+        self.assertEqual({t for _, _, t in host.var_calls}, {"ghp_fake"})

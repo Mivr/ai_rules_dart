@@ -36,6 +36,7 @@ from pathlib import Path
 import slot
 
 UNIT = "aird-runner-perf.service"
+VARIABLE = "CI_PR_RUNNER"  # repo variable that routes PR jobs: "xeon" sends them to the PR slots, which are paused at night
 WORKER = "Runner.Worker"
 CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
@@ -146,6 +147,7 @@ class Window:
         self.pause_pr = opts.run_dir / "PAUSE-PR"
         self.pause_perf = opts.run_dir / "PAUSE-PERF"
         self.vol = opts.state / "perf61k"
+        self.route_file = opts.state / "perf61k" / "route-prev"
 
     # -- docker --
     def containers(self) -> dict[str, str]:
@@ -276,6 +278,7 @@ class Window:
             self.o.run_dir.mkdir(parents=True, exist_ok=True)
             self.o.run_dir.chmod(0o755)  # the slots run as the host user and read the pause files
             self.pause_pr.write_text("perf61k night window\n")
+            self.route_to_hosted()
             self.pause_perf.unlink(missing_ok=True)
             reason = None
             if (gb := self.free(self.o.state)) < self.o.min_free_gb:
@@ -307,6 +310,48 @@ class Window:
             # returns, so a signal in between would otherwise resume them under a running perf job: ask systemd.
             if not ready and not self.unit_running():
                 self.pause_pr.unlink(missing_ok=True)
+                self.route_back()
+
+    def variable(self, method: str, token: str, value: str | None = None) -> dict:
+        path = f"/repos/{slot.REPO}/actions/variables/{VARIABLE}"
+        return self.api(method, path, token, None if value is None else {"name": VARIABLE, "value": value})
+
+    def route_to_hosted(self) -> None:
+        """Night: while the PR slots are paused, PR jobs must not be routed to them (they would queue until morning).
+        Always reads the variable. xeon: (re)write route-prev as xeon, then set hosted. hosted: leave route-prev as it
+        is (a file left by a failed restore still says xeon). Never raises: a failure is an ERROR line (the night goes
+        on; the jobs of that night may queue)."""
+        try:
+            token = slot.read_token(self.o.token_file)
+            now = self.variable("GET", token).get("value")
+            if now != "xeon":
+                kept = f"; {self.route_file.name} kept" if self.route_file.exists() else ""
+                say(f"route: {VARIABLE} is {now!r}: left alone{kept}")
+                return
+            self.route_file.parent.mkdir(parents=True, exist_ok=True)
+            self.route_file.write_text("xeon\n")
+            self.variable("PATCH", token, "hosted")
+            say(f"route: {VARIABLE} xeon -> hosted for the night")
+        except (slot.SlotError, OSError) as exc:
+            say(f"ERROR route: cannot set {VARIABLE} to hosted: {exc}; PR jobs started tonight may queue until the PR slots resume")
+
+    def route_back(self) -> None:
+        """Morning: restore xeon, only when route-prev says xeon and the variable still is hosted (anyone who changed
+        it meanwhile wins). The file is removed once decided; it stays after an API failure so the next call retries."""
+        if not self.route_file.exists():
+            return
+        try:
+            if self.route_file.read_text().strip() == "xeon":
+                token = slot.read_token(self.o.token_file)
+                now = self.variable("GET", token).get("value")
+                if now == "hosted":
+                    self.variable("PATCH", token, "xeon")
+                    say(f"route: {VARIABLE} hosted -> xeon")
+                else:
+                    say(f"route: {VARIABLE} is {now!r}, changed during the night: left alone")
+            self.route_file.unlink()
+        except (slot.SlotError, OSError) as exc:
+            say(f"ERROR route: cannot restore {VARIABLE} to xeon: {exc}; {self.route_file} kept, set it by hand if needed")
 
     def rotate_samples(self) -> None:
         """Move last night's cpu-samples.jsonl aside before the unit starts, so tonight's file holds tonight only
@@ -367,6 +412,7 @@ class Window:
             failure = failure or exc
         finally:
             self.pause_pr.unlink(missing_ok=True)
+            self.route_back()
         say("PR slots resumed")
         if failure:
             raise failure
@@ -376,6 +422,7 @@ class Window:
         """Resume the PR slots unless the perf unit is running (ExecStopPost: runs after a crash or a SIGKILL too)."""
         if not self.unit_running():
             self.pause_pr.unlink(missing_ok=True)
+            self.route_back()
         return 0
 
     def unit_running(self) -> bool:
