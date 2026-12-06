@@ -1,5 +1,6 @@
+import 'dart:io';
+
 import 'package:perf/src/flow.dart';
-import 'package:perf/src/flows/analysis.dart';
 import 'package:perf/src/flows/app61k.dart';
 import 'package:perf/src/flows/catalogue.dart';
 import 'package:perf/src/flows/common.dart';
@@ -62,8 +63,45 @@ void main() {
       flows['app61k.test_body.rules']!.targets.single,
       endsWith(':t0_test'),
     );
-    expect(flows['app61k.lint_body.rules']!.command, ['build', ...aspectFlags]);
+    expect(flows['app61k.lint_body.rules']!.command, ['build', ...analyzeOnly]);
     expect(flows['app61k.cold_body.rules']!.coldServer, isTrue);
     expect(flows['app61k.big_body.rules']!.coldServer, isFalse);
+  });
+
+  test('another rule archive spec makes another workspace', () async {
+    final dir = Directory.systemTemp.createTempSync('app61kws');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}/rules_dart/tools/perf/data/app61k.pubspec.lock')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('packages:\n');
+    const dart =
+        'dart@0.43.0:sha256-1tbs4dP7uPW+xVcAqME/P5NRsZChLMjD96gUEQoGbSo=';
+    const other =
+        'dart@0.42.0:sha256-b9Kb3rgjVt+H98PUxNXh6Ij48Vs8DzwW3FNR3g3FKD0=';
+    Future<String> make(String? spec) => app61kWorkspace(
+      Ctx(
+        repo: dir.path,
+        scratch: '${dir.path}/scratch',
+        bazel: const ['bazel'],
+        stockEnv: const {},
+        runs: 1,
+        noisyLoad: 1000,
+        options: {if (spec != null) 'rules_archives': spec},
+      ),
+      profile: const AppProfile.tiny(),
+    );
+
+    final first = await make(dart);
+    expect(File('$first/MODULE.bazel').readAsStringSync(), contains('0.43.0'));
+    // The same spec keeps the workspace: a marker file survives.
+    File('$first/marker').writeAsStringSync('x');
+    expect(await make(dart), first);
+    expect(File('$first/marker').existsSync(), isTrue);
+    // Another spec, in the same directory name, is made again.
+    expect(await make(other), first);
+    expect(File('$first/marker').existsSync(), isFalse);
+    final module = File('$first/MODULE.bazel').readAsStringSync();
+    expect(module, contains('rules_dart-v0.42.0'));
+    expect(module, isNot(contains('0.43.0')));
   });
 }

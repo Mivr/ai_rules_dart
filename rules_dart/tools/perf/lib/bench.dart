@@ -50,8 +50,9 @@ commands:
   generate  write a generated graph workspace (and its stock twin)
             (--libraries=N --shape=deep|wide --lines=N --flutter --package-test
             --binary --out=DIR [--twin=DIR] [--repo=DIR]), or
-            --profile=app61k|app61k-tiny [--seed=N] --out=DIR: the 61k-file
-            Flutter app (see the perf tier doc)
+            --profile=app61k|app61k-tiny [--seed=N]
+            [--rules-archives=dart@0.43.0:sha256-...,flutter@0.48.0:sha256-...]
+            --out=DIR: the 61k-file Flutter app (see the perf tier doc)
 
 flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "dart.bin_"; an exact id wins over a longer id it prefixes), "tag:<tag>", or
@@ -531,11 +532,13 @@ int _generateProfile(_Opts o, String repo) {
   final base = name == 'app61k' ? const AppProfile() : const AppProfile.tiny();
   final profile = seed == null ? base : base.withSeed(seed);
   final plan = planApp(profile);
+  final archives = o['rules-archives'];
   writeApp(
     plan,
     o.required('out'),
     repo,
     lock: '$repo/rules_dart/tools/perf/data/app61k.pubspec.lock',
+    archives: archives == null ? const {} : parseRuleArchives(archives),
   );
   stdout.writeln(
     'wrote ${profile.name}: ${plan.totalFiles} files, '
