@@ -8,12 +8,15 @@ import 'package:test/test.dart';
 import 'kernel_launcher.dart'
     show
         SignalRelay,
+        adoptJob,
+        disarmJob,
         adjacentConfigFile,
         candidateConfigRlocations,
         deleteScratchQuietly,
         exitStatus,
         forwardedSignals,
         stdinIsTerminal;
+import 'windows_job.dart' show WindowsJobException;
 
 /// The program the launcher starts in the signal tests: it binds a port,
 /// prints `<pid> <port>`, and waits until it is killed. On SIGINT it shuts
@@ -164,6 +167,52 @@ void main() {
       },
     );
 
+    test('on Windows a second interrupt ends the VM at once', () async {
+      final relay = SignalRelay(
+        windows: true,
+        stdinIsTerminal: false,
+        interruptGrace: const Duration(minutes: 5),
+      );
+      final child = _FakeProcess();
+      final Future<int> status = relay.wait(child);
+      relay.handle(ProcessSignal.sigint);
+      expect(child.killed, isEmpty);
+      expect(relay.killedVm, isFalse);
+      relay.handle(ProcessSignal.sigint);
+      expect(child.killed, [ProcessSignal.sigterm]);
+      expect(relay.killedVm, isTrue, reason: 'so the job stays armed');
+      child.finish(-1);
+      await status;
+    });
+
+    test(
+      'on Windows a VM that ended by itself is not marked as killed',
+      () async {
+        final relay = SignalRelay(windows: true, stdinIsTerminal: false);
+        final child = _FakeProcess();
+        final Future<int> status = relay.wait(child);
+        relay.handle(ProcessSignal.sigint);
+        child.finish(7);
+        await status;
+        expect(relay.killedVm, isFalse);
+      },
+    );
+
+    test('on Windows a VM ended after the grace is marked as killed', () async {
+      final relay = SignalRelay(
+        windows: true,
+        stdinIsTerminal: false,
+        interruptGrace: const Duration(milliseconds: 20),
+      );
+      final child = _FakeProcess();
+      final Future<int> status = relay.wait(child);
+      relay.handle(ProcessSignal.sigint);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(relay.killedVm, isTrue);
+      child.finish(-1);
+      await status;
+    });
+
     test(
       'on Windows a VM that ends within the grace is not ended again',
       () async {
@@ -197,6 +246,42 @@ void main() {
 
     test('a closed stdin is not a terminal and does not throw', () {
       expect(stdinIsTerminal, returnsNormally);
+    });
+  });
+
+  group('the Windows job', () {
+    test('a job that cannot be created is logged and the launcher runs on', () {
+      final log = <String>[];
+      final job = adoptJob(
+        create: () => throw WindowsJobException('CreateJobObjectW'),
+        log: log.add,
+      );
+      expect(job, isNull);
+      expect(log.single, contains('CreateJobObjectW'));
+      expect(log.single, contains('keep running'));
+    });
+
+    test('an unavailable Job Object API is logged the same way', () {
+      final log = <String>[];
+      expect(
+        adoptJob(
+          create: () => throw ArgumentError('Failed to lookup symbol'),
+          log: log.add,
+        ),
+        isNull,
+      );
+      expect(log.single, contains('unavailable'));
+    });
+
+    test('a failing disarm is logged and does not throw', () {
+      final log = <String>[];
+      disarmJob(
+        () => throw WindowsJobException('SetInformationJobObject (disarm)'),
+        log: log.add,
+      );
+      expect(log.single, contains('SetInformationJobObject (disarm)'));
+      disarmJob(() => throw ArgumentError('lookup'), log: log.add);
+      expect(log, hasLength(2));
     });
   });
 
@@ -429,80 +514,99 @@ void main() {
 /// Windows: the launcher is killed (`TerminateProcess`, as `bazel run` being
 /// stopped does) and the VM it started must go with it, through the job object.
 void _windowsLauncherTests() {
-  group(
-    'the launcher binary on Windows',
-    skip: Platform.isWindows ? null : 'Windows only',
-    () {
-      late Directory tmp;
-      late String launcher;
+  group('the launcher binary on Windows', skip: Platform.isWindows ? null : 'Windows only', () {
+    late Directory tmp;
+    late String launcher;
 
-      void configure(String program) {
-        File('${tmp.path}/program.dart').writeAsStringSync(program);
-        File('$launcher.kernel_launcher.json').writeAsStringSync(
-          jsonEncode({
-            'dart_exec': Platform.resolvedExecutable,
-            'dill_exec': '${tmp.path}/program.dart',
-          }),
-        );
-      }
+    void configure(String program) {
+      File('${tmp.path}/program.dart').writeAsStringSync(program);
+      File('$launcher.kernel_launcher.json').writeAsStringSync(
+        jsonEncode({
+          'dart_exec': Platform.resolvedExecutable,
+          'dill_exec': '${tmp.path}/program.dart',
+        }),
+      );
+    }
 
-      setUp(() {
-        tmp = Directory.systemTemp.createTempSync('kl_win');
-        addTearDown(() {
-          try {
-            tmp.deleteSync(recursive: true);
-          } on FileSystemException {
-            // A just-killed VM may still hold a handle for a moment.
-          }
-        });
-        final built = Runfiles.create().rlocation(
-          Platform.environment['KERNEL_LAUNCHER_RLOCATION']!,
-        );
-        launcher = '${tmp.path}\\launcher.exe';
-        File(built).copySync(launcher);
-      });
-
-      bool alive(int pid) {
-        final result = Process.runSync('tasklist', [
-          '/FI',
-          'PID eq $pid',
-          '/NH',
-          '/FO',
-          'CSV',
-        ]);
-        return (result.stdout as String).contains('"$pid"');
-      }
-
-      test('the exit code of the program is the launcher\'s', () async {
-        configure('import \'dart:io\'; void main() => exit(3);');
-        final result = await Process.run(launcher, const []);
-        expect(result.exitCode, 3, reason: '${result.stderr}');
-      });
-
-      test('killing the launcher ends the VM it started', () async {
-        configure(_serverSource);
-        final launched = await Process.start(launcher, const []);
-        addTearDown(launched.kill);
-        final run = _Run(launched);
-        await run.firstLine.timeout(const Duration(seconds: 60));
-        final int vmPid = run.childPid;
-        expect(alive(vmPid), isTrue, reason: 'the VM runs');
-
-        launched.kill();
-        await launched.exitCode.timeout(const Duration(seconds: 30));
-
-        final deadline = DateTime.now().add(const Duration(seconds: 15));
-        while (alive(vmPid) && DateTime.now().isBefore(deadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('kl_win');
+      addTearDown(() {
+        try {
+          tmp.deleteSync(recursive: true);
+        } on FileSystemException {
+          // A just-killed VM may still hold a handle for a moment.
         }
-        expect(
-          alive(vmPid),
-          isFalse,
-          reason: 'no orphan outlives the launcher',
-        );
       });
-    },
-  );
+      final built = Runfiles.create().rlocation(
+        Platform.environment['KERNEL_LAUNCHER_RLOCATION']!,
+      );
+      launcher = '${tmp.path}\\launcher.exe';
+      File(built).copySync(launcher);
+    });
+
+    bool alive(int pid) {
+      final result = Process.runSync('tasklist', [
+        '/FI',
+        'PID eq $pid',
+        '/NH',
+        '/FO',
+        'CSV',
+      ]);
+      return (result.stdout as String).contains('"$pid"');
+    }
+
+    test('the exit code of the program is the launcher\'s', () async {
+      configure('import \'dart:io\'; void main() => exit(3);');
+      final result = await Process.run(launcher, const []);
+      expect(result.exitCode, 3, reason: '${result.stderr}');
+    });
+
+    test('a background process the program started on purpose survives a normal exit', () async {
+      File('${tmp.path}\\sleeper.dart').writeAsStringSync(
+        "import 'dart:io'; Future<void> main() async { await Future<void>.delayed(const Duration(minutes: 5)); exit(0); }",
+      );
+      final sleeper = '${tmp.path}\\sleeper.dart'.replaceAll('\\', '/');
+      configure(
+        "import 'dart:io';\n"
+        'Future<void> main() async {\n'
+        '  final p = await Process.start(Platform.resolvedExecutable, [r"$sleeper"], mode: ProcessStartMode.detached);\n'
+        '  stdout.writeln(p.pid);\n'
+        '  await stdout.flush();\n'
+        '}\n',
+      );
+      final result = await Process.run(launcher, const []);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final int sleeperPid = int.parse((result.stdout as String).trim());
+      addTearDown(
+        () => Process.runSync('taskkill', ['/F', '/PID', '$sleeperPid']),
+      );
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(
+        alive(sleeperPid),
+        isTrue,
+        reason: 'the job let go on a normal exit',
+      );
+    });
+
+    test('killing the launcher ends the VM it started', () async {
+      configure(_serverSource);
+      final launched = await Process.start(launcher, const []);
+      addTearDown(launched.kill);
+      final run = _Run(launched);
+      await run.firstLine.timeout(const Duration(seconds: 60));
+      final int vmPid = run.childPid;
+      expect(alive(vmPid), isTrue, reason: 'the VM runs');
+
+      launched.kill();
+      await launched.exitCode.timeout(const Duration(seconds: 30));
+
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (alive(vmPid) && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      expect(alive(vmPid), isFalse, reason: 'no orphan outlives the launcher');
+    });
+  });
 }
 
 bool _scriptMissing() => Process.runSync('which', ['script']).exitCode != 0;
