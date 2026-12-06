@@ -136,3 +136,9 @@ repos:
         language: system
         files: ^\.github/(ci_scope(_test)?\.sh|ci_scope_fixtures/.*)$
         pass_filenames: false
+      - id: ci-retry-on-fetch-failure-test
+        name: ci retry on a fetch failure and fetch resilience tests
+        entry: bash .github/ci_retry_on_fetch_failure_test.sh
+        language: system
+        files: ^\.github/(ci_retry_on_fetch_failure_test\.sh|scripts/ci_(retry_on_fetch_failure|fetch_resilience)\.sh)$
+        pass_filenames: false
