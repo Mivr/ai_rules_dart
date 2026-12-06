@@ -7,24 +7,54 @@ import 'package:test/test.dart';
 
 import 'kernel_launcher.dart'
     show
+        SignalRelay,
         adjacentConfigFile,
         candidateConfigRlocations,
         deleteScratchQuietly,
         exitStatus,
-        forwardedSignals;
+        forwardedSignals,
+        stdinIsTerminal;
 
 /// The program the launcher starts in the signal tests: it binds a port,
-/// prints `<pid> <port>` and waits until it is killed.
+/// prints `<pid> <port>`, and waits until it is killed. On SIGINT it shuts
+/// down slowly, as a program with cleanup does: it prints `clean` half a
+/// second later and exits 7.
 const _serverSource = r'''
 import 'dart:io';
 
 Future<void> main() async {
   final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  ProcessSignal.sigint.watch().listen((_) async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    stdout.writeln('clean');
+    await stdout.flush();
+    exit(7);
+  });
   stdout.writeln('${pid} ${server.port}');
   await stdout.flush();
   await Future<void>.delayed(const Duration(minutes: 5));
 }
 ''';
+
+/// A child that records the signals it is sent.
+class _FakeProcess implements Process {
+  final List<ProcessSignal> killed = <ProcessSignal>[];
+  final Completer<int> _exit = Completer<int>();
+
+  void finish(int code) => _exit.complete(code);
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    killed.add(signal);
+    return true;
+  }
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   group('exit status', () {
@@ -37,6 +67,44 @@ void main() {
       expect(exitStatus(-15), 143);
       expect(exitStatus(-2), 130);
       expect(exitStatus(-1), 129);
+    });
+  });
+
+  group('the signal relay', () {
+    test(
+      'a signal that arrives before the child starts is delivered to it',
+      () async {
+        final relay = SignalRelay(stdinIsTerminal: false)
+          ..handle(ProcessSignal.sigterm);
+        final child = _FakeProcess();
+        final Future<int> status = relay.wait(child);
+        expect(child.killed, [ProcessSignal.sigterm]);
+        child.finish(0);
+        expect(await status, 0);
+      },
+    );
+
+    test(
+      'SIGINT is held back when stdin is a terminal, SIGTERM is not',
+      () async {
+        final relay = SignalRelay(stdinIsTerminal: true);
+        final child = _FakeProcess();
+        final Future<int> status = relay.wait(child);
+        relay
+          ..handle(ProcessSignal.sigint)
+          ..handle(ProcessSignal.sigterm);
+        expect(child.killed, [ProcessSignal.sigterm]);
+        child.finish(-2);
+        expect(
+          await status,
+          130,
+          reason: 'it waits for the child and reports it',
+        );
+      },
+    );
+
+    test('a closed stdin is not a terminal and does not throw', () {
+      expect(stdinIsTerminal, returnsNormally);
     });
   });
 
@@ -139,20 +207,17 @@ void main() {
         );
       });
 
-      /// Starts the launcher and returns it with its child's pid and port.
-      Future<(Process, int, int)> start() async {
+      /// A launcher run: its output so far, and the first line it printed.
+      Future<_Run> start([List<String>? command]) async {
+        final List<String> argv = command ?? <String>[launcher];
         final Process launched = await Process.start(
-          launcher,
-          const <String>[],
+          argv.first,
+          argv.sublist(1),
         );
         addTearDown(launched.kill);
-        final String first = await launched.stdout
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .first
-            .timeout(const Duration(seconds: 60));
-        final List<String> fields = first.split(' ');
-        return (launched, int.parse(fields[0]), int.parse(fields[1]));
+        final run = _Run(launched);
+        await run.firstLine.timeout(const Duration(seconds: 60));
+        return run;
       }
 
       Future<bool> portOpen(int port) async {
@@ -169,32 +234,137 @@ void main() {
         }
       }
 
+      Future<void> expectGone(_Run run) async {
+        expect(await portOpen(run.port), isFalse, reason: 'no orphan holds it');
+        expect(
+          Process.runSync('kill', ['-0', '${run.childPid}']).exitCode,
+          isNot(0),
+          reason: 'the VM process is gone',
+        );
+      }
+
       for (final MapEntry<ProcessSignal, int> entry in <ProcessSignal, int>{
         ProcessSignal.sigterm: 143,
         ProcessSignal.sighup: 129,
-        ProcessSignal.sigint: 130,
       }.entries) {
         test(
           '${entry.key} reaches the VM, frees its port and sets the status',
           () async {
-            final (Process launched, int childPid, int port) = await start();
-            expect(await portOpen(port), isTrue, reason: 'the child serves');
+            final _Run run = await start();
+            expect(await portOpen(run.port), isTrue, reason: 'it serves');
 
-            launched.kill(entry.key);
-            final int status = await launched.exitCode.timeout(
-              const Duration(seconds: 30),
-            );
+            run.process.kill(entry.key);
 
-            expect(status, entry.value);
-            expect(await portOpen(port), isFalse, reason: 'no orphan holds it');
             expect(
-              Process.runSync('kill', ['-0', '$childPid']).exitCode,
-              isNot(0),
-              reason: 'the VM process is gone',
+              await run.process.exitCode.timeout(const Duration(seconds: 30)),
+              entry.value,
             );
+            await expectGone(run);
           },
         );
       }
+
+      test(
+        'SIGINT without a terminal is forwarded and the VM finishes',
+        () async {
+          final _Run run = await start();
+
+          run.process.kill(ProcessSignal.sigint);
+
+          expect(
+            await run.process.exitCode.timeout(const Duration(seconds: 30)),
+            7,
+            reason: "the VM's own exit status",
+          );
+          expect(await run.output, contains('clean'));
+          await expectGone(run);
+        },
+      );
+
+      test('a launcher with a closed stdin starts and forwards', () async {
+        final _Run run = await start([
+          '/bin/sh',
+          '-c',
+          r'exec "$0" <&-',
+          launcher,
+        ]);
+
+        run.process.kill();
+
+        expect(
+          await run.process.exitCode.timeout(const Duration(seconds: 30)),
+          143,
+        );
+        await expectGone(run);
+      });
+
+      // `script` runs the launcher under a pty, as a shell does: stdin is a
+      // terminal and the character ^C (0x03) becomes a SIGINT to the whole
+      // foreground group, the launcher and the VM. The launcher must wait for
+      // the VM's slow shutdown, not die at once.
+      test(
+        'Ctrl-C under a terminal: the launcher waits for the VM',
+        skip: !Platform.isLinux || _scriptMissing()
+            ? 'needs util-linux `script`'
+            : null,
+        () async {
+          final _Run run = await start([
+            'script',
+            '-qfec',
+            'trap : INT; $launcher; echo launcher_status=\$?',
+            '/dev/null',
+          ]);
+
+          run.process.stdin.write('\x03');
+          await run.process.stdin.flush();
+
+          await run.process.exitCode.timeout(const Duration(seconds: 30));
+          final String output = await run.output;
+          expect(output, contains('clean'));
+          expect(
+            output,
+            contains('launcher_status=7'),
+            reason: "the launcher returns the VM's status after its shutdown",
+          );
+          expect(await run.output, contains('clean'));
+          await expectGone(run);
+        },
+      );
     },
   );
+}
+
+bool _scriptMissing() => Process.runSync('which', ['script']).exitCode != 0;
+
+/// One launcher run: collects its output and reads the VM's pid and port.
+class _Run {
+  new(this.process) {
+    process.stdout.transform(utf8.decoder).listen((String text) {
+      _buffer.write(text);
+      final String? line = _firstLine(_buffer.toString());
+      if (line != null && !_first.isCompleted) _first.complete(line);
+    });
+  }
+
+  final Process process;
+  final StringBuffer _buffer = StringBuffer();
+  final Completer<String> _first = Completer<String>();
+
+  static String? _firstLine(String text) {
+    final int end = text.indexOf('\n');
+    return end < 0 ? null : text.substring(0, end).trim();
+  }
+
+  Future<String> get firstLine => _first.future;
+
+  int get childPid => int.parse(_buffer.toString().split(RegExp(r'\s+'))[0]);
+
+  int get port => int.parse(_buffer.toString().split(RegExp(r'\s+'))[1]);
+
+  /// All the output, once the launcher has exited.
+  Future<String> get output async {
+    await process.exitCode;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    return _buffer.toString();
+  }
 }
