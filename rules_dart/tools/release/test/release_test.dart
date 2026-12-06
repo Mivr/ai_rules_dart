@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:release/floor.dart';
 import 'package:release/git.dart';
+import 'package:release/macho.dart';
 import 'package:release/modules.dart';
 import 'package:release/release.dart';
 import 'package:release/tools.dart';
@@ -660,6 +662,217 @@ void main() {
           archives: {sidecar('linux-x64', digest): archive},
         ).table.containsKey('pub_scanner'),
         isFalse,
+      );
+    });
+  });
+
+  group('normalizeScratchPath', () {
+    // An outer image (header, `__TEXT` of 8192 bytes, `__LINKEDIT` after
+    // the snapshot image) and at 8192 a signed image: one 4096-byte segment,
+    // a signature of 1024 bytes at offset 4196, so two 4096-byte pages cover
+    // 4196 bytes. The scratch path sits in the second page.
+    Uint8List exe(String a, String b, {bool signed = true}) {
+      final bytes = Uint8List(8192 + 4196 + 1024 + 100);
+      void header(int at, int fileoff, int size) {
+        ByteData.sublistView(bytes, at)
+          ..setUint32(0, 0xfeedfacf, Endian.little)
+          ..setUint32(4, 0x0100000c, Endian.little)
+          ..setUint32(12, 6, Endian.little)
+          ..setUint32(16, 2, Endian.little)
+          ..setUint32(20, 88, Endian.little)
+          ..setUint32(32, 0x19, Endian.little)
+          ..setUint32(36, 72, Endian.little)
+          ..setUint64(64, size, Endian.little)
+          ..setUint64(72, fileoff, Endian.little)
+          ..setUint64(80, size, Endian.little);
+        bytes.setRange(at + 40, at + 46, '__TEXT'.codeUnits);
+      }
+
+      header(0, 0, 8192);
+      ByteData.sublistView(bytes)
+        ..setUint32(104, 0x19, Endian.little)
+        ..setUint32(108, 72, Endian.little)
+        ..setUint64(144, 8192 + 4196 + 1024, Endian.little)
+        ..setUint64(152, 100, Endian.little);
+      bytes.setRange(112, 122, '__LINKEDIT'.codeUnits);
+      header(8192, 0, 4096);
+      final image = ByteData.sublistView(bytes, 8192)
+        ..setUint32(104, 0x1d, Endian.little)
+        ..setUint32(108, 16, Endian.little)
+        ..setUint32(112, 4196, Endian.little)
+        ..setUint32(116, 1024, Endian.little);
+      if (signed) {
+        const sig = 4196;
+        image
+          ..setUint32(sig, 0xfade0cc0)
+          ..setUint32(sig + 4, 1024)
+          ..setUint32(sig + 8, 1)
+          ..setUint32(sig + 12, 0)
+          ..setUint32(sig + 16, 20)
+          ..setUint32(sig + 20, 0xfade0c02)
+          ..setUint32(sig + 36, 88)
+          ..setUint32(sig + 48, 2)
+          ..setUint32(sig + 52, 4196)
+          ..setUint8(sig + 56, 32)
+          ..setUint8(sig + 57, 2)
+          ..setUint8(sig + 59, 12);
+      }
+      final List<int> path =
+          'rules_dart_compile_home.$a/$b/snapshot.aot'.codeUnits;
+      bytes.setRange(8192 + 4100, 8192 + 4100 + path.length, path);
+      return bytes;
+    }
+
+    test('two builds that differ in the scratch names become equal', () {
+      final Uint8List one = normalizeScratchPath(
+        exe('ggYoxX', 'ii04hq'),
+        'files/tool',
+      )!;
+      final Uint8List two = normalizeScratchPath(
+        exe('4uVRRS', 'dbDu7R'),
+        'files/tool',
+      )!;
+      expect(one, two);
+      expect(
+        latin1.decode(one),
+        contains('rules_dart_compile_home.xxxxxx/xxxxxx/snapshot.aot'),
+      );
+      // The hash of each page of the image is that page's SHA-256.
+      const hashes = 8192 + 4196 + 20 + 88;
+      expect(
+        one.sublist(hashes, hashes + 32),
+        sha256.convert(one.sublist(8192, 8192 + 4096)).bytes,
+      );
+      expect(
+        one.sublist(hashes + 32, hashes + 64),
+        sha256.convert(one.sublist(8192 + 4096, 8192 + 4196)).bytes,
+      );
+    });
+
+    // The shapes of the executables `dart compile exe` 3.14.2 wrote on hosted
+    // macOS (run 47616181884: `kernel_launcher` and `test_runner`, arm64 and
+    // x64; 6 to 8 MB each, so recorded here, not kept): the Mach-O header of
+    // the snapshot image 4096-aligned (nothing else before it has the magic),
+    // the scratch path inside the image's code, an embedded signature after the
+    // code with no special slots, SHA-256 (type 2) over 4096-byte pages.
+    for (final shape in const [
+      (
+        name: 'arm64 kernel_launcher',
+        image: 4734976,
+        path: 5907103,
+        code: 1172224,
+        sig: 9312,
+      ),
+      (
+        name: 'arm64 test_runner',
+        image: 4734976,
+        path: 7417896,
+        code: 2683024,
+        sig: 21120,
+      ),
+      (
+        name: 'x64 kernel_launcher',
+        image: 5046272,
+        path: 6181548,
+        code: 1135376,
+        sig: 9024,
+      ),
+      (
+        name: 'x64 test_runner',
+        image: 5046272,
+        path: 7737490,
+        code: 2691312,
+        sig: 21184,
+      ),
+    ]) {
+      test('the recorded 3.14.2 shape of ${shape.name} normalizes', () {
+        Uint8List build(String a, String b) {
+          final bytes = Uint8List(shape.image + shape.code + shape.sig);
+          final image = ByteData.sublistView(bytes, shape.image)
+            ..setUint32(0, 0xfeedfacf, Endian.little)
+            ..setUint32(16, 1, Endian.little)
+            ..setUint32(32, 0x1d, Endian.little)
+            ..setUint32(36, 16, Endian.little)
+            ..setUint32(40, shape.code, Endian.little)
+            ..setUint32(44, shape.sig, Endian.little);
+          final int sig = shape.code;
+          image
+            ..setUint32(sig, 0xfade0cc0)
+            ..setUint32(sig + 4, shape.sig)
+            ..setUint32(sig + 8, 1)
+            ..setUint32(sig + 16, 20)
+            ..setUint32(sig + 20, 0xfade0c02)
+            ..setUint32(sig + 36, 88)
+            ..setUint32(sig + 48, (shape.code + 4095) ~/ 4096)
+            ..setUint32(sig + 52, shape.code)
+            ..setUint8(sig + 56, 32)
+            ..setUint8(sig + 57, 2)
+            ..setUint8(sig + 59, 12);
+          for (var i = 100; i < shape.code; i += 997) {
+            bytes[shape.image + i] = i & 0xff;
+          }
+          final List<int> text =
+              'rules_dart_compile_home.$a/$b/snapshot.aot'.codeUnits;
+          bytes.setRange(shape.path, shape.path + text.length, text);
+          return bytes;
+        }
+
+        final Uint8List one = normalizeScratchPath(
+          build('ggYoxX', 'ii04hq'),
+          shape.name,
+        )!;
+        final Uint8List two = normalizeScratchPath(
+          build('4uVRRS', 'dbDu7R'),
+          shape.name,
+        )!;
+        expect(one, two);
+        // The last page holds the path: its recorded hash is its SHA-256.
+        final int hashes = shape.image + shape.code + 20 + 88;
+        final int last = (shape.code + 4095) ~/ 4096 - 1;
+        expect(
+          one.sublist(hashes + last * 32, hashes + last * 32 + 32),
+          sha256
+              .convert(
+                one.sublist(
+                  shape.image + last * 4096,
+                  shape.image + shape.code,
+                ),
+              )
+              .bytes,
+        );
+      });
+    }
+
+    test('a file without a scratch path is left alone', () {
+      expect(normalizeScratchPath(Uint8List(64), 'files/tool'), isNull);
+    });
+
+    test('a scratch path with no signed snapshot image names the file', () {
+      expect(
+        () => normalizeScratchPath(
+          exe('ggYoxX', 'ii04hq', signed: false),
+          'files/kernel_launcher',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('files/kernel_launcher'), contains('offset')),
+          ),
+        ),
+      );
+      final plain = Uint8List.fromList(
+        'xx rules_dart_compile_home.ggYoxX/ii04hq/ yy'.codeUnits,
+      );
+      expect(
+        () => normalizeScratchPath(plain, 'files/test_runner'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('files/test_runner'),
+          ),
+        ),
       );
     });
   });
