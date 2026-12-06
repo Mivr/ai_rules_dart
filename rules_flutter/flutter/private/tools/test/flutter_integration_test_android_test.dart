@@ -81,7 +81,7 @@ void main() {
         }),
         const Duration(seconds: 300),
       );
-      for (final String bad in <String>['abc', '10', '-5']) {
+      for (final bad in <String>['abc', '10', '-5']) {
         expect(
           () => android.androidBootTimeout(<String, String>{
             'FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT': bad,
