@@ -95,6 +95,37 @@ class _Kernel {
   }
 }
 
+/// The kernel an index entry of [dir] lists. An entry with `bundle` must
+/// give `offset` and `length` as whole numbers: one that does not fails the
+/// link naming the kernel and its bundle.
+_Kernel _kernelOf(String dir, Map<String, dynamic> scc) {
+  final String key = '$dir:${scc['dill']}';
+  final Object? bundle = scc['bundle'];
+  int? offset;
+  int? length;
+  if (bundle != null) {
+    final Object? at = scc['offset'];
+    final Object? size = scc['length'];
+    if (at is! int || size is! int) {
+      throw FormatException(
+        'kernel_link: the index lists $key in the bundle $dir/$bundle '
+        'without a whole-number offset and length '
+        '(offset: $at, length: $size).',
+      );
+    }
+    offset = at;
+    length = size;
+  }
+  return _Kernel(
+    '$dir/${bundle ?? scc['dill']}',
+    key,
+    (scc['defines'] as List).cast<String>(),
+    (scc['imports'] as List).cast<String>()..sort(),
+    offset: offset,
+    length: length,
+  );
+}
+
 class _CachedEntry<T> {
   _CachedEntry({
     required this.value,
@@ -357,14 +388,7 @@ class KernelLinkCache {
     final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     final List<_Kernel> kernels = [
       for (final scc in (json['sccs'] as List).cast<Map<String, dynamic>>())
-        _Kernel(
-          '$dir/${scc['bundle'] ?? scc['dill']}',
-          '$dir:${scc['dill']}',
-          (scc['defines'] as List).cast<String>(),
-          (scc['imports'] as List).cast<String>()..sort(),
-          offset: scc['bundle'] == null ? null : scc['offset'] as int,
-          length: scc['bundle'] == null ? null : scc['length'] as int,
-        ),
+        _kernelOf(dir, scc),
     ];
     if (entryBytes > maxIndexCacheBytes || entryBytes > maxCacheBytes) {
       _uncacheable++;

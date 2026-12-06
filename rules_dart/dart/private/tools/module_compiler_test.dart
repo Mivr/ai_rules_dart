@@ -1887,6 +1887,20 @@ class UsesM with M {}
   });
 
   group('a module of many kernels', () {
+    test('rejects a --bundle-kernels that is not positive, naming the flag', () {
+      for (final value in ['0', '-1']) {
+        final ProcessResult result = Process.runSync(_dartaotruntime, [
+          _tool,
+          '--bundle-kernels=$value',
+        ], workingDirectory: _ws.path);
+        expect(result.exitCode, isNot(0), reason: value);
+        expect(
+          '${result.stderr}',
+          contains('--bundle-kernels must be a positive number'),
+        );
+      }
+    });
+
     test('is written in bundles of consecutive kernels, with the same bytes '
         'as one file per kernel', () {
       _compile(_moduleArgs('leaf'));

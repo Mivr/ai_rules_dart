@@ -78,7 +78,11 @@ void main(List<String> args) {
     /// A module `dep` of three kernels, `a` (imports `b`), `b` and `c`, and an
     /// entry that imports `a`: one file per kernel when [bundled] is false,
     /// else `a` and `b` in one bundle and `c` in another.
-    List<String> write({required bool bundled, int offsetOfB = 3}) {
+    List<String> write({
+      required bool bundled,
+      int offsetOfB = 3,
+      bool dropOffsetOfB = false,
+    }) {
       final name = bundled ? 'bundled' : 'plain';
       File('${_tmp.path}/$name/entry/index.json')
         ..createSync(recursive: true)
@@ -104,7 +108,7 @@ void main(List<String> args) {
           'imports': imports,
           if (bundled) ...{
             'bundle': i < 2 ? 'k0.bin' : 'k1.bin',
-            'offset': i == 1 ? offsetOfB : 0,
+            if (!(dropOffsetOfB && i == 1)) 'offset': i == 1 ? offsetOfB : 0,
             'length': bytes.length,
           },
         });
@@ -172,6 +176,22 @@ void main(List<String> args) {
         expect(result.exitCode, isNot(0));
         expect('${result.stderr}', contains('the index lists'));
         expect('${result.stderr}', contains('dep:1.dill'));
+      },
+    );
+
+    test(
+      'a missing offset fails naming the kernel and its bundle',
+      skip: skip,
+      () async {
+        final List<String> args = write(bundled: true, dropOffsetOfB: true);
+        final ProcessResult result = await Process.run(_dartBin, [
+          _toolDillPath,
+          ...args,
+        ]);
+        expect(result.exitCode, isNot(0));
+        expect('${result.stderr}', contains('dep:1.dill'));
+        expect('${result.stderr}', contains('dep/k0.bin'));
+        expect('${result.stderr}', isNot(contains("type 'Null'")));
       },
     );
   });

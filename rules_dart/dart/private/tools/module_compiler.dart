@@ -3538,6 +3538,12 @@ Future<void> main(List<String> argv) async {
       bundleMinKernels = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else if (arg.startsWith('--bundle-kernels=')) {
       bundleKernels = int.parse(arg.substring(arg.indexOf('=') + 1));
+      if (bundleKernels <= 0) {
+        throw FormatException(
+          '--bundle-kernels must be a positive number of kernels per bundle '
+          '(0 turns bundling off with --bundle-min-kernels=0): $arg',
+        );
+      }
     } else if (arg.startsWith('--module-kb-per-source=')) {
       moduleKbPerSource = int.parse(arg.substring(arg.indexOf('=') + 1));
       if (moduleKbPerSource <= 0) {
