@@ -61,3 +61,9 @@ Gazelle targets stripped. Run it with modular compiles on and off on every chang
 to compilation or codegen. It is the widest codegen coverage in the repository
 (json_serializable, freezed, built_value, mockito, drift, stacked, ...), and
 skipping it let a modular-compile regression reach `main` (see `../in-flight.md`).
+
+## split/
+
+`split/dirgraph.py <dir holding lib/> <package name>` prints, for one package, its library cycles, the cycles between its
+directories and the effect of a cut into modules (see `../split-big-library.md`). `--gen <files> <files per dir>` runs the
+same report on the generated `core_big` shape. Standard library only; it reads sources as text and runs nothing.
