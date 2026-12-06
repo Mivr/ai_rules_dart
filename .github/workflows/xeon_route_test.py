@@ -7,7 +7,8 @@ Reads the workflow files as text; offline, stdlib only. It pins:
      branch on the `&&` side; a CI_LINUX_RUNNER expression excludes fork pull requests;
   2. no workflow that routes to the Xeon triggers on `pull_request_target`;
   3. in dart-ci.yaml the routed set is `test` Ubuntu shards 1 and 2, `e2e-floor` shard 3,
-     `flake-sweep`, and nothing else (a pull request must not route more jobs than the PR slots); the Windows jobs never carry `xeon` or the label.
+     `flake-sweep`, and nothing else (a pull request must not route more jobs than the PR slots);
+     flutter-ci.yaml routes no matrix entry (the `xeon: true` lines were removed; the expression stays); the Windows jobs never carry `xeon` or the label.
 """
 import pathlib
 import re
@@ -172,8 +173,8 @@ def main():
         fail("dart-ci.yaml:test-windows must stay hosted")
     flutter = jobs_of((WORKFLOWS / "flutter-ci.yaml").read_text())
     for jid, block in flutter.items():
-        if routed(block) and LABEL not in runs_on(block):
-            fail(f"flutter-ci.yaml:{jid}: `xeon: true` entries without the Xeon expression")
+        if routed(block):
+            fail(f"flutter-ci.yaml:{jid}: {len(routed(block))} routed entries, expected none")
     if fails:
         print("\n".join("FAIL " + f for f in fails))
         return 1
