@@ -58,6 +58,28 @@ tier is about this shape, not about the owner's app until someone compares them.
 | 25 pub packages named, 49 in the lock                                                                                   | "A realistic pub dependency set": names and count are ours                              |
 | Files are 20 to 60 lines (about 2.5 million lines in all)                                                               | The audit gives no file sizes                                                           |
 
+### Names
+
+The first version of the profile (`--names=v1`, the workspace `app61000-s61`)
+gave every package the same top-level names: `C0..Cn`, `g0..gn`, `W0..Wn`. A
+dependant's compile resolves each name it looks up to every library of a
+dependency that declares it, so every package "used" the first libraries of
+`api_models` by name, and an edit of one of them recompiled all 50 importers
+whether or not they used it. That is an artifact of the generator, not of the
+audit's app. The default (`--names=v2`, the workspace `app61000-s61-n2`) tags a
+package's names (`Cb_10`, `gb_10`, `Wb_12`) and lets a share of files take a
+common name (`Config`, `Logger`, one file per name and package) from a pool of 60.
+
+| Knob (default)       | What it is                                                         |
+| -------------------- | ------------------------------------------------------------------ |
+| `--shared-rate` 0.05 | A guess: the share of a package's files that take a common name    |
+| `--shared-pool` 60   | How many common names exist; a package shares at most this many    |
+| `--names=v1`         | The first version's names, byte for byte, to reproduce its numbers |
+
+The rate is a guess: the audit does not say how often two packages declare the
+same name. With the pool at 60, a package of ten thousand files shares 60 names,
+not 5% of its files.
+
 What is not reproduced: plugins and native code, assets, flavours, generated
 code that reads the environment, `part of` chains and conditional imports.
 
