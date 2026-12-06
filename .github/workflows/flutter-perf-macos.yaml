@@ -10,9 +10,10 @@ name: Flutter Perf macOS
 #
 # The macOS runners are the scarce ones (at most 5 at once for the account, shared
 # with Flutter Full and Dart CI), so this workflow takes one, runs one job at a
-# time (the concurrency group) and keeps the job short: the first run on a hosted
-# macos-latest (3 cores, 7 GB) took 15.5 minutes in all (the clean build of the
-# 500-library app and 15 edit builds), so the timeout is 45.
+# time (the concurrency group) and keeps the job short: two runs on a hosted
+# macos-latest (3 cores, 7 GB) took 15.5 and 14.2 minutes in all (the clean build
+# of the 500-library app and 15 edit builds), with a peak of 4.7 GB of the 7 GB in
+# use, so the timeout is 45.
 #
 # The nightly is at 14:40 UTC. The other nightlies' crons are Flutter CI 05:00,
 # Flutter Full 06:00 (its macOS legs run up to 150 minutes, and its scheduled runs
@@ -21,12 +22,6 @@ name: Flutter Perf macOS
 # is after the longest of them (06:00 plus the lateness plus 6 hours), and well
 # before the next 05:00, so this one job does not queue behind them or make them queue.
 on:
-  # TEMPORARY: a new workflow cannot be dispatched from a branch until it is on
-  # the default branch, so a push of this file to the branch runs it. Removed
-  # before the merge.
-  push:
-    branches: [perf/ios-sim-bench]
-    paths: [.github/workflows/flutter-perf-macos.yaml]
   schedule:
     - cron: "40 14 * * *"
   workflow_dispatch:
