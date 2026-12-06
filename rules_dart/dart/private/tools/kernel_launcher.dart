@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -80,14 +81,62 @@ Future<void> main(List<String> args) async {
     includeParentEnvironment: false,
     mode: ProcessStartMode.inheritStdio,
   );
+  final int status;
   try {
-    exit(await vm.exitCode);
+    status = await waitForwardingSignals(vm);
   } finally {
     if (scratch != null && !env.containsKey('TEST_TMPDIR')) {
       deleteScratchQuietly(scratch);
     }
   }
+
+  // `exit` ends the process without unwinding, so it comes after the cleanup.
+  exit(status);
 }
+
+/// Waits for [vm] and returns the launcher's exit status, forwarding the
+/// signals that ask a process to stop.
+///
+/// The launcher is the process a supervisor sees: `bazel run`, `ibazel`,
+/// `timeout`, `docker stop` and a shell's job control signal it, not the VM it
+/// started. Without forwarding, the launcher would die (or ignore the signal)
+/// and leave the VM running, still holding its port. SIGTERM and SIGHUP are
+/// always forwarded. SIGINT is forwarded unless stdin is a terminal: Ctrl-C
+/// there reaches the whole foreground process group, VM included, and a second
+/// SIGINT would cut a clean shutdown short. Windows has no such signals to
+/// forward: a console Ctrl-C reaches every process attached to the console,
+/// and the launcher exits with the VM's status.
+Future<int> waitForwardingSignals(Process vm) async {
+  final subscriptions = <StreamSubscription<ProcessSignal>>[];
+  if (!Platform.isWindows) {
+    for (final ProcessSignal signal in forwardedSignals(
+      stdinIsTerminal: stdin.hasTerminal,
+    )) {
+      subscriptions.add(signal.watch().listen(vm.kill));
+    }
+  }
+  try {
+    return exitStatus(await vm.exitCode);
+  } finally {
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
+    }
+  }
+}
+
+/// The signals the launcher passes on to the VM.
+List<ProcessSignal> forwardedSignals({required bool stdinIsTerminal}) =>
+    <ProcessSignal>[
+      ProcessSignal.sigterm,
+      ProcessSignal.sighup,
+      if (!stdinIsTerminal) ProcessSignal.sigint,
+    ];
+
+/// The launcher's exit status for a child's [exitCode].
+///
+/// A child killed by signal N reports `-N`; the launcher exits `128 + N`, as a
+/// shell reports it, so a supervisor sees why the program ended.
+int exitStatus(int exitCode) => exitCode < 0 ? 128 - exitCode : exitCode;
 
 /// Deletes a scratch directory the launcher no longer needs, ignoring failure.
 ///

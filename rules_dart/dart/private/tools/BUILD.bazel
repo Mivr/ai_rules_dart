@@ -1144,6 +1144,9 @@ dart_test(
         "test_runner_workspace.dart",
     ],
     main = "kernel_launcher_test.dart",
+    # The launcher binary itself: the signal tests start it and signal it.
+    data = [":kernel_launcher"],
+    env = {"KERNEL_LAUNCHER_RLOCATION": "$(rlocationpath :kernel_launcher)"},
     deps = [
         "//dart/runfiles",
         "@ext_pub_deps//:test",
