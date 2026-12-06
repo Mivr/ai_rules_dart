@@ -566,3 +566,115 @@ String? lastAllPassSha(List<Night> history) {
   }
   return null;
 }
+
+/// What repeated runs of one flow on one commit say about the gate's noise.
+final class Calibration {
+  /// A line of the calibration of flow [id].
+  const Calibration(
+    this.id,
+    this.repeats,
+    this.baseline,
+    this.sigma,
+    this.margin,
+    this.floor,
+    this.falseReds,
+  );
+
+  /// The flow.
+  final String id;
+
+  /// How many repeats (one row, one median each) were measured.
+  final int repeats;
+
+  /// Median of the repeats' medians in seconds.
+  final double baseline;
+
+  /// Robust sigma of the repeats' medians in seconds.
+  final double sigma;
+
+  /// The margin the [GateConfig] would hold this flow to.
+  final double margin;
+
+  /// The floor in seconds.
+  final double floor;
+
+  /// How many repeats would have failed against a baseline of the others
+  /// (leave one out) with this margin and floor. Anything above 0 means the
+  /// noise is wider than the thresholds allow.
+  final int falseReds;
+
+  /// Sigma as a percentage of the baseline.
+  double get cvPct => baseline == 0 ? 0 : 100 * sigma / baseline;
+}
+
+/// Turns the repeated same-commit runs of each flow (one row per repeat, as
+/// `bench run` writes them; [minRepeats] or more per flow) into the margin and
+/// floor [config] would use, and checks them by leave-one-out: a repeat judged
+/// against the median of the others must not fail. Flows with fewer repeats
+/// are left out of the result (the caller says so).
+List<Calibration> calibrate(
+  List<Row> rows, {
+  GateConfig config = const GateConfig(),
+  int minRepeats = 8,
+}) {
+  final byId = <String, List<double>>{};
+  for (final r in rows) {
+    if (r.status == 'ok' && !r.noisy && r.unit == 's' && r.median != null) {
+      (byId[r.id] ??= []).add(r.median!);
+    }
+  }
+  final out = <Calibration>[];
+  for (final e in byId.entries) {
+    final m = e.value;
+    if (m.length < minRepeats) continue;
+    final base = medianOf(m);
+    final sigma = robustSigma(m);
+    final margin = math.max(config.minMargin, config.sigmas * sigma / base);
+    final floor = math.max(
+      config.minFloorSeconds,
+      math.max(config.floorFraction * base, config.sigmas * sigma),
+    );
+    var falseReds = 0;
+    for (var i = 0; i < m.length; i++) {
+      final others = [...m]..removeAt(i);
+      final b = medianOf(others);
+      final sg = robustSigma(others);
+      final mg = math.max(config.minMargin, config.sigmas * sg / b);
+      final fl = math.max(
+        config.minFloorSeconds,
+        math.max(config.floorFraction * b, config.sigmas * sg),
+      );
+      if (m[i] > b * (1 + mg) && m[i] - b > fl) falseReds++;
+    }
+    out.add(
+      Calibration(e.key, m.length, base, sigma, margin, floor, falseReds),
+    );
+  }
+  out.sort((a, b) => a.id.compareTo(b.id));
+  return out;
+}
+
+/// The calibration as a table, with what to do about a flow whose repeats
+/// would have failed.
+String calibrationTable(List<Calibration> lines) {
+  final b = StringBuffer(
+    '| flow | repeats | baseline (s) | sigma (s) | sigma % | margin | floor (s) | false reds |\n'
+    '|---|---:|---:|---:|---:|---:|---:|---:|\n',
+  );
+  for (final c in lines) {
+    b.writeln(
+      '| ${c.id} | ${c.repeats} | ${round3(c.baseline)} | ${round3(c.sigma)} | '
+      '${c.cvPct.toStringAsFixed(1)} | ${(c.margin * 100).toStringAsFixed(1)}% | '
+      '${c.floor.toStringAsFixed(2)} | ${c.falseReds} |',
+    );
+  }
+  final bad = lines.where((c) => c.falseReds > 0).map((c) => c.id).toList();
+  if (bad.isNotEmpty) {
+    b.writeln(
+      '\nFlows whose own repeats would fail the gate (${bad.join(', ')}): the '
+      'noise is wider than margin and floor; raise `sigmas`, look at the '
+      'host (`cpu-samples.jsonl`), or leave the flow out of the gate.',
+    );
+  }
+  return b.toString();
+}

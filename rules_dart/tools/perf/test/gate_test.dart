@@ -314,6 +314,70 @@ void main() {
     expect(summaryTable(vs, sha: 'x'), isNot(contains('creep not checked')));
   });
 
+  group('calibration from repeated runs', () {
+    List<Row> repeats(String id, List<double> medians) => [
+      for (final m in medians) _row(id, [m - 0.01, m, m + 0.01]),
+    ];
+
+    test('a steady flow gets the minimum margin and no false reds', () {
+      final c = calibrate(
+        repeats('a', [
+          60,
+          60.4,
+          59.7,
+          60.2,
+          59.9,
+          60.1,
+          60.3,
+          59.8,
+          60.0,
+          60.2,
+        ]),
+      ).single;
+      expect(c.repeats, 10);
+      expect(c.margin, closeTo(0.10, 1e-9));
+      expect(c.floor, closeTo(3.0, 0.3));
+      expect(c.falseReds, 0);
+    });
+
+    test('a two-level flow cannot be gated: its repeats fail each other', () {
+      // 50 and 70 alternating (a flow that lands in one of two states): any
+      // threshold that passes the high level lets a real 20% slowdown pass.
+      final c = calibrate(
+        repeats('bi', [50, 70, 50, 70, 50, 70, 50, 70, 50, 70]),
+      ).single;
+      expect(c.falseReds, greaterThan(0));
+    });
+
+    test(
+      'a noisy flow gets a wider margin that its own repeats still pass',
+      () {
+        final c = calibrate(
+          repeats('b', [55, 62, 58, 66, 60, 64, 57, 63, 59, 65]),
+        ).single;
+        expect(c.margin, greaterThan(0.10));
+        expect(c.falseReds, 0);
+      },
+    );
+
+    test('a flow with one wild repeat is reported with a false red', () {
+      final c = calibrate(
+        repeats('c', [60, 60.1, 59.9, 60.2, 59.8, 60.0, 60.1, 59.9, 60.0, 95]),
+      ).single;
+      expect(c.falseReds, greaterThan(0));
+      expect(calibrationTable([c]), contains('would fail the gate (c)'));
+    });
+
+    test('a flow with too few repeats is left out; noisy rows are skipped', () {
+      expect(calibrate(repeats('d', [1, 1, 1])), isEmpty);
+      final rows = [
+        ...repeats('e', [1, 1.01, 0.99, 1, 1, 1.02, 0.98, 1]),
+        _row('e', [9, 9, 9], noisy: true),
+      ];
+      expect(calibrate(rows).single.repeats, 8);
+    });
+  });
+
   group('perf CPU pollution', () {
     Map<String, Object?> sample(double foreign, {bool job = true}) => {
       'job_container': job,

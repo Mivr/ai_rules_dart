@@ -58,6 +58,12 @@ flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "all"; an item starting with "-" removes what it matches
 ("analysis.,-tag:stock").
 
+calibrate: --rows=FILE[,FILE] [--min-repeats=8]
+                         repeated same-commit runs of each flow (one row per
+                         repeat): prints the margin and floor the gate would
+                         use and how many repeats would fail against the
+                         others (exit 1 when any, or when a flow has too few)
+
 gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
   --rows=FILE            tonight's rows (JSON lines)
   --history=DIR          the earlier nights (night-*.json, as `gate` writes them)
@@ -151,6 +157,8 @@ Future<int> bench(List<String> args) async {
         return await _check(opts);
       case 'gate':
         return _gate(opts);
+      case 'calibrate':
+        return _calibrate(opts);
       case 'agree':
         return _agree(opts);
       case 'table':
@@ -420,6 +428,20 @@ List<Night> _readNights(String dir) => [
     maxForeignCores: double.parse(o['max-foreign-cores'] ?? '0.5'),
     maxFraction: double.parse(o['max-polluted-fraction'] ?? '0.2'),
   );
+}
+
+int _calibrate(_Opts o) {
+  final rows = [for (final p in o.required('rows').split(',')) ...readRows(p)];
+  final lines = calibrate(rows, minRepeats: int.parse(o['min-repeats'] ?? '8'));
+  final ids = {for (final r in rows) r.id};
+  final left = ids.difference({for (final c in lines) c.id});
+  stdout.write(calibrationTable(lines));
+  if (left.isNotEmpty) {
+    stdout.writeln(
+      '\nToo few usable repeats: ${(left.toList()..sort()).join(', ')}',
+    );
+  }
+  return lines.any((c) => c.falseReds > 0) || left.isNotEmpty ? 1 : 0;
 }
 
 int _gate(_Opts o) {

@@ -72,6 +72,23 @@ There is **no variance data at this tier yet.** What exists is at the 2k tier: T
 margin by 1 point at host load 20 to 38 and marked almost every row noisy, which is why the gate runs on a drained
 host. L5's reference baseline must supply, before the schedule is turned on, the repeated same-commit runs below.
 
+**How L5's variance data becomes the thresholds** (`bench calibrate`). L5's reference run takes about 10 repeats of each
+flow on one commit (one row per repeat, its median of 5 runs). Then:
+
+1. `bazel run //perf:bench -- calibrate --rows=t61k-repeats.jsonl` prints, per flow, the baseline, the robust sigma
+   (and sigma as a percentage), the margin and floor `GateConfig` would hold the flow to, and the number of repeats
+   that would FAIL against the median of the others (leave one out). Rows that are noisy or failed are skipped; a flow
+   with fewer than 8 usable repeats is listed as too few. Exit 1 when any flow has a false red or too few repeats.
+2. A flow with 0 false reds keeps the defaults (10 %, 3 sigma, 0.3 s, 5 %): the table is the evidence. A flow whose
+   sigma is large gets its wider margin automatically at gate time from the nights themselves; the calibration only
+   shows what that will be.
+3. A flow with false reds has noise wider than the margin and floor: raise `sigmas` for the gate (one number, all
+   flows), find the cause (the host: `cpu-samples.jsonl`; a flow that lands in one of two states, which no threshold
+   can gate: `gate_test.dart` has one), or leave the flow out of `--flows` until it is fixed.
+4. The gate's `--pinned` file takes each flow's median from the same table (the released rules' number).
+5. The edit flows' sigma at 61k is also the answer to "is 10 % enough": if a flow's sigma percentage is over 3, the
+   10 % minimum is below 3 sigma and the margin is already the sigma-based one.
+
 Procedure (the numbers fall out of it, they are not guessed): 10 nights' worth (or one afternoon: 10 repetitions of
 each flow's 5-run median with a restart between) on the isolated slot at one commit. For each flow compute the
 median of the medians and the robust sigma (`1.4826 * MAD`). The gate's rule is then, per flow:
