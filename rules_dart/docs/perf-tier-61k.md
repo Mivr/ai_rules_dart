@@ -22,24 +22,53 @@ repositories are fetched).
 
 ## What each knob reproduces
 
-| Knob (default)                                                                       | Audit fact                                                           | Status       |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ------------ |
-| `files` 61,000 `.dart` files, tests included                                         | "about 61k `.dart` files" (#28)                                      | fact         |
-| `bigFiles` 20,000 in one `dart_library`                                              | "20k-file package" edit, 260 s to 59 s (#28)                         | fact         |
-| `modelsFiles` 10,082 behind a barrel                                                 | "10,082 files, 56 importers of `api_models`" (P9, #37)               | fact         |
-| `modelImporters` 56, the big package among them                                      | same                                                                 | fact         |
-| `appFiles` 15,000 in `featureModules` 60 + the app                                   | dev-loop app, 15k files (P11, #34); 60 modules is a guess            | fact / guess |
-| `tests` 500 `flutter_test` targets, one per test file                                | "`flutter_test` bench, 25k files, 500 tests" (P12, #30)              | fact         |
-| the remaining 15,418 files in about 154 small packages                               | "many small packages for the rest"; the count and tail are not given | guess        |
-| srcs by `glob(["lib/**/*.dart"])`, one target per package                            | mixed granularity: a few huge targets, many small ones               | fact (shape) |
-| `lib/<pkg>.dart` barrel exporting every file of `api_models`, a tenth of the others' | P9: importers through a barrel                                       | fact / guess |
-| every tenth file a `part` with a 45-line `.g.dart`                                   | generated-looking big files (`*.g.dart`)                             | guess        |
-| files import 1 or 2 earlier files of their package                                   | not stated: a tree, so import chains are about 14 deep               | guess        |
-| 25 pub packages, 49 in the lock                                                      | "a realistic pub dependency set"; names and count are ours           | guess        |
+### Audit facts
 
-What is not reproduced: real file sizes (ours are 20 to 60 lines, 2.5 million
-lines in all), plugins and native code, assets, flavours, generated code that
-reads the environment, `part of` chains and conditional imports.
+These come from `scale-audit.md`; the audit's own workspaces are not
+available, so only the sizes and counts are reproduced, not the files.
+
+| Knob (default)                                  | Audit fact                                              |
+| ----------------------------------------------- | ------------------------------------------------------- |
+| `files` 61,000 `.dart` files                    | "about 61k `.dart` files" (#28)                         |
+| `bigFiles` 20,000 in one `dart_library`         | "20k-file package" edit, 260 s to 59 s (#28)            |
+| `modelsFiles` 10,082 behind a barrel            | "10,082 files, 56 importers of `api_models`" (P9, #37)  |
+| `modelImporters` 56, the big package among them | same                                                    |
+| `appFiles` 15,000 in feature modules            | dev-loop app, 15k files (P11, #34)                      |
+| `tests` 500 `flutter_test` targets              | "`flutter_test` bench, 25k files, 500 tests" (P12, #30) |
+| srcs by glob, a few huge targets, many small    | mixed target granularity                                |
+
+### Guesses
+
+None of these is in the audit. Each one shapes the numbers, so a result at this
+tier is about this shape, not about the owner's app until someone compares them.
+
+| Guess (default)                                                                                                         | Effect on the numbers                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The 61,000 include the 500 test files and the barrels                                                                   | The audit says "about 61k"; whether tests are in it is unknown                          |
+| All 60 features depend on `core_big`                                                                                    | An edit in `core_big` is the widest invalidation in the tier: every feature and the app |
+| Each feature also takes 2 to 4 random small packages                                                                    | Sets how far a small-package edit reaches                                               |
+| A third of the small packages are `flutter_library`, the rest plain Dart                                                | Sets how much compiles with the Flutter platform                                        |
+| The app package depends on all 60 features                                                                              | Every feature edit reaches `//app:app`                                                  |
+| Tests live only in the feature modules, 1 or more each                                                                  | A test edit rebuilds a feature library, never `core_big` or a small package             |
+| 60 feature modules                                                                                                      | The audit gives 15k files, not the module count                                         |
+| About 154 small packages with a long tail (3 to a few hundred files)                                                    | "Many small packages for the rest": count and sizes are ours                            |
+| The `api_models` barrel exports every hand-written file (about 9.2k); other packages export a tenth (and their widgets) | P9 names a barrel; its width is ours. Every model edit is seen through the barrel       |
+| Every tenth file has a 45-line `part` `.g.dart` companion                                                               | "Generated-looking big files": the share and shape are ours                             |
+| A file imports 1 or 2 earlier files of its package (a tree, about 14 deep)                                              | Not stated: sets the in-package dependency shape                                        |
+| 25 pub packages named, 49 in the lock                                                                                   | "A realistic pub dependency set": names and count are ours                              |
+| Files are 20 to 60 lines (about 2.5 million lines in all)                                                               | The audit gives no file sizes                                                           |
+
+What is not reproduced: plugins and native code, assets, flavours, generated
+code that reads the environment, `part of` chains and conditional imports.
+
+## Determinism
+
+One seed gives the same plan and the same files on one Dart SDK: the sizes and
+dependencies come from `Random(seed)`, whose sequence is only guaranteed within
+an SDK version. The `--repo` path is written into `MODULE.bazel` and `.bazelrc`
+(the `local_path_override` and the `consumer.bazelrc` import), so two
+workspaces generated with different `--repo` values differ in those two files
+and only those.
 
 ## Flows
 
