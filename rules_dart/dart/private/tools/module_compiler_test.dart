@@ -1659,6 +1659,116 @@ class UsesM with M {}
       expect(bigLines(worker), expected);
     });
 
+    test('a dependency edit compiled from a seed of the last kernels writes '
+        'the kernels of a compile that starts over', () async {
+      final _Worker worker = await _Worker.start(
+        flags: ['--worker-timing', keep, '--dep-edit-probe'],
+      );
+      // `infer` takes its type from the dependency; `infer2` imports `infer`
+      // and nothing of the dependency, and its kernel holds the target of
+      // `toInt` that the type decides.
+      _append('kdep/lib/kdep.dart', 'int depInf() => 1;');
+      _write('kbig/lib/src/infer.dart', '''
+import 'package:kdep/kdep.dart';
+
+var inferred = depInf();
+''');
+      _write('kbig/lib/src/infer2.dart', '''
+import 'infer.dart';
+
+int useInferred() => inferred.toInt();
+''');
+      _compile(_digestArgs('kdep'));
+      Future<void> step(String name) async {
+        _compile(_digestArgs('kdep'));
+        _compile(big('cold'));
+        final ({int exitCode, String output}) result = await worker.request(
+          big('kept'),
+        );
+        expect(result.exitCode, 0, reason: '$name: ${result.output}');
+        expect(
+          _sameTree('cold/kbig.kmod', 'kept/kbig.kmod'),
+          isTrue,
+          reason: name,
+        );
+      }
+
+      await step('first');
+      _append('kdep/lib/kdep.dart', 'int depOther() => 2;');
+      await step('a function nothing uses');
+      _edit('kdep/lib/src/shape.dart', "tag = 'shape'", "tag = 'square'");
+      await step('the const a super class gives');
+      _edit(
+        'kdep/lib/kdep.dart',
+        'int depInf() => 1;',
+        'double depInf() => 1.5;',
+      );
+      await step('a type an own library infers, and what imports it');
+      _edit('kdep/lib/kdep.dart', 'int depOther() => 2;', '');
+      await step('a function removed');
+      expect(await worker.close(), 0);
+      bigLines(worker).forEach(stderr.writeln);
+      expect(bigLines(worker).skip(1), [
+        for (var i = 0; i < 4; i++)
+          matches(RegExp(r' seedgroups=(\d+)/\1 same=\1 ')),
+      ]);
+    });
+
+    test('a seed of many libraries writes the kernels of a compile that starts '
+        'over (RDF_SEED_LIBS sets how many)', () async {
+      final int count =
+          int.tryParse(Platform.environment['RDF_SEED_LIBS'] ?? '') ?? 40;
+      // The first library of every ten uses the dependency. The other nine
+      // import the one before (RDF_SEED_CHAIN=1, the default: what imports
+      // an invalidated library is compiled again too) or stand alone.
+      final chain = Platform.environment['RDF_SEED_CHAIN'] != '0';
+      for (var i = 0; i < count; i++) {
+        final head = i % 10 == 0;
+        final uses = head ? 'depFn($i)' : 'l${i - 1}Value() + 1';
+        _write('kscale/lib/l$i.dart', '''
+${head ? "import 'package:kdep/kdep.dart';" : (chain ? "import 'l${i - 1}.dart';" : '')}
+
+class K$i {
+  const K$i();
+
+  int run(int x) {
+    final list = <int>[for (var j = 0; j < x; j++) j * $i];
+    return list.fold(${head || chain ? uses : '$i'}, (a, b) => a + b);
+  }
+}
+
+int l${i}Value() => ${head || chain ? uses : '$i'};
+''');
+      }
+      List<String> scale(String out) => _moduleArgs(
+        'kscale',
+        deps: ['kdep'],
+        out: out,
+        inputs: {'kdep': 'out/kdep.koutline'},
+      );
+      final _Worker worker = await _Worker.start(
+        flags: ['--worker-timing', keep, '--dep-edit-probe'],
+      );
+      _compile(_digestArgs('kdep'));
+      expect((await worker.request(scale('kept'))).exitCode, 0);
+      _append('kdep/lib/kdep.dart', 'int depAdded() => 3;');
+      _compile(_digestArgs('kdep'));
+      _compile(scale('cold'));
+      final ({int exitCode, String output}) result = await worker.request(
+        scale('kept'),
+      );
+      expect(result.exitCode, 0, reason: result.output);
+      expect(_sameTree('cold/kscale.kmod', 'kept/kscale.kmod'), isTrue);
+      expect(await worker.close(), 0);
+      final List<String> lines = [
+        for (final String line in const LineSplitter().convert(worker.log))
+          if (line.startsWith('module_compiler: timing kept/kscale.kmod '))
+            line,
+      ];
+      lines.forEach(stderr.writeln);
+      expect(lines.last, matches(RegExp(r' seedgroups=(\d+)/\1 same=\1 ')));
+    });
+
     test('starts over after a request that fails, which fails as by '
         'itself', () async {
       final _Worker worker = await _Worker.start(

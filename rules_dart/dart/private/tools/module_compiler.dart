@@ -518,12 +518,41 @@ class _DeclaredFileSystem implements FileSystem {
   final Set<Uri> declared;
   final Set<Uri> read = {};
 
+  /// Files that exist in memory only (the kernels of a seed).
+  final Map<Uri, Uint8List> memory = {};
+
   @override
   FileSystemEntity entityForUri(Uri uri) {
+    if (memory[uri] case final Uint8List bytes) {
+      return _MemoryEntity(uri, bytes);
+    }
     if (!declared.contains(uri)) return MissingFileSystemEntity(uri);
     read.add(uri);
     return fe.StandardFileSystem.instance.entityForUri(uri);
   }
+}
+
+class _MemoryEntity implements FileSystemEntity {
+  _MemoryEntity(this.uri, this.bytes);
+
+  @override
+  final Uri uri;
+  final Uint8List bytes;
+
+  @override
+  Future<bool> exists() async => true;
+
+  @override
+  Future<bool> existsAsyncIfPossible() async => true;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
+
+  @override
+  Future<Uint8List> readAsBytesAsyncIfPossible() async => bytes;
+
+  @override
+  Future<String> readAsString() async => utf8.decode(bytes);
 }
 
 /// A library the module leaves out, with every source file it is made of.
@@ -535,6 +564,7 @@ class Compiler {
     this.maxRssMb,
     this.evictOthersAboveMb,
     this.timing = false,
+    this.depEditProbe = false,
     this.keepModuleMinSources = defaultKeepModuleMinSources,
     int moduleBudgetMb = defaultModuleBudgetMb,
     int moduleKbPerSource = defaultModuleKbPerSource,
@@ -578,6 +608,16 @@ class Compiler {
 
   /// Whether each request writes its timing line to stderr.
   final bool timing;
+
+  /// Whether a kept module whose only change is a dependency outline is also
+  /// compiled from a seed of its last kernels, in a state thrown away, and
+  /// the result compared with the compile that starts over
+  /// (`--dep-edit-probe`, a measurement: it adds work and changes no
+  /// output).
+  final bool depEditProbe;
+
+  /// What the seed of the request being compiled wrote, to compare.
+  List<Uint8List>? _probeGroups;
 
   /// The timing of the request being compiled, when [timing] is on.
   WorkerTiming? _timing;
@@ -975,6 +1015,8 @@ class Compiler {
         ? r.output!
         : null;
     String? moduleKey;
+    String? ownKey;
+    _ModuleState? seedFrom;
     Map<String, String>? sourceDigests;
     _ModuleState? module;
     var moduleBytes = 0;
@@ -984,6 +1026,7 @@ class Compiler {
     if (moduleId != null) {
       final List<int> packagesDigest = _digest(r.packages!, digests);
       moduleKey = _moduleKey(r, inputDigests, indexes, packagesDigest);
+      ownKey = _ownKey(r, inputDigests[platform]!, packagesDigest);
       // A module that leaves a library out compiles twice, which a kept
       // state does not do: it is compiled as every other module is.
       if (_unkeepable[moduleId] == moduleKey) moduleId = null;
@@ -1005,6 +1048,7 @@ class Compiler {
             'changed (a dependency, the SDK, an option or the list of '
             'sources)';
         moduleBytes = 0;
+        if (depEditProbe && previous.ownKey == ownKey) seedFrom = previous;
       } else if (previous != null) {
         module = previous;
         for (final MapEntry(key: String path, value: String digest)
@@ -1063,6 +1107,20 @@ class Compiler {
       }
     }
     timing?.fact('outlines', outlines.length);
+    _probeGroups = null;
+    if (seedFrom != null) {
+      await _probeSeed(
+        r,
+        seedFrom,
+        platform,
+        outlines,
+        inputDigests,
+        files,
+        fileSystem,
+        newTarget,
+      );
+      timing?.lap('probe');
+    }
     final sourceSet = r.sources.toSet();
     final leftOut = <Uri, _LeftOut>{};
     var entryPoints = r.entry
@@ -1564,6 +1622,7 @@ class Compiler {
             written,
             usesOf ?? const {},
             EnvReads()..add(_envReads),
+            ownKey: ownKey ?? '',
           ),
           cost,
         );
@@ -1579,10 +1638,243 @@ class Compiler {
           'modules',
           '${_modules.length}/${_modules.totalBytes >> 20}MB',
         );
+        if (_probeGroups case final List<Uint8List> seeded) {
+          final List<Uint8List> fresh = [
+            for (final _Kept kept in written?.groups.values ?? <_Kept>[])
+              kept.bytes!,
+          ];
+          var same = 0;
+          final differ = <String>[];
+          for (var i = 0; i < fresh.length && i < seeded.length; i++) {
+            if (_sameObjects(fresh[i], seeded[i])) {
+              same++;
+            } else {
+              differ.add(
+                '$i:${written?.groups.keys.elementAt(i).importUri.pathSegments.last}'
+                ':${fresh[i].length}vs${seeded[i].length}',
+              );
+            }
+          }
+          timing?.fact(
+            'seedgroups',
+            '${seeded.length}/${fresh.length} same=$same',
+          );
+          if (differ.isNotEmpty) timing?.fact('seeddiff', differ.join(','));
+        }
       }
       timing?.lap('write');
       return 0;
     }
+  }
+
+  /// A measurement (`--dep-edit-probe`): compiles [r] again from a seed, as a
+  /// design for a dependency edit would, in a state of its own that is thrown
+  /// away, and keeps the kernels it would write in [_probeGroups] for the
+  /// caller to compare with the compile that starts over.
+  ///
+  /// The seed is the kernels [from] wrote last, loaded as a module beside the
+  /// new dependency outlines. The libraries of [from] that name a library of
+  /// a dependency whose outline changed (or import or export it) are
+  /// invalidated, and the front end compiles them and what imports them from
+  /// source; every other library stays the seed's.
+  Future<void> _probeSeed(
+    Request r,
+    _ModuleState from,
+    Uri platform,
+    List<Uri> outlines,
+    Map<Uri, List<int>> inputDigests,
+    _DeclaredFileSystem files,
+    FileSystem fileSystem,
+    Target Function() newTarget,
+  ) async {
+    final WorkerTiming? timing = _timing;
+    final started = Stopwatch()..start();
+    final List<Uint8List> seedBytes = [
+      for (final _Kept kept in from.written?.groups.values ?? <_Kept>[])
+        ?kept.bytes,
+    ];
+    if (seedBytes.isEmpty || seedBytes.length != from.written!.groups.length) {
+      timing?.fact('seed', 'none');
+      return;
+    }
+    final Map<Uri, Library> oldDeps = {
+      for (final Uri dill in outlines)
+        if (from.state.workerInputCache![dill] case final input?)
+          for (final Library library in input.component.libraries)
+            library.importUri: library,
+    };
+    final Map<Uri, String> oldHash = {
+      for (final MapEntry(key: Uri uri, value: Library library)
+          in oldDeps.entries)
+        uri: _outlineHash(library),
+    };
+    final oldGroups = <Uri, Uint8List>{
+      for (final MapEntry(key: Library library, value: _Kept kept)
+          in from.written!.groups.entries)
+        if (kept.libraries.length == 1) library.importUri: kept.bytes!,
+    };
+    final seeds = <Uri>[
+      for (var i = 0; i < seedBytes.length; i++)
+        Uri.parse('file:///rdf-seed/$i.dill'),
+    ];
+    final digests = {...inputDigests};
+    for (final (int i, Uri seed) in seeds.indexed) {
+      files.memory[seed] = seedBytes[i];
+      files.declared.add(seed);
+      digests[seed] = sha256Of(seedBytes[i]);
+    }
+    try {
+      final fe.InitializedCompilerState state = await fe
+          .initializeIncrementalCompiler(
+            null,
+            {'target=${r.target}', 'track=${r.trackWidgetCreation}'},
+            platform,
+            _fileUri(r.packages!),
+            null,
+            [...outlines, ...seeds],
+            digests,
+            newTarget(),
+            fileSystem,
+            r.experiments,
+            false,
+            RecordingDefines(r.defines),
+            trackNeededDillLibraries: true,
+          );
+      _keepOneOutlinePerLibrary(state, [platform, ...outlines, ...seeds]);
+      timing?.fact('seedinit', '${started.elapsedMilliseconds}ms');
+      final cache = state.workerInputCache!;
+      final changed = <Uri>{};
+      final newUris = <Uri>{};
+      for (final Uri dill in outlines) {
+        for (final Library library in cache[dill]!.component.libraries) {
+          newUris.add(library.importUri);
+          if (oldHash[library.importUri] != _outlineHash(library)) {
+            changed.add(library.importUri);
+          }
+        }
+      }
+      changed.addAll(oldDeps.keys.where((Uri uri) => !newUris.contains(uri)));
+      final affected = <Uri>{};
+      for (final Library library in from.libraries) {
+        final named = _NamedLibraries()..collect(library);
+        if (named.libraries.any((l) => changed.contains(l.importUri)) ||
+            library.dependencies.any(
+              (d) => changed.contains(d.targetLibrary.importUri),
+            )) {
+          affected.add(library.importUri);
+        }
+      }
+      final Set<Library> seedNodes = Set.identity()
+        ..addAll([
+          for (final Uri seed in seeds) ...cache[seed]!.component.libraries,
+        ]);
+      final compiler = state.incrementalCompiler!;
+      final List<Uri> entries = [
+        // The libraries, not the sources: a part file is not an entry.
+        for (final Library library in from.libraries) library.importUri,
+      ]..sort((a, b) => '$a'.compareTo('$b'));
+      // The front end decides what to reuse before it loads the modules it
+      // is given, so the first compile only loads the seed, and the second
+      // one invalidates (as a hot reload does).
+      await compiler.computeDelta(
+        entryPoints: entries,
+        fullComponent: true,
+        trackNeededDillLibraries: true,
+      );
+      timing?.fact('seedload', '${started.elapsedMilliseconds}ms');
+      affected.forEach(compiler.invalidate);
+      final errors = <fe.CfeDiagnosticMessage>[];
+      state.options.onDiagnostic = (fe.CfeDiagnosticMessage message) {
+        if (message.severity == fe.CfeSeverity.error) errors.add(message);
+      };
+      final IncrementalCompilerResult result;
+      try {
+        result = await compiler.computeDelta(
+          entryPoints: entries,
+          fullComponent: true,
+          trackNeededDillLibraries: true,
+        );
+      } finally {
+        state.options.onDiagnostic = null;
+      }
+      final Component component = result.component;
+      final Set<Uri> ownUris = {
+        for (final Library library in from.libraries) library.importUri,
+      };
+      final List<Library> own = [
+        for (final Library library in component.libraries)
+          if (ownUris.contains(library.importUri)) library,
+      ];
+      final List<Library> recompiled = [
+        for (final Library library in own)
+          if (!seedNodes.contains(library)) library,
+      ];
+      timing
+        ?..fact('seedlibs', '${own.length}/${ownUris.length}')
+        ..fact('seedaffected', affected.length)
+        ..fact('seedchanged', changed.length)
+        ..fact('seedrecompiled', recompiled.length)
+        ..fact('seederrors', errors.length);
+      if (errors.isNotEmpty) {
+        final text = StringBuffer();
+        fe.printDiagnosticMessage(errors.first, text.writeln);
+        timing?.fact(
+          'seederror',
+          text.toString().split('\n').first.replaceAll(' ', '_'),
+        );
+      }
+      if (errors.isNotEmpty || own.length != ownUris.length) return;
+      final groups = <Uint8List>[];
+      await compiler.context.runInContext((_) async {
+        _makeStable(component, recompiled);
+        component.setMainMethodAndMode(null, true);
+        own.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+        final List<Uri> ownFiles = own.expand(_filesOf).toList();
+        final position = <Library, int>{
+          for (final (int i, Library library) in component.libraries.indexed)
+            library: i,
+        };
+        _withTextless(component, ownFiles, () {
+          try {
+            for (final List<Library> group in _stronglyConnected(own)) {
+              final List<Library> sorted = group.toList()
+                ..sort((a, b) => position[a]!.compareTo(position[b]!));
+              // A group of libraries the seed held, as it held them, is the
+              // bytes the last request wrote: a kernel read and written
+              // again is not the same bytes (a library that keeps its
+              // offsets, such as a mixin's, loses some).
+              final Uint8List? before = sorted.every(seedNodes.contains)
+                  ? oldGroups[sorted.first.importUri]
+                  : null;
+              groups.add(before ?? _serializeGroup(component, sorted));
+            }
+          } finally {
+            for (final Library library in own) {
+              library.parent = component;
+            }
+          }
+        });
+      });
+      _probeGroups = groups;
+    } on Object catch (error) {
+      timing?.fact('seedfail', '${error.runtimeType}');
+    } finally {
+      timing?.fact('seedms', '${started.elapsedMilliseconds}ms');
+      for (final Uri seed in seeds) {
+        files.memory.remove(seed);
+        files.declared.remove(seed);
+      }
+    }
+  }
+
+  /// The digest of [library]'s outline by itself: its kernel without
+  /// offsets or sources.
+  String _outlineHash(Library library) {
+    final Component? component = library.parent as Component?;
+    if (component == null) return '';
+    final Uint8List bytes = _serializeGroup(component, [library], whole: false);
+    library.parent = component;
+    return _hex(sha256Of(bytes));
   }
 
   /// [state], a kept module's, set up for the module's next request, whose
@@ -3454,12 +3746,15 @@ Future<void> main(List<String> argv) async {
   int moduleBudgetMb = _moduleBudgetFromEnvironment();
   int moduleKbPerSource = Compiler.defaultModuleKbPerSource;
   var persistent = false;
+  var depEditProbe = false;
   final rest = <String>[];
   final args = argv.toList();
   final bool timing = takeWorkerTiming(args);
   for (final String arg in args) {
     if (arg == '--persistent_worker') {
       persistent = true;
+    } else if (arg == '--dep-edit-probe') {
+      depEditProbe = true;
     } else if (arg.startsWith('--max-rss-mb=')) {
       maxRssMb = _megabytes(arg);
     } else if (arg.startsWith('--evict-others-above-mb=')) {
@@ -3486,6 +3781,7 @@ Future<void> main(List<String> argv) async {
     maxRssMb: maxRssMb,
     evictOthersAboveMb: evictOthersAboveMb,
     timing: timing,
+    depEditProbe: depEditProbe,
     keepModuleMinSources: keepModuleMinSources,
     moduleBudgetMb: moduleBudgetMb,
     moduleKbPerSource: moduleKbPerSource,
@@ -3575,11 +3871,15 @@ class _ModuleState {
     this.metadata,
     this.written,
     this.uses,
-    this.env,
-  );
+    this.env, {
+    this.ownKey = '',
+  });
 
   /// What the module's compile depends on but its own sources.
   final String key;
+
+  /// [key] without the dependency outlines (see [_ownKey]).
+  final String ownKey;
 
   final fe.InitializedCompilerState state;
 
@@ -3722,6 +4022,35 @@ String _moduleKey(
   }
   add('indexes');
   indexes.forEach(add);
+  add('packages');
+  add(_hex(packagesDigest));
+  return _hex(sha256Of(utf8.encode('$text')));
+}
+
+/// The key of a kept module without what its dependencies are: the arguments,
+/// the sources and their files, the state key, the platform and the package
+/// config. The same [_moduleKey] and this one mean that only the dependency
+/// outlines (and the indexes that name them) changed.
+String _ownKey(Request r, List<int> platformDigest, List<int> packagesDigest) {
+  final text = StringBuffer();
+  void add(Object value) => text
+    ..write(value)
+    ..write('\u0000');
+  for (var i = 0; i < r.arguments.length; i++) {
+    if (r.arguments[i] == '--rss-mb-for-test') {
+      i++;
+      continue;
+    }
+    add(_posix(r.arguments[i]));
+  }
+  add('sources');
+  r.sources.forEach(add);
+  add('files');
+  r.inputSources.map(_posix).forEach(add);
+  add('state');
+  add(r.stateKey);
+  add('platform');
+  add(_hex(platformDigest));
   add('packages');
   add(_hex(packagesDigest));
   return _hex(sha256Of(utf8.encode('$text')));
