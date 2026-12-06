@@ -103,6 +103,41 @@ void main() {
       },
     );
 
+    test(
+      'Ctrl-C on a terminal before the VM exists ends the launcher at 130',
+      () {
+        final exits = <int>[];
+        var cleaned = false;
+        final relay = SignalRelay(
+          stdinIsTerminal: true,
+          exitProcess: exits.add,
+        );
+        relay.onEarlyInterrupt = () {
+          cleaned = true;
+        };
+        relay.handle(ProcessSignal.sigint);
+        expect(exits, [130], reason: 'it stops at once');
+        expect(cleaned, isTrue, reason: 'it undoes its staging first');
+      },
+    );
+
+    test(
+      'SIGINT before the VM exists without a terminal is held, not fatal',
+      () async {
+        final exits = <int>[];
+        final relay = SignalRelay(
+          stdinIsTerminal: false,
+          exitProcess: exits.add,
+        )..handle(ProcessSignal.sigint);
+        expect(exits, isEmpty);
+        final child = _FakeProcess();
+        final Future<int> status = relay.wait(child);
+        expect(child.killed, [ProcessSignal.sigint]);
+        child.finish(7);
+        expect(await status, 7);
+      },
+    );
+
     test('a closed stdin is not a terminal and does not throw', () {
       expect(stdinIsTerminal, returnsNormally);
     });

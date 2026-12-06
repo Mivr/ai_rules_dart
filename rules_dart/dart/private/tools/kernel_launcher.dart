@@ -29,6 +29,11 @@ Future<void> main(List<String> args) async {
   // the launcher finds its config and starts the VM is held and delivered to
   // it, never left to the default action.
   final relay = SignalRelay(stdinIsTerminal: stdinIsTerminal());
+  Directory? scratch;
+  relay.onEarlyInterrupt = () {
+    final staged = scratch;
+    if (staged != null) deleteScratchQuietly(staged);
+  };
   final Map<String, String> env = Platform.environment;
   final String? runfilesDir = _findRunfilesDir(env);
   final String? manifestFile = _findManifestFile(env, runfilesDir);
@@ -43,7 +48,6 @@ Future<void> main(List<String> args) async {
   final String dart = _resolvePath(config, 'dart', 'dart_exec', runfiles);
   final String dill = _resolvePath(config, 'dill', 'dill_exec', runfiles);
 
-  Directory? scratch;
   final Directory cwd = Directory.current;
   if (manifestFile != null && cwd.parent.path.endsWith('.runfiles')) {
     final List<String> segments = cwd.uri.pathSegments
@@ -126,7 +130,7 @@ bool stdinIsTerminal() {
 /// running.
 class SignalRelay {
   /// Starts watching the signals; call before the child starts.
-  new({required this.stdinIsTerminal}) {
+  new({required this.stdinIsTerminal, this.exitProcess = exit}) {
     if (Platform.isWindows) return;
     for (final ProcessSignal signal in watchedSignals) {
       _subscriptions.add(signal.watch().listen(handle));
@@ -136,16 +140,32 @@ class SignalRelay {
   /// Whether stdin is a terminal, which decides whether SIGINT is forwarded.
   final bool stdinIsTerminal;
 
+  /// Ends the process; a test replaces it.
+  final void Function(int) exitProcess;
+
+  /// What to undo (the staged workspace) before an interrupt ends a launcher
+  /// that has not started its VM.
+  void Function()? onEarlyInterrupt;
+
   final _subscriptions = <StreamSubscription<ProcessSignal>>[];
   final _pending = <ProcessSignal>[];
   Process? _child;
 
   /// Handles [signal]: forwards it to the child, or holds it until there is one.
   void handle(ProcessSignal signal) {
+    final Process? child = _child;
+
+    // Ctrl-C on a terminal reaches the launcher and, once there is one, the
+    // VM. Before the VM exists nothing else will act on it: the user wanted
+    // the run stopped, so stop, as a shell reports an interrupt.
+    if (child == null && signal == ProcessSignal.sigint && stdinIsTerminal) {
+      onEarlyInterrupt?.call();
+      exitProcess(130);
+      return;
+    }
     if (!forwardedSignals(stdinIsTerminal: stdinIsTerminal).contains(signal)) {
       return;
     }
-    final Process? child = _child;
     if (child == null) {
       _pending.add(signal);
     } else {
