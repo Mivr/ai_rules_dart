@@ -164,6 +164,11 @@ repos:
         entry: bash .github/workflows/flake_sweep_scope_test.sh
         language: system
         files: ^(\.github/workflows/(flake_sweep_scope_test\.sh|dart-ci\.yaml|dart-full\.yaml)|RELEASING\.md)$
+      - id: disk-cache-save-test
+        name: flutter-ci disk cache saves tests
+        entry: bash .github/workflows/disk_cache_save_test.sh
+        language: system
+        files: ^(\.github/workflows/(disk_cache_save_test\.sh|flutter-ci\.yaml)|rules_flutter/\.github/actions/disk-cache-save/action\.yml)$
         pass_filenames: false
       - id: ci-scope-test
         name: ci scope (pull request job gating) tests
