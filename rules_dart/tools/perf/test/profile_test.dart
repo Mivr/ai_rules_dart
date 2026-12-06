@@ -197,4 +197,18 @@ void main() {
       }
     }
   });
+
+  test('no generated file imports what it does not use', () {
+    final plan = planApp(const AppProfile.tiny());
+    final pkg = plan.pkg(modelsName);
+    for (var m = 0; m < 200; m++) {
+      final src = mainSource(plan, pkg, m);
+      // a class that extends Equatable has no @immutable: no meta import
+      expect(
+        src.contains("import 'package:meta/meta.dart';"),
+        src.contains('@immutable'),
+        reason: 'file $m',
+      );
+    }
+  });
 }
