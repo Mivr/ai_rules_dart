@@ -855,10 +855,12 @@ jobs:
               1) ;;
               *) echo "::error::ci_scope.sh lint failed (exit $rc)"; exit 1 ;;
             esac
-            # The runner infrastructure tests (job `ops-tests`) run only when the runner sources, the
-            # classifier or this workflow change. The pattern is here, not in ci_scope.sh, so that the
-            # base commit's copy of the classifier does not have to know it; ci_scope_test.sh reads it.
-            OPS_RE='^(ops/ci-runner/|\.github/ci_scope\.sh$|\.github/workflows/dart-ci\.yaml$)'
+            # The runner infrastructure tests (job `ops-tests`) run only when a file they read changes: the
+            # runner sources, .github/scripts and workflows (test_scripts.py, test_android_image.py), and the
+            # Flutter composite actions. ci_scope_test.sh derives the repository paths the tests open and
+            # checks each matches this pattern. It is here, not in ci_scope.sh, so that the base commit's
+            # copy of the classifier does not have to know it. ci_scope.sh itself is not read by the tests.
+            OPS_RE='^(ops/ci-runner/|\.github/(scripts/|workflows/)|rules_flutter/\.github/actions/)'
             if printf '%s\n' "$files" | grep -Eq "$OPS_RE"; then ops=true; else ops=false; fi
             echo "ops: $ops"
           fi
