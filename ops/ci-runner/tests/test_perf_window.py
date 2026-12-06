@@ -466,6 +466,39 @@ class HardeningTest(Base):
         self.assertEqual((self.state / "perf61k" / "consecutive-skips").read_text().strip(), "1")
 
 
+class RotationTest(Base):
+    def test_last_nights_samples_are_rotated_before_the_unit_starts(self):
+        work = self.state / "perf61k" / "work"
+        work.mkdir(parents=True)
+        (work / "cpu-samples.jsonl").write_text('{"t": 1, "job_container": true}\n')
+        host = Host()
+        order = []
+        orig = host.run
+        host.run = lambda argv, **kw: (order.append((argv[:2], (work / "cpu-samples.jsonl").exists())), orig(argv, **kw))[1]
+        rc, out = self.go(self.window(host))
+        self.assertEqual(rc, 0)
+        self.assertIn("rotated the previous night's CPU samples", out)
+        rotated = sorted(work.glob("cpu-samples.2*.jsonl"))
+        self.assertEqual(len(rotated), 1)
+        self.assertEqual(rotated[0].read_text(), '{"t": 1, "job_container": true}\n')
+        start = next(o for o in order if o[0] == ["systemctl", "start"])
+        self.assertFalse(start[1], "tonight's file must not exist (hold last night's lines) when the unit starts")
+
+    def test_window_json_carries_the_start_epoch_for_the_gate(self):
+        self.go(self.window(Host()))
+        facts = json.loads((self.state / "perf61k" / "work" / "window.json").read_text())
+        self.assertGreater(facts["started_epoch"], 1_700_000_000)
+
+    def test_only_two_weeks_of_rotated_files_are_kept(self):
+        work = self.state / "perf61k" / "work"
+        work.mkdir(parents=True)
+        for i in range(20):
+            (work / f"cpu-samples.20261{i // 10}{i % 10:01d}T000000.jsonl").write_text("x\n")
+        (work / "cpu-samples.jsonl").write_text("y\n")
+        self.go(self.window(Host()))
+        self.assertLessEqual(len(list(work.glob("cpu-samples.2*.jsonl"))), 14)
+
+
 class StopTest(Base):
     def setUp(self):
         super().setUp()

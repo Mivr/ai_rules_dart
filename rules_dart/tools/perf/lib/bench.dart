@@ -71,6 +71,11 @@ gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
   --out=DIR              writes gate-summary.markdown, verdict.json and night.json here
   --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
                          exceed by more than --budget
+  --window-json=FILE     the slot's window.json: only samples taken since its
+                         started_epoch count (the file holds one night, this
+                         is the second guard)
+  --max-unusable-nights=N  fail the gate after N nights in a row with no usable
+                         number (2)
   --samples=FILE         the perf slot's cpu-samples.jsonl: a night is unusable when
                          other processes used more than --max-foreign-cores (0.5)
                          of the perf CPUs in at least --max-polluted-fraction
@@ -414,6 +419,18 @@ List<Night> _readNights(String dir) => [
       ),
 ];
 
+int? _windowStart(_Opts o) {
+  final w = o['window-json'];
+  if (w == null) return null;
+  final f = File(w);
+  if (!f.existsSync()) throw UsageError('--window-json $w does not exist');
+  final e = (jsonDecode(f.readAsStringSync()) as Map)['started_epoch'];
+  if (e is! num) {
+    throw UsageError('$w has no started_epoch: the slot that wrote it is old');
+  }
+  return e.toInt();
+}
+
 ({String? reason, String? note}) _pollution(_Opts o) {
   final f = File(o['samples']!);
   if (!f.existsSync()) {
@@ -427,6 +444,7 @@ List<Night> _readNights(String dir) => [
     ],
     maxForeignCores: double.parse(o['max-foreign-cores'] ?? '0.5'),
     maxFraction: double.parse(o['max-polluted-fraction'] ?? '0.2'),
+    since: _windowStart(o),
   );
 }
 
@@ -489,21 +507,30 @@ int _gate(_Opts o) {
     ),
   );
   final allPass = lastAllPassSha(history);
+  final streak = unusableStreak({
+    for (final v in verdicts) v.id: v.outcome,
+  }, history);
+  final alert = streak >= int.parse(o['max-unusable-nights'] ?? '2');
   final md = summaryTable(
     verdicts,
     sha: sha,
     allPass: allPass,
     creepChecked: pinned.isNotEmpty,
-    notes: [if (sampled.note != null) sampled.note!],
+    notes: [
+      if (sampled.note != null) sampled.note!,
+      if (alert)
+        'ALERT: $streak nights in a row gave no usable number (polluted, noisy or failed): there is no gate until that stops.',
+    ],
   );
   final out = Directory(o.required('out'))..createSync(recursive: true);
   File('${out.path}/gate-summary.markdown').writeAsStringSync(md);
-  File('${out.path}/verdict.json')
-      .writeAsStringSync(verdictJson(verdicts, sha: sha, allPass: allPass));
+  File('${out.path}/verdict.json').writeAsStringSync(
+    verdictJson(verdicts, sha: sha, allPass: allPass, unusableNights: streak),
+  );
   File('${out.path}/night.json')
       .writeAsStringSync(jsonEncode(recorded(tonight, verdicts).toJson()));
   stdout.write(md);
-  return verdicts.any((v) => v.red) ? 1 : 0;
+  return verdicts.any((v) => v.red) || alert ? 1 : 0;
 }
 
 Future<int> _check(_Opts o) async {

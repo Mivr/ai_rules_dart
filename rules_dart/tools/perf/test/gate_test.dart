@@ -374,16 +374,21 @@ void main() {
         ...repeats('e', [1, 1.01, 0.99, 1, 1, 1.02, 0.98, 1]),
         _row('e', [9, 9, 9], noisy: true),
       ];
-      expect(calibrate(rows).single.repeats, 8);
+      final c = calibrate(rows).single;
+      expect(c.repeats, 8);
+      expect(c.dropped, 1);
+      expect(calibrationTable([c]), contains('| e | 8 | 1 |'));
     });
   });
 
   group('perf CPU pollution', () {
-    Map<String, Object?> sample(double foreign, {bool job = true}) => {
-      'job_container': job,
-      'foreign_cores': foreign,
-      'util_pct': 50.0,
-    };
+    Map<String, Object?> sample(double foreign, {bool job = true, int t = 0}) =>
+        {
+          't': t,
+          'job_container': job,
+          'foreign_cores': foreign,
+          'util_pct': 50.0,
+        };
 
     test('a quiet night is not polluted', () {
       final r = pollution([for (var i = 0; i < 100; i++) sample(0.1)]);
@@ -396,6 +401,38 @@ void main() {
         for (var i = 0; i < 20; i++) sample(3.0),
       ]);
       expect(r.reason, contains('20 of 100 samples'));
+    });
+
+    test('two nights in one file: only the samples since the start count', () {
+      final both = [
+        for (var i = 0; i < 100; i++) sample(3.0, t: 1000 + i),
+        for (var i = 0; i < 100; i++) sample(0.1, t: 5000 + i),
+      ];
+      expect(pollution(both).reason, contains('100 of 200 samples'));
+      expect(pollution(both, since: 5000).reason, isNull);
+      final other = [
+        for (var i = 0; i < 100; i++) sample(0.1, t: 1000 + i),
+        for (var i = 0; i < 100; i++) sample(3.0, t: 5000 + i),
+      ];
+      expect(pollution(other).reason, contains('100 of 200'));
+      expect(pollution(other, since: 5000).reason, contains('100 of 100'));
+    });
+
+    test('unusable nights in a row count from tonight back', () {
+      Night n(int d, Outcome o) => Night(
+        date: '2026-12-0$d',
+        sha: 's',
+        rows: const [],
+        outcomes: {'f': o},
+      );
+      final hist = [
+        n(1, Outcome.pass),
+        n(2, Outcome.unusable),
+        n(3, Outcome.unusable),
+      ];
+      expect(unusableStreak({'f': Outcome.unusable}, hist), 3);
+      expect(unusableStreak({'f': Outcome.pass}, hist), 0);
+      expect(unusableStreak({'f': Outcome.unusable}, [n(4, Outcome.pass)]), 1);
     });
 
     test('a short blip under the fraction does not', () {

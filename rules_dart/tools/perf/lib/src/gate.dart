@@ -274,10 +274,16 @@ bool _redRecently(
   List<Map<String, Object?>> samples, {
   double maxForeignCores = 0.5,
   double maxFraction = 0.2,
+  int? since,
 }) {
+  // [since] (epoch seconds, the night's `started_epoch` of window.json) drops
+  // lines an earlier night left in the file: the slot rotates the file at
+  // each start, this is the second guard.
   final during = [
     for (final s in samples)
-      if (s['job_container'] == true) s,
+      if (s['job_container'] == true &&
+          (since == null || ((s['t'] as num?) ?? 0) >= since))
+        s,
   ];
   if (during.isEmpty) {
     return (
@@ -522,8 +528,10 @@ String verdictJson(
   List<FlowVerdict> verdicts, {
   required String sha,
   String? allPass,
+  int unusableNights = 0,
 }) => const JsonEncoder.withIndent('  ').convert({
   'sha': sha,
+  'unusable_nights': unusableNights,
   'all_pass': allPass,
   'red': [
     for (final v in verdicts)
@@ -550,6 +558,23 @@ String verdictJson(
       if (v.outcome == Outcome.pass) v.id,
   ],
 });
+
+/// How many nights in a row, ending with tonight, no flow produced a usable
+/// number: every outcome of the night is [Outcome.unusable] (a polluted or
+/// all-noisy night, a dead sampler or host). [tonight] is the outcomes of the
+/// night being judged; [history] is sorted by date here.
+int unusableStreak(Map<String, Outcome> tonight, List<Night> history) {
+  bool allUnusable(Map<String, Outcome> o) =>
+      o.isNotEmpty && o.values.every((x) => x == Outcome.unusable);
+  if (!allUnusable(tonight)) return 0;
+  final sorted = [...history]..sort((a, b) => b.date.compareTo(a.date));
+  var n = 1;
+  for (final h in sorted) {
+    if (!allUnusable(h.outcomes)) break;
+    n++;
+  }
+  return n;
+}
 
 /// The commit of the newest night in [history] on which no flow was red or
 /// suspect and at least one passed, or null. Other flows may have been noisy
@@ -578,6 +603,7 @@ final class Calibration {
     this.margin,
     this.floor,
     this.falseReds,
+    this.dropped,
   );
 
   /// The flow.
@@ -603,6 +629,9 @@ final class Calibration {
   /// noise is wider than the thresholds allow.
   final int falseReds;
 
+  /// Rows of this flow that were not used: noisy, failed or without a number.
+  final int dropped;
+
   /// Sigma as a percentage of the baseline.
   double get cvPct => baseline == 0 ? 0 : 100 * sigma / baseline;
 }
@@ -618,9 +647,13 @@ List<Calibration> calibrate(
   int minRepeats = 8,
 }) {
   final byId = <String, List<double>>{};
+  final dropped = <String, int>{};
   for (final r in rows) {
     if (r.status == 'ok' && !r.noisy && r.unit == 's' && r.median != null) {
       (byId[r.id] ??= []).add(r.median!);
+    } else {
+      dropped[r.id] = (dropped[r.id] ?? 0) + 1;
+      byId.putIfAbsent(r.id, () => []);
     }
   }
   final out = <Calibration>[];
@@ -647,7 +680,16 @@ List<Calibration> calibrate(
       if (m[i] > b * (1 + mg) && m[i] - b > fl) falseReds++;
     }
     out.add(
-      Calibration(e.key, m.length, base, sigma, margin, floor, falseReds),
+      Calibration(
+        e.key,
+        m.length,
+        base,
+        sigma,
+        margin,
+        floor,
+        falseReds,
+        dropped[e.key] ?? 0,
+      ),
     );
   }
   out.sort((a, b) => a.id.compareTo(b.id));
@@ -658,12 +700,12 @@ List<Calibration> calibrate(
 /// would have failed.
 String calibrationTable(List<Calibration> lines) {
   final b = StringBuffer(
-    '| flow | repeats | baseline (s) | sigma (s) | sigma % | margin | floor (s) | false reds |\n'
-    '|---|---:|---:|---:|---:|---:|---:|---:|\n',
+    '| flow | repeats | dropped | baseline (s) | sigma (s) | sigma % | margin | floor (s) | false reds |\n'
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|\n',
   );
   for (final c in lines) {
     b.writeln(
-      '| ${c.id} | ${c.repeats} | ${round3(c.baseline)} | ${round3(c.sigma)} | '
+      '| ${c.id} | ${c.repeats} | ${c.dropped} | ${round3(c.baseline)} | ${round3(c.sigma)} | '
       '${c.cvPct.toStringAsFixed(1)} | ${(c.margin * 100).toStringAsFixed(1)}% | '
       '${c.floor.toStringAsFixed(2)} | ${c.falseReds} |',
     );

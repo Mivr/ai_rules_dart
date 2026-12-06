@@ -98,7 +98,12 @@ jobs:
           acc=rules_dart/tools/perf/data/app61k.accepted.json
           # The slot's CPU sampler (ops/ci-runner): a night in which other processes used the perf CPUs is unusable.
           samples="$PERF_SCRATCH/cpu-samples.jsonl"
-          if [ -f "$samples" ]; then flags+=(--samples="$samples"); else echo "::warning title=no cpu samples::$samples is missing: CPU pollution not checked"; fi
+          window="$PERF_SCRATCH/window.json"
+          # No samples is a dead sampler: the pollution check cannot run, so the gate does not run either.
+          for f in "$samples" "$window"; do
+            [ -f "$f" ] || { echo "::error title=pollution unchecked::$f is missing: the CPU sampler or the slot did not run, so the night cannot be judged" >&2; exit 1; }
+          done
+          flags+=(--samples="$samples" --window-json="$window")
           [ "$(jq 'length' "$pins")" -eq 0 ] || flags+=(--pinned="$GITHUB_WORKSPACE/$pins")
           [ "$(jq 'length' "$acc")" -eq 0 ] || flags+=(--accepted="$GITHUB_WORKSPACE/$acc")
           (cd rules_dart/tools && bazel run //perf:bench -- gate \

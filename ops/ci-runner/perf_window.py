@@ -288,6 +288,7 @@ class Window:
             if reason:
                 return self.skipped(reason)
             self.vol.joinpath("work").mkdir(parents=True, exist_ok=True)
+            self.rotate_samples()
             facts = self.facts(self.free(self.o.state))
             if facts["governors"] != ["performance"]:
                 say(f"WARNING: cpufreq governor of the perf cpuset is {facts['governors']}, not performance; "
@@ -307,6 +308,17 @@ class Window:
             if not ready and not self.unit_running():
                 self.pause_pr.unlink(missing_ok=True)
 
+    def rotate_samples(self) -> None:
+        """Move last night's cpu-samples.jsonl aside before the unit starts, so tonight's file holds tonight only
+        (the sampler appends; a file of many nights would dilute tonight's pollution and carry an old one forward)."""
+        f = self.vol / "work" / "cpu-samples.jsonl"
+        if f.exists() and f.stat().st_size:
+            dest = f.with_name(f"cpu-samples.{time.strftime('%Y%m%dT%H%M%S')}.jsonl")
+            f.rename(dest)
+            say(f"rotated the previous night's CPU samples to {dest.name}")
+            for old in sorted(f.parent.glob("cpu-samples.2*.jsonl"))[:-14]:
+                old.unlink()  # keep two weeks
+
     def facts(self, free_gb: float) -> dict:
         cpus = parse_cpuset(self.o.cpuset)
         root = Path(self.o.sys_cpu)
@@ -315,7 +327,7 @@ class Window:
             f = root / f"cpu{c}" / "cpufreq" / "scaling_governor"
             found.add(f.read_text().strip() if f.exists() else "none")
         turbo = root.parent / "intel_pstate" / "no_turbo"
-        return {"started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "cpuset": self.o.cpuset, "cpus": len(cpus),
+        return {"started": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "started_epoch": int(time.time()), "cpuset": self.o.cpuset, "cpus": len(cpus),
                 "load1": round(os.getloadavg()[0], 2), "free_gb": round(free_gb, 1), "governors": sorted(found),
                 "no_turbo": turbo.read_text().strip() if turbo.exists() else "n/a"}
 
