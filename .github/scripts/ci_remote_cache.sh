@@ -24,7 +24,7 @@
 # --experimental_repository_downloader_retries=5 and --http_timeout_scaling=2 (a blip on bcr.bazel.build, github.com,
 # storage.googleapis.com or proxy.golang.org is retried, not fatal) and points --repository_cache at a per-job
 # writable directory seeded with the content_addressable/ entries of the host's warmed read-only cache
-# (/opt/aird-cache/repos, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. In
+# (/opt/aird-cache/repos, a symlink the warm-up swaps atomically, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. In
 # AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
 # (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
 #
@@ -75,8 +75,13 @@ write_download_block() {
     fi
     mkdir -p "$repo_cache"
     if [ "$repo_cache" != "$seed" ] && [ -d "$seed/content_addressable" ] && [ ! -e "$repo_cache/content_addressable" ]; then
-        cp -a --reflink=auto "$seed/content_addressable" "$repo_cache/content_addressable" \
-            || { echo "ci_remote_cache.sh: cannot seed $repo_cache from $seed" >&2; exit 1; }
+        # Bazel makes cache entries read-only: --no-preserve=mode gives the job's copy normal permissions. A failed
+        # or partial copy (the seed was swapped away, the disk is full) is removed and the job runs cold: every
+        # download is still verified, so cold is only slower.
+        if ! cp -rL --reflink=auto --no-preserve=mode "$seed/content_addressable" "$repo_cache/content_addressable"; then
+            rm -rf "${repo_cache:?}/content_addressable"
+            echo "::warning::ci_remote_cache.sh: cannot copy the seed $seed to $repo_cache; this job downloads cold"
+        fi
     fi
     {
         echo "$dl_begin"

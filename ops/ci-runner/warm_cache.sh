@@ -18,7 +18,10 @@ cache_endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
 name="aird-warm-$(date +%s)"
 report="$state/warm-report"
 rm -rf "${report:?}"
-mkdir -p "$report" "$state/ro-cache/repos"
+mkdir -p "$report" "$state/ro-cache"
+# The warm-up fills a new directory; publish_seed.sh swaps it in atomically after the run (a job copying the seed
+# sees a whole one) and prunes it to the size cap.
+seed_name="repos.$(date +%s)"
 
 args=(
     docker run --rm --name "$name" --label aird-ci=1
@@ -27,11 +30,15 @@ args=(
     --security-opt systempaths=unconfined --security-opt no-new-privileges
     -v /home/runner/work --tmpfs '/tmp:rw,exec,size=8g'
     -v "$state/ro-cache:/opt/aird-cache" -v "$(pwd):/opt/aird-ops:ro" -v "$report:/home/runner/report"
-    -e "AIRD_CACHE_ENDPOINT=$cache_endpoint" -e AIRD_CACHE_MODE=warm
+    -e "AIRD_CACHE_ENDPOINT=$cache_endpoint" -e AIRD_CACHE_MODE=warm -e "AIRD_REPO_CACHE_SEED=/opt/aird-cache/$seed_name"
     --entrypoint bash "$image" -c '
         set -euo pipefail
         git clone --quiet --depth 1 https://github.com/Mivr/ai_rules_dart.git /home/runner/work/repo
         exec /opt/aird-ops/warm_in_container.sh /home/runner/work/repo /home/runner/report'
 )
 echo "warm_cache.sh: $image, cache $cache_endpoint, report $report"
-exec timeout --kill-after=60 10800 "${args[@]}"
+rc=0
+timeout --kill-after=60 10800 "${args[@]}" || rc=$?
+# Publish even when one workspace failed (rc 1): what it fetched is verified, and the others are complete.
+./publish_seed.sh "$state/ro-cache" "$seed_name" || { echo "warm_cache.sh: publishing the seed $seed_name failed" >&2; rc=1; }
+exit "$rc"

@@ -74,6 +74,37 @@ class CacheScriptTest(unittest.TestCase):
         self.assertEqual(self.rcfile().count("repository_cache="), 1)
         self.assertEqual(self.rcfile().count("--remote_cache="), 1)
 
+    def test_read_only_seed_entries_give_a_writable_job_cache(self):
+        seed = self.tmp / "seed" / "content_addressable" / "sha256" / "ab"
+        seed.mkdir(parents=True)
+        (seed / "file").write_text("archive")
+        (seed / "file").chmod(0o444)
+        for d in (seed, seed.parent, seed.parent.parent):
+            d.chmod(0o555)
+        self.addCleanup(lambda: [d.chmod(0o755) for d in (seed, seed.parent, seed.parent.parent)])
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        job = self.cache / "content_addressable" / "sha256"
+        (job / "ab" / "second").write_text("new entry")  # a new entry lands next to a copied one
+        (job / "cd").mkdir()
+        self.assertEqual((job / "ab" / "file").read_text(), "archive")
+        subprocess.run(["rm", "-rf", str(self.cache)], check=True)  # the job dir is removable with the container
+
+    def test_failed_copy_warns_and_runs_cold(self):
+        (self.tmp / "seed" / "content_addressable").mkdir(parents=True)
+        bad = self.tmp / "seed" / "content_addressable" / "unreadable"
+        bad.write_text("x")
+        bad.chmod(0)
+        self.addCleanup(bad.chmod, 0o644)
+        if os.geteuid() == 0:
+            self.skipTest("root reads an unreadable file")
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("::warning::", r.stdout)
+        self.assertIn("downloads cold", r.stdout)
+        self.assertFalse((self.cache / "content_addressable").exists())
+        self.assertIn(f"common --repository_cache={self.cache}", self.rcfile())
+
     def test_warm_mode_fills_the_seed_directory_itself(self):
         r = self.run_dl(AIRD_CACHE_MODE="warm", RUNNER_ENVIRONMENT="")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -294,3 +325,67 @@ class WorkflowWiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishSeedTest(unittest.TestCase):
+    PUBLISH = OPS / "publish_seed.sh"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def fill(self, name, files):
+        base = self.dir / name / "content_addressable" / "sha256"
+        base.mkdir(parents=True)
+        for i, (fname, size, age) in enumerate(files):
+            f = base / fname
+            f.write_bytes(b"x" * size)
+            f.chmod(0o444)
+            os.utime(f, (1_000_000 - age, 1_000_000 - age))
+        (self.dir / name / "contents").mkdir()
+        (self.dir / name / "contents" / "big").write_text("extracted")
+        base.chmod(0o555)  # Bazel's read-only directories must not stop the pruning or the removal
+        self.addCleanup(lambda: base.chmod(0o755) if base.exists() else None)
+
+    def publish(self, name, **env):
+        return sh([str(self.PUBLISH), str(self.dir), name], env)
+
+    def test_publish_points_repos_at_the_new_directory_and_drops_contents(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        r = self.publish("repos.100")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.100")
+        self.assertTrue((self.dir / "repos" / "content_addressable" / "sha256" / "a").exists())
+        self.assertFalse((self.dir / "repos.100" / "contents").exists())
+
+    def test_previous_seed_is_kept_one_round_and_older_ones_removed(self):
+        for n in (100, 200, 300):
+            self.fill(f"repos.{n}", [("a", 10, 0)])
+            self.assertEqual(self.publish(f"repos.{n}").returncode, 0)
+        self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.200", "repos.300"])
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.300")
+
+    def test_size_cap_prunes_the_oldest_files_first(self):
+        mb = 1048576
+        self.fill("repos.100", [("new", mb, 0), ("mid", mb, 100), ("old", mb, 200)])
+        r = self.publish("repos.100", AIRD_SEED_MAX_MB="2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        left = sorted(p.name for p in (self.dir / "repos" / "content_addressable" / "sha256").iterdir())
+        self.assertEqual(left, ["mid", "new"])
+
+    def test_nothing_fetched_is_an_error_and_keeps_the_old_seed(self):
+        self.fill("repos.100", [("a", 1, 0)])
+        self.publish("repos.100")
+        (self.dir / "repos.200").mkdir()
+        r = self.publish("repos.200")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("fetched nothing", r.stderr)
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.100")
+
+    def test_bad_arguments_are_named(self):
+        self.assertEqual(self.publish("repos").returncode, 2)
+        self.fill("repos.1", [("a", 1, 0)])
+        r = self.publish("repos.1", AIRD_SEED_MAX_MB="lots")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("AIRD_SEED_MAX_MB", r.stderr)
