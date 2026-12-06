@@ -1251,6 +1251,8 @@ jobs:
         if: always()
         run: |
           f="${RUNNER_TEMP}/android_boot.txt"
+          echo "emulator boots in this leg:"
+          cat "$f" || true
           {
             echo "### Emulator boots (${{ matrix.leg }})"
             if [ -s "$f" ]; then
