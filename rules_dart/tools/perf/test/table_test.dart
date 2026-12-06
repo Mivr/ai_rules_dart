@@ -245,6 +245,7 @@ void main() {
               'FlutterPlistMerge': 0.2,
             },
         ],
+        'peak_rss_mb': [0.0, 0.0, 0.0],
       },
     );
     final md = attributionTable([row]);
@@ -257,5 +258,17 @@ void main() {
     );
     expect(md, isNot(contains('FlutterPlistMerge')));
     expect(dartMnemonics, containsAll(iosPackagingMnemonics));
+    // Peak memory is not measured where there is no /proc: a 0 is a dash.
+    expect(md, contains('| - | - | - | - |'));
+  });
+
+  test('the plan table shows the iOS simulator edits', () {
+    final md = planTable([
+      _r('ios.sim_body.rules', [2.0, 2.2, 2.1]),
+      _r('ios.sim_api.rules', [3.0, 3.2, 3.1]),
+    ]);
+    expect(md, contains('Dart-only update, iOS simulator'));
+    expect(md, contains(RegExp(r'2\.1\d* s[^|]*body edit, 3\.1\d* s')));
+    expect(md, contains('app edit (build only, 500 libraries)'));
   });
 }

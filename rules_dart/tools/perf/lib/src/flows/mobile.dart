@@ -384,13 +384,15 @@ final flutterIosGraph = GraphSpec(
 );
 
 /// The mnemonics of the iOS simulator chain, in the order an edit runs them:
-/// the Dart kernel, its link, then the assets and the plist the bundle takes.
+/// the Dart kernel, its link, the debug assets, then rules_apple's bundle
+/// (`BundleApp`) and its signing step (`ProcessAndSign`), which are most of
+/// the wall of an edit.
 const iosSplitMnemonics = [
   'DartKernel',
   'DartKernelLink',
   'FlutterIOSDebugAssets',
-  'FlutterIOSCopyAssets',
-  'FlutterPlistMerge',
+  'BundleApp',
+  'ProcessAndSign',
 ];
 
 /// The iOS project (`ios/Runner`, the Swift runner `flutter create` writes)
