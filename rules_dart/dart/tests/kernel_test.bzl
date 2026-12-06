@@ -12,6 +12,7 @@ load("//dart:defs.bzl", "dart_binary", "dart_test")
 load("//dart:providers.bzl", "DartKernelInfo")
 load(
     "//dart:utils.bzl",
+    "BIG_MODULE_MIN_SOURCES",
     "KEEP_MODULE_MIN_SOURCES",
     "STABLE_SCHEME",
     "dart_kernel_module_aspect",
@@ -65,14 +66,14 @@ def _pkg(package_name, lib_root, language_version = ""):
 
 def _kernel_mnemonic_test_impl(ctx):
     env = unittest.begin(ctx)
-    n = KEEP_MODULE_MIN_SOURCES
+    n = BIG_MODULE_MIN_SOURCES
     srcs = lambda k: [struct(uri = "package:p/%d.dart" % i, file = None) for i in range(k)]
     asserts.equals(env, "DartKernel", kernel_mnemonic(srcs(n - 1)), "one source under the threshold is a small module")
     asserts.equals(env, "DartKernelBig", kernel_mnemonic(srcs(n)), "the threshold itself is a big module")
     asserts.equals(env, "DartKernelBig", kernel_mnemonic(srcs(n + 1)))
     asserts.equals(env, "DartKernel", kernel_mnemonic([]))
     asserts.equals(env, "DartKernelBig", kernel_mnemonic([struct(uri = "package:p/", file = None, dir = "d")]), "a source directory is big")
-    asserts.equals(env, "--keep-module-min-sources=%d" % n, kernel_keep_args(), "the worker flag comes from the same constant")
+    asserts.equals(env, "--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES, kernel_keep_args(), "the worker flag comes from the same constant")
     return unittest.end(env)
 
 _kernel_mnemonic_test = unittest.make(_kernel_mnemonic_test_impl)

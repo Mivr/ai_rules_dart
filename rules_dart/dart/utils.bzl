@@ -65,6 +65,7 @@ load(
 )
 load(
     "//dart/private:dart_kernel.bzl",
+    _BIG_MODULE_MIN_SOURCES = "BIG_MODULE_MIN_SOURCES",
     _KEEP_MODULE_MIN_SOURCES = "KEEP_MODULE_MIN_SOURCES",
     _KERNEL_MODULE_ATTRS = "KERNEL_MODULE_ATTRS",
     _MODULAR_KERNEL_ATTRS = "MODULAR_KERNEL_ATTRS",
@@ -259,6 +260,7 @@ entry_source_uri = _entry_source_uri
 library_source_uri = _library_source_uri
 library_module_source = _library_module_source
 add_module_source_args = _add_module_source_args
+BIG_MODULE_MIN_SOURCES = _BIG_MODULE_MIN_SOURCES
 KEEP_MODULE_MIN_SOURCES = _KEEP_MODULE_MIN_SOURCES
 kernel_keep_args = _kernel_keep_args
 kernel_mnemonic = _kernel_mnemonic

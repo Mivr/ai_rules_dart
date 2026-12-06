@@ -761,8 +761,9 @@ Both run as persistent workers that keep state between requests:
   `RULES_DART_MODULE_BUDGET_MB` sets it for a measurement, and the flag wins)
   and another per-source cost with `--module-kb-per-source=N` (a 20,000-file
   package held 39 KB per source).
-  A module of 256 or more sources (the worker's `--keep-module-min-sources`,
-  one constant for both) runs as `DartKernelBig`, a pool of its own, so that
+  A module of 2,048 or more sources (`BIG_MODULE_MIN_SOURCES`; the worker keeps
+  any module of 256, `KEEP_MODULE_MIN_SOURCES`, passed to it as a flag) runs as
+  `DartKernelBig`, a pool of its own, so that
   Bazel hands every request for a kept module to the worker that keeps it.
   Bazel hands a request to any idle worker of a mnemonic: with four workers
   a kept module sits in a random one, and a 20,000-file package then compiles

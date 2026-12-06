@@ -1061,27 +1061,32 @@ def _kmod_args(ctx, args, request):
 # use (see `--evict-others-above-mb` in `tools/module_compiler.dart`).
 _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB = 2048
 
-# A module of at least this many sources is one the worker keeps for its next
-# request (`--keep-module-min-sources`), and its action has the mnemonic
-# `DartKernelBig`: a pool of its own, so Bazel hands every request for a kept
-# module to the worker that keeps it. This one number is the rule's choice and
-# the worker's flag (`kernel_keep_args`), so they cannot drift.
+# A module of at least `KEEP_MODULE_MIN_SOURCES` sources is one the worker keeps
+# for its next request (the worker's `--keep-module-min-sources`, which
+# `kernel_keep_args` passes from this constant). One of at least
+# `BIG_MODULE_MIN_SOURCES` has the mnemonic `DartKernelBig`: a pool of its own,
+# so Bazel hands every request for such a module to the worker that keeps it.
+# The pool is for the few packages of thousands of files: with the keep
+# threshold, the 500-file feature modules of an app fill the one worker's
+# budget and evict the big ones (measured at 61k: `core_big` was dropped for
+# the 16 features and recompiled from scratch).
 KEEP_MODULE_MIN_SOURCES = 256
+BIG_MODULE_MIN_SOURCES = 2048
 
 def kernel_mnemonic(sources):
-    """The mnemonic of a module of `sources`: `DartKernelBig` when the worker keeps it.
+    """The mnemonic of a module of `sources`: `DartKernelBig` for a package of thousands of files.
 
     Args:
       sources: The module's `struct(uri, file)` sources. A source directory
         counts as a big module, since its files are not counted at analysis.
 
     Returns:
-      `"DartKernelBig"` for `KEEP_MODULE_MIN_SOURCES` or more sources, else `"DartKernel"`.
+      `"DartKernelBig"` for `BIG_MODULE_MIN_SOURCES` or more sources, else `"DartKernel"`.
     """
     n = 0
     for s in sources:
-        n += KEEP_MODULE_MIN_SOURCES if getattr(s, "dir", None) != None else 1
-    return "DartKernelBig" if n >= KEEP_MODULE_MIN_SOURCES else "DartKernel"
+        n += BIG_MODULE_MIN_SOURCES if getattr(s, "dir", None) != None else 1
+    return "DartKernelBig" if n >= BIG_MODULE_MIN_SOURCES else "DartKernel"
 
 def kernel_keep_args():
     """The worker's startup flag for the threshold, from the same constant as the mnemonic."""
