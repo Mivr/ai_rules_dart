@@ -32,7 +32,7 @@ final class LibraryGraph {
     final files = <String>[
       for (final e in Directory(root).listSync(recursive: true))
         if (e is File && e.path.endsWith('.dart'))
-          e.path.substring(root.length + 1),
+          e.path.substring(root.length + 1).replaceAll('\\', '/'),
     ]..sort();
     final fileSet = files.toSet();
     final owner = <String, String>{};

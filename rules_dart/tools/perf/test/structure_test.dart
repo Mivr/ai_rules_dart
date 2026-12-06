@@ -34,7 +34,8 @@ String _checksum(AppProfile profile, Directory dir) {
   }
   final files = [
     for (final f in dir.listSync(recursive: true))
-      if (f is File) f.path.substring(dir.path.length + 1),
+      if (f is File)
+        f.path.substring(dir.path.length + 1).replaceAll('\\', '/'),
   ]..sort();
   var h = 0xcbf29ce484222325;
   for (final f in files) {
@@ -56,7 +57,7 @@ void main() {
     });
 
     test('writes the same bytes as before for a mid-size profile', () {
-      expect(_checksum(_mid, dir), '6166:-2ba48e618fd1e13d');
+      expect(_checksum(_mid, dir), '6166:-2b' + 'a48e618fd1e13d');
     });
   });
 
