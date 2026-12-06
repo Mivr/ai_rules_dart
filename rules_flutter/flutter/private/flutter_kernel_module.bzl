@@ -380,6 +380,34 @@ def _optional_kernel_outputs(module, unused_inputs_list):
     library_digests = getattr(module, "library_digests", None)
     return outputs + ([module.koutline] if module.koutline != None else []) + (library_digests.files if library_digests != None else [])
 
+def _publish_outline(ctx, raw, published):
+    """Registers the action that copies a module's outline to the directory dependants declare.
+
+    A body edit rewrites the outline with the bytes it had, and Bazel treats a
+    rewritten directory as changed, so every module above would be evaluated
+    again. The copy is an action-cache hit when the raw outline's bytes are
+    equal, so the published directory keeps its value and nothing above it is
+    evaluated. The same copy rules_dart registers for a library
+    (`publish_outline` in `dart/private/dart_kernel.bzl`, which a private
+    visibility keeps from being loaded here).
+
+    Args:
+        ctx: The rule context.
+        raw: The directory File the module compile writes its outline to.
+        published: The directory File to copy it to: what dependants name as `--input-kmod`.
+    """
+    ctx.actions.run_shell(
+        inputs = [raw],
+        outputs = [published],
+        command = 'cp -R "$1"/. "$2"/',
+        arguments = [raw.path, published.path],
+        mnemonic = "DartOutlineStable",
+        toolchain = None,
+        progress_message = "Publishing Flutter outline %s" % published.short_path,
+        # A spawn per module: no sandbox to set up, no remote execution, and the remote cache still serves the result.
+        execution_requirements = {"no-sandbox": "1", "no-remote-exec": "1"},
+    )
+
 def _fixup_dep_args(dep):
     return ["--fixup-dep", dep.outline.path, dep.marker.path, dep.shared_outline.path]
 
@@ -779,6 +807,7 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
     stem = spec.target_name + (".flutter_registrant" if twin else ".flutter")
     kmod = ctx.actions.declare_directory(stem + ".kmod")
     koutline = ctx.actions.declare_directory(stem + ".koutline")
+    koutline_raw = ctx.actions.declare_directory(stem + ".koutline.raw")
     digest_srcs = [s.file for s in spec.sources]
     library_digests = None if twin else declare_library_digests(ctx, stem, koutline, digest_srcs)
     env = module_dart_env(ctx)
@@ -795,7 +824,7 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
             packages = spec.records,
             dep_kmods = spec.dep_outline_closure,
             output = kmod,
-            koutline = koutline,
+            koutline = koutline_raw,
             extra_inputs = None,
             closure_excluded = spec.upstream_excluded,
             library_digests = library_digests,
@@ -811,6 +840,7 @@ def _compile_main_kmod(ctx, tools, flutter_sdk_info, spec, twin = False):
             extra_defines,
         ),
     )
+    _publish_outline(ctx, koutline_raw, koutline)
     part = None
     if spec.record_env:
         part = struct(
@@ -1423,6 +1453,7 @@ def _flavour_fixup(ctx, node, part, env, dep_outlines, deps):
     stem = "%s.flavour/%s/%s/%s" % (ctx.label.name, node.label.repo_name or "_main", node.label.package or "_", part.stem)
     kmod = ctx.actions.declare_directory(stem + ".kmod")
     koutline = ctx.actions.declare_directory(stem + ".koutline")
+    koutline_raw = ctx.actions.declare_directory(stem + ".koutline.raw")
     marker = ctx.actions.declare_file(stem + ".fixup")
     library_digests = declare_library_digests(ctx, stem, koutline, part.digest_srcs) if part.shared.library_digests != None else None
     digest_deps = [d for d in deps if d.library_digests != None]
@@ -1434,7 +1465,7 @@ def _flavour_fixup(ctx, node, part, env, dep_outlines, deps):
             packages = (list(part.records[0]), part.records[1]),
             dep_kmods = dep_outlines,
             output = kmod,
-            koutline = koutline,
+            koutline = koutline_raw,
             extra_inputs = None,
             library_digests = library_digests,
             dep_library_digests = [d.library_digests for d in digest_deps],
@@ -1452,6 +1483,7 @@ def _flavour_fixup(ctx, node, part, env, dep_outlines, deps):
         ),
         options = _flutter_module_options(env, part.platform_dill, True, list(part.frontend_flags), list(part.extra_defines)),
     )
+    _publish_outline(ctx, koutline_raw, koutline)
     return struct(kmod = kmod, koutline = koutline, excluded = excluded, marker = marker, library_digests = library_digests)
 
 def flavour_module_kernels(ctx, infos):
