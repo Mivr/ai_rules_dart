@@ -312,8 +312,8 @@ class HostFilesTest(unittest.TestCase):
         r, out = self.render("--perf-slot")
         self.assertEqual(r.returncode, 0, r.stderr)
         names = sorted(p.name for p in out.iterdir() if "perf" in p.name)
-        self.assertEqual(names, ["aird-perf61k-start.service", "aird-perf61k-start.timer", "aird-perf61k-stop.service",
-                                 "aird-perf61k-stop.timer", "aird-runner-perf.service"])
+        self.assertEqual(names, ["aird-perf61k-sampler.service", "aird-perf61k-start.service", "aird-perf61k-start.timer",
+                                 "aird-perf61k-stop.service", "aird-perf61k-stop.timer", "aird-runner-perf.service"])
         for p in out.iterdir():
             self.assertNotRegex(p.read_text(), r"@[A-Z_]+@", p.name)
         unit = (out / "aird-runner-perf.service").read_text()
@@ -321,11 +321,22 @@ class HostFilesTest(unittest.TestCase):
         self.assertNotIn("aird-xeon", unit.split("ExecStart=")[1].split("\n")[0], "the perf slot must not carry the PR label")
         for needle in ("--cpus 20", "--cpuset 18-27,46-55", "--memory 28g", "--max-job-seconds 16200",
                        "--mount /srv/aird/perf61k/work:/var/lib/aird-perf61k", "--mount /srv/aird/perf61k/cache:/var/cache/aird-perf61k",
-                       "--pause-file /srv/aird/PAUSE --pause-file /srv/aird/PAUSE-PERF"):
+                       "--pause-file /srv/aird/PAUSE --pause-file /run/aird-perf61k/PAUSE-PERF"):
             self.assertIn(needle, unit)
         self.assertNotIn("--cache-endpoint", unit, "perf flows measure local work")
         self.assertNotRegex(unit, r"(?m)^\[Install\]", "the perf unit is started by the window only, never enabled")
         self.assertNotIn("--kvm-gid", unit)
+
+    def test_the_services_resume_the_pr_slots_whatever_way_they_end(self):
+        r, out = self.render("--perf-slot")
+        for name in ("aird-perf61k-start.service", "aird-perf61k-stop.service"):
+            text = (out / name).read_text()
+            self.assertRegex(text, r"ExecStopPost=\S+ \S+/perf_window.py guard --state /srv/aird", name)
+            self.assertIn("TimeoutStartSec=", text)
+        sampler = (out / "aird-perf61k-sampler.service").read_text()
+        self.assertIn("PartOf=aird-runner-perf.service", sampler)
+        self.assertIn("perf_window.py sample", sampler)
+        self.assertIn("aird-perf61k-sampler.service", (out / "aird-runner-perf.service").read_text().split("[Service]")[0])
 
     def test_the_window_timers_are_explicit_about_the_time_zone(self):
         r, out = self.render("--perf-slot")
@@ -339,20 +350,21 @@ class HostFilesTest(unittest.TestCase):
         self.assertIn("--grace-seconds 1800", (out / "aird-perf61k-stop.service").read_text())
 
     def test_perf_flags_are_rendered_and_validated(self):
-        r, out = self.render("--perf-slot", "--perf-cpuset", "20-25", "--perf-memory", "16g", "--perf-max-load", "4.5")
+        r, out = self.render("--perf-slot", "--perf-cpuset", "20-25", "--perf-memory", "16g", "--perf-max-cpu-util", "4.5")
         self.assertEqual(r.returncode, 0, r.stderr)
         unit = (out / "aird-runner-perf.service").read_text()
         for needle in ("--cpus 6", "--cpuset 20-25", "--memory 16g"):
             self.assertIn(needle, unit)
-        self.assertIn("--max-load 4.5", (out / "aird-perf61k-start.service").read_text())
-        for bad in (["--perf-cpuset", "a-b"], ["--perf-cpuset", "27-18"], ["--perf-memory", "lots"], ["--perf-max-load", "x"]):
+        self.assertIn("--max-cpu-util 4.5", (out / "aird-perf61k-start.service").read_text())
+        for bad in (["--perf-cpuset", "a-b"], ["--perf-cpuset", "27-18"], ["--perf-memory", "lots"], ["--perf-max-cpu-util", "x"]):
             r, _ = self.render("--perf-slot", *bad)
             self.assertEqual(r.returncode, 1, bad)
 
     def test_the_pr_slots_pause_for_the_night_window(self):
         r, out = self.render()
         unit = (out / "aird-runner@.service").read_text()
-        self.assertIn("--pause-file /srv/aird/PAUSE --pause-file /srv/aird/PAUSE-PR", unit)
+        self.assertIn("--pause-file /srv/aird/PAUSE --pause-file /run/aird-perf61k/PAUSE-PR", unit)
+        self.assertNotIn("/srv/aird/PAUSE-PR", unit, "PAUSE-PR is on tmpfs: a reboot in the window must not keep the PR slots paused")
 
     def test_the_weekly_image_rebuild_is_after_the_window_closes(self):
         r, out = self.render()
