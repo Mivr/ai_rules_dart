@@ -191,6 +191,75 @@ for Flutter's):
 - Nothing about the table is done by hand: the jobs build the archives and `release_prep.sh` writes the table; a
   release only has to keep `release` needing every `tools` job.
 
+### macOS archives (first shipped by `rules_dart` 0.44.0)
+
+Until #129 the two builds of the macOS `kernel_launcher` and `test_runner` (the `dart compile exe` tools) always
+differed: `dart compile exe` leaves the random names of its scratch directories in the snapshot it appends, and the
+signatures follow. All 30 releases so far say "Built from source: macos-arm64, macos-x64 (two builds of the tools
+differed there)". Since #129 `tools build` replaces those names (macOS platforms only, the tool set's own
+executables only; a user's `dart_binary` is untouched), writes the page hashes of the snapshot image again and
+signs each executable again with `codesign` (`rules_dart/tools/release/lib/macho.dart`). 0.43.0 is dispatched
+before #129 merges, so 0.44.0 is the first release that runs it.
+
+What 0.44.0 should do, step by step:
+
+1. `tools (macos-arm64)` (`macos-latest`) and `tools (macos-x64)` (`macos-15-intel`) build the set twice and print
+   `prebuilt tools: rules_dart macos-<p>: byte-equal; tools archive N bytes; scanner archive M bytes`; the sidecar has
+   `"problems": []`. All seven files of the set (module compiler, three AOT snapshots, two executables, the
+   scanner's archive) ship, as on Linux.
+2. `release_prep.sh` (`release tools table`) checks each archive against its sidecar, copies
+   `rules_dart-v0.44.0-tools-3.14.2-macos-{arm64,x64}.tar.gz` and
+   `rules_dart-v0.44.0-pub_scanner-macos-{arm64,x64}.tar.gz` to the release files (matched by `release_files:
+   rules_dart-v*.tar.gz`, attested with the archive) and writes `macos-arm64` and `macos-x64` into
+   `dart/private/prebuilt_tools.json` under `3.14.2`.
+3. The notes' line reads "Prebuilt tools: ..., macos-arm64 (3.14.2), macos-x64 (3.14.2), ..." and no longer lists
+   the two macOS platforms as built from source.
+
+Which gate fails the release:
+
+- A reproducibility failure is **not** a gate: if the two builds still differ, the platform uploads only its
+  sidecar, is absent from the table, and the notes say "(two builds of the tools differed there)"; the release goes
+  on and macOS builds from source, as today.
+- A **job failure** is a gate: `release` needs every `tools` job. #129 makes these loud on purpose: a macOS
+  executable that holds the scratch path but no signed snapshot image (a layout the code does not know: another Dart
+  SDK, another `dart compile exe`), a code signature with special slots or another hash, or a failing `codesign`
+  stops `tools build` with the file named, so the `tools` job fails and `release` is skipped (re-run the failed
+  jobs after a fix; the tag stays). A file without the path is left alone.
+- Nothing checks macOS reproducibility beyond the byte comparison of the two builds. `release_prep.sh` only checks
+  archive against sidecar; the table's sha256 is what consumers pin.
+
+Consumer side (`dart/private/prebuilt_tools.bzl`): the extension reads the table of the released module, declares one
+archive repository per version and platform with the table's url and sha256 (`pinned_download_and_extract` fails
+on a missing or different checksum) and a hub whose `exe` tools select the default version's archive by the exec
+platform; the SDK repository of that version carries the AOT snapshots. A macOS user on the default SDK (3.14.2)
+then compiles none of the five tools nor the module compiler; on another SDK line the snapshots are still built
+from source (the executables and the scanner are prebuilt). `--repo_env=RULES_DART_TOOLS=source` turns it off. The
+gain is on a cold build (a new checkout or output base, a cache-less CI, every `rules_dart` bump): the whole set
+takes 50 to 58 s wall on a hosted runner (`bazel build` of `prebuilt_set`: 54 s arm64, 59 s x64; critical path 38 s
+and 41 s; the module compiler alone about 12 s of it). Edits after the first build are unaffected: the tools are
+built once per output base.
+
+Verify after 0.44.0:
+
+- The two `tools (macos-*)` jobs: the `byte-equal` line, and the job summary row.
+- The release notes' prebuilt line and the table (`tar xzOf rules_dart-v0.44.0.tar.gz rules_dart-0.44.0/dart/private/prebuilt_tools.json`):
+  `macos-arm64` and `macos-x64` under `3.14.2`, urls that resolve, `sha256` equal to `shasum -a 256` of the
+  downloaded assets.
+- On a Mac (each architecture) with a consumer of the release: `bazel build` of a `dart_binary` and `bazel test` of a
+  `dart_test` show no `Compiling Dart exe .../kernel_launcher` or `.../test_runner` and no `Compiling the Dart
+  3.14.2 module compiler` action, and `codesign --verify --strict` passes on the files under the external
+  `rules_dart_tools_3_14_2_macos_*` repository; the test passes and a failing test still fails.
+- The next release's two builds are equal again (reproducibility on the runner image of that day is not a promise).
+
+Gaps found, for a decision (nothing here is changed):
+
+- #129's proof ran with Dart 3.13.5, the default when it was written; the default is now 3.14.2, and its
+  `dart compile exe` has not been run through `normalizeScratchPath`. Run the rehearsal
+  (`dart-ci.yaml`, `prebuilt_tools`) on a branch with #129 on main before the tag, about 9 macOS runner minutes.
+- A layout the code does not know fails the `tools` job and so the release, instead of making the platform absent
+  ("a platform may be absent, never wrong"). Catching the `FormatException` in `tools build` and writing a sidecar
+  whose `problems` names the file would keep the release going; it is a change to the release path.
+
 To rehearse it, run `tools build` in the scratch clone before `release_prep.sh`, with `--out` naming
 `<dir>/prebuilt-tools-<module>-<p>/`, and pass `RELEASE_TOOLS=<dir>`; a consumer then fetches the archive from the
 URL in the table: `RELEASE_DOWNLOAD=file://<out>` makes the table and the notes name the files in `<out>`, which
