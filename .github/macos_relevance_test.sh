@@ -90,6 +90,20 @@ expect "a dart workspace is inert for flutter" 0 "" "$repo" "$C^" "$C" --module 
 commit_files unknown "newdir/file.txt=y"
 expect "an unlisted path is relevant (default-deny)" 1 "newdir/file.txt" "$repo" "$C^" "$C" --module dart
 
+# Files no macOS leg reads (CI-MAC3): the runner image, prek, the Linux CI scripts and the two CI workflows.
+commit_files ciscaffold \
+  "ops/ci-runner/Dockerfile=y" "ops/ci-runner/tests/test_x.py=y" ".pre-commit-config.yaml=y" \
+  ".github/scripts/ci_cache_report.sh=y" ".github/workflows/dart-ci.yaml=y" ".github/workflows/flutter-ci.yaml=y"
+expect "ops, prek, CI scripts and the CI workflows are inert (flutter)" 0 "" "$repo" "$C^" "$C" --module flutter
+expect "ops, prek, CI scripts and the CI workflows are inert (dart)" 0 "" "$repo" "$C^" "$C" --module dart
+expect "ops, prek, CI scripts and the CI workflows are inert (no module)" 0 "" "$repo" "$C^" "$C"
+# The Full workflows hold the legs' steps; the dedupe step and its classifier decide what runs. All stay relevant.
+for rel in .github/workflows/dart-full.yaml .github/workflows/flutter-full.yaml .github/workflows/macos_skip.sh \
+  .github/scripts_extra/a.sh .github/actions/x/action.yaml ops_extra/a.txt; do
+  commit_files "keep $rel" "$rel=y"
+  expect "$rel is relevant (default-deny)" 1 "$rel" "$repo" "$C^" "$C"
+done
+
 # Floor commit shapes.
 commit_files floor \
   "rules_flutter/MODULE.bazel=$(dep 0.40.0)" "rules_flutter/e2e/hello_world/MODULE.bazel=$(dep 0.40.0)" \

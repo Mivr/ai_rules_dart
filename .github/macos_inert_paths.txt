@@ -69,6 +69,22 @@ inert both rules_flutter/.github/workflows/release_gate_test.sh
 inert both .github/macos_relevance_test.sh
 inert both .github/macos_relevance_legs_test.sh
 inert both .github/workflows/macos_skip_test.sh
+# Files no macOS leg of a Full workflow reads (CI-MAC3, evidence 2026-12-06). The legs are the jobs of
+# dart-full.yaml (`test-macos`) and flutter-full.yaml (`e2e-macos`), whose steps are in those two files:
+#  - ops/: the Xeon runner image sources. Neither Full workflow reads it except in comments
+#    (`grep -n 'ops/' .github/workflows/*-full.yaml`), and no Bazel label of any leg is under it.
+#  - .pre-commit-config.yaml: read by prek only; no Full workflow runs prek.
+#  - .github/scripts/: the cache, memory and disk reports and enable_linux_sandbox.sh. Every call in
+#    the Full workflows is in a Linux job (dart-full.yaml `coverage`, `flake-sweep-nightly`;
+#    flutter-full.yaml's Linux nightly jobs), none in a macOS job.
+#  - dart-ci.yaml, flutter-ci.yaml: the pull-request/push workflows. They reach a Full workflow only
+#    through a `workflow_call` of the whole file (the `full` dispatch job); the legs' steps live in
+#    dart-full.yaml and flutter-full.yaml, which are NOT listed.
+inert both ops/*
+inert both .pre-commit-config.yaml
+inert both .github/scripts/*
+inert both .github/workflows/dart-ci.yaml
+inert both .github/workflows/flutter-ci.yaml
 
 # --- rules_dart macOS legs ----------------------------------------------------------
 # rules_flutter is not a dependency of anything the legs build.
