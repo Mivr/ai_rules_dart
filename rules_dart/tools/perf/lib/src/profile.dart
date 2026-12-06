@@ -13,6 +13,10 @@ library;
 import 'dart:io';
 import 'dart:math';
 
+import 'structure.dart';
+
+export 'structure.dart' show PkgShape, Structure;
+
 /// The kinds of package the profile writes.
 enum PkgKind {
   /// The package behind the barrel that dozens of packages import.
@@ -46,6 +50,7 @@ final class AppProfile {
     this.tests = 500,
     this.smallAverage = 100,
     this.filesPerDir = 50,
+    this.structure = const Structure.v1(),
   });
 
   /// A profile 100 times smaller, for tests of the generator.
@@ -60,7 +65,8 @@ final class AppProfile {
       modelImporters = 8,
       tests = 20,
       smallAverage = 10,
-      filesPerDir = 20;
+      filesPerDir = 20,
+      structure = const Structure.v1();
 
   /// This profile with another seed.
   AppProfile withSeed(int seed) => AppProfile(
@@ -75,6 +81,23 @@ final class AppProfile {
     tests: tests,
     smallAverage: smallAverage,
     filesPerDir: filesPerDir,
+    structure: structure,
+  );
+
+  /// This profile with another import structure (see [Structure]).
+  AppProfile withStructure(Structure structure) => AppProfile(
+    seed: seed,
+    files: files,
+    modelsFiles: modelsFiles,
+    bigFiles: bigFiles,
+    appFiles: appFiles,
+    appMainFiles: appMainFiles,
+    featureModules: featureModules,
+    modelImporters: modelImporters,
+    tests: tests,
+    smallAverage: smallAverage,
+    filesPerDir: filesPerDir,
+    structure: structure,
   );
 
   /// Seeds every random choice: one seed, one workspace, byte for byte.
@@ -113,11 +136,16 @@ final class AppProfile {
   /// Source files per directory.
   final int filesPerDir;
 
+  /// How the imports of a package are shaped: the v1 tree (the default) or the cycles, fan-out and re-exports of
+  /// real packages (v3).
+  final Structure structure;
+
   /// Files left for the small packages.
   int get smallFiles => files - modelsFiles - bigFiles - appFiles - tests;
 
   /// The workspace directory name.
-  String get name => 'app$files-s$seed';
+  String get name =>
+      'app$files-s$seed${structure.version == 1 ? '' : '-v${structure.version}-${(stableHash(structure.tag) % 0xFFFFFF).toRadixString(16)}'}';
 }
 
 /// One package of the plan.
@@ -130,6 +158,7 @@ final class PkgPlan {
     required this.flutter,
     required this.deps,
     this.tests = 0,
+    this.partEvery = 10,
   });
 
   /// The package and Bazel target name, and its directory below `pkgs/`.
@@ -151,19 +180,29 @@ final class PkgPlan {
   /// Widget tests it holds.
   final int tests;
 
+  /// One generated `part` companion per this many hand-written files (the v1 shape: 10).
+  final int partEvery;
+
+  /// Whether hand-written file [m] has a generated companion.
+  bool hasPart(int m) => m % partEvery == partEvery - 1;
+
   /// The files that are written by hand, the generated companions, and one
   /// extra plain file when the count needs it. One file of [files] is the
   /// barrel (`<name>.dart`) or, for the application, `main.dart`.
   ({int main, int generated, int extra}) get split {
     final lib = files - 1;
-    var main = lib * 10 ~/ 11;
-    while (main + main ~/ 10 < lib) {
+    var main = lib * partEvery ~/ (partEvery + 1);
+    while (main + main ~/ partEvery < lib) {
       main++;
     }
-    while (main + main ~/ 10 > lib) {
+    while (main + main ~/ partEvery > lib) {
       main--;
     }
-    return (main: main, generated: main ~/ 10, extra: lib - main - main ~/ 10);
+    return (
+      main: main,
+      generated: main ~/ partEvery,
+      extra: lib - main - main ~/ partEvery,
+    );
   }
 
   /// Whether the package imports `api_models`.
@@ -245,6 +284,7 @@ AppPlan planApp(AppProfile p) {
       files: p.modelsFiles,
       flutter: false,
       deps: const [],
+      partEvery: p.structure.partEvery,
     ),
   ];
   final nSmall = max(1, (p.smallFiles / p.smallAverage).round());
@@ -272,6 +312,7 @@ AppPlan planApp(AppProfile p) {
         files: smallSizes[i],
         flutter: flutter,
         deps: deps.toList()..sort(),
+        partEvery: p.structure.partEvery,
       ),
     );
   }
@@ -281,6 +322,7 @@ AppPlan planApp(AppProfile p) {
     files: p.bigFiles,
     flutter: false,
     deps: const [modelsName],
+    partEvery: p.structure.partEvery,
   );
   final featureFiles = splitWeighted(p.appFiles - p.appMainFiles, [
     for (var i = 0; i < p.featureModules; i++) 0.5 + r.nextDouble(),
@@ -303,6 +345,7 @@ AppPlan planApp(AppProfile p) {
         flutter: true,
         deps: deps.toList()..sort(),
         tests: testCounts[i],
+        partEvery: p.structure.partEvery,
       ),
     );
   }
@@ -332,6 +375,7 @@ AppPlan planApp(AppProfile p) {
           flutter: x.flutter,
           deps: {...x.deps, modelsName}.toList()..sort(),
           tests: x.tests,
+          partEvery: x.partEvery,
         )
       : x;
   final app = PkgPlan(
@@ -340,6 +384,7 @@ AppPlan planApp(AppProfile p) {
     files: p.appMainFiles,
     flutter: true,
     deps: [for (final f in features) f.name],
+    partEvery: p.structure.partEvery,
   );
   return AppPlan(p, [
     packages.first,
@@ -377,7 +422,7 @@ bool exported(PkgPlan p, int m) =>
 List<int> callable(PkgPlan p, {int count = 3}) {
   final out = <int>[];
   for (var m = 0; m < p.split.main && out.length < count; m++) {
-    if (exported(p, m) && m % 10 != 9) out.add(m);
+    if (exported(p, m) && !p.hasPart(m)) out.add(m);
   }
   return out;
 }
@@ -395,11 +440,28 @@ String _rel(AppProfile p, int from, int to) {
   return df == dt ? 'f$to.dart' : '../d$dt/f$to.dart';
 }
 
+final _shapes = Expando<PkgShape>();
+
+/// The structure of [pkg] beyond the v1 tree under the profile of [plan]; null for v1.
+PkgShape? shapeOf(AppPlan plan, PkgPlan pkg) {
+  final s = plan.profile.structure;
+  if (s.version == 1) return null;
+  return _shapes[pkg] ??= PkgShape.plan(
+    structure: s,
+    seed: plan.profile.seed,
+    name: pkg.name,
+    n: pkg.split.main,
+    big: pkg.kind == PkgKind.big || pkg.kind == PkgKind.models,
+    filesPerDir: plan.profile.filesPerDir,
+    baseImports: importsOf,
+  );
+}
+
 /// The source of main file [m] of [pkg], with the packages it calls into.
 String mainSource(AppPlan plan, PkgPlan pkg, int m) {
   final p = plan.profile;
   final b = StringBuffer();
-  final hasGen = m % 10 == 9;
+  final hasGen = pkg.hasPart(m);
   final widget = pkg.flutter && m % 5 == 2;
   final usePub = m % 25 == 0;
   final equatable = usePub && m % 50 == 0;
@@ -427,6 +489,13 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
   for (final j in imports) {
     b.writeln("import '${_rel(p, m, j)}';");
   }
+  final shape = shapeOf(plan, pkg);
+  final extras = shape?.extraOf(m) ?? const <int>[];
+  for (final j in extras) {
+    b.writeln("import '${_rel(p, m, j)}';");
+  }
+  final reexport = shape?.exports[m];
+  if (reexport != null) b.writeln("export '${_rel(p, m, reexport)}';");
   if (hasGen) b.writeln("\npart 'f$m.g.dart';");
   b
     ..writeln()
@@ -484,6 +553,13 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
     );
   }
   b.writeln(';');
+  for (final j in extras) {
+    // One use of each extra import, a reference to its class, so no import is unused and no call chain grows.
+    b
+      ..writeln()
+      ..writeln('/// Reads file $j.')
+      ..writeln('int u${m}_$j(C$j o) => o.v;');
+  }
   if (widget) {
     b
       ..writeln()
@@ -649,7 +725,7 @@ void writePackage(AppPlan plan, PkgPlan pkg, String out) {
   final split = pkg.split;
   for (var m = 0; m < split.main; m++) {
     _write(out, '$dir/lib/${mainPath(p, m)}', mainSource(plan, pkg, m));
-    if (m % 10 == 9) {
+    if (pkg.hasPart(m)) {
       _write(out, '$dir/lib/${generatedPath(p, m)}', generatedSource(m));
     }
   }

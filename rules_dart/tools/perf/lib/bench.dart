@@ -49,6 +49,11 @@ commands:
             --binary --out=DIR [--twin=DIR] [--repo=DIR]), or
             --profile=app61k|app61k-tiny [--seed=N] --out=DIR: the 61k-file
             Flutter app (see the perf tier doc)
+            [--structure=flat|real]: flat (default) is the v1 import tree;
+            real adds the cycles, fan-out, re-exports and parts of real
+            packages (knobs: --scc-share-big --scc-share-small
+            --small-cycles --medium-cycles --mean-imports --back-edges
+            --part-every --export-share --hub-share --layers)
 
 flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "dart.bin_"; an exact id wins over a longer id it prefixes), "tag:<tag>", or
@@ -431,6 +436,50 @@ int _agree(_Opts o) {
   return ok ? 0 : 1;
 }
 
+/// The import structure `--structure=flat|real` and its knobs ask for (flat, the v1 tree, by default).
+Structure _structure(_Opts o) {
+  final kind = o['structure'] ?? 'flat';
+  double d(String k, double def) {
+    final v = o[k];
+    if (v == null) return def;
+    return double.tryParse(v) ?? (throw UsageError('--$k=$v is not a number'));
+  }
+
+  const real = Structure.v3();
+  if (kind == 'flat') {
+    for (final k in _structureKnobs) {
+      if (o[k] != null) throw UsageError('--$k needs --structure=real');
+    }
+    return const Structure.v1();
+  }
+  if (kind != 'real') throw UsageError('unknown --structure=$kind (flat, real)');
+  return Structure.v3(
+    sccShareBig: d('scc-share-big', real.sccShareBig),
+    sccShareSmall: d('scc-share-small', real.sccShareSmall),
+    smallCycleShare: d('small-cycles', real.smallCycleShare),
+    mediumCycleShare: d('medium-cycles', real.mediumCycleShare),
+    meanImports: d('mean-imports', real.meanImports),
+    coreBackEdges: d('back-edges', real.coreBackEdges),
+    partEvery: int.tryParse(o['part-every'] ?? '') ?? real.partEvery,
+    exportShare: d('export-share', real.exportShare),
+    hubShare: d('hub-share', real.hubShare),
+    layers: int.tryParse(o['layers'] ?? '') ?? real.layers,
+  );
+}
+
+const _structureKnobs = [
+  'scc-share-big',
+  'scc-share-small',
+  'small-cycles',
+  'medium-cycles',
+  'mean-imports',
+  'back-edges',
+  'part-every',
+  'export-share',
+  'hub-share',
+  'layers',
+];
+
 int _generateProfile(_Opts o, String repo) {
   final name = o['profile']!;
   if (name != 'app61k' && name != 'app61k-tiny') {
@@ -438,7 +487,8 @@ int _generateProfile(_Opts o, String repo) {
   }
   final seed = int.tryParse(o['seed'] ?? '');
   final base = name == 'app61k' ? const AppProfile() : const AppProfile.tiny();
-  final profile = seed == null ? base : base.withSeed(seed);
+  final seeded = seed == null ? base : base.withSeed(seed);
+  final profile = seeded.withStructure(_structure(o));
   final plan = planApp(profile);
   writeApp(
     plan,
