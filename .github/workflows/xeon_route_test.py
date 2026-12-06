@@ -141,6 +141,57 @@ def selftest():
         fail(f"selftest: a well-formed block scalar is rejected: {results['ok']}")
 
 
+SLOT_MB = 8192
+BUDGET_MB = 7680  # 7.5 GB of the 8 GB slot: heap + scheduled + workers per server, plus 1 GB of JVM off-heap
+OFF_HEAP_MB = 1024
+HOSTED = "runner.environment == 'github-hosted'"
+
+
+def heap_mb(text):
+    m = re.fullmatch(r"(\d+)([gm])", text)
+    return int(m.group(1)) * (1024 if m.group(2) == "g" else 1)
+
+
+def frac_mb(text):
+    m = re.fullmatch(r"HOST_RAM\*(\.\d+)", text)
+    return float(m.group(1)) * SLOT_MB
+
+
+def check_slot_memory(dart):
+    """A Xeon slot is 8 GB and Bazel sizes itself from it: the routed jobs' heaps, scheduled RAM and workers must fit."""
+    test, floor = dart["test"], dart["e2e-floor"]
+    for flag, hosted, xeon in (("worker_max_instances", "'4'", "'2'"), ("experimental_shrink_worker_pool", "'false'", "'true'")):
+        for name, block in (("test", test), ("e2e-floor", floor)):
+            if f"--{flag}=${{{{ {HOSTED} && {hosted} || " not in block or xeon not in block:
+                fail(f"dart-ci.yaml:{name}: the bazelrc does not set --{flag} for Xeon slots only (hosted {hosted}, Xeon {xeon})")
+    if f"--experimental_total_worker_memory_limit_mb=${{{{ {HOSTED} && '0' ||" not in test or "xeon_worker_mb" not in test:
+        fail("dart-ci.yaml:test: no worker memory limit for Xeon slots (hosted '0')")
+    if f"--experimental_total_worker_memory_limit_mb=${{{{ {HOSTED} && '0' || '" not in floor:
+        fail("dart-ci.yaml:e2e-floor: no worker memory limit for Xeon slots")
+    m = re.search(r"-Xmx\$\{\{ " + re.escape(HOSTED) + r" && '2g' \|\| '(\d+[gm])' \}\}", floor)
+    mem = re.search(r"memory=\$\{\{ " + re.escape(HOSTED) + r" && 'HOST_RAM\*\.15' \|\| '(HOST_RAM\*\.\d+)' \}\}", floor)
+    wk = re.search(r"total_worker_memory_limit_mb=\$\{\{ " + re.escape(HOSTED) + r" && '0' \|\| '(\d+)' \}\}", floor)
+    if not (m and mem and wk):
+        fail("dart-ci.yaml:e2e-floor: the runner.environment heap/memory/worker expressions changed")
+    else:
+        per = heap_mb(m.group(1)) + frac_mb(mem.group(1)) + int(wk.group(1))
+        servers = 3  # e2e-floor runs three servers at a time (three folders)
+        if servers * per + OFF_HEAP_MB > BUDGET_MB:
+            fail(f"dart-ci.yaml:e2e-floor: {servers} x {per:.0f} MB + {OFF_HEAP_MB} exceeds {BUDGET_MB} MB")
+    for e in routed(test):
+        vals = {k: re.search(rf"^ +{k}: (\S+)$", e, flags=re.M) for k in ("xeon_heap", "xeon_memory", "xeon_worker_mb", "parallelism")}
+        if not all(vals.values()):
+            fail("dart-ci.yaml:test: a routed entry lacks xeon_heap, xeon_memory, xeon_worker_mb or parallelism: " + e.splitlines()[0])
+            continue
+        servers = int(vals["parallelism"].group(1))
+        per = heap_mb(vals["xeon_heap"].group(1)) + frac_mb(vals["xeon_memory"].group(1)) + int(vals["xeon_worker_mb"].group(1))
+        if servers * per + OFF_HEAP_MB > BUDGET_MB:
+            fail(f"dart-ci.yaml:test: {servers} x {per:.0f} MB + {OFF_HEAP_MB} exceeds {BUDGET_MB} MB: " + e.splitlines()[0])
+    corpus = "[ \"$RUNNER_ENVIRONMENT\" = github-hosted ] || ram='HOST_RAM*.3'"
+    if "ram='HOST_RAM*.7'" not in test or corpus not in test:
+        fail("dart-ci.yaml:test: the Corpus step no longer switches to HOST_RAM*.3 off hosted runners")
+
+
 def main():
     selftest()
     for path in sorted(WORKFLOWS.glob("*.yaml")):
@@ -169,6 +220,15 @@ def main():
             fail(f"dart-ci.yaml:{jid}: {len(ex)} of {len(es)} entries routed, expected {n} of {nall}")
         if jid == "test" and any("os: ubuntu-latest" not in e for e in ex):
             fail("dart-ci.yaml:test routes a non-Ubuntu entry")
+        if jid == "test":
+            # A Xeon slot has 8 GB and Bazel sizes itself from it: a routed entry that runs the 4 GB heap
+            # or HOST_RAM*.7 of the hosted values would be killed. Each sets the slot's own values.
+            for e in ex:
+                if "xeon_heap:" not in e or "xeon_memory:" not in e:
+                    fail("dart-ci.yaml:test: a routed entry has no xeon_heap/xeon_memory: " + e.splitlines()[0])
+    check_slot_memory(dart)
+    if "runner.environment == 'github-hosted' &&" not in dart["test"] or "xeon_heap" not in dart["test"]:
+        fail("dart-ci.yaml:test: the bazelrc no longer switches heap and memory on runner.environment")
     if "xeon" in dart["test-windows"]:
         fail("dart-ci.yaml:test-windows must stay hosted")
     flutter = jobs_of((WORKFLOWS / "flutter-ci.yaml").read_text())

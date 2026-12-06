@@ -32,7 +32,7 @@ self-hosted runner: read-only except on pushes to main; never on fork PRs; none 
   (both Xeons already have it; `install.sh` refuses a host without it, because Bazel would silently fall back to
   `processwrapper-sandbox`).
 - `/dev/kvm` and a `kvm` group for the Android emulator legs (`--no-kvm` otherwise).
-- Free RAM: the slots default to 12 CPUs / 24 GB each, 2 per host. Both hosts also run NativeLink workers
+- Free RAM: the slots default to 12 CPUs / 24 GB each, 2 per host (the live .244 layout is 4 slots of 5 CPUs / 8 GB, see Capacity). Both hosts also run NativeLink workers
   (20-23 GB) and parked control-pipeline runners; sums of limits exceed the threads, RAM is the binding resource.
 
 ## Install (manager, after review)
@@ -112,7 +112,7 @@ things changed, both in `.github/scripts/ci_remote_cache.sh` (Xeon runners only,
   The upper directory is made mode 777 (slot.py is not root and cannot chown to the image's runner uid; the parent is
   711), and `ci_remote_cache.sh` proves the overlay writable before Bazel starts (`::error::`, exit 1). A slot with
   no seed passes `AIRD_REPO_OVERLAY_MISSING=1`, and the job prints `::warning::` and a COLD line in its summary; a
-  seed older than `AIRD_SEED_MAX_AGE_DAYS` (3) does the same (STALE SEED), because the warm-up skips itself below 24 GB
+  seed older than `AIRD_SEED_MAX_AGE_DAYS` (3) does the same (STALE SEED), because the warm-up skips itself below 16 GB
   available memory or `AIRD_WARM_MIN_FREE_GB` (45) free disk. At start a slot removes the volumes and directories of
   its own earlier jobs (`<slot>-*`); the weekly `sweep_overlays.sh` (from `maintain.sh`) removes any older than the
   longest job plus an hour, never a younger one (a volume removed between `docker volume create` and `docker run`
@@ -154,18 +154,22 @@ Set and unset: `gh variable set CI_PR_RUNNER --body xeon`, `gh variable delete C
 a job is queued, so a running job is not moved; a job already queued for a runner that is offline stays queued, so
 flip the variable and re-run it. Check where a job ran: `gh run view <id> --json jobs --jq '.jobs[]|[.name,.runnerName]'`.
 
-Capacity: .244 has 2 PR slots of 10 CPUs / 16 GB each (`install.sh --slots 2`; slot 1 is CPUs 46-55, slot 2 is 36-45),
-and none at all from 02:00 to 06:30 EET while the perf61k window runs. A pull request routes 3 Dart jobs (`test` Ubuntu
-shards 1 and 2, `e2e-floor` shard 3; `flake-sweep` has the expression but runs on main pushes only since #165), no Flutter job. Two slots
-are already taken by one PR's routed set plus one job, so a second PR queues; the 4 x 5 CPU layout below is the one
-that fits. The other `test` and `e2e-floor` shards, the Flutter legs and the Windows shards stay hosted. Do not route more jobs per PR than there are slots; the layout that would
-fit the routed Dart set is in the PR that proposed it (4 slots of 5 CPUs / 8 GB in CPUs 36-55). `xeon_route_test.py`
-(`.github/workflows/`) pins the routed set and that no fork, push, schedule or tag path can reach the Xeon.
+Capacity (the live layout of .244, 56 CPUs / 62 GB, installed 2026-12-06): **4 PR slots of 5 CPUs / 8 GB** (`install.sh --slots 4 --cpus 5
+--memory 8g`), on CPUs 26-45: slot 1 is 41-45, slot 2 36-40, slot 3 31-35, slot 4 26-30. `--cpuset auto` packs the slots from the top of
+the host's CPU count, which would put them on 46-55; the drop-in `/etc/systemd/system/aird-runner@.service.d/host-cpus.conf`
+(`Environment=AIRD_SLOT_HOST_CPUS=46`, read by `slot.py`) lowers that top so CPUs 46-55 stay free. They hold the nightly warm-up (23:30 to
+about 01:30, below) and, by day, other lanes; the perf61k slot (CPUs `18-27,46-55`, 28 GB) runs only in its 02:00-06:30 window, while both
+the PR slots and the warm-up are stopped. Bazel inside a slot sees the container (HOST_CPUS 5, HOST_RAM 8 GB), so the routed jobs size
+their servers from it (`xeon_heap`, `xeon_memory`, `xeon_worker_mb` in `dart-ci.yaml`). A pull request routes 3 Dart jobs (`test` Ubuntu
+shards 1 and 2, `e2e-floor` shard 3; `flake-sweep` has the expression but runs on main pushes only since #165), no Flutter job: that is 3 of
+the 4 slots, so a second PR queues for the rest. The other `test` and `e2e-floor` shards, the Flutter legs and the Windows shards stay hosted.
+Do not route more jobs per PR than there are slots. `xeon_route_test.py` (`.github/workflows/`) pins the routed set, the memory budget and
+that no fork, push, schedule or tag path can reach the Xeon.
 
 Android legs are routed by the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in `flutter-ci.yaml`:
 add the line to move one. None is routed now: `integration_android` (emulator, the leg that lost hosted runners 3 of
-104 times) and `gradle models 1` (1 of 44) were, until the Xeon had 2 slots of 10 CPUs for everything; an emulator leg
-wants a 10 CPU / 16 GB slot, which the 4 x 5 CPU layout does not have. The lane agents' Bazel (about 20 GB each) runs
+104 times) and `gradle models 1` (1 of 44) were routed while the slots were 10 CPUs / 16 GB; an emulator leg
+wants that size, which the 4 x 5 CPU / 8 GB layout does not have. The lane agents' Bazel (about 20 GB each) runs
 on the same hosts. Steps that only make sense on hosted
 runners: the KVM udev rule and the swap steps are answered (skipped, loudly) by the sudo shim, and the `free-disk`
 step of `e2e-linux-nightly` carries `if: runner.environment == 'github-hosted'`.
@@ -175,6 +179,8 @@ Not routed, and why: `aar_host` and `gradle models 2` and `3` of `flutter-ci.yam
 hosted) and wait for the remote cache (CI-17); `free-disk`, Docker, Windows and macOS stay hosted. A job moved here
 later that has a `free-disk`, swap or KVM-udev step needs `if: runner.environment == 'github-hosted'` on a step the
 shim does not answer.
+
+**The nightly warm-up** (`aird-ci-warm.timer`, `warm_cache.sh`) starts at 23:30 EET (up to 15 minutes later), runs in a container pinned to CPUs 46-55 with 16 GB (`AIRD_WARM_CPUSET`, `AIRD_WARM_CPUS`, `AIRD_WARM_MEMORY` in the unit change that; an empty `AIRD_WARM_CPUSET` leaves it unpinned) and the unit's `TimeoutStartSec=2h` ends it before the 02:00 perf61k window. It ran 74+ minutes at 12 unpinned CPUs / 24 GB, which collided with the window and with the PR slots. A killed run publishes nothing (the old seed stays). `tests/test_scripts.py` pins the flags and that the timer plus timeout end before 02:00.
 
 ## The perf61k night slot (PERF-GATE-61k-b)
 
@@ -197,7 +203,7 @@ a PR job (which asks for `aird-xeon`) can never land on it. The workflow's `runs
 | Network | the `aird-ci` network and firewall like every slot; no remote-cache endpoint and no read-only repository seed (the flows must measure local work) |
 | Job limit | 16200 s (4.5 h); the workflow's `timeout-minutes` is 240 |
 
-**Why those CPUs.** Read-only inspection of .244 (2026-12-06): PR slot 1 is `46-55`, slot 2 `36-45`, the lane agents' referee worker `0-15`, another lane container `32-35`; by day the lanes use 0-35. `18-27,46-55` is whole cores (sibling pairs), on one NUMA node, shares no CPU or SMT sibling with the referee worker (0-15, 28-43) or the lane container (32-35, which is the siblings of 4-7), and overlaps only PR slot 1 (46-55) and the siblings of lane CPUs 18-27: both idle in the window, the PR slots because they are drained. `--perf-cpuset` changes it.
+**Why those CPUs.** Read-only inspection of .244 (2026-12-06, when there were 2 PR slots: slot 1 `46-55`, slot 2 `36-45`; today 4 slots sit on 26-45 and 46-55 are the warm-up's): the lane agents' referee worker `0-15`, another lane container `32-35`; by day the lanes use 0-35. `18-27,46-55` is whole cores (sibling pairs), on one NUMA node, shares no CPU or SMT sibling with the referee worker (0-15, 28-43) or the lane container (32-35, which is the siblings of 4-7), and overlaps only CPUs 46-55 (the warm-up's, which ends before 02:00), PR slot 4's CPUs 26-27 and the siblings of lane CPUs 18-27: all idle in the window, the PR slots because they are drained. `--perf-cpuset` changes it.
 
 **The window** (host zone `Europe/Sofia`, EET = UTC+2 in winter, UTC+3 in summer; the timers say the zone, so the clock setting cannot move them):
 

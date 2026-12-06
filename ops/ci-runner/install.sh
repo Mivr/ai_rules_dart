@@ -24,7 +24,8 @@
 #                      (Europe/Sofia), draining the PR slots first. README: "The perf61k night slot". Without the flag
 #                      nothing of it is rendered, installed or started, and installed perf units are left as they are.
 #   --perf-cpuset L    CPUs of the perf slot, whole physical cores with their SMT siblings (default 18-27,46-55: NUMA node 1,
-#                      the PR slot 1's CPUs and the siblings of lane CPUs 18-27, all idle in the window)
+#                      CPUs 46-55 (the warm-up's, over before 02:00), PR slot 4's 26-27 on the live 4 x 5 layout and the
+#                      siblings of lane CPUs 18-27: all idle in the window, the PR slots being drained)
 #   --perf-memory M    memory cap of the perf container (default 28g)
 #   --perf-max-cpu-util PCT  mean use (percent) of the perf CPUs allowed over a 30 s look before the job starts, else
 #                      the night is skipped (default 10); processes allowed on those CPUs are named in the log

@@ -7,14 +7,14 @@
 # AIRD_CACHE_MODE=warm makes ci_remote_cache.sh use /opt/aird-cache/repos as --repository_cache (CI-NET). Slots mount
 # the same directory read-only.
 #
-# The container has the same limits and security options as a job container (slot.py docker_args). Uploads go to
+# The container has the security options of a job container (slot.py docker_args) and its own CPU and memory limits (below). Uploads go to
 # the keyspace of the image that runs this (aird_image=<image id>).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 state="${1:?usage: warm_cache.sh <state dir>}"
 # The warm-up runs after the 61k-file measurements' priority: it needs this much memory available (GB), or it does not
 # run (the old seed stays, the unit succeeds, and this line is in its journal).
-min_gb="${AIRD_WARM_MIN_AVAIL_GB:-24}"
+min_gb="${AIRD_WARM_MIN_AVAIL_GB:-16}"
 [[ "$min_gb" =~ ^[0-9]+$ ]] || { echo "warm_cache.sh: AIRD_WARM_MIN_AVAIL_GB must be a number, got '$min_gb'" >&2; exit 2; }
 # AIRD_WARM_MEMINFO names another meminfo file: the tests feed fixed numbers, production reads /proc/meminfo.
 meminfo="${AIRD_WARM_MEMINFO:-/proc/meminfo}"
@@ -38,7 +38,27 @@ image="$(tr -d '[:space:]' < "$state/image")"
 [[ "$image" =~ ^aird-ci-runner:[0-9a-f]{12}$ ]] || { echo "warm_cache.sh: $state/image does not name an aird-ci-runner image" >&2; exit 1; }
 cache_endpoint="${AIRD_CACHE_ENDPOINT:-}"
 [ -n "$cache_endpoint" ] || { echo "warm_cache.sh: AIRD_CACHE_ENDPOINT is not set; the unit sets it from install.sh --cache (host:port of the remote cache)" >&2; exit 1; }
-name="aird-warm-$(date +%s)"
+# The warm-up is pinned to CPUs 46-55 with 16 GB (it ran with 12 unpinned CPUs and 24 GB, which hit the PR slots and the
+# perf window): the live .244 layout puts the 4 PR slots on CPUs 26-45 (README "Capacity"), so 46-55 are free by night until the perf window opens at 02:00. Hosts with another
+# layout set AIRD_WARM_CPUSET (empty = unpinned), AIRD_WARM_CPUS and AIRD_WARM_MEMORY in the unit.
+warm_cpuset="${AIRD_WARM_CPUSET-46-55}"
+warm_cpus="${AIRD_WARM_CPUS:-10}"
+warm_memory="${AIRD_WARM_MEMORY:-16g}"
+[[ "$warm_cpuset" =~ ^([0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)?$ ]] || { echo "warm_cache.sh: AIRD_WARM_CPUSET must be a CPU list such as 46-55, got '$warm_cpuset'" >&2; exit 2; }
+[[ "$warm_cpus" =~ ^[1-9][0-9]*$ ]] || { echo "warm_cache.sh: AIRD_WARM_CPUS must be a positive integer, got '$warm_cpus'" >&2; exit 2; }
+[[ "$warm_memory" =~ ^[1-9][0-9]*[mg]$ ]] || { echo "warm_cache.sh: AIRD_WARM_MEMORY must look like 16g, got '$warm_memory'" >&2; exit 2; }
+# Not inside the perf61k window (02:00-06:30 Europe/Sofia, perf_window.py): a run started by hand or by a timer that
+# fires late must not hold CPUs 46-55 and 16 GB while the perf slot measures. AIRD_WARM_NOW=HHMM replaces the clock (tests).
+now="${AIRD_WARM_NOW:-$(TZ=Europe/Sofia date +%H%M)}"
+[[ "$now" =~ ^[0-2][0-9][0-5][0-9]$ ]] || { echo "warm_cache.sh: AIRD_WARM_NOW must be HHMM, got '$now'" >&2; exit 2; }
+if (( 10#$now >= 200 && 10#$now < 630 )); then
+    echo "warm_cache.sh: SKIPPED, it is $now in Europe/Sofia, inside the perf61k window 02:00-06:30; the previous seed stays" >&2
+    exit 0
+fi
+# A fixed name, so the unit's ExecStopPost and the trap below can kill the container: `docker run --init` makes the
+# client's death (systemd's TERM at the unit timeout) unable to leave the --rm container running unseen.
+name="aird-warm"
+docker rm -f "$name" >/dev/null 2>&1 || echo "warm_cache.sh: no stale $name container to remove" >&2
 report="$state/warm-report"
 rm -rf "${report:?}"
 mkdir -p "$report" "$state/ro-cache"
@@ -47,8 +67,8 @@ mkdir -p "$report" "$state/ro-cache"
 seed_name="repos.$(date +%s)"
 
 args=(
-    docker run --rm --name "$name" --label aird-ci=1
-    --cpus 12 --memory 24g --memory-swap 24g --pids-limit 8192 --cap-drop ALL --network aird-ci
+    docker run --rm --init --name "$name" --label aird-ci=1
+    --cpus "$warm_cpus" ${warm_cpuset:+--cpuset-cpus "$warm_cpuset"} --memory "$warm_memory" --memory-swap "$warm_memory" --pids-limit 8192 --cap-drop ALL --network aird-ci
     --security-opt "seccomp=$(pwd)/seccomp-ci.json" --security-opt apparmor=unconfined
     --security-opt systempaths=unconfined --security-opt no-new-privileges
     -v /home/runner/work --tmpfs '/tmp:rw,exec,size=8g'
@@ -61,7 +81,11 @@ args=(
 )
 echo "warm_cache.sh: $image, cache $cache_endpoint, report $report"
 rc=0
-timeout --kill-after=60 10800 "${args[@]}" || rc=$?
+# Whatever ends this script (a TERM at the unit's TimeoutStartSec=2h, an error), the container goes with it.
+trap 'docker kill "$name" >/dev/null 2>&1 || true' EXIT
+trap 'exit 143' TERM INT
+# 6600 s plus the 60 s kill grace is 1 h 51 min: under the unit's 2 h, so this timeout, not systemd, ends a long run.
+timeout --kill-after=60 6600 "${args[@]}" || rc=$?
 # Publish only after a clean fill. rc 0: everything ran. rc 1: warm_in_container.sh ran to its end and one workspace
 # failed (its build or test, not a download: Bazel writes each downloaded file after its checksum matched, and the other
 # workspaces finished), so every entry is whole. Anything else (124 or 137 from the timeout kill, 125-127 from docker,
