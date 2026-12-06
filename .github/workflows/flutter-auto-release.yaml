@@ -109,3 +109,5 @@ jobs:
       id-token: write
       attestations: write
       actions: write
+      # The release gate reads a failed job's annotations (see the tag workflow's release job).
+      checks: read

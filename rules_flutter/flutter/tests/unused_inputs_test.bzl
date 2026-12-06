@@ -17,7 +17,7 @@ dependant.
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//flutter/private:app_entrypoint.bzl", "APP_SCHEME")
-load("//flutter/private:flutter_kernel_module.bzl", "FlutterKernelModuleInfo", "flutter_kernel_module_action", "flutter_kernel_module_aspect")
+load("//flutter/private:flutter_kernel_module.bzl", "FlutterKernelModuleInfo", "closed_dep_outline_inputs", "closed_dep_static_outlines", "flutter_kernel_module_action", "flutter_kernel_module_aspect")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
 
 visibility(["//flutter/tests/..."])
@@ -120,6 +120,7 @@ def _compile(added, runs, **kw):
         unused_inputs = False,
         library_digests = None,
         dep_library_digests = (),
+        closed_outline = False,
     )
     kwargs.update(kw)
     module = struct(
@@ -131,6 +132,7 @@ def _compile(added, runs, **kw):
         dep_kmods = depset(),
         output = _fake_file("manual_target.flutter.kmod"),
         koutline = kwargs["koutline"],
+        closed_outline = kwargs["closed_outline"],
         extra_inputs = kwargs["extra_inputs"],
         closure_excluded = kwargs["closure_excluded"],
         library_digests = kwargs["library_digests"],
@@ -339,6 +341,49 @@ def _digest_wiring_test_impl(ctx):
             asserts.false(env, dep.files[0].path in inputs, "with no unused-inputs list, no dependency digest is an input")
     return unittest.end(env)
 
+def _write_closure_wiring_test_impl(ctx):
+    """A module that writes an outline asks for its closure only when it is closed."""
+    env = unittest.begin(ctx)
+    for closed in [True, False]:
+        added = []
+        _compile(added, [], koutline = _fake_file("manual_target.flutter.koutline"), closed_outline = closed)
+        flat = [a for a in added if type(a) == "string"]
+        asserts.equals(env, closed, "--write-closure" in flat, "--write-closure follows closed_outline=%s: %s" % (closed, flat))
+    added = []
+    _compile(added, [], koutline = _fake_file("external.flutter.koutline"), closed_outline = "static")
+    flat = [a for a in added if type(a) == "string"]
+    asserts.true(env, "--static-outline" in flat, "an external module is static: %s" % flat)
+    asserts.false(env, "--write-closure" in flat, "an external module writes no closure: %s" % flat)
+    added = []
+    _compile(added, [], closed_outline = True)
+    asserts.false(env, "--write-closure" in added, "a module with no outline writes no closure")
+    return unittest.end(env)
+
+def _static_inputs_test_impl(ctx):
+    """What a closed module declares: direct outline inputs, and the static (external) modules its dependencies reach."""
+    env = unittest.begin(ctx)
+
+    # `mid` is a workspace module: its own outline, plus the external `ext` it names without carrying it.
+    mid = struct(outline_inputs = depset(["mid"]), static_outlines = depset(["ext"]), transitive_koutlines = depset(["mid", "ext", "deep"]))
+    got = sorted(closed_dep_outline_inputs([mid]).to_list())
+    asserts.equals(env, ["ext", "mid"], got, "a dependent declares the static module its dependency reaches, and not the rest of the closure")
+    asserts.equals(env, ["ext"], closed_dep_static_outlines([mid]).to_list(), "and forwards it")
+
+    # A dependency written without closed outlines (no fields): its whole closure, as before.
+    old = struct(transitive_koutlines = depset(["old", "older"]))
+    asserts.equals(env, ["old", "older"], sorted(closed_dep_outline_inputs([old]).to_list()), "a missing field declares the whole closure")
+    asserts.equals(env, [], closed_dep_static_outlines([old]).to_list(), "and reaches no static module")
+
+    # An empty `outline_inputs` is a value, not a missing field: nothing falls back to the closure.
+    empty = struct(outline_inputs = depset(), static_outlines = depset(), transitive_koutlines = depset(["x"]))
+    asserts.equals(env, [], closed_dep_outline_inputs([empty]).to_list(), "an empty depset is not a missing field")
+
+    # A static (external) module declares every outline of its closure, as without the flag.
+    asserts.equals(env, ["mid", "ext", "deep"], closed_dep_outline_inputs([mid], static = True).to_list(), "a static module declares the whole closure")
+    return unittest.end(env)
+
+_static_inputs_test = unittest.make(_static_inputs_test_impl)
+
 _DBG = {
     "//command_line_option:compilation_mode": "dbg",
     str(Label("//flutter:profile")): False,
@@ -375,6 +420,8 @@ def _library_digests_test_impl(ctx):
         return analysistest.end(env)
     action = compiles[0]
     argv = action.argv
+    asserts.false(env, "--write-closure" in argv, "a module writes no closure unless closed outlines are on")
+    asserts.equals(env, None, getattr(target[FlutterKernelModuleInfo].kernel_info, "outline_inputs", None), "it sets no outline_inputs")
 
     # The compile writes its outline to a private directory and one copy action publishes it, from the raw directory alone.
     at = argv.index("--output-outline") if "--output-outline" in argv else -1
@@ -420,7 +467,34 @@ _library_digests_test = analysistest.make(
     extra_target_under_test_aspects = [_inspect_aspect],
 )
 
+def _closed_outlines_test_impl(ctx):
+    """With `--@rules_dart//dart:closed_outlines` a module writes its closure and names its direct dependencies' outlines."""
+    env = analysistest.begin(ctx)
+    target = analysistest.target_under_test(env)
+    compiles = [
+        a
+        for a in target[_ActionsInfo].actions
+        if a.mnemonic == "DartKernel" and [f for f in a.outputs.to_list() if f.basename == "a.flutter.kmod"]
+    ]
+    asserts.equals(env, 1, len(compiles), "the aspect compiles one module of :a")
+    if not compiles:
+        return analysistest.end(env)
+    argv = compiles[0].argv
+    asserts.true(env, "--write-closure" in argv, "the compile writes its closure: %s" % argv)
+    kmods = sorted([argv[i + 1].split("/")[-1] for i in range(len(argv) - 1) if argv[i] == "--input-kmod"])
+    asserts.equals(env, ["b.flutter.koutline", "c.flutter.koutline", "d.flutter.koutline"], kmods, "it names the direct dependencies' outlines only")
+    info = target[FlutterKernelModuleInfo].kernel_info
+    asserts.equals(env, ["a.flutter.koutline"], [f.basename for f in info.outline_inputs.to_list()], "a dependant names this module's own outline")
+    return analysistest.end(env)
+
+_closed_outlines_test = analysistest.make(
+    _closed_outlines_test_impl,
+    config_settings = _DBG | {str(Label("@rules_dart//dart:closed_outlines")): True},
+    extra_target_under_test_aspects = [_inspect_aspect],
+)
+
 _library_unused_inputs_test = unittest.make(_library_unused_inputs_test_impl)
+_write_closure_wiring_test = unittest.make(_write_closure_wiring_test_impl)
 _digest_wiring_test = unittest.make(_digest_wiring_test_impl)
 _entry_extra_inputs_test = unittest.make(_entry_extra_inputs_test_impl)
 _declared_sources_test = unittest.make(_declared_sources_test_impl)
@@ -441,6 +515,8 @@ def unused_inputs_test_suite(name):
         _default_no_list_test,
         _roots_in_place_test,
         _digest_wiring_test,
+        _write_closure_wiring_test,
+        _static_inputs_test,
     )
     _entry_unused_inputs_test(
         name = name + "_entry",
@@ -448,5 +524,9 @@ def unused_inputs_test_suite(name):
     )
     _library_digests_test(
         name = name + "_library_digests",
+        target_under_test = "//flutter/tests/unused_inputs_fixture/a",
+    )
+    _closed_outlines_test(
+        name = name + "_closed_outlines",
         target_under_test = "//flutter/tests/unused_inputs_fixture/a",
     )

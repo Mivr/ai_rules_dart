@@ -1,0 +1,11 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A `dart_library` between a Flutter module and a Flutter-free Dart package: the
+# seam where each side reads the other's `DartKernelInfo` fields.
+dart_library(
+    name = "mixed_dart",
+    package_name = "mixed_dart",
+    srcs = ["lib/mixed_dart.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["//mixed_pure"],
+)
