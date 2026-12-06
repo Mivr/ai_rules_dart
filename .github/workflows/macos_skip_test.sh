@@ -288,6 +288,28 @@ for bad_json in 'nope' '[]'; do
   if [ "$rc" -eq 2 ] && grep -q "MACOS_LEGS_JSON" "$work/log"; then ok; else bad "bad MACOS_LEGS_JSON '$bad_json': exit $rc: $(cat "$work/log")"; fi
 done
 
+# CI plumbing (CI-MAC cut 2): files no leg reads are inert, so a push whose only diff since the proof is
+# plumbing skips every leg, ios_pods' included, and names the proof. The decision is the repository's own
+# classifier on real history; the three controls below show it still runs the legs when it must.
+q0="$(commit_at .github/ci_scope.sh plumbing1)"
+q1="$(commit_at .github/perf_gate_issue_test.sh plumbing2)"
+q2="$(commit_at rules_flutter/.github/scripts/with_resource_sampler.sh plumbing3)"
+reset
+passing_flutter "$p5" 51 "$every_job"
+perleg leg_plumbing_head_skips_every_leg true "" "$p5" "macOS skipped: every leg rests on a proof" "$q2" push
+# 1. A leg's own workflow file beside the plumbing runs every leg (ios_pods among them).
+q3="$(commit_at .github/workflows/flutter-full.yaml changed)"
+perleg leg_plumbing_then_full_workflow_runs_all false "$all_legs" "" "macOS runs: $all_legs" "$q3" push
+# 2. The nightly runs the legs no push run on its commit passed, and a dispatch (a tag's release run) runs all.
+reset
+passing_flutter "$q1" 52 "$legs_none"
+perleg leg_plumbing_nightly_runs_all false "$all_legs" "" "macOS legs without a push pass" "$q1" schedule
+perleg leg_plumbing_dispatch_runs_all false "$all_legs" "" "a workflow_dispatch run always runs it" "$q2" workflow_dispatch
+# 3. No classifier at that commit (a base without it): every leg runs.
+reset
+passing_flutter "$p5" 53 "$every_job"
+perleg leg_plumbing_missing_classifier_runs_all false "$all_legs" "" "does not exist" "$q2" push MACOS_SKIP_RELEVANCE="$work/nope.sh"
+
 # A PARTIAL RUN IS NEVER A PROOF. Recorded shape of `gh run list --json databaseId,headBranch,displayTitle`: a
 # run titled "Flutter Full (partial: toolchains)" (a dispatch with `legs`) whose jobs all passed. Even listed as a
 # main run on the commit, it must not let a later push skip a leg, in either mode.
