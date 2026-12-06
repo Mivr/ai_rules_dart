@@ -66,5 +66,5 @@ skipping it let a modular-compile regression reach `main` (see `../in-flight.md`
 
 `restart/` holds the experiment of `../restart-persist.md`: `gen_package.py <dir> <N>` writes a package of N libraries,
 `restore_experiment.py <dir> <N> <work>` runs frontend_server fresh, restarted from its dill and edited, and compares the
-dills byte for byte. It needs the pinned Dart SDK 3.13.5 unpacked at `~/aird-L6e/sdk/dart-sdk` (edit `SDK` in
-`frontend_server_client.py`).
+dills byte for byte. It needs the pinned Dart SDK 3.13.5 unpacked, with `DART_SDK` set to its `dart-sdk` directory (it exits with a
+message when unset).

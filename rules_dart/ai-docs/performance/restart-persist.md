@@ -7,21 +7,22 @@ what to read).
 
 ## 1. What a restart costs (61k tier, `app61k.cold_body.rules`)
 
-| | seconds | source |
-| --- | --- | --- |
-| warm body edit in the 20k-file `core_big` | 41 | PERF-61k |
-| the same edit after a server restart | 65 | PERF-61k |
-| difference | 24 | |
-| after L1's fix (the worker keeps the state): analysis | 9 | L3 |
-| full `core_big` compile in a fresh worker | about 15 | L1 |
-| writing the module (kernels, outline, digests) | about 12 | L1 |
-| worker start | not split out | |
+|                                                       | seconds       | source   |
+| ----------------------------------------------------- | ------------- | -------- |
+| warm body edit in the 20k-file `core_big`             | 41            | PERF-61k |
+| the same edit after a server restart                  | 65            | PERF-61k |
+| difference                                            | 24            |          |
+| after L1's fix (the worker keeps the state): analysis | 9             | L3       |
+| full `core_big` compile in a fresh worker             | about 15      | L1       |
+| writing the module (kernels, outline, digests)        | about 12      | L1       |
+| worker start                                          | not split out |          |
 
 A restart is the DartKernel worker starting with no state, so the first edit of a big module compiles every library
 and writes every output; the Bazel action cache on disk survives a restart, so modules nobody edited cost analysis and
-validation only (`ai-docs/performance/cold-edit.md`: nothing compiles on a cold server with no edit). Only the 27 s of
-compile plus write of the module that was edited is what persisted worker state could remove. Analysis (9 s) and
-server start stay.
+validation only (`ai-docs/performance/cold-edit.md`: nothing compiles on a cold server with no edit). Persisted worker
+state could remove the compile plus write of the module that was edited, 27 s (15 + 12); a warm edit still spends
+about 3 s on the same module, which is why the table's difference is 24 s and not 27 s. Analysis (9 s) and server
+start stay.
 
 ## 2. Q4 first: does a disk cache hit make the restart cheap?
 
@@ -59,16 +60,17 @@ libraries of about 12 lines each, each importing one or two earlier ones, one ba
 pinned SDK 3.13.5. "Restart" is a new process started with `--initialize-from-dill` on the dill of the previous
 compile; the edit is a body edit of the last library, made while the server was down.
 
-| N | fresh compile | restart, nothing changed | restart, one body edit | edit in a warm server | dill | server RSS max |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1,500 | 0.6-1.2 s | 0.4 s | 0.5-1.2 s | 0.0 s | 6 MB | 0.2 GB |
-| 5,000 | 2.8 s | 1.1 s | 1.6 s | 0.06 s | 21 MB | 0.5 GB |
-| 20,000 (the size of `core_big`) | 29.5 s, 38.8 s | 4.3 s, 4.2 s | 7.9 s, 7.8 s | 0.24-0.34 s | 87 MB (83 MB on disk) | 1.7 GB |
+| N                               | fresh compile  | restart, nothing changed | restart, one body edit | edit in a warm server | dill                  | server RSS max |
+| ------------------------------- | -------------- | ------------------------ | ---------------------- | --------------------- | --------------------- | -------------- |
+| 1,500                           | 0.6-1.2 s      | 0.4 s                    | 0.5-1.2 s              | 0.0 s                 | 6 MB                  | 0.2 GB         |
+| 5,000                           | 2.8 s          | 1.1 s                    | 1.6 s                  | 0.06 s                | 21 MB                 | 0.5 GB         |
+| 20,000 (the size of `core_big`) | 29.5 s, 38.8 s | 4.3 s, 4.2 s             | 7.9 s, 7.8 s           | 0.24-0.34 s           | 87 MB (83 MB on disk) | 1.7 GB         |
 
 - A fresh compile of 20,000 files: 29-39 s on this loaded host; L1 measured about 15 s on an idle one, so scale
-  by about 0.5. The restart paths scale the same way: expect about 2 s (nothing changed) and 4 s (one edit) on an idle host.
-- Restoring and compiling after one edit is 3.7-5x faster than a fresh compile at 20k (7-9x when nothing changed;
-  2.5x at 5k). The first request after the restore includes frontend_server reading and comparing the 20,000 source
+  by about 0.5. The restart paths scale the same way: about 2 s (nothing changed) and 4 s (one edit) on an idle host
+  (inferred by that scaling, not measured).
+- Restoring and compiling after one edit is 3.7-5x faster than a fresh compile at 20k (1.75x at 5k, 2.8 s against 1.6 s). With
+  nothing changed it is 7-9x at 20k and 2.5x at 5k (2.8 s against 1.1 s). The first request after the restore includes frontend_server reading and comparing the 20,000 source
   files; the worker gets digests from Bazel and skips that, so its restore is closer to the "nothing changed" column.
 - **Byte identity.** In every run the dill of the restored-and-edited server is byte-for-byte equal to the dill of a fresh
   compile of the edited tree (1,500: 6,353,744 B both; 5,000: 21,462,552 B both; 20,000: 86,944,248 B and 86,944,384
@@ -119,17 +121,17 @@ by least-recent use above a cap. Time: the write is hard links plus a small mani
 second for a module whose outputs were already written incrementally; the expensive part is a first full write after a
 fresh compile, which exists today anyway. Restore: reading about 87 MB for `core_big`, about 2 s idle by the table, plus the one changed library.
 
-**Expected gain at 61k.** `cold_body` 65 s: replace the 27 s of compile and write by about 4-6 s, so about 42-44 s,
-close to the warm 41 s. Analysis (9 s) and worker start stay. Every other restart gains nothing and loses nothing.
+**Expected gain at 61k.** `cold_body` 65 s: replace the 27 s of compile and write by about 4-6 s, so about 43 s
+(inferred: 65 - 27 + 5), close to the warm 41 s. Analysis (9 s) and worker start stay. Every other restart gains nothing and loses nothing.
 
 ## 7. Alternatives, and the recommendation
 
-| | what it does | gain on `cold_body` | risk |
-| --- | --- | --- | --- |
-| A. Persist the worker state (section 6) | restore the big module after a restart | about 20 s of 24 | a front-end patch carried per SDK; the unused-inputs records |
-| B. Disk cache | nothing for the edited module (section 2) | none | none |
-| C. Split a huge `dart_library` into several modules by directory (the rules, not the user) | a 20k-file edit recompiles one chunk, warm and cold alike | cold about 24 s to a few s, and a warm body edit too | changes target granularity and what dependants declare; the biggest design change |
-| D. Fewer restarts | keep the server alive (idle timeout, `--max_idle_secs`, option set stability) | depends on the user | a flag the user owns |
+|                                                                                            | what it does                                                                  | gain on `cold_body`                                  | risk                                                                              |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------- |
+| A. Persist the worker state (section 6)                                                    | restore the big module after a restart                                        | about 22 s of the 24 (inferred)                      | a front-end patch carried per SDK; the unused-inputs records                      |
+| B. Disk cache                                                                              | nothing for the edited module (section 2)                                     | none                                                 | none                                                                              |
+| C. Split a huge `dart_library` into several modules by directory (the rules, not the user) | a 20k-file edit recompiles one chunk, warm and cold alike                     | cold about 24 s to a few s, and a warm body edit too | changes target granularity and what dependants declare; the biggest design change |
+| D. Fewer restarts                                                                          | keep the server alive (idle timeout, `--max_idle_secs`, option set stability) | depends on the user                                  | a flag the user owns                                                              |
 
 Recommendation: do not start with A. Run one cheap spike first: in a branch of the module compiler, make the modular
 entry accept an initial component that contains the module's own libraries (the patch of section 3(a)) and measure one

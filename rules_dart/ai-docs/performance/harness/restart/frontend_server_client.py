@@ -1,5 +1,5 @@
 import subprocess, sys, time, os, uuid
-SDK = os.path.expanduser("~/aird-L6e/sdk/dart-sdk")
+SDK = os.environ.get("DART_SDK") or sys.exit("frontend_server_client: set DART_SDK to the unpacked dart-sdk directory (Dart 3.13.5)")
 class FE:
     def __init__(self, root, out, extra=()):
         self.root = root

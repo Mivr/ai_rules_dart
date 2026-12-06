@@ -29,7 +29,8 @@ expect "dart: ops and root notes" dart 0 inert $'ops/ci-runner/Dockerfile\nRELEA
 expect "dart: rules_dart source" dart 1 "relevant rules_dart/dart/defs.bzl" $'rules_flutter/flutter/defs.bzl\nrules_dart/dart/defs.bzl'
 expect "dart: rules_dart docs BUILD.bazel is not inert" dart 1 "relevant rules_dart/docs/BUILD.bazel" $'rules_dart/docs/ARCHITECTURE.md\nrules_dart/docs/BUILD.bazel'
 expect "dart: rules_dart docs, ai-docs and notes are inert" dart 0 inert $'rules_dart/docs/ARCHITECTURE.md\nrules_dart/docs/adr/0001.md\nrules_dart/ai-docs/performance/kernel-closure.md\nrules_dart/ai-docs/performance/results/main_6d99c78.json\nrules_dart/README.md\nrules_dart/CONTRIBUTING.md\nrules_dart/tools/closed_outlines_survey.sh'
-expect "dart: ai-docs harness scripts stay relevant" dart 1 "relevant rules_dart/ai-docs/performance/harness/run.py" "rules_dart/ai-docs/performance/harness/run.py"
+expect "dart: ai-docs harness scripts are inert" dart 0 inert $'rules_dart/ai-docs/performance/harness/run.py\nrules_dart/ai-docs/performance/harness/restart/gen_package.py'
+expect "dart: a harness script with a change beside it stays relevant" dart 1 "relevant rules_dart/dart/defs.bzl" $'rules_dart/ai-docs/performance/harness/run.py\nrules_dart/dart/defs.bzl'
 expect "dart: another tools script stays relevant" dart 1 "relevant rules_dart/tools/other.sh" "rules_dart/tools/other.sh"
 expect "dart: an e2e README stays relevant" dart 1 "relevant rules_dart/e2e/closed_outlines/README.md" "rules_dart/e2e/closed_outlines/README.md"
 expect "dart: rules_dart LICENSE is not inert" dart 1 "relevant rules_dart/LICENSE" "rules_dart/LICENSE"
