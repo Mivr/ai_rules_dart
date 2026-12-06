@@ -65,6 +65,10 @@ gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
   --out=DIR              writes gate-summary.markdown, verdict.json and night.json here
   --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
                          exceed by more than --budget
+  --samples=FILE         the perf slot's cpu-samples.jsonl: a night is unusable when
+                         other processes used more than --max-foreign-cores (0.5)
+                         of the perf CPUs in at least --max-polluted-fraction
+                         (0.2) of the samples taken while the job ran
   --accepted=FILE        JSON {flow id: ISO date}: an accepted slowdown; the
                          flow's baseline starts again from that date
   --window=N --min-nights=N --min-margin=X --sigmas=X --min-floor=S
@@ -402,6 +406,22 @@ List<Night> _readNights(String dir) => [
       ),
 ];
 
+({String? reason, String? note}) _pollution(_Opts o) {
+  final f = File(o['samples']!);
+  if (!f.existsSync()) {
+    throw UsageError('--samples ${f.path} does not exist');
+  }
+  return pollution(
+    [
+      for (final line in f.readAsLinesSync())
+        if (line.trim().startsWith('{'))
+          (jsonDecode(line) as Map).cast<String, Object?>(),
+    ],
+    maxForeignCores: double.parse(o['max-foreign-cores'] ?? '0.5'),
+    maxFraction: double.parse(o['max-polluted-fraction'] ?? '0.2'),
+  );
+}
+
 int _gate(_Opts o) {
   final sha = o.required('sha');
   final tonight = Night(
@@ -426,12 +446,16 @@ int _gate(_Opts o) {
           ) as Map).entries)
             e.key as String: e.value as String,
         };
+  final sampled = o['samples'] == null
+      ? (reason: null as String?, note: null as String?)
+      : _pollution(o);
   double d(String k, double dflt) => double.parse(o[k] ?? '$dflt');
   final verdicts = judge(
     tonight,
     history,
     pinned: pinned,
     accepted: accepted,
+    polluted: sampled.reason,
     config: GateConfig(
       window: int.parse(o['window'] ?? '14'),
       minNights: int.parse(o['min-nights'] ?? '5'),
@@ -448,6 +472,7 @@ int _gate(_Opts o) {
     sha: sha,
     allPass: allPass,
     creepChecked: pinned.isNotEmpty,
+    notes: [if (sampled.note != null) sampled.note!],
   );
   final out = Directory(o.required('out'))..createSync(recursive: true);
   File('${out.path}/gate-summary.markdown').writeAsStringSync(md);

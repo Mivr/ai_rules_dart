@@ -174,8 +174,7 @@ class Window:
         """Deregister the runner called `name`. True when it is gone or was never registered, False when GitHub says
         it has a job (HTTP 422): then it is busy, whatever docker top said a moment ago."""
         token = slot.read_token(self.o.token_file)
-        runners = self.api("GET", f"/repos/{slot.REPO}/actions/runners?per_page=100", token).get("runners", [])
-        ids = [r["id"] for r in runners if r.get("name") == name]
+        ids = [r["id"] for r in self.runners(token) if r.get("name") == name]
         for rid in ids:
             try:
                 self.api("DELETE", f"/repos/{slot.REPO}/actions/runners/{rid}", token)
@@ -185,6 +184,17 @@ class Window:
                 if "HTTP 404" not in str(exc):
                     raise WindowError(f"cannot deregister runner {name}: {exc}") from exc
         return True
+
+    def runners(self, token: str) -> list[dict]:
+        """Every registered runner of the repository, all pages (100 a page)."""
+        out: list[dict] = []
+        page = 1
+        while True:
+            got = self.api("GET", f"/repos/{slot.REPO}/actions/runners?per_page=100&page={page}", token).get("runners", [])
+            out += got
+            if len(got) < 100:
+                return out
+            page += 1
 
     def retire_idle(self, name: str) -> bool:
         """Remove an idle PR runner container without ever removing one that has, or is given, a job.
@@ -236,7 +246,7 @@ class Window:
     def skipped(self, reason: str) -> int:
         self.vol.mkdir(parents=True, exist_ok=True)
         f = self.vol / "consecutive-skips"
-        n = (int(f.read_text() or 0) if f.exists() else 0) + 1
+        n = self.previous_skips(f) + 1
         f.write_text(f"{n}\n")
         (self.vol / "last-skip.txt").write_text(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {reason}\n")
         say(f"SKIP the night ({n} in a row), PR slots resumed: {reason}")
@@ -245,6 +255,16 @@ class Window:
                   flush=True)
             return 3
         return 0
+
+    @staticmethod
+    def previous_skips(f: Path) -> int:
+        if not f.exists():
+            return 0
+        try:
+            return int(f.read_text().strip() or 0)
+        except ValueError:
+            say(f"WARNING: {f} is not a number ({f.read_text()[:40]!r}); counting from 0")
+            return 0
 
     # -- the two commands --
     def start(self) -> int:
@@ -273,7 +293,7 @@ class Window:
                 say(f"WARNING: cpufreq governor of the perf cpuset is {facts['governors']}, not performance; "
                     "this script never changes it (see the README)")
             (self.vol / "work" / "window.json").write_text(json.dumps(facts, indent=2) + "\n")
-            sh(["systemctl", "start", UNIT], self.run)
+            sh(["systemctl", "start", UNIT], self.run)  # a SIGTERM from here on finds the unit running: see finally
             ready = True
             (self.vol / "consecutive-skips").write_text("0\n")
             say(f"started {UNIT}: {json.dumps(facts)}")
@@ -282,8 +302,10 @@ class Window:
             self.skipped(f"error: {exc}")
             raise
         finally:
-            if not ready:
-                self.pause_pr.unlink(missing_ok=True)  # every other way out resumes the PR slots
+            # Every way out resumes the PR slots unless the perf unit runs. `ready` is set after `systemctl start`
+            # returns, so a signal in between would otherwise resume them under a running perf job: ask systemd.
+            if not ready and not self.unit_running():
+                self.pause_pr.unlink(missing_ok=True)
 
     def facts(self, free_gb: float) -> dict:
         cpus = parse_cpuset(self.o.cpuset)
@@ -297,16 +319,27 @@ class Window:
                 "load1": round(os.getloadavg()[0], 2), "free_gb": round(free_gb, 1), "governors": sorted(found),
                 "no_turbo": turbo.read_text().strip() if turbo.exists() else "n/a"}
 
-    def perf_job_running(self) -> bool:
-        return any(s == self.o.perf_slot_name and self.has_worker(n) for n, s in self.containers().items())
+    def perf_busy(self) -> bool:
+        """Whether a perf job runs or may be assigned. An idle perf runner is DEREGISTERED first (GitHub answers 422
+        for one that has a job), so no job can be handed to it between this look and `systemctl stop`."""
+        for name, slot_name in self.containers().items():
+            if slot_name != self.o.perf_slot_name:
+                continue
+            busy = self.has_worker(name)
+            if busy is None:
+                continue
+            if busy or not self.deregister(name):
+                return True
+        return False
 
     def stop(self) -> int:
         failure: BaseException | None = None
         try:
             self.o.run_dir.mkdir(parents=True, exist_ok=True)
             self.pause_perf.write_text("perf61k night window over\n")
+            self.sleep(self.o.settle_seconds)  # a perf slot mid-registration is not in `docker ps` yet
             deadline = self.clock() + self.o.grace_seconds
-            while self.perf_job_running():
+            while self.perf_busy():
                 if self.clock() >= deadline:
                     say(f"HARD STOP: the perf job still runs after {self.o.grace_seconds}s; killing it")
                     break
@@ -329,10 +362,13 @@ class Window:
 
     def guard(self) -> int:
         """Resume the PR slots unless the perf unit is running (ExecStopPost: runs after a crash or a SIGKILL too)."""
-        state = sh_state(self.run)
-        if state != "active":
+        if not self.unit_running():
             self.pause_pr.unlink(missing_ok=True)
         return 0
+
+    def unit_running(self) -> bool:
+        """Whether the perf unit is running or on its way up (activating, including the auto-restart wait)."""
+        return sh_state(self.run) in RUNNING
 
     def container_id(self) -> str | None:
         names = [n for n, s in self.containers().items() if s == self.o.perf_slot_name]
@@ -357,6 +393,11 @@ class Window:
                 f.write(json.dumps({"t": int(time.time()), "job_container": bool(cid), **s}) + "\n")
             n += 1
         return 0
+
+
+# `systemctl is-active` words for a unit that is running or about to: "activating" includes the auto-restart wait
+# after a crash (Restart=always), when the unit is coming back by itself.
+RUNNING = {"active", "activating", "reloading"}
 
 
 def sh_state(run) -> str:

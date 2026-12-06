@@ -314,6 +314,66 @@ void main() {
     expect(summaryTable(vs, sha: 'x'), isNot(contains('creep not checked')));
   });
 
+  group('perf CPU pollution', () {
+    Map<String, Object?> sample(double foreign, {bool job = true}) => {
+      'job_container': job,
+      'foreign_cores': foreign,
+      'util_pct': 50.0,
+    };
+
+    test('a quiet night is not polluted', () {
+      final r = pollution([for (var i = 0; i < 100; i++) sample(0.1)]);
+      expect((r.reason, r.note), (null, null));
+    });
+
+    test('foreign load in 20% of the job samples pollutes the night', () {
+      final r = pollution([
+        for (var i = 0; i < 80; i++) sample(0.1),
+        for (var i = 0; i < 20; i++) sample(3.0),
+      ]);
+      expect(r.reason, contains('20 of 100 samples'));
+    });
+
+    test('a short blip under the fraction does not', () {
+      final r = pollution([
+        for (var i = 0; i < 90; i++) sample(0.1),
+        for (var i = 0; i < 10; i++) sample(3.0),
+      ]);
+      expect(r.reason, isNull);
+    });
+
+    test('samples without the job (setup, teardown) are ignored', () {
+      final r = pollution([
+        for (var i = 0; i < 50; i++) sample(9.0, job: false),
+        for (var i = 0; i < 50; i++) sample(0.0),
+      ]);
+      expect(r.reason, isNull);
+    });
+
+    test('no sample during the job says it did not check', () {
+      final r = pollution([sample(9.0, job: false)]);
+      expect(r.reason, isNull);
+      expect(r.note, contains('pollution not checked'));
+    });
+
+    test('a polluted night makes every flow unusable, never red', () {
+      final vs = judge(
+        Night(
+          date: '2026-12-20',
+          sha: 'x',
+          rows: [
+            _row('f', [90, 90, 90]),
+          ],
+        ),
+        _confirmed(_history(), 'f'),
+        polluted: 'other processes used more than 0.5 cores',
+      );
+      expect(vs.single.outcome, Outcome.unusable);
+      expect(vs.single.red, isFalse);
+      expect(vs.single.reasons.single, contains('not quiet'));
+    });
+  });
+
   test('a night round-trips through json', () {
     final n = recorded(_night(3, 'f', 60), [
       const FlowVerdict('f', Outcome.suspect, []),

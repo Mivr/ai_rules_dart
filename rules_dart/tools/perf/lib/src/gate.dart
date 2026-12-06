@@ -262,6 +262,43 @@ bool _redRecently(
   return false;
 }
 
+/// What the perf slot's CPU sampler saw while the job ran.
+///
+/// [samples] are the lines of `cpu-samples.jsonl` (`job_container`,
+/// `foreign_cores`, `util_pct`). A night is polluted when, among the samples
+/// taken while the job container existed, at least [maxFraction] had more
+/// than [maxForeignCores] cores of CPU time from processes that are not the
+/// job but are allowed on the perf CPUs. Returns the reason, or null; with no
+/// sample taken during the job, null and [note] says nothing was checked.
+({String? reason, String? note}) pollution(
+  List<Map<String, Object?>> samples, {
+  double maxForeignCores = 0.5,
+  double maxFraction = 0.2,
+}) {
+  final during = [
+    for (final s in samples)
+      if (s['job_container'] == true) s,
+  ];
+  if (during.isEmpty) {
+    return (
+      reason: null,
+      note: 'No CPU samples while the job ran: pollution not checked.',
+    );
+  }
+  final bad = during
+      .where((s) => ((s['foreign_cores'] as num?) ?? 0) > maxForeignCores)
+      .length;
+  final fraction = bad / during.length;
+  if (fraction < maxFraction) return (reason: null, note: null);
+  return (
+    reason:
+        'other processes used more than $maxForeignCores cores of the perf '
+        'CPUs in $bad of ${during.length} samples '
+        '(${(fraction * 100).round()}%, limit ${(maxFraction * 100).round()}%)',
+    note: null,
+  );
+}
+
 /// Judges tonight's [current] rows against [history].
 ///
 /// [pinned] maps a flow id to its reference median in seconds (the released
@@ -279,14 +316,20 @@ List<FlowVerdict> judge(
   GateConfig config = const GateConfig(),
   Map<String, double> pinned = const {},
   Map<String, String> accepted = const {},
+  String? polluted,
 }) => [
   for (final r in current.rows)
-    _confirm(
-      _judge(r, history, config, pinned[r.id], accepted[r.id]),
-      history,
-      accepted[r.id],
-      current.date,
-    ),
+    if (polluted != null)
+      FlowVerdict(r.id, Outcome.unusable, [
+        'the perf CPUs were not quiet: $polluted',
+      ], now: r.median)
+    else
+      _confirm(
+        _judge(r, history, config, pinned[r.id], accepted[r.id]),
+        history,
+        accepted[r.id],
+        current.date,
+      ),
 ];
 
 FlowVerdict _confirm(
@@ -417,6 +460,7 @@ String summaryTable(
   String? sha,
   String? allPass,
   bool creepChecked = true,
+  List<String> notes = const [],
 }) {
   int rank(FlowVerdict v) => v.red ? 0 : (v.suspect ? 1 : 2);
   final sorted = [...verdicts]
@@ -443,6 +487,9 @@ String summaryTable(
       '\nNo pinned references: creep not checked (a slow drift under the '
       'nightly threshold would not fail).',
     );
+  }
+  for (final n in notes) {
+    b.writeln('\n$n');
   }
   if (sha != null) {
     b.writeln(

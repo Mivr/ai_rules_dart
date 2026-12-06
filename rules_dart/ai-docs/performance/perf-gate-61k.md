@@ -106,6 +106,7 @@ so a real 15 % regression is seen), a flow with 8 % spread to 24 %. The floor sc
   has 5 nights again, and then it is judged against the new level. **The same commit must move the flow's pinned
   reference** (`app61k.pinned.json`): the acceptance restarts the rolling baseline only, so a flow whose pin was not
   moved stays red against the pin (the 15 % budget) however long it is accepted.
+- **Polluted nights.** The perf slot samples the CPU time of everything that is not the job but is allowed on its CPUs (`ops/ci-runner`, `cpu-samples.jsonl`); `bench gate --samples` makes the night unusable when 20 % of the samples taken during the job show more than 0.5 cores of it. Never red, never a baseline.
 - **Noisy or unfinished nights** are `unusable`: reported in the table, never red, never a baseline.
 - **Alternating runs:** `bench run --runs=N` already alternates when a pair is measured (`--arm`); for the gate the
   alternation that matters is baseline-vs-head on a suspected red. On a red night the follow-up (a manual dispatch
