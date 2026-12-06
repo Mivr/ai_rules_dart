@@ -143,4 +143,62 @@ void main() {
     ]);
     expect(md, contains('2.000x (2.00–2.00)'));
   });
+
+  test(
+    'the attribution table shows the critical path split of a profiled row',
+    () {
+      final profiled = Row(
+        date: '',
+        tool: 'rules_dart',
+        sdk: '',
+        corpus: '',
+        flow: '',
+        state: '',
+        id: 'dart.bin_exe_link.body.rules',
+        unit: 's',
+        runs: [8.2, 8.0, 8.1],
+        notes: '',
+        noisy: true,
+        extra: {
+          'critical_path_s': [
+            {'DartKernel': 3.4, 'DartCompile': 3.9},
+            {'DartKernel': 3.5, 'DartCompile': 3.8},
+            {'DartKernel': 3.3, 'DartCompile': 3.9},
+          ],
+          'spawns': [
+            {'DartKernel': 2, 'DartCompile': 1},
+            {'DartKernel': 2, 'DartCompile': 1},
+            {'DartKernel': 2, 'DartCompile': 1},
+          ],
+          'handle_diffs_s': [0.17, 0.18, 0.16],
+          'largest_action': [
+            {'mnemonic': 'DartCompile', 'description': 'd', 's': 3.9},
+            {'mnemonic': 'DartCompile', 'description': 'd', 's': 3.8},
+            {'mnemonic': 'DartCompile', 'description': 'd', 's': 3.9},
+          ],
+          'linked_bytes': [7877072, 7877072, 7877072],
+          'peak_rss_mb': [2900.0, 3000.0, 2950.0],
+        },
+      );
+      final md = attributionTable([
+        profiled,
+        _r('plain.rules', [1, 2, 3]),
+      ]);
+      expect(md, contains('Critical path (s) by mnemonic'));
+      expect(
+        md,
+        contains(
+          '| dart.bin_exe_link.body.rules | 8.10 * | DartCompile 3.90, DartKernel 3.40 | '
+          'DartKernel 2, DartCompile 1 | 0.170 | DartCompile 3.90 s | 7877072 | 2950 |',
+        ),
+      );
+      expect(md, isNot(contains('plain.rules')));
+      expect(
+        attributionTable([
+          _r('plain.rules', [1, 2, 3]),
+        ]),
+        '',
+      );
+    },
+  );
 }

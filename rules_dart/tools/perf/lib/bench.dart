@@ -87,6 +87,9 @@ run and check options:
                          output base from an earlier run in --scratch, so the
                          clean build is not paid again (refused for a scratch
                          of another tier; without it the tier is made fresh)
+  --profile=off          do not write a Bazel profile for the timed command (rows
+                         then lack the critical path, spawns, handleDiffs,
+                         largest action and linked bytes)
   --keep-servers         leave the Bazel servers of the scratch workspaces
                          running (they are shut down at the end otherwise)
   --out=FILE             append the rows here
@@ -126,7 +129,8 @@ Future<int> bench(List<String> args) async {
         final plain = rows.where((r) => r.arm == null).toList();
         final md =
             (plain.isNotEmpty || rows.isEmpty ? planTable(rows) : '') +
-            pairedTable(rows);
+            pairedTable(rows) +
+            attributionTable(rows);
         final out = opts['out'];
         if (out == null) {
           stdout.write(md);
@@ -289,6 +293,7 @@ Future<Ctx> _ctx(_Opts o) async {
     commit: commit.ok ? commit.stdout.trim() : null,
     arms: arms,
     reuseScratch: o['reuse-scratch'] != null,
+    profile: o['profile'] != 'off',
   );
 }
 

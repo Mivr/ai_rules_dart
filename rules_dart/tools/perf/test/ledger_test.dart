@@ -112,4 +112,51 @@ void main() {
       expect(back[1].toJson().containsKey('arm'), isFalse);
     },
   );
+
+  test('the profile figures survive the round trip, and an old row loads', () {
+    final dir = Directory.systemTemp.createTempSync('ledger');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final row = Row(
+      date: nowIso(),
+      tool: 'rules_dart',
+      sdk: 'dart-3.13.5',
+      corpus: 'c',
+      flow: 'f',
+      state: 's',
+      id: 'dart.bin_exe_link.body.rules',
+      unit: 's',
+      runs: [8.1, 8.2],
+      notes: '',
+      extra: {
+        'critical_path_s': [
+          {'DartKernel': 3.4, 'DartCompile': 3.9},
+          {'DartKernel': 3.5, 'DartCompile': 3.8},
+        ],
+        'spawns': [
+          {'DartKernel': 2},
+          {'DartKernel': 2},
+        ],
+        'handle_diffs_s': [0.17, 0.18],
+        'largest_action': [
+          {'mnemonic': 'DartCompile', 'description': 'd', 's': 3.9},
+          null,
+        ],
+        'linked_bytes': [7877072, 7877072],
+        'peak_rss_mb': [2928.2, 3004.6],
+      },
+    );
+    // A row written before the profile figures existed.
+    File('${dir.path}/rows.jsonl').writeAsStringSync(
+      '{"date":"d","tool":"rules_dart","sdk":"s","corpus":"c","flow":"f",'
+      '"state":"s","id":"old.row","unit":"s","wall_s":1.5,"runs":[1.5],'
+      '"noisy":true,"status":"ok","extra":{"client_wall_s":[1.5]},"notes":""}\n',
+    );
+    appendRows('${dir.path}/rows.jsonl', [row]);
+    final back = readRows('${dir.path}/rows.jsonl');
+    expect(back[0].id, 'old.row');
+    expect(back[0].noisy, isTrue);
+    expect(back[0].extra.containsKey('critical_path_s'), isFalse);
+    expect(back[1].extra, row.extra);
+    expect(back[1].toJson()['extra'], row.extra);
+  });
 }

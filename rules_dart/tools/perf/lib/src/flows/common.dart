@@ -6,6 +6,7 @@ import 'dart:io';
 
 import '../bazel.dart';
 import '../flow.dart';
+import '../host.dart';
 import '../proc.dart';
 import '../workspace.dart';
 
@@ -161,6 +162,7 @@ final class BazelFlow extends Flow {
   Arm? _arm;
   bool _armSwitched = false;
   double? _setUpBuildSeconds;
+  String? _outputBase;
 
   @override
   bool get takesArms => true;
@@ -193,6 +195,7 @@ final class BazelFlow extends Flow {
   Future<void> setUp(Ctx c) async {
     _ws = await workspace(c);
     final b = _bazel = c.bazelIn(_ws, id);
+    if (c.profile) _outputBase = await b.outputBase();
     for (final step in setUpSteps) {
       await b.must(step);
     }
@@ -232,13 +235,27 @@ final class BazelFlow extends Flow {
   @override
   Future<Measured> measure(Ctx c, int run) async {
     final execLog = '${c.scratch}/logs/$id.exec.json';
-    final done = await _bazel!.run([
-      ...command,
-      ..._armFlags,
-      if (clean) ...cleanArgs,
-      '--execution_log_json_file=$execLog',
-      ...targets,
-    ]);
+    final profile = '${c.scratch}/logs/$id.profile.json.gz';
+    if (c.profile) rmrf(profile);
+    // Asked for in set-up: asking now would start a stopped server.
+    final ob = c.profile ? _outputBase : null;
+    final rss = ob == null
+        ? null
+        : (RssSampler(() => serverPid(ob), host: c.host)..start());
+    final Done done;
+    double? peakMb;
+    try {
+      done = await _bazel!.run([
+        ...command,
+        ..._armFlags,
+        if (clean) ...cleanArgs,
+        '--execution_log_json_file=$execLog',
+        if (c.profile) '--profile=$profile',
+        ...targets,
+      ]);
+    } finally {
+      peakMb = rss?.stop();
+    }
     if (!done.ok) {
       throw StateError('run ${run + 1} failed: ${done.tail()}');
     }
@@ -250,6 +267,10 @@ final class BazelFlow extends Flow {
         // The set-up build of a workspace made fresh is its clean build.
         if (run == 0 && _setUpBuildSeconds != null)
           'setup_build_s': _setUpBuildSeconds,
+        if (peakMb != null)
+          'peak_rss_mb': double.parse(peakMb.toStringAsFixed(1)),
+        if (c.profile) ...profileExtra(profile),
+        if (c.profile) 'linked_bytes': linkedBytes(_ws, targets),
       },
     );
   }
@@ -458,4 +479,18 @@ void rmrf(String path) {
   } else {
     File(path).deleteSync();
   }
+}
+
+/// The bytes of the files the `bazel-bin` symlink holds for [targets]
+/// (`//pkg:name` is `bazel-bin/pkg/name`), or null when none of them is a
+/// file there (a test, a target of another kind).
+int? linkedBytes(String workspace, List<String> targets) {
+  int? total;
+  for (final t in targets) {
+    final m = RegExp(r'^//([^:]*):(.+)$').firstMatch(t);
+    if (m == null) continue;
+    final f = File('$workspace/bazel-bin/${m.group(1)}/${m.group(2)}');
+    if (f.existsSync()) total = (total ?? 0) + f.lengthSync();
+  }
+  return total;
 }
