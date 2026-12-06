@@ -159,9 +159,20 @@ void main() {
         'ios.sim_body.rules',
         'ios.sim_api.rules',
         'ios.sim_app.rules',
+        'ios.sim_body.tree',
+        'ios.sim_app.tree',
       ]);
       for (final f in flows.values) {
-        expect(f.command, ['build', '-c', 'dbg', '--ios_multi_cpus=sim_arm64']);
+        expect(f.command.take(4), [
+          'build',
+          '-c',
+          'dbg',
+          '--ios_multi_cpus=sim_arm64',
+        ]);
+        expect(
+          f.command.skip(4),
+          f.id.endsWith('.tree') ? iosTreeArtifactFlags : isEmpty,
+        );
         expect(f.targets, ['//:ios']);
         expect(f.corpus, endsWith('-ios'));
         expect(f.tags, containsAll(['ios', 'macos', 'on_request', 'mobile']));
@@ -193,6 +204,8 @@ void main() {
         'ios.sim_body.rules',
         'ios.sim_api.rules',
         'ios.sim_app.rules',
+        'ios.sim_body.tree',
+        'ios.sim_app.tree',
       ]);
     });
 

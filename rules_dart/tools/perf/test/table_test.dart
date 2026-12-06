@@ -266,9 +266,11 @@ void main() {
     final md = planTable([
       _r('ios.sim_body.rules', [2.0, 2.2, 2.1]),
       _r('ios.sim_api.rules', [3.0, 3.2, 3.1]),
+      _r('ios.sim_body.tree', [1.0, 1.2, 1.1]),
     ]);
     expect(md, contains('Dart-only update, iOS simulator'));
     expect(md, contains(RegExp(r'2\.1\d* s[^|]*body edit, 3\.1\d* s')));
     expect(md, contains('app edit (build only, 500 libraries)'));
+    expect(md, contains(RegExp(r'tree artifacts: 1\.1\d* s')));
   });
 }

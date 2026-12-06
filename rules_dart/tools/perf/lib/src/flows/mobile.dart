@@ -392,6 +392,7 @@ const iosSplitMnemonics = [
   'DartKernelLink',
   'FlutterIOSDebugAssets',
   'BundleApp',
+  'BundleTreeApp',
   'ProcessAndSign',
 ];
 
@@ -520,7 +521,20 @@ void overlayIosFiles(String dir, List<String> appleDeps) {
   );
 }
 
-MnemonicFlow _iosFlow(String id, String flowName, String state, EditSpec edit) {
+/// rules_apple's tree-artifact outputs: the `.app` is a directory bundled and
+/// signed by one `BundleTreeApp` action that clones files (APFS) instead of
+/// zipping, unzipping and re-zipping the whole app.
+const iosTreeArtifactFlags = [
+  '--@rules_apple//apple/build_settings:use_tree_artifacts_outputs=true',
+];
+
+MnemonicFlow _iosFlow(
+  String id,
+  String flowName,
+  String state,
+  EditSpec edit, {
+  List<String> flags = const [],
+}) {
   final g = flutterIosGraph;
   return MnemonicFlow(
     id: id,
@@ -529,7 +543,7 @@ MnemonicFlow _iosFlow(String id, String flowName, String state, EditSpec edit) {
     state: state,
     tags: const {'heavy', '125k', 'mobile', 'ios', 'macos', 'on_request'},
     workspace: (c) => iosGraphWorkspace(c, g),
-    command: ['build', ...iosSimulatorFlags],
+    command: ['build', ...iosSimulatorFlags, ...flags],
     targets: const ['//:ios'],
     edits: [edit],
     splitMnemonics: iosSplitMnemonics,
@@ -555,4 +569,18 @@ List<Flow> iosFlows() => [
     const EditSpec('$leafDir/lib/x.dart', EditKind.api),
   ),
   _iosFlow('ios.sim_app.rules', 'ios_sim_edit', 'edit_body_app', _appBody),
+  _iosFlow(
+    'ios.sim_body.tree',
+    'ios_sim_edit',
+    'edit_body',
+    _leafBody,
+    flags: iosTreeArtifactFlags,
+  ),
+  _iosFlow(
+    'ios.sim_app.tree',
+    'ios_sim_edit',
+    'edit_body_app',
+    _appBody,
+    flags: iosTreeArtifactFlags,
+  ),
 ];
