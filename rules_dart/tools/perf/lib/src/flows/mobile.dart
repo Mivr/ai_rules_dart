@@ -403,14 +403,34 @@ const iosTemplate = 'rules_flutter/e2e/ios_example';
 /// The bundle id of the generated app.
 const iosBundleId = 'com.rulesflutter.bench.ios';
 
-/// The Apple modules the template pins; the overlay adds the same versions.
-const iosAppleDeps = [
-  'bazel_dep(name = "apple_support", version = "2.9.1")',
-  'bazel_dep(name = "rules_apple", version = "5.2.0")',
-  'bazel_dep(name = "rules_cc", version = "0.2.26")',
-  'bazel_dep(name = "rules_swift", version = "4.1.2")',
-  'bazel_dep(name = "platforms", version = "1.1.0")',
+/// The Apple modules the generated app needs, by the names of their
+/// `bazel_dep`s in the template's `MODULE.bazel`: the overlay copies those
+/// lines (versions included), so the generated app cannot drift from the
+/// template the rules' own CI builds.
+const iosAppleModules = [
+  'apple_support',
+  'rules_apple',
+  'rules_cc',
+  'rules_swift',
+  'platforms',
 ];
+
+/// The `bazel_dep` lines of [iosAppleModules] in [moduleBazel] (the text of
+/// the template's `MODULE.bazel`), in that order. Throws a [StateError] that
+/// names a module the template no longer declares.
+List<String> appleDepLines(String moduleBazel) {
+  return [
+    for (final name in iosAppleModules)
+      RegExp(
+            '^bazel_dep\\(name = "$name", [^\\n]*\\)\\s*\$',
+            multiLine: true,
+          ).firstMatch(moduleBazel)?.group(0)?.trim() ??
+          (throw StateError(
+            'the template MODULE.bazel has no `bazel_dep(name = "$name", ...)`: '
+            'the iOS overlay copies it',
+          )),
+  ];
+}
 
 /// The flags of a simulator build: debug, the arm64 simulator slice.
 const iosSimulatorFlags = ['-c', 'dbg', '--ios_multi_cpus=sim_arm64'];
@@ -445,7 +465,10 @@ Future<String> iosGraphWorkspace(Ctx c, GraphSpec s) async {
     final tpl = '${c.repo}/$iosTemplate';
     writeBazelGraph(s, dir, c.repo, lock: '$tpl/pubspec.lock');
     copyTree('$tpl/ios', '$dir/ios');
-    overlayIosFiles(dir);
+    overlayIosFiles(
+      dir,
+      appleDepLines(File('$tpl/MODULE.bazel').readAsStringSync()),
+    );
     stamp.writeAsStringSync(s.name);
   }
   writeBazelrcUser(dir, c.repo, c.bazelrcLines, flutter: true);
@@ -454,9 +477,9 @@ Future<String> iosGraphWorkspace(Ctx c, GraphSpec s) async {
 
 /// Edits the generated `MODULE.bazel`, `BUILD.bazel` and `app/BUILD.bazel`
 /// of the workspace at [dir] for the iOS app (see [iosGraphWorkspace]): the
-/// Apple modules, the iOS engine repository, the app visible to the root
+/// Apple modules ([appleDeps]), the iOS engine repository, the app visible to the root
 /// package, and a `flutter_ios_app` over it.
-void overlayIosFiles(String dir) {
+void overlayIosFiles(String dir, List<String> appleDeps) {
   final module = File('$dir/MODULE.bazel');
   var m = module.readAsStringSync();
   const hub = 'use_repo(flutter, "deps", "flutter_toolchains")';
@@ -471,7 +494,7 @@ void overlayIosFiles(String dir) {
   if (!m.contains(head)) {
     throw StateError('${module.path} has no `$head`: the generator changed');
   }
-  m = m.replaceFirst(head, '$head\n\n${iosAppleDeps.join('\n')}');
+  m = m.replaceFirst(head, '$head\n\n${appleDeps.join('\n')}');
   module.writeAsStringSync(m);
   final app = File('$dir/app/BUILD.bazel');
   const pkg = '    package_name = "app",\n';

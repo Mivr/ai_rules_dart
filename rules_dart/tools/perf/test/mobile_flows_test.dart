@@ -240,9 +240,12 @@ void main() {
       File('${dir.path}/app/BUILD.bazel').writeAsStringSync(
         'flutter_application(\n    name = "app",\n    package_name = "app",\n)\n',
       );
-      overlayIosFiles(dir.path);
+      overlayIosFiles(dir.path, const [
+        'bazel_dep(name = "rules_apple", version = "9.9.9")',
+        'bazel_dep(name = "rules_swift", version = "8.8.8")',
+      ]);
       final m = File('${dir.path}/MODULE.bazel').readAsStringSync();
-      expect(m, contains('bazel_dep(name = "rules_apple", version = "5.2.0")'));
+      expect(m, contains('bazel_dep(name = "rules_apple", version = "9.9.9")'));
       expect(m, contains('bazel_dep(name = "rules_swift"'));
       expect(
         m,
@@ -271,12 +274,45 @@ void main() {
       File('${dir.path}/MODULE.bazel')
           .writeAsStringSync('module(name = "bench_graph")\n');
       expect(
-        () => overlayIosFiles(dir.path),
+        () => overlayIosFiles(dir.path, const []),
         throwsA(
           isA<StateError>().having(
             (e) => '$e',
             'message',
             contains('use_repo'),
+          ),
+        ),
+      );
+    });
+
+    const template =
+        'module(name = "t")\n'
+        'bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")\n'
+        'bazel_dep(name = "apple_support", version = "2.9.1")\n'
+        'bazel_dep(name = "rules_apple", version = "5.2.0")\n'
+        'bazel_dep(name = "rules_cc", version = "0.2.26")\n'
+        'bazel_dep(name = "rules_swift", version = "4.1.2", repo_name = "build_bazel_rules_swift")\n'
+        'bazel_dep(name = "platforms", version = "1.1.0")\n'
+        'bazel_dep(name = "llvm", version = "0.8.19", dev_dependency = True)\n';
+
+    test('the Apple modules are the template\'s own lines', () {
+      expect(appleDepLines(template), [
+        'bazel_dep(name = "apple_support", version = "2.9.1")',
+        'bazel_dep(name = "rules_apple", version = "5.2.0")',
+        'bazel_dep(name = "rules_cc", version = "0.2.26")',
+        'bazel_dep(name = "rules_swift", version = "4.1.2", repo_name = "build_bazel_rules_swift")',
+        'bazel_dep(name = "platforms", version = "1.1.0")',
+      ]);
+    });
+
+    test('a template without one of them names it', () {
+      expect(
+        () => appleDepLines(template.replaceAll('rules_cc', 'rules_cx')),
+        throwsA(
+          isA<StateError>().having(
+            (e) => '$e',
+            'message',
+            contains('rules_cc'),
           ),
         ),
       );

@@ -10,9 +10,16 @@ name: Flutter Perf macOS
 #
 # The macOS runners are the scarce ones (at most 5 at once for the account, shared
 # with Flutter Full and Dart CI), so this workflow takes one, runs one job at a
-# time (the concurrency group) and is scheduled away from the other nightlies:
-# Flutter CI 05:00, Flutter Full 06:00 (its macOS legs run to about 08:30),
-# Dart CI 09:00, Dart Full 10:00 (the macOS jobs), Dart Perf Scale Linux 03:17 (Linux).
+# time (the concurrency group) and keeps the job short: the first run on a hosted
+# macos-latest (3 cores, 7 GB) took 15.5 minutes in all (the clean build of the
+# 500-library app and 15 edit builds), so the timeout is 45.
+#
+# The nightly is at 14:40 UTC. The other nightlies' crons are Flutter CI 05:00,
+# Flutter Full 06:00 (its macOS legs run up to 150 minutes, and its scheduled runs
+# of 4 and 5 December took 6 and 4 hours in all), Dart CI 09:00 and Dart Full
+# 10:00 (about 45 minutes), and GitHub starts a schedule up to an hour or more late. 14:40
+# is after the longest of them (06:00 plus the lateness plus 6 hours), and well
+# before the next 05:00, so this one job does not queue behind them or make them queue.
 on:
   # TEMPORARY: a new workflow cannot be dispatched from a branch until it is on
   # the default branch, so a push of this file to the branch runs it. Removed
@@ -21,7 +28,7 @@ on:
     branches: [perf/ios-sim-bench]
     paths: [.github/workflows/flutter-perf-macos.yaml]
   schedule:
-    - cron: "40 12 * * *"
+    - cron: "40 14 * * *"
   workflow_dispatch:
     inputs:
       head_ref:
@@ -48,7 +55,7 @@ jobs:
     # A fork has no macOS minutes to spend on a nightly.
     if: ${{ github.event_name != 'schedule' || github.repository == 'Mivr/ai_rules_dart' }}
     runs-on: macos-latest
-    timeout-minutes: 180
+    timeout-minutes: 45
     steps:
       - name: Checkout bench tooling
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -86,6 +93,31 @@ jobs:
           RUNS: ${{ inputs.runs || '5' }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/bench-out"
+          # Memory in use (active + wired + compressed pages) and the sum of the
+          # resident sizes of every process, every 10 seconds: the peaks go to the
+          # step summary, to show the run fits the runner's 7 GB.
+          mem_log="$RUNNER_TEMP/mem.log"
+          sample() {
+            while sleep 10; do
+              used=$(vm_stat | awk '/page size of/ {ps=$8} /Pages active/ {a=$3} /Pages wired/ {w=$4} /occupied by compressor/ {c=$5} END {printf "%d", (a+w+c)*ps/1048576}')
+              rss=$(ps -axo rss= | awk '{s+=$1} END {printf "%d", s/1024}')
+              echo "$used $rss" >> "$mem_log"
+            done
+          }
+          sample &
+          sampler=$!
+          started=$(date +%s)
+          summary() {
+            kill "$sampler" 2>/dev/null || true
+            total=$(( $(sysctl -n hw.memsize) / 1048576 ))
+            peak_used=$(sort -n "$mem_log" 2>/dev/null | tail -1 | cut -d' ' -f1)
+            peak_rss=$(cut -d' ' -f2 "$mem_log" 2>/dev/null | sort -n | tail -1)
+            {
+              echo "### Runner fit"
+              echo "Bench step wall: $(( ($(date +%s) - started) / 60 )) min; $(sysctl -n hw.ncpu) cores; peak memory in use ${peak_used:-?} MB, peak sum of process RSS ${peak_rss:-?} MB, of ${total} MB."
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          trap summary EXIT
           (cd tools-src/rules_dart/tools && bazel --max_idle_secs=60 --output_base="$RUNNER_TEMP/tooling-outbase" run //perf:bench -- run \
             --flows="$FLOWS" \
             --runs="$RUNS" \
