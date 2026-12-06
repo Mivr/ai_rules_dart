@@ -167,14 +167,36 @@ here once it has, with its measured number and PR link. -->
 
 ## 5. Large workspaces
 
-<!-- TODO(manager): `--@rules_dart//dart:closed_outlines` (DEV-36, PR #117)
-had not merged when this page was written, so it is not described here.
-When it merges, add: what it does (a module compile declares only its direct
-dependencies' outlines), T2 API edit 6.45 s to 3.0 s (6 pairs), cold-server
-edit 27.7 s to 19.5 s, the strict-deps caveat (a library importing a package
-it does not depend on directly is left out of its module), and that it does
-not apply to Flutter (rules_flutter neither writes nor reads closed outlines).
-Source: PR #117 and ai-docs/performance/kernel-closure.md. -->
+Every module compile normally declares the whole outline closure of its
+dependencies (about 5,000 outline directories on average at T2), and Bazel
+flattens and checks that set per action. With the opt-in
+`--@rules_dart//dart:closed_outlines` (off by default) a module compile writes
+beside its outline a copy of the outlines its declarations name, and a
+dependent declares its direct dependencies' outlines only. On T2, alternating
+arms, one server each: ([#117](https://github.com/Mivr/ai_rules_dart/pull/117),
+[report](../ai-docs/performance/kernel-closure.md))
+
+| T2 edit                                   | default | `closed_outlines` |
+| ----------------------------------------- | ------- | ----------------- |
+| API edit (6 pairs, load 24-28)            | 6.45 s  | **3.0 s** (-53%)  |
+| cold-server edit (10 pairs, quiet rounds) | 27.7 s  | 19.5 s            |
+| body edit                                 | 2.4 s   | 2.5 s (no change) |
+
+The built kernels are byte-identical. Cost: a shape where signatures chain
+through the whole cone pays for the carried copies, +38% on a clean build (111
+to 153 s) on a 100-deep signature chain, and an outline directory of 1.2 MB
+instead of 12 KB; T2's generated libraries, whose signatures name no
+dependency, pay nothing. It is a clear win above about 5,000 libraries where
+outlines name few dependencies; smaller workspaces were not measured.
+
+- **Strict-deps caveat.** A library that imports a package its target does not
+  depend on directly (which resolves today through the transitive outline when
+  layering is off, or in an external repository) is not found: it is left out of
+  its module as any import "no dependency module defines". Add the dependency.
+  That is why the flag is off by default.
+- **Not for Flutter.** `rules_flutter` neither writes nor reads closed
+  outlines; a Flutter dependency is declared in full, so a Flutter app gets
+  nothing from the flag. It has not been measured at Flutter shapes.
 
 ## 6. Flutter Android
 
