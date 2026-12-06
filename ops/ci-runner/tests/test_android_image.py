@@ -135,7 +135,7 @@ class WiringTest(unittest.TestCase):
         for part in ("github.event_name == 'pull_request'", "head.repo.full_name == github.repository",
                      "vars.CI_PR_RUNNER == 'xeon'", "matrix.xeon", "aird-xeon", "'ubuntu-latest'"):
             self.assertIn(part, line)
-        self.assertEqual(len(re.findall(r"(?m)^\s+xeon: true$", job)), 2)
+        self.assertEqual(len(re.findall(r"(?m)^\s+xeon: true$", job)), 0)  # none routed: Xeon has 2 slots
         self.assertNotIn("TMPDIR", job)  # the image sets it
 
     def test_full_nightly_android_routing_uses_the_linux_switch(self):

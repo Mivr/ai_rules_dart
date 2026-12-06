@@ -144,7 +144,7 @@ request workflows only; the other for the Full workflows.
 |---|---|---|
 | `CI_LINUX_RUNNER` | `dart-full.yaml`: `coverage`, `flake-sweep-nightly` | push to main, nightly, dispatch, release gate (never a fork pull request) |
 | `CI_LINUX_RUNNER` | `flutter-full.yaml`: `e2e-linux-nightly` (android_example) | same as above |
-| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)` (`flake-sweep` has the same expression but runs on pushes to main only, hosted); `flutter-ci.yaml`: `E2E Linux Android` legs `integration_android` and `gradle models 1` | same-repository pull requests only |
+| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)` and `shard 2`, `e2e-floor (shard 3)`, `flake-sweep` (same expression, runs on pushes to main only, hosted); `flutter-ci.yaml`: none (the `E2E Linux Android` legs run hosted) | same-repository pull requests only |
 
 Fork pull requests are always hosted: both expressions compare `github.event.pull_request.head.repo.full_name` with
 `github.repository`. A job that is not routed keeps the `runs-on` it had (`ubuntu-latest`). The jobs that name a
@@ -154,14 +154,19 @@ Set and unset: `gh variable set CI_PR_RUNNER --body xeon`, `gh variable delete C
 a job is queued, so a running job is not moved; a job already queued for a runner that is offline stays queued, so
 flip the variable and re-run it. Check where a job ran: `gh run view <id> --json jobs --jq '.jobs[]|[.name,.runnerName]'`.
 
-Capacity: 4 slots (2 per host). A pull request routes 2 Dart jobs at once (shard 1, floor shard 3), so a
-second pull request queues behind it; the Full run routes 2. Do not route more jobs without more slots.
+Capacity: .244 has 2 PR slots of 10 CPUs / 16 GB each (`install.sh --slots 2`; slot 1 is CPUs 46-55, slot 2 is 36-45),
+and none at all from 02:00 to 06:30 EET while the perf61k window runs. A pull request routes 3 Dart jobs (`test` Ubuntu
+shards 1 and 2, `e2e-floor` shard 3; `flake-sweep` has the expression but runs on main pushes only since #165), no Flutter job. Two slots
+are already taken by one PR's routed set plus one job, so a second PR queues; the 4 x 5 CPU layout below is the one
+that fits. The other `test` and `e2e-floor` shards, the Flutter legs and the Windows shards stay hosted. Do not route more jobs per PR than there are slots; the layout that would
+fit the routed Dart set is in the PR that proposed it (4 slots of 5 CPUs / 8 GB in CPUs 36-55). `xeon_route_test.py`
+(`.github/workflows/`) pins the routed set and that no fork, push, schedule or tag path can reach the Xeon.
 
-Which Android legs are routed is the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in
-`flutter-ci.yaml`: add or delete the line to move one. Routed now: `integration_android` (emulator, the leg that lost
-hosted runners 3 of 104 times) and `gradle models 1` (1 of 44). Not routed: `aar_host` (emulator, short; add it if capacity allows), `gradle models 2` and `3`. Slot count: 2 slots per host at 16g each, no more. The lane agents' Bazel (about 20 GB each) runs on the same hosts, so a
-third slot is out. With the Dart routing a pull request asks for 5 slots (3 Dart + 2 Android) and there are 4, so the
-fifth job queues behind the first to finish, which is still better than the hosted queue. Steps that only make sense on hosted
+Android legs are routed by the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in `flutter-ci.yaml`:
+add the line to move one. None is routed now: `integration_android` (emulator, the leg that lost hosted runners 3 of
+104 times) and `gradle models 1` (1 of 44) were, until the Xeon had 2 slots of 10 CPUs for everything; an emulator leg
+wants a 10 CPU / 16 GB slot, which the 4 x 5 CPU layout does not have. The lane agents' Bazel (about 20 GB each) runs
+on the same hosts. Steps that only make sense on hosted
 runners: the KVM udev rule and the swap steps are answered (skipped, loudly) by the sudo shim, and the `free-disk`
 step of `e2e-linux-nightly` carries `if: runner.environment == 'github-hosted'`.
 
