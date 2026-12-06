@@ -53,6 +53,7 @@ dart_binary(
         "pub",
         "scale_flows",
         "stats",
+        "structure",
         "table",
     ]
 ]
