@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,6 +25,15 @@ import 'test_runner_workspace.dart' as staging;
 /// `bazel run` and generic `ctx.executable` consumers can invoke the target
 /// as a standalone executable.
 Future<void> main(List<String> args) async {
+  // The watchers exist before anything else, so a signal that arrives while
+  // the launcher finds its config and starts the VM is held and delivered to
+  // it, never left to the default action.
+  final relay = SignalRelay(stdinIsTerminal: stdinIsTerminal());
+  Directory? scratch;
+  relay.onEarlyInterrupt = () {
+    final staged = scratch;
+    if (staged != null) deleteScratchQuietly(staged);
+  };
   final Map<String, String> env = Platform.environment;
   final String? runfilesDir = _findRunfilesDir(env);
   final String? manifestFile = _findManifestFile(env, runfilesDir);
@@ -38,7 +48,6 @@ Future<void> main(List<String> args) async {
   final String dart = _resolvePath(config, 'dart', 'dart_exec', runfiles);
   final String dill = _resolvePath(config, 'dill', 'dill_exec', runfiles);
 
-  Directory? scratch;
   final Directory cwd = Directory.current;
   if (manifestFile != null && cwd.parent.path.endsWith('.runfiles')) {
     final List<String> segments = cwd.uri.pathSegments
@@ -80,14 +89,127 @@ Future<void> main(List<String> args) async {
     includeParentEnvironment: false,
     mode: ProcessStartMode.inheritStdio,
   );
+  final int status;
   try {
-    exit(await vm.exitCode);
+    status = await relay.wait(vm);
   } finally {
     if (scratch != null && !env.containsKey('TEST_TMPDIR')) {
       deleteScratchQuietly(scratch);
     }
   }
+
+  // `exit` ends the process without unwinding, so it comes after the cleanup.
+  exit(status);
 }
+
+/// Whether fd 0 is a terminal. A launcher started with a closed stdin
+/// (`<&-`) has no fd 0 to ask; that is not a terminal.
+bool stdinIsTerminal() {
+  try {
+    return stdin.hasTerminal;
+  } on StdinException {
+    return false;
+  }
+}
+
+/// Passes the signals that ask a process to stop on to the VM and waits for it.
+///
+/// The launcher is the process a supervisor sees: `bazel run`, `ibazel`,
+/// `timeout`, `docker stop` and a shell's job control signal it, not the VM it
+/// started. Without forwarding, the launcher would die (or ignore the signal)
+/// and leave the VM running, still holding its port. SIGTERM and SIGHUP are
+/// always forwarded. SIGINT is always watched, so the launcher never dies of
+/// it and always waits for the VM and returns its status; it is forwarded
+/// unless stdin is a terminal, where Ctrl-C already reached the whole
+/// foreground process group, VM included, and a second SIGINT would cut a
+/// clean shutdown short.
+///
+/// Windows has no such signals: a console Ctrl-C reaches every process
+/// attached to the console and the launcher returns the VM's status, but
+/// ending the launcher itself (`taskkill`, a job's termination) leaves the VM
+/// running.
+class SignalRelay {
+  /// Starts watching the signals; call before the child starts.
+  new({required this.stdinIsTerminal, this.exitProcess = exit}) {
+    if (Platform.isWindows) return;
+    for (final ProcessSignal signal in watchedSignals) {
+      _subscriptions.add(signal.watch().listen(handle));
+    }
+  }
+
+  /// Whether stdin is a terminal, which decides whether SIGINT is forwarded.
+  final bool stdinIsTerminal;
+
+  /// Ends the process; a test replaces it.
+  final void Function(int) exitProcess;
+
+  /// What to undo (the staged workspace) before an interrupt ends a launcher
+  /// that has not started its VM.
+  void Function()? onEarlyInterrupt;
+
+  final _subscriptions = <StreamSubscription<ProcessSignal>>[];
+  final _pending = <ProcessSignal>[];
+  Process? _child;
+
+  /// Handles [signal]: forwards it to the child, or holds it until there is one.
+  void handle(ProcessSignal signal) {
+    final Process? child = _child;
+
+    // Ctrl-C on a terminal reaches the launcher and, once there is one, the
+    // VM. Before the VM exists nothing else will act on it: the user wanted
+    // the run stopped, so stop, as a shell reports an interrupt.
+    if (child == null && signal == ProcessSignal.sigint && stdinIsTerminal) {
+      onEarlyInterrupt?.call();
+      exitProcess(130);
+      return;
+    }
+    if (!forwardedSignals(stdinIsTerminal: stdinIsTerminal).contains(signal)) {
+      return;
+    }
+    if (child == null) {
+      _pending.add(signal);
+    } else {
+      child.kill(signal);
+    }
+  }
+
+  /// Delivers what arrived before the start, then waits for [vm] and returns
+  /// the launcher's exit status.
+  Future<int> wait(Process vm) async {
+    _child = vm;
+    _pending.forEach(vm.kill);
+    _pending.clear();
+    try {
+      return exitStatus(await vm.exitCode);
+    } finally {
+      for (final StreamSubscription<ProcessSignal> subscription
+          in _subscriptions) {
+        await subscription.cancel();
+      }
+    }
+  }
+}
+
+/// The signals the launcher watches: it handles them itself instead of dying.
+const List<ProcessSignal> watchedSignals = <ProcessSignal>[
+  ProcessSignal.sigterm,
+  ProcessSignal.sighup,
+  ProcessSignal.sigint,
+];
+
+/// The signals the launcher passes on to the VM.
+List<ProcessSignal> forwardedSignals({required bool stdinIsTerminal}) =>
+    <ProcessSignal>[
+      ProcessSignal.sigterm,
+      ProcessSignal.sighup,
+      if (!stdinIsTerminal) ProcessSignal.sigint,
+    ];
+
+/// The launcher's exit status for a child's [exitCode].
+///
+/// A child killed by signal N reports `-N`; the launcher exits `128 + N`, as a
+/// shell reports it, so a supervisor sees why the program ended.
+int exitStatus(int exitCode) => exitCode < 0 ? 128 - exitCode : exitCode;
 
 /// Deletes a scratch directory the launcher no longer needs, ignoring failure.
 ///
