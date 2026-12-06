@@ -15,3 +15,9 @@ and `result.dart`, and `result.dart` is imported only by `impl.dart`. `//app`
 names `Result` in a signature. The outline must keep those libraries loadable
 for a dependant (a facade that re-exports a class of its own package is the
 shape of `material_color_utilities`' `QuantizerResult`).
+
+`//loose` imports `//base` without depending on it, with the layering check off
+(`-dart_layering_check`). Its module does not see `//base`, so the module
+leaves the import to the program's own compile and the program still runs. With
+the check on, the module action refuses the import and names the dependency to
+add.
