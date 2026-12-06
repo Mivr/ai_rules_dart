@@ -35,9 +35,18 @@ every run of these workflows shows its jobs skipped. Two more switches stay sepa
 
 Two repository variables, unset by default (hosted runners), send a few Linux jobs to the self-hosted Xeon runners
 (`ops/ci-runner/README.md` lists the jobs): `CI_LINUX_RUNNER=xeon` for the Full workflows' `coverage` and
-`flake-sweep-nightly`, which a release's gate reads, and `CI_PR_RUNNER=xeon` for three long jobs of same-repository
+`flake-sweep-nightly`, which a release's gate reads, and `CI_PR_RUNNER=xeon` for two Dart jobs (`test` shard 1 and
+`e2e-floor` shard 3) and the two Flutter Android legs (`integration_android`, `gradle models 1`) of same-repository
 pull requests. Fork pull requests never run there. If the Xeons are down, release runs queue: `gh variable set
 CI_LINUX_RUNNER --body hosted` (or `gh variable delete CI_LINUX_RUNNER`) and re-run the queued jobs.
+
+The Dart `flake-sweep` (two runs of every test) runs on pushes to main, not on pull requests: in two weeks of pull
+request runs it never failed while the test shards were green, and it was the longest job. A new flake shows within
+hours of the merge, and the nightly and tag `flake-sweep-nightly` (ten runs) is the one a release's gate reads. A
+push run of a sha contains the sweep, so a flaky failure turns that sha's Dart CI run red and the release gate
+refuses that sha until the sweep job is re-run; a green re-run heals it (no sha is released on a red sweep). To
+sweep a branch before merging: `gh workflow run dart-ci.yaml --ref <branch> -f flake_sweep=true` (this runs the whole
+Dart CI on the branch, hosted runners, not just the sweep).
 
 ## Before the first tag
 

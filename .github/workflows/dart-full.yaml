@@ -521,7 +521,7 @@ jobs:
         working-directory: rules_dart
     # Not on pushes to main (CI-05): ten sweeps took 28 min of a runner on
     # every push and no gate waits on them. A flaky test is first seen by the
-    # nightly (at most a day later) or by a pull request's sweep (dart-ci.yaml).
+    # nightly (at most a day later) or by the two-run sweep of a push to main (dart-ci.yaml `flake-sweep`).
     if: inputs.legs != 'macos' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
     # Linux jobs of the Full run go to the Xeon runners when the repository variable
     # CI_LINUX_RUNNER is `xeon` (ops/ci-runner/README.md); unset, or a pull request from a
