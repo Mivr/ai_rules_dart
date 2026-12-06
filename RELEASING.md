@@ -107,11 +107,13 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   deadline hit (350 minutes) shows whether the run was stuck for a macOS runner; a timeout also writes a job summary line.
 - **Infrastructure failures.** When a required run fails, the gate reads the annotations of each failed job (the
   fan-in job `Conclusion`/`conclusion`, which fails whenever another job does, is set aside by name) and decides:
-  - "The hosted runner lost communication with the server" or "The runner has received a shutdown signal": the runner was
-    lost, so the gate runs `gh run rerun <id> --failed` and keeps polling, at most twice per workflow
-    (`RELEASE_GATE_MAX_RETRIES`);
-  - "has exceeded the maximum execution time" (a job's `timeout-minutes`): logged as "timeout, retrying once", rerun at most
-    once per workflow; a second time limit is a real failure;
+  - "The hosted runner lost communication with the server": the runner was lost, so the gate runs
+    `gh run rerun <id> --failed` and keeps polling, at most twice per workflow (`RELEASE_GATE_MAX_RETRIES`). "The runner
+    has received a shutdown signal" counts the same, except in a run that is `cancelled` as a whole: a person's cancel of
+    a self-hosted run leaves that annotation too, and the gate does not rerun a cancel;
+  - "has exceeded the maximum execution time" (a job's `timeout-minutes`; the run may then end `cancelled`, as run
+    47615025930 did): logged as "timeout, retrying once", rerun at most once per workflow; a second time limit is a real
+    failure;
   - a job `cancelled` with none of those annotations while the run itself is not cancelled: infrastructure, rerun;
   - everything else is a real failure and fails the gate at once: a failing test, a step-level "The operation was
     canceled." without a runner-lost or shutdown annotation, a run a person cancelled, a run whose only failed job is the

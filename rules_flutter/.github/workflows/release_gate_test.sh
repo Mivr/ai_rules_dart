@@ -482,11 +482,12 @@ sha="$saved_sha"
 real_lost='[{"path":".github","start_line":1,"end_line":1,"annotation_level":"failure","title":"","message":"The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error.","raw_details":"","blob_href":"https://github.com/Mivr/ai_rules_dart/blob/x/.github"}]'
 real_exit1='[{"path":".github","start_line":3,"end_line":3,"annotation_level":"failure","title":"","message":"Process completed with exit code 1.","raw_details":"","blob_href":"https://github.com/Mivr/ai_rules_dart/blob/x/.github"}]'
 shutdown='[{"path":".github","start_line":1,"end_line":1,"annotation_level":"failure","title":"","message":"The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.","raw_details":""}]'
-time_limit='[{"path":".github","start_line":1,"end_line":1,"annotation_level":"failure","title":"","message":"The job running on runner GitHub Actions 1000012 has exceeded the maximum execution time of 120 minutes.","raw_details":""}]'
+time_limit='[{"path":".github","blob_href":"https://github.com/Mivr/ai_rules_dart/blob/e8a20ad6634b363e8c3c5c08d6e7604d97158e18/.github","start_line":1,"start_column":null,"end_line":1,"end_column":null,"annotation_level":"failure","title":"","message":"The job has exceeded the maximum execution time of 30m0s","raw_details":""}]'  # job 145973582602 of run 47615025930, recorded
 step_canceled='[{"path":".github","start_line":3,"end_line":3,"annotation_level":"failure","title":"","message":"The operation was canceled.","raw_details":""}]'
 wfdir="$work/workflows"
 mkdir -p "$wfdir"
-printf 'jobs:\n  e2e:\n    name: E2E\n  conclusion:\n    name: Conclusion\n    needs: [e2e]\n  tail:\n    name: Tail\n' >"$wfdir/ci.yaml"
+printf 'jobs:\n  e2e:\n    name: E2E\n  full:\n    name: full\n    uses: ./.github/workflows/callee.yaml\n  conclusion:\n    name: Conclusion\n    needs: [e2e]\n  tail:\n    name: Tail\n' >"$wfdir/ci.yaml"
+printf 'jobs:\n  conclusion:\n    name: Conclusion\n' >"$wfdir/callee.yaml"
 printf 'jobs:\n  conclusion:\n    needs: [e2e]\n' >"$wfdir/full.yaml"
 export RELEASE_GATE_WORKFLOW_DIR="$wfdir"
 
@@ -605,7 +606,48 @@ jobs_json "integration_android:5003:cancelled" >"$D/jobs.json"
 run_gate
 want_exit 1
 want_reruns 0
-want_output "cancelled and so is the run"
+want_output "the run is cancelled and the job shows no runner loss or time limit: a cancel by a person"
+finish_case
+
+# Run 47615025930: the run concluded `cancelled` because job 145973582602 hit its 30 minute limit (annotation recorded),
+# and its Conclusion job (145982597734) failed. The guard against turning job-limit hangs into "a person cancelled".
+start_case recorded_time_limit_in_a_cancelled_run_is_retried_once
+fixture "$D/ci.yaml.json" "$(mkrun 25 workflow_dispatch "$tag" "$sha" completed cancelled)"
+fixture "$D/ci.yaml.afterrerun.json" "$dispatch_pass"
+fixture "$D/full.yaml.json" "$(mkrun 12 schedule main "$sha" completed success)"
+jobs_json "E2E Linux Android (integration_android):145973582602:cancelled" "Conclusion:145982597734:failure" >"$D/jobs.json"
+echo "$time_limit" >"$D/annotations.145973582602.json"
+echo "$real_exit1" >"$D/annotations.145982597734.json"
+run_gate
+want_exit 0
+want_reruns 1
+want_output "job 'E2E Linux Android (integration_android)' (145973582602): exceeded its time limit: timeout, retrying once"
+finish_case
+
+start_case shutdown_signal_in_a_run_a_person_cancelled_is_not_rerun
+fixture "$D/ci.yaml.json" "$(mkrun 26 workflow_dispatch "$tag" "$sha" completed cancelled)"
+fixture "$D/full.yaml.json" "$(mkrun 12 schedule main "$sha" completed success)"
+jobs_json "build:5004:cancelled" >"$D/jobs.json"
+echo "$shutdown" >"$D/annotations.5004.json"
+run_gate
+want_exit 1
+want_reruns 0
+want_output "a cancel by a person, not infrastructure"
+finish_case
+
+start_case the_fan_in_of_a_called_workflow_is_set_aside
+fixture "$D/ci.yaml.json" "$dispatch_fail"
+fixture "$D/ci.yaml.afterrerun.json" "$dispatch_pass"
+fixture "$D/full.yaml.json" "$(mkrun 12 schedule main "$sha" completed success)"
+jobs_json "gradle models 1:5001:failure" "full / Conclusion:5098:failure" "Conclusion:5099:failure" >"$D/jobs.json"
+echo "$real_lost" >"$D/annotations.5001.json"
+echo "$real_exit1" >"$D/annotations.5098.json"
+echo "$real_exit1" >"$D/annotations.5099.json"
+run_gate
+want_exit 0
+want_reruns 1
+want_output "job 'full / Conclusion' (5098): the fan-in job; set aside"
+want_output "job 'Conclusion' (5099): the fan-in job; set aside"
 finish_case
 
 infra_case lost_runner_retries_are_capped_at_two "$real_lost"

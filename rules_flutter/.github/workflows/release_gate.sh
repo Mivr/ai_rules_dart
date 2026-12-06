@@ -181,8 +181,8 @@ ancestor_proof() {
 # RELEASE_GATE_MAX_RETRIES times per workflow (default 2), and only while at least RELEASE_GATE_RETRY_MIN_MINUTES
 # (default 30) are left before the deadline: the job cap is 6 h, so a retry that cannot finish is not started.
 # Every failed job of the run, except the workflow's fan-in job, is classified by its annotations:
-#   - "lost communication with the server" or "received a shutdown signal": the runner was lost, infrastructure,
-#     retried (up to the cap above);
+#   - "lost communication with the server": the runner was lost, infrastructure, retried (up to the cap above); so is
+#     "received a shutdown signal" when the run itself was not cancelled (a person's cancel leaves it too);
 #   - "exceeded the maximum execution time" (a job-level time limit): a hang that is flaky more often than a code
 #     failure; retried at most ONCE per workflow, logged as "timeout, retrying once"; a second one is real;
 #   - a job `cancelled` with none of those, in a run that is not itself `cancelled`: infrastructure (a run cancelled
@@ -195,12 +195,15 @@ ancestor_proof() {
 max_retries="${RELEASE_GATE_MAX_RETRIES:-2}"
 retry_min_minutes="${RELEASE_GATE_RETRY_MIN_MINUTES:-30}"
 workflow_dir="${RELEASE_GATE_WORKFLOW_DIR:-}"
-runner_lost_re='lost communication with the server|received a shutdown signal'
+runner_lost_re='lost communication with the server'
+shutdown_re='received a shutdown signal'
 timeout_re='exceeded the maximum execution time'
 
-# fan_in_names <workflow file name>: the display names of the workflow's fan-in job (key `conclusion`), one per line.
+# fan_in_names <workflow file name> [prefix] [depth]: the display names of the workflow's fan-in job (key `conclusion`), one
+# per line, and those of the local reusable workflows it calls, prefixed the way GitHub names their jobs
+# ("full / Conclusion": the caller job's name, then the called workflow's job).
 fan_in_names() {
-  local dir="$workflow_dir" file name
+  local dir="$workflow_dir" file name caller called prefix="${2:-}" depth="${3:-0}"
   [ -n "$dir" ] || dir="$(git rev-parse --show-toplevel 2>/dev/null)/.github/workflows"
   file="$dir/$1"
   if [ ! -f "$file" ]; then
@@ -208,7 +211,13 @@ fan_in_names() {
     return 0
   fi
   name="$(awk '/^  conclusion:/ {in_job = 1; next} in_job && /^  [A-Za-z0-9_-]+:/ {in_job = 0} in_job && /^    name:/ {sub(/^    name: */, ""); gsub(/"/, ""); print; exit}' "$file")"
-  echo "${name:-conclusion}"
+  echo "${prefix}${name:-conclusion}"
+  [ "$depth" -lt 2 ] || return 0
+  # callers: "<job display name>\t<called workflow file>" for every job that `uses:` a local workflow
+  while IFS=$'\t' read -r caller called; do
+    [ -n "$called" ] || continue
+    fan_in_names "$called" "${prefix}${caller} / " "$((depth + 1))"
+  done < <(awk '/^  [A-Za-z0-9_-]+:/ {key = $1; sub(/:$/, "", key); disp = key} /^    name:/ && key != "" {n = $0; sub(/^    name: */, "", n); gsub(/"/, "", n); disp = n} /^    uses: \.\/\.github\/workflows\// {u = $2; sub(/^\.\/\.github\/workflows\//, "", u); print disp "\t" u}' "$file")
 }
 
 # classify_failed_jobs <run id> <run conclusion> <workflow>: 0 when the run's failed jobs (the fan-in set aside) are all
@@ -237,21 +246,28 @@ classify_failed_jobs() {
       echo "release_gate:   job '$job_name' ($job_id): cannot read its annotations; treating it as a real failure"
       continue
     fi
-    if jq -e --arg re "$runner_lost_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
-      echo "release_gate:   job '$job_name' ($job_id): runner lost ('$(jq -r --arg re "$runner_lost_re" '[.[] | select((.message // "") | test($re)) | .message][0] | .[0:70]' <<<"$annotations")'): infrastructure"
-      ok=$((ok + 1))
-      RERUN_IDS="$RERUN_IDS $job_id"
-    elif jq -e --arg re "$timeout_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
+    # Order matters. A job-level time limit and a lost runner are infrastructure even in a run that ended `cancelled`
+    # (the real 47615025930 was cancelled by its time limit). A shutdown signal is what a person's cancel of a
+    # self-hosted run leaves too, so it counts only when the run itself was not cancelled; so does a bare `cancelled` job.
+    if jq -e --arg re "$timeout_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
       echo "release_gate:   job '$job_name' ($job_id): exceeded its time limit: timeout, retrying once"
       CLASS_KIND=timeout
       ok=$((ok + 1))
       RERUN_IDS="$RERUN_IDS $job_id"
-    elif [ "$job_conclusion" = cancelled ] && [ "$run_conclusion" != cancelled ]; then
-      echo "release_gate:   job '$job_name' ($job_id): cancelled while the run was not: infrastructure"
+    elif jq -e --arg re "$runner_lost_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
+      echo "release_gate:   job '$job_name' ($job_id): runner lost ('$(jq -r --arg re "$runner_lost_re" '[.[] | select((.message // "") | test($re)) | .message][0] | .[0:70]' <<<"$annotations")'): infrastructure"
+      ok=$((ok + 1))
+      RERUN_IDS="$RERUN_IDS $job_id"
+    elif [ "$run_conclusion" = cancelled ]; then
+      echo "release_gate:   job '$job_name' ($job_id): the run is cancelled and the job shows no runner loss or time limit: a cancel by a person, not infrastructure"
+    elif jq -e --arg re "$shutdown_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
+      echo "release_gate:   job '$job_name' ($job_id): the runner received a shutdown signal in a run that is not cancelled: infrastructure"
       ok=$((ok + 1))
       RERUN_IDS="$RERUN_IDS $job_id"
     elif [ "$job_conclusion" = cancelled ]; then
-      echo "release_gate:   job '$job_name' ($job_id): cancelled and so is the run: a cancel by a person, not infrastructure"
+      echo "release_gate:   job '$job_name' ($job_id): cancelled while the run was not: infrastructure"
+      ok=$((ok + 1))
+      RERUN_IDS="$RERUN_IDS $job_id"
     else
       echo "release_gate:   job '$job_name' ($job_id): concluded '$job_conclusion' with no runner-loss or time-limit annotation: a real failure"
     fi
