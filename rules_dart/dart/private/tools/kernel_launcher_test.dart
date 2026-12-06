@@ -514,7 +514,8 @@ void main() {
 /// Windows: the launcher is killed (`TerminateProcess`, as `bazel run` being
 /// stopped does) and the VM it started must go with it, through the job object.
 void _windowsLauncherTests() {
-  group('the launcher binary on Windows', skip: Platform.isWindows ? null : 'Windows only', () {
+  final windowsOnly = Platform.isWindows ? null : 'Windows only';
+  group('the launcher binary on Windows', skip: windowsOnly, () {
     late Directory tmp;
     late String launcher;
 
@@ -545,14 +546,9 @@ void _windowsLauncherTests() {
     });
 
     bool alive(int pid) {
-      final result = Process.runSync('tasklist', [
-        '/FI',
-        'PID eq $pid',
-        '/NH',
-        '/FO',
-        'CSV',
-      ]);
-      return (result.stdout as String).contains('"$pid"');
+      // The default table lists the image name, then the pid as its own token.
+      final result = Process.runSync('tasklist', ['/FI', 'PID eq $pid', '/NH']);
+      return (result.stdout as String).split(RegExp(r'\s+')).contains('$pid');
     }
 
     test('the exit code of the program is the launcher\'s', () async {
@@ -561,7 +557,7 @@ void _windowsLauncherTests() {
       expect(result.exitCode, 3, reason: '${result.stderr}');
     });
 
-    test('a background process the program started on purpose survives a normal exit', () async {
+    test('a deliberate background child survives a normal exit', () async {
       File('${tmp.path}\\sleeper.dart').writeAsStringSync(
         "import 'dart:io'; Future<void> main() async { await Future<void>.delayed(const Duration(minutes: 5)); exit(0); }",
       );
