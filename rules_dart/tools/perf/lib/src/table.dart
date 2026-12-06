@@ -22,6 +22,7 @@ const dartMnemonics = {
 /// into the bundle, the plist merge, and rules_apple's bundling and signing.
 const iosPackagingMnemonics = {
   'BundleApp',
+  'BundleTreeApp',
   'FlutterIOSCopyAssets',
   'FlutterIOSDebugAssets',
   'FlutterPlistMerge',
@@ -213,7 +214,9 @@ String planTable(List<Row> rows) {
     'not measured (needs stock Flutter and a booted simulator)',
     '${_fmt(r['ios.sim_body.rules'])} body edit, '
         '${_fmt(r['ios.sim_api.rules'])} API edit, '
-        '${_fmt(r['ios.sim_app.rules'])} app edit (build only, 500 libraries)',
+        '${_fmt(r['ios.sim_app.rules'])} app edit (build only, 500 libraries); '
+        'tree artifacts: ${_fmt(r['ios.sim_body.tree'])} body edit, '
+        '${_fmt(r['ios.sim_app.tree'])} app edit',
   );
   row(
     'Edit to the app\'s own Kotlin',

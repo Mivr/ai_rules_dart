@@ -5,7 +5,7 @@ name: Flutter Perf macOS
 # main.dart), each `bazel build -c dbg --ios_multi_cpus=sim_arm64 //:ios` of a
 # generated 500-library Flutter app, with the wall of every action mnemonic.
 # Build only: the rules have no run or install path for the simulator, so there
-# is no first-frame flow. The rows and the plan's table, with the three largest
+# is no first-frame flow. The .tree flows add rules_apple's tree-artifact outputs. The rows and the plan's table, with the three largest
 # critical-path mnemonics of each flow, are uploaded and put in the step summary.
 #
 # The macOS runners are the scarce ones (at most 5 at once for the account, shared
@@ -33,7 +33,7 @@ on:
       flows:
         description: "Flow selection (see `bench list`), e.g. ios.sim_body.rules or tag:ios."
         required: false
-        default: "ios.sim_body.rules,ios.sim_api.rules,ios.sim_app.rules"
+        default: "ios.sim_body.rules,ios.sim_api.rules,ios.sim_app.rules,ios.sim_body.tree,ios.sim_app.tree"
         type: string
       runs:
         description: "Runs per flow (at least 5 for a baseline)"
@@ -84,7 +84,7 @@ jobs:
           xcrun --find simctl
       - name: Run the bench
         env:
-          FLOWS: ${{ inputs.flows || 'ios.sim_body.rules,ios.sim_api.rules,ios.sim_app.rules' }}
+          FLOWS: ${{ inputs.flows || 'ios.sim_body.rules,ios.sim_api.rules,ios.sim_app.rules,ios.sim_body.tree,ios.sim_app.tree' }}
           RUNS: ${{ inputs.runs || '5' }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/bench-out"

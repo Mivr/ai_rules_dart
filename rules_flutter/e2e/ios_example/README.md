@@ -18,6 +18,30 @@ xcrun simctl install booted /tmp/ios_app/Payload/app.app
 xcrun simctl launch booted com.rulesflutter.ios.example
 ```
 
+### Faster rebuilds after a Dart edit (opt-in)
+
+By default rules_apple bundles the app into a zip (`BundleApp`), then unzips,
+signs and zips it again (`ProcessAndSign`). Each Dart edit repeats both over the
+whole app, about 1.3 s of a 2.6 s rebuild of a 500-library app on a hosted Mac.
+rules_apple's tree-artifact outputs bundle and sign in one action that clones
+files on APFS, and leave a `.app` directory instead of an `.ipa`:
+
+```sh
+bazel build :app -c dbg --ios_multi_cpus=sim_arm64 \
+  --@rules_apple//apple/build_settings:use_tree_artifacts_outputs=true
+d=$(mktemp -d) && cp -R bazel-bin/app.app "$d/app.app" && chmod -R u+w "$d"
+xcrun simctl install booted "$d/app.app"
+```
+
+Measured on a hosted `macos-latest` (3 cores), median of 5: a leaf body edit
+rebuilds in 1.63 s instead of 2.59 s, an edit of `main.dart` in 1.61 s instead of
+2.93 s. The app launches and shows the edit on the simulator. Bazel leaves the
+tree read-only, so copy it and `chmod -R u+w` before `simctl install`. Copy into
+a fresh directory each time: `cp -R` into an existing `app.app` nests the new
+tree inside the old one, and `simctl install` then installs the old app. Device and
+release builds are unchanged, because the flag is off unless you set it; tools
+that read `app.ipa` need the default.
+
 ## Device builds
 
 Device builds require code signing, which is per-developer and stays out of
