@@ -596,7 +596,12 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.flutter == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A leg takes 5-22 min (over 120 runs 2026-11-23 to 12-06, median 7-15, longest 22). A lost
+    # runner ("lost communication with the server") is only reported by the service after
+    # about 50-55 min, whatever the step limits say, and a starved runner cannot run a step's
+    # own timeout; this job limit is enforced by the service, so a hung leg ends here and not
+    # when the runner is declared lost (6 hangs in 11 days).
+    timeout-minutes: 35
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-unit
@@ -1206,6 +1211,24 @@ jobs:
       # list, `adb devices`, a logcat tail), so a starved host fails fast with
       # the evidence in the log. The emulator boot itself is already bounded
       # (120 s) in the launcher, and each test by its Bazel `size`.
+      # Every e2e workspace's gradle.properties asks for -Xmx8G and a 4G metaspace, which
+      # the Gradle that a Bazel action runs forks as one more JVM next to the Bazel servers
+      # and the emulator on this 16 GB runner (a passing run of 2026-12-06, run 47609596398:
+      # `gradle models 1` used 13.4 GB at its peak with 2.6 GB available; `integration_android`
+      # had 5.6 GB of swap in use). `gradle.properties` of the Gradle user home beats the
+      # project's, so the cap goes here, for every workspace of the leg, and the files of the
+      # workspaces (which a developer's machine reads) stay as they are. A build that needs
+      # more than the cap fails with an OutOfMemoryError that names Gradle, instead of the
+      # host starving.
+      - name: Cap Gradle's memory
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/gradle.properties" <<'EOF'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=256m
+          org.gradle.workers.max=2
+          kotlin.daemon.jvm.options=-Xmx1g
+          EOF
+          cat "$HOME/.gradle/gradle.properties"
       - name: Run the workspaces (${{ matrix.workspaces }})
         timeout-minutes: 30
         env:
@@ -1220,7 +1243,15 @@ jobs:
             echo "::group::e2e/$ws"
             .github/scripts/with_resource_sampler.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
             echo "::endgroup::"
+            # The next workspace starts with no Gradle or Kotlin daemon of this one, and no Bazel
+            # server holding its heap; what is left over is on record.
+            .github/scripts/stop_build_daemons.sh "after e2e/$ws"
           done
+      # What the host holds when the leg ends, failed, cancelled or timed out: the step's own
+      # sampler lines are the record when it is lost, this is the record when it is not.
+      - name: Memory report (after the workspaces)
+        if: always()
+        run: .github/scripts/stop_build_daemons.sh "end of the leg" report-only
       - name: Disk report (after the workspaces)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report

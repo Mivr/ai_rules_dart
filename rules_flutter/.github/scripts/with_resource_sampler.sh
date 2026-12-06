@@ -13,7 +13,7 @@
 #   GUARD_MIN_AVAIL_MB  (default 0 = off) when available memory stays below
 #                       this for GUARD_SAMPLES consecutive checks (default 3,
 #                       one check every GUARD_SECONDS = 5 s), dump diagnostics
-#                       and kill the emulator (qemu) so the test fails and
+#                       and kill the emulator (qemu) and the Gradle and Kotlin daemons so the test fails and
 #                       the runner agent keeps its share. Logged.
 #   WITH_TIMEOUT        (default 0 = off) seconds the command may run; on expiry
 #                       dump diagnostics and exit 124.
@@ -66,9 +66,12 @@ sample() {
     if (( guard_min > 0 )); then
       if (( avail < guard_min )); then low=$(( low + 1 )); else low=0; fi
       if (( low >= guard_n )); then
-        echo "::error::guard: available memory ${avail}M < ${guard_min}M for ${low} checks; killing the emulator"
+        echo "::error::guard: available memory ${avail}M < ${guard_min}M for ${low} checks; killing the emulator and the Gradle and Kotlin daemons"
         diagnostics "memory guard"
         pkill -KILL -f 'qemu-system-x86_64' 2>/dev/null || true
+        # A leg without an emulator (the Gradle-model legs) starves on the Gradle JVMs: stop
+        # them too, so the build fails with the diagnostic above instead of the runner being lost.
+        pkill -KILL -f 'GradleDaemon|KotlinCompileDaemon' 2>/dev/null || true
         low=0
       fi
     fi
