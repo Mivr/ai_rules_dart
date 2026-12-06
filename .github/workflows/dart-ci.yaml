@@ -271,7 +271,6 @@ jobs:
               dev
           - os: ubuntu-latest
             shard: 3
-            xeon: true
             parallelism: 3
             cache: test-linux-3
             folders: |
@@ -287,7 +286,6 @@ jobs:
               e2e/guard_reuse
           - os: ubuntu-latest
             shard: 4
-            xeon: true
             parallelism: 3
             cache: test-linux-4
             folders: |
@@ -303,7 +301,6 @@ jobs:
               e2e/closed_outlines
           - os: ubuntu-latest
             shard: 5
-            xeon: true
             parallelism: 3
             cache: test-linux-5
             folders: |
@@ -959,9 +956,10 @@ jobs:
       run:
         working-directory: rules_dart
     name: e2e-floor (shard ${{ matrix.shard }})
-    # All four shards run on the Xeon runners while the repository variable CI_PR_RUNNER is
-    # `xeon` (same-repository pull requests only); every fork pull request
-    # and every other event stay hosted.
+    # Shard 3 runs on the Xeon runners while the repository variable CI_PR_RUNNER is
+    # `xeon` (same-repository pull requests only); the rest, and every fork pull
+    # request, stay hosted. A pull request routes 3 Dart jobs (test shards 1 and 2, floor
+    # shard 3), at most as many as the PR slots of the Xeon host (ops/ci-runner/README.md).
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || 'ubuntu-latest' }}
     timeout-minutes: 120
     env:
@@ -975,7 +973,6 @@ jobs:
           # folders are guard_reuse, web_app, smoke, library_deps, dart_test,
           # sdk_coupling, other_sdk and build_hooks. Slowest first.
           - shard: 1
-            xeon: true
             # ext_exemplar alone takes ~10 min (run 47505343619: finished at 15.9 min
             # because it started last): listed first so it runs beside the others.
             folders: |
@@ -985,7 +982,6 @@ jobs:
               e2e/smoke
               e2e/pub_lock_git
           - shard: 2
-            xeon: true
             folders: |
               e2e/library_deps
               e2e/dart_test
@@ -1007,7 +1003,6 @@ jobs:
               e2e/pub_lock_dedup
               e2e/pub_lock_cross_module
           - shard: 4
-            xeon: true
             folders: |
               e2e/pub_lock_upgrade
               e2e/pub_workspace
@@ -2465,6 +2460,8 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.dart == 'true'
     # On the Xeon runners while CI_PR_RUNNER is `xeon` (same-repository pull requests only).
+    # Dead once #165 merges: this job no longer runs on pull requests, so the Xeon branch is never
+    # taken; xeon_route_test.py allows the missing `matrix.xeon` for this job only.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && fromJSON('["self-hosted","linux","x64","aird-xeon"]') || 'ubuntu-latest' }}
     # Two runs of every test on a pull request (CI-04: five runs took 19 of
     # this job's 20-25 min and set the pull request's wall time). Pushes to

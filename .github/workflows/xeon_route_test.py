@@ -6,8 +6,8 @@ Reads the workflow files as text; offline, stdlib only. It pins:
      `pull_request` only, same-repository only, behind `vars.CI_PR_RUNNER == 'xeon'`, with the Xeon
      branch on the `&&` side; a CI_LINUX_RUNNER expression excludes fork pull requests;
   2. no workflow that routes to the Xeon triggers on `pull_request_target`;
-  3. in dart-ci.yaml the routed set is `test` Ubuntu shards 1-5 and `e2e-floor` shards 1-4 (set B),
-     `flake-sweep`, and nothing else; the Windows jobs never carry `xeon` or the label.
+  3. in dart-ci.yaml the routed set is `test` Ubuntu shards 1 and 2, `e2e-floor` shard 3,
+     `flake-sweep`, and nothing else (a pull request must not route more jobs than the PR slots); the Windows jobs never carry `xeon` or the label.
 """
 import pathlib
 import re
@@ -18,6 +18,10 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 LABEL = "aird-xeon"
 FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
 fails = []
+# flake-sweep has no matrix; its Xeon branch is dead once #165 (flake-sweep off pull requests) merges.
+MATRIX_EXEMPT = {("dart-ci.yaml", "flake-sweep")}
+# The routed set of dart-ci.yaml: job -> (matrix entries, entries with `xeon: true`).
+ROUTED = {"test": (5, 2), "e2e-floor": (4, 1)}
 
 
 def fail(msg):
@@ -32,13 +36,40 @@ def jobs_of(text):
 
 
 def runs_on(block):
-    m = re.search(r"^    runs-on: (.*)$", block, flags=re.M)
-    return m.group(1) if m else ""
+    """The whole `runs-on` value: the first line plus every continuation line (block scalars)."""
+    lines = block.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith("    runs-on:"):
+            out = [line[len("    runs-on:"):]]
+            for nxt in lines[i + 1:]:
+                if nxt.strip() and not nxt.startswith("     "):
+                    break
+                out.append(nxt.strip())
+            return " ".join(x for x in out if x)
+    return ""
 
 
-def check_expression(where, expr):
+def label_outside_runs_on(block):
+    """Lines that name the Xeon label outside `runs-on` and outside comments."""
+    bad = []
+    in_runs_on = False
+    for line in block.split("\n"):
+        if line.startswith("    runs-on:"):
+            in_runs_on = True
+            continue
+        if in_runs_on and (line.startswith("     ") or not line.strip()):
+            continue
+        in_runs_on = False
+        if LABEL in line and not line.lstrip().startswith("#"):
+            bad.append(line.strip())
+    return bad
+
+
+def check_expression(where, expr, matrix_exempt=False):
     if "CI_PR_RUNNER" in expr:
         need = ("github.event_name == 'pull_request'", FORK_GUARD, "vars.CI_PR_RUNNER == 'xeon'")
+        if "matrix.xeon" not in expr and not matrix_exempt:
+            fail(f"{where}: Xeon expression does not require `matrix.xeon`")
         for n in need:
             if n not in expr:
                 fail(f"{where}: Xeon expression lacks `{n}`")
@@ -68,7 +99,49 @@ def routed(block):
     return [e for e in entries(block) if re.search(r"^ +xeon: true$", e, flags=re.M)]
 
 
+BLOCK_MUTANT = """jobs:
+  x:
+    runs-on: >-
+      ${{ fromJSON('["self-hosted","linux","x64","aird-xeon"]') }}
+    steps: []
+"""
+SPLIT_MUTANT = """jobs:
+  x:
+    runs-on:
+      ${{ github.event_name == 'pull_request' && vars.CI_PR_RUNNER == 'xeon' && fromJSON('["aird-xeon"]') || 'ubuntu-latest' }}
+    steps: []
+"""
+OK_BLOCK = """jobs:
+  x:
+    runs-on: >-
+      ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["aird-xeon"]')) || 'ubuntu-latest' }}
+    steps: []
+"""
+NO_MATRIX = OK_BLOCK.replace(" && matrix.xeon", "")
+
+
+def selftest():
+    """The guard itself: each mutant must be rejected, the well-formed block scalar accepted."""
+    global fails
+    saved, results = fails, {}
+    for name, text in (("block", BLOCK_MUTANT), ("split", SPLIT_MUTANT), ("ok", OK_BLOCK), ("nomatrix", NO_MATRIX)):
+        fails = []
+        block = jobs_of("\n" + text)["x"]
+        expr = runs_on(block)
+        if LABEL in expr:
+            check_expression(name, expr)
+        results[name] = list(fails)
+    fails = saved
+    for name in ("block", "split", "nomatrix"):
+        if not results[name]:
+            fail(f"selftest: the `{name}` mutant is not rejected")
+    if results["ok"]:
+        fail(f"selftest: a well-formed block scalar is rejected: {results['ok']}")
+
+
 def main():
+    selftest()
     for path in sorted(WORKFLOWS.glob("*.yaml")):
         text = path.read_text()
         if LABEL not in text:
@@ -78,9 +151,9 @@ def main():
         for jid, block in jobs_of(text).items():
             expr = runs_on(block)
             if LABEL in expr:
-                check_expression(f"{path.name}:{jid}", expr)
-            elif LABEL in block and "runs-on" not in block:
-                fail(f"{path.name}:{jid}: label outside runs-on")
+                check_expression(f"{path.name}:{jid}", expr, (path.name, jid) in MATRIX_EXEMPT)
+            for line in label_outside_runs_on(block):
+                fail(f"{path.name}:{jid}: label outside runs-on: {line[:60]}")
     dart = jobs_of((WORKFLOWS / "dart-ci.yaml").read_text())
     for jid, block in dart.items():
         label = LABEL in runs_on(block)
@@ -89,7 +162,7 @@ def main():
             fail(f"dart-ci.yaml:{jid}: Xeon routing is {label}, expected {want}")
         if jid.startswith("test-windows") and ("xeon" in block.split("steps:")[0]):
             fail("dart-ci.yaml:test-windows names xeon")
-    for jid, n, nall in (("test", 5, 5), ("e2e-floor", 4, 4)):
+    for jid, (nall, n) in ROUTED.items():
         es, ex = entries(dart[jid]), routed(dart[jid])
         if len(es) != nall or len(ex) != n:
             fail(f"dart-ci.yaml:{jid}: {len(ex)} of {len(es)} entries routed, expected {n} of {nall}")
