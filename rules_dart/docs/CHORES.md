@@ -14,14 +14,12 @@ new patch replaces the minor's earlier rows. A new minor does not drop the
 oldest listed line by itself: a line is dropped only on the owner's word, with
 `--drop=` for each of its versions.
 
-**Which version is the default**: the customers' line, not the newest listed
-version, until the owner says otherwise (his choice of 2026-11-29: "Back to
-3.13.5 / 3.47.7"). Today that is Dart 3.13.5, the Dart of Flutter 3.47.7, and
-3.14.1 and 3.14.0 are listed and selectable beside it. So a new release is
-listed (steps 1 to 3) without becoming the default; step 4 runs only when the
-owner moves the customers' line. `e2e/other_sdk` selects the listed line that
-is not the default (today 3.14.1); when the default moves to its line, pin the
-line that is then not the default there and relock it with that stock SDK.
+**Which version is the default**: the newest listed patch of the current line (Dart 3.14.2, since 2026-12-06: Dart
+3.11.0 to 3.13.7 carry the AOT miscompile dart-lang/sdk#63413, fixed in 3.14.0). 3.14.1, 3.14.0 and the previous
+line's 3.13.5 (the Dart of Flutter 3.47.7) stay listed and selectable. A new patch is listed (steps 1 to 3) and
+becomes the default (step 4) unless the owner says otherwise. `e2e/other_sdk` selects the listed line that is not the
+default (today 3.13.5); when the default moves to another line, pin the line that is then not the default there and
+relock it with that stock SDK.
 
 **What a bump touches**: two generated files, and two more only when the new
 version becomes the default.
