@@ -178,8 +178,8 @@ flutter flutter_relevant_path_runs_legs false "" "is relevant" "$c7" push
 
 # Flutter Full, per leg (MACOS_LEGS_JSON): each core leg is judged on its own, by the repository's
 # own macos_relevance_legs.sh and macos_relevance_legs.txt (which workspace feeds which leg).
-legs_json='[{"id":"ios_pods_signed","job":"macOS core (ios pods signed)"},{"id":"ios_pods_static","job":"macOS core (ios pods static)"},{"id":"hello_world","job":"macOS core (hello world)"},{"id":"ios_path_plugin","job":"macOS core (ios path plugin)"},{"id":"plugin_example","job":"macOS core (plugin example)"},{"id":"toolchains","job":"macOS core (toolchains)"}]'
-all_legs="ios_pods_signed ios_pods_static hello_world ios_path_plugin plugin_example toolchains"
+legs_json='[{"id":"ios_pods","job":"macOS core (ios pods)"},{"id":"hello_world","job":"macOS core (hello world)"},{"id":"ios_path_plugin","job":"macOS core (ios path plugin)"},{"id":"plugin_example","job":"macOS core (plugin example)"},{"id":"toolchains","job":"macOS core (toolchains)"}]'
+all_legs="ios_pods hello_world ios_path_plugin plugin_example toolchains"
 legs_helper="$(cd "$here/.." && pwd)/macos_relevance_legs.sh"
 jobs_of() { # jobs_of <conclusion> <leg job label>...: the jobs array of a run (plus the plan job)
   local c="$1" j out='{"name": "macOS plan (legs)", "conclusion": "success"}'
@@ -187,7 +187,7 @@ jobs_of() { # jobs_of <conclusion> <leg job label>...: the jobs array of a run (
   for j in "$@"; do out="$out, {\"name\": \"macOS core ($j)\", \"conclusion\": \"$c\"}"; done
   echo "[$out]"
 }
-every_job="$(jobs_of success 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
+every_job="$(jobs_of success 'ios pods' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
 sorted() { tr ' ' '\n' <<<"$1" | sort | tr '\n' ' ' | sed 's/ $//'; }
 # perleg <name> <want skip> <want run-legs> <want proof-of shas, space separated or ""> <want summary text> <sha> <event> [VAR=value...]
 perleg() {
@@ -218,11 +218,11 @@ p5="$(commit_at README.md p5)"
 # Only the touched leg runs; the other five rest on p0, where they really passed.
 reset
 passing_flutter "$p0" 31 "$every_job"
-perleg leg_only_touched_leg_runs false "hello_world" "$p0" "macOS leg ios_pods_signed skipped, proof-of: $p0" "$p1" push
-# Two workspaces since the proof: p1 (hello_world) and p3 (ios_pods, both its legs) run three legs.
+perleg leg_only_touched_leg_runs false "hello_world" "$p0" "macOS leg ios_pods skipped, proof-of: $p0" "$p1" push
+# Two workspaces since the proof: p1 (hello_world) and p3 (ios_pods) run two legs.
 reset
 passing_flutter "$p0" 31 "$every_job"
-perleg leg_three_legs_run false "ios_pods_signed ios_pods_static hello_world" "$p0" "macOS runs: ios_pods_signed ios_pods_static hello_world" "$p3" push MACOS_SKIP_ANCESTORS=10
+perleg leg_two_legs_run false "ios_pods hello_world" "$p0" "macOS runs: ios_pods hello_world" "$p3" push MACOS_SKIP_ANCESTORS=10
 # The hello_world edit at p1 is behind p2's head too: hello_world runs, the rest rest on p0.
 reset
 passing_flutter "$p0" 31 "$every_job"
@@ -235,14 +235,14 @@ passing_flutter "$p1" 32 "$(jobs_of success 'hello world')"
 perleg leg_partial_run_proves_only_its_legs true "" "$p0 $p1" "macOS skipped: every leg rests on a proof" "$p2" push
 # A leg whose job failed at the only proof runs, with nothing older to rest on.
 reset
-passing_flutter "$p0" 31 "$(jobs_of success 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' toolchains)"
+passing_flutter "$p0" 31 "$(jobs_of success 'ios pods' 'hello world' 'ios path plugin' toolchains)"
 perleg leg_missing_job_is_no_proof false "hello_world plugin_example" "$p0" "macOS runs: hello_world plugin_example" "$p1" push
 reset
-passing_flutter "$p0" 31 "$(jobs_of failure 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
+passing_flutter "$p0" 31 "$(jobs_of failure 'ios pods' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
 perleg leg_failed_jobs_are_no_proof false "$all_legs" "" "macOS runs: " "$p2" push
 # A skipped job is no proof either.
 reset
-passing_flutter "$p0" 31 "$(jobs_of skipped 'ios pods signed' 'ios pods static' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
+passing_flutter "$p0" 31 "$(jobs_of skipped 'ios pods' 'hello world' 'ios path plugin' 'plugin example' toolchains)"
 perleg leg_skipped_jobs_are_no_proof false "$all_legs" "" "macOS runs: " "$p1" push
 # Shared code in the diff runs every leg and names no proof.
 reset
@@ -258,8 +258,8 @@ passing_flutter "$p0" 35 "$every_job"
 perleg leg_walk_limit false "$all_legs" "" "no ancestor within 1 commits" "$p5" push MACOS_SKIP_ANCESTORS=1
 # The nightly: a leg is skipped only behind a push run on the same commit that passed that leg.
 reset
-passing_flutter "$p1" 36 "$(jobs_of success 'hello world' 'ios pods signed')"
-perleg leg_nightly_runs_the_legs_no_push_passed false "ios_pods_static ios_path_plugin plugin_example toolchains" "" "macOS leg hello_world skipped: a push run on $p1" "$p1" schedule
+passing_flutter "$p1" 36 "$(jobs_of success 'hello world' 'ios pods')"
+perleg leg_nightly_runs_the_legs_no_push_passed false "ios_path_plugin plugin_example toolchains" "" "macOS leg hello_world skipped: a push run on $p1" "$p1" schedule
 reset
 passing_flutter "$p1" 37 "$every_job"
 perleg leg_nightly_skips_when_all_passed true "" "" "macOS leg toolchains skipped: a push run" "$p1" schedule

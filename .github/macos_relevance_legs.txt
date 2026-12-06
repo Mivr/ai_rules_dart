@@ -2,7 +2,7 @@
 # see its header for the CLI and RELEASING.md ("Per-leg runs") for the policy. DEFAULT-DENY: a
 # path no line here names belongs to EVERY leg, so a new directory, a new workflow, a renamed
 # workspace and all shared code (rules_flutter/flutter/**, rules_dart/dart/**, the module root
-# files, rules_flutter/tools/e2e_runner, the workflow itself) run all six legs. A path this file
+# files, rules_flutter/tools/e2e_runner, the workflow itself) run all five legs. A path this file
 # does not name is only ever narrowed by the line below; paths macos_inert_paths.txt calls inert
 # for the flutter legs never reach this file.
 #
@@ -26,7 +26,7 @@
 # that name tools/e2e_runner (smoke, apple_pin) read it for every leg, so it stays unlisted.
 
 # --- a workspace's own tree -------------------------------------------------------------
-own rules_flutter/e2e/ios_pods/* ios_pods_signed,ios_pods_static
+own rules_flutter/e2e/ios_pods/* ios_pods
 own rules_flutter/e2e/hello_world/* hello_world
 own rules_flutter/e2e/ios_path_plugin/* ios_path_plugin
 own rules_flutter/e2e/plugin_example/* plugin_example
@@ -38,4 +38,4 @@ own rules_flutter/e2e/pub_scc/* toolchains
 own rules_flutter/e2e/apple_pin/* toolchains
 
 # --- the one shared tool only some legs reach -------------------------------------------
-own rules_flutter/tools/apple_pin/* ios_pods_signed,ios_pods_static,ios_path_plugin,toolchains
+own rules_flutter/tools/apple_pin/* ios_pods,ios_path_plugin,toolchains

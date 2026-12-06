@@ -51,7 +51,7 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   conclusion `success`. The gate (`rules_dart/.github/workflows/release_gate.sh`) takes exactly that; when one is
   missing it dispatches it on the tag and waits (up to 350 minutes), so a missing run costs time, not a mistake.
 - The macOS legs run on GitHub-hosted runners (at most 5 macOS jobs at once for the account), in tiers. On a push to
-  `main` and on a dispatch on the tag, `Dart Full` runs `test-macos` and `Flutter Full` runs its six `core` legs of
+  `main` and on a dispatch on the tag, `Dart Full` runs `test-macos` and `Flutter Full` runs its five `core` legs of
   `e2e-macos` (newest Flutter line, simulator stages): that is the release proof. The nightly adds eight `nightly` legs
   (the older Flutter line with every stage, lock refusals, FFI, the macOS apps, add-to-app, Android on a Mac host); they are not a gate,
   but a red nightly is read as one. A dispatch with `-f macos_legs=nightly` or `-f macos_legs=all` runs them on any
@@ -81,7 +81,7 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   passed them on. The nightly skips its macOS job only behind a push run whose macOS job really passed, so it never
   rests on a skipped one. Dispatches and calls always run macOS. A gate that reuses such a push run therefore proves the
   Linux legs on the sha and macOS through `S0`; a macOS regression hidden in an inert path is found by the nightly.
-- **Per-leg runs (Flutter Full).** A relevant push does not run all six `core` legs. The `dedupe` job judges each leg on its
+- **Per-leg runs (Flutter Full).** A relevant push does not run all five `core` legs. The `dedupe` job judges each leg on its
   own (`macos_skip.sh` in per-leg mode with `.github/macos_relevance_legs.sh`): the classifier first drops what no core
   leg can see, then `.github/macos_relevance_legs.txt` names which leg a remaining path feeds (a workspace's own tree
   `rules_flutter/e2e/<workspace>/**`; `rules_flutter/tools/apple_pin/**` for the four legs that reach it). A path that file
