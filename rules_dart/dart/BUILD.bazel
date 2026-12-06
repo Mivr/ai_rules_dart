@@ -47,10 +47,14 @@ refused_dart_libraries_flag(
     visibility = ["//visibility:public"],
 )
 
-# Whether a library's kernel module carries the outlines it names, so a
-# dependent module declares only its direct dependencies' outlines instead of
-# the whole outline closure (`ai-docs/performance/kernel-closure.md`):
+# EXPERIMENTAL. Whether a library's kernel module carries the outlines it names,
+# so a dependent module declares only its direct dependencies' outlines instead
+# of the whole outline closure (`ai-docs/performance/kernel-closure.md`):
 #   bazel build //app --@rules_dart//dart:closed_outlines
+# Known issues: on deep graphs each outline embeds the modules it carries, so
+# output and cold and clean builds grow a lot (a 2,000-library Flutter graph:
+# 30 GB instead of 1 GB, cold edit 118 s instead of 15 s), and some shapes
+# failed before #128. Do not use it in general.
 bool_flag(
     name = "closed_outlines",
     build_setting_default = False,

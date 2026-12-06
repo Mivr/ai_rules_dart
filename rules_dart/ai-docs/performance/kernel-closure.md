@@ -5,6 +5,11 @@ is 15.5 s of the 26.3 s cold-server edit at T2 and up to 3.9 s of the 6.3 s API 
 Xeon `10.42.0.244` (56 threads, shared with CI runners and other lanes), flags `--jobs=12 --local_resources=cpu=12
 --local_resources=memory=20000`, no remote cache. Code: `--@rules_dart//dart:closed_outlines` (off by default).
 
+> **Experimental.** The flag is off by default and is not recommended for general use. After #128 a 2,000-library Flutter
+> graph measured cold edit 15.3 s off and 118 s on, clean build about 175 s and 755 s, output 1.0 GB and 30 GB: each
+> outline embeds copies of the modules it carries, which grows with depth. The numbers below predate #128 and are being
+> re-measured. See `docs/fast-edit-loops.md` section 5.
+
 ## Summary
 
 Sound closed outlines (opt-in, off by default) take the T2 API edit from 6.45 s to 3.0 s (-53%, six pairs, load 24-28)
