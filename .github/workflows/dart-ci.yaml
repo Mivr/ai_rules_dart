@@ -2583,6 +2583,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: j178/prek-action@v3.0.1
         with:
+          # Pull requests would each save a 91 MB entry (about 30 of them held 2.7 GB of the 10 GB cap): only main saves.
+          cache: ${{ github.event_name != 'pull_request' }}
           # Keep in step with prek in multitool.lock.json
           prek-version: 0.5.5
   # The root module's tests under every Bazel incompatible flag it passes
