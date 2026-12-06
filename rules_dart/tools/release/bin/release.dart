@@ -8,11 +8,13 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:release/floor.dart';
 import 'package:release/git.dart';
+import 'package:release/macho.dart';
 import 'package:release/modules.dart';
 import 'package:release/release.dart';
 import 'package:release/tools.dart';
@@ -328,6 +330,41 @@ Future<void> _tools(
   }
 }
 
+/// Makes the macOS executables among [files] reproducible (see
+/// `normalizeScratchPath`) and signs each again with `codesign`: ad hoc, with
+/// no timestamp, under its own file name. The tools of the release only; a
+/// user's build of the same program keeps what `dart compile exe` wrote.
+Future<void> _reproducibleMacho(
+  SetFiles files,
+  String work,
+  String platform,
+) async {
+  final scratch = Directory(p.join(work, 'sign'))..createSync(recursive: true);
+  for (final String path in files.keys.toList()) {
+    final Uint8List bytes = Uint8List.fromList(files[path]!);
+    if (bytes.length < 4 ||
+        ByteData.sublistView(bytes).getUint32(0, Endian.little) != 0xfeedfacf) {
+      continue;
+    }
+    final Uint8List? fixed = normalizeScratchPath(bytes, '$platform $path');
+    if (fixed == null) continue;
+    final file = File(p.join(scratch.path, p.basename(path)))
+      ..writeAsBytesSync(fixed);
+    final ProcessResult sign = await Process.run('codesign', [
+      '--force',
+      '--sign',
+      '-',
+      file.path,
+    ]);
+    if (sign.exitCode != 0) {
+      stderr.writeln('release: codesign of $path failed: ${sign.stderr}');
+      exit(1);
+    }
+    files[path] = file.readAsBytesSync();
+    file.deleteSync();
+  }
+}
+
 Future<void> _toolsBuild(
   String root,
   ToolSet set,
@@ -382,6 +419,9 @@ Future<void> _toolsBuild(
       set_[line.substring(at + '/prebuilt_set/'.length)] = File(
         p.isAbsolute(line) ? line : p.join(ws.path, line),
       ).readAsBytesSync();
+    }
+    if (platform.startsWith('macos-')) {
+      await _reproducibleMacho(set_, work.path, platform);
     }
     if (!set_.containsKey('tools.json')) {
       stderr.writeln('release: build $n of ${set.target} made no tools.json');
