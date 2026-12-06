@@ -14,6 +14,7 @@ void main() {
     expect(flows.keys, [
       'app61k.big_body.rules',
       'app61k.models_api.rules',
+      'app61k.models_member.rules',
       'app61k.models_name.rules',
       'app61k.feature_body.rules',
       'app61k.test_body.rules',
@@ -37,6 +38,9 @@ void main() {
     expect(bigBody.file, endsWith('/f${big.split.main - 1}.dart'));
     expect(modelApi.file, 'pkgs/api_models/lib/src/d0/f0.dart');
     expect(modelApi.to, contains('{n}'));
+    expect(modelMember.file, 'pkgs/api_models/lib/src/d0/f5.dart');
+    expect(modelMember.to, contains('{n}'));
+    expect(callable(app61kPlan.pkg(modelsName)), isNot(contains(5)));
     expect(modelName.kind, EditKind.api);
     expect(featureBody.file, startsWith('features/feat'));
     expect(testBody.file, endsWith('/tests/t0_test.dart'));

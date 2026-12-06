@@ -81,6 +81,15 @@ final modelApi = EditSpec(
   to: '  final int v;\n\n  /// Bench API edit.\n  int benchApi{n}() => v + {n};',
 );
 
+/// An API edit of a model no importer calls: a member added to a class whose
+/// functions the importers do not use.
+final modelMember = EditSpec(
+  fileOf(app61kPlan.pkg(modelsName), 5),
+  EditKind.replace,
+  anchor: '  final int v;',
+  to: '  final int v;\n\n  /// Bench member edit.\n  int benchMember{n}() => v + {n};',
+);
+
 /// A name added to the barrel: a public function appended to a file it
 /// exports.
 final modelName = EditSpec(fileOf(app61kPlan.pkg(modelsName), 5), EditKind.api);
@@ -132,6 +141,7 @@ BazelFlow _flow(
 /// The flows of the tier, `app61k.<edit>.rules`:
 /// `big_body` (a leaf body edit in the 20k-file package, then the app),
 /// `models_api` (a member added to a model the 56 importers call),
+/// `models_member` (a member added to a model no importer calls),
 /// `models_name` (a name added to the barrel), `feature_body` (a body edit in
 /// a feature module, then the app), `test_body` (a widget test edited and run
 /// alone), `lint_body` (the same big-package edit with the analyze and format
@@ -140,6 +150,7 @@ BazelFlow _flow(
 List<Flow> app61kFlows() => [
   _flow('app61k.big_body.rules', 'app_edit', 'edit_body', [bigBody]),
   _flow('app61k.models_api.rules', 'app_edit', 'edit_api', [modelApi]),
+  _flow('app61k.models_member.rules', 'app_edit', 'edit_api', [modelMember]),
   _flow('app61k.models_name.rules', 'app_edit', 'edit_api', [modelName]),
   _flow('app61k.feature_body.rules', 'app_edit', 'edit_body', [featureBody]),
   _flow(
