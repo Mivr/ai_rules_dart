@@ -1108,13 +1108,22 @@ jobs:
             echo "::error::expected Build label: $FLOOR_VERSION"
             exit 1
           fi
+          # A network blip while a repository is fetched (the Dart SDK zip, a Go SDK, rules_java, the BCR registry
+          # or the Go proxy: three `e2e-floor` shard-3 jobs in the 3-day survey, docs/ci-flakes.md) runs the folder once more; see the script for the
+          # exact signatures. Any other failure fails the folder at once.
+          source "$GITHUB_WORKSPACE/.github/scripts/ci_retry_on_fetch_failure.sh"
+          # shellcheck disable=SC2329 # called through retry_on_fetch_failure
+          floor_cmd() {
+            (
+              cd "$ws/tools" &&
+              bazel --max_idle_secs=60 --output_base="$outbasedir/$1" run //e2e_runner:e2e_runner -- --workspace="../$2" --bazel=bazel
+            )
+          }
           run_one() {
             slug="$(printf '%s' "$1" | tr '/.' '_')"
             rc=0
-            (
-              cd "$ws/tools" &&
-              bazel --max_idle_secs=60 --output_base="$outbasedir/$slug" run //e2e_runner:e2e_runner -- --workspace="../$1" --bazel=bazel
-            ) >"$logdir/$slug.log" 2>&1 || rc=1
+            : >"$logdir/$slug.log"
+            retry_on_fetch_failure "$logdir/$slug.log" floor_cmd "$slug" "$1" || rc=1
             (cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$outbasedir/$slug" shutdown) >>"$logdir/$slug.log" 2>&1 ||
               echo "::warning::bazel shutdown failed for $1" >>"$logdir/$slug.log"
             echo "$rc" >"$logdir/$slug.status"
