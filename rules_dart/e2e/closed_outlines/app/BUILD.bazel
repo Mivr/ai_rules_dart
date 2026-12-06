@@ -4,7 +4,10 @@ dart_library(
     name = "app_lib",
     package_name = "app",
     srcs = ["lib/app.dart"],
-    deps = ["//mid"],
+    deps = [
+        "//facade",
+        "//mid",
+    ],
 )
 
 dart_binary(

@@ -9,3 +9,9 @@ compiles against both.
 `e2e.yaml` holds the cases that must keep working: a body edit, an edit to a
 constant that crosses the chain, an edit nothing uses, and the deletion of a
 symbol `//app` uses through `//mid`.
+
+`//facade` is a package of three libraries: `facade.dart` re-exports `impl.dart`
+and `result.dart`, and `result.dart` is imported only by `impl.dart`. `//app`
+names `Result` in a signature. The outline must keep those libraries loadable
+for a dependant (a facade that re-exports a class of its own package is the
+shape of `material_color_utilities`' `QuantizerResult`).

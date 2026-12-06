@@ -1,3 +1,4 @@
 import 'package:app/app.dart';
 
-void main() => print('closed ${report()}');
+Future<void> main() async =>
+    print('closed ${report()} ${(await compute()).v}');

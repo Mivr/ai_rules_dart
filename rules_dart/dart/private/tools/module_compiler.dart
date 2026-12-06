@@ -2435,7 +2435,20 @@ class Compiler {
     // imports it keeps would name libraries no module carries: the front end
     // binds the target of every import of a library it loads. A dependant
     // reads declarations, never what its dependency imports.
-    if (closure != null) restore.addAll(own.map(_withoutImports));
+    final Set<String>? named = closure == null ? null : _namedOutside(own);
+    final List<String>? carriedDirs = closure == null
+        ? null
+        : _reachedDirs(closure, own, named);
+    if (closure != null) {
+      final Set<Library> ownSet = own.toSet();
+      final carriedSet = carriedDirs!.toSet();
+      restore.addAll(
+        own.map(
+          (Library l) =>
+              _withoutImports(l, ownSet, closure.moduleOf, carriedSet),
+        ),
+      );
+    }
     Map<String, Object?> carried = const {};
 
     try {
@@ -2488,7 +2501,7 @@ class Compiler {
         File('$outline/$_outlineDill').writeAsBytesSync(bytes);
       }
       if (closure != null) {
-        carried = _writeClosure(closure, own, bytes, outline);
+        carried = _writeClosure(closure, bytes, outline, named, carriedDirs!);
       }
       if (digests != null) {
         await _writeLibraryDigests(r, own, digests, leftOut);
@@ -3720,6 +3733,11 @@ Set<String>? _namedOutside(List<Library> own) {
     for (final Library target in visitor.libraries) {
       named.add(target.importUri);
     }
+    // An `export` the outline keeps binds to its target, which a module must
+    // carry (see [_withoutImports]).
+    for (final LibraryDependency dependency in library.dependencies) {
+      if (dependency.isExport) named.add(dependency.targetLibrary.importUri);
+    }
     for (final Reference export in library.additionalExports) {
       final Library? target = _libraryOfReference(export);
       if (target == null) return null;
@@ -3732,18 +3750,16 @@ Set<String>? _namedOutside(List<Library> own) {
   };
 }
 
-/// Writes the modules [own]'s outline reaches below [outline]`/closure`, and
-/// returns the index entries that say so (see `module_closure.dart`). [own]
-/// are stripped to their outline; [bytes] is the outline written.
-Map<String, Object?> _writeClosure(
+/// The directories of the modules [own]'s outline reaches: those that define
+/// a library it names ([named]) and, transitively, what theirs name; all the
+/// request's modules when that is unknown. [own] are stripped to their outline.
+List<String> _reachedDirs(
   _ClosureRequest request,
   List<Library> own,
-  Uint8List? bytes,
-  String outline,
+  Set<String>? named,
 ) {
-  final Set<String>? named = _namedOutside(own);
   final inside = {for (final Library library in own) '${library.importUri}'};
-  final List<String> dirs = named == null
+  return named == null
       ? request.modules.dirs
       : reachedModules(
           named: named,
@@ -3753,6 +3769,19 @@ Map<String, Object?> _writeClosure(
           ignored: (String library) =>
               inside.contains(library) || library.startsWith('dart:'),
         );
+}
+
+/// Writes the modules [own]'s outline reaches below [outline]`/closure`, and
+/// returns the index entries that say so (see `module_closure.dart`). [own]
+/// [bytes] is the outline written; [named] is [_namedOutside] of the module
+/// and [dirs] the modules it reaches (see [_reachedDirs]).
+Map<String, Object?> _writeClosure(
+  _ClosureRequest request,
+  Uint8List? bytes,
+  String outline,
+  Set<String>? named,
+  List<String> dirs,
+) {
   final ids = <String>[];
   for (final String dir in dirs) {
     final Map<String, dynamic>? index = readModuleIndex(dir);
@@ -3777,10 +3806,31 @@ Map<String, Object?> _writeClosure(
   };
 }
 
-/// Drops [library]'s imports and exports (not what it re-exports), and
-/// returns what puts them back.
-void Function() _withoutImports(Library library) {
+/// Drops the imports of [library] that name a library neither in [own] nor
+/// in a module of [carried] (the modules the outline carries; [moduleOf] says
+/// which defines each library), and returns what puts them back.
+///
+/// The front end loads a library of a dependency outline only when a library
+/// it has loaded reaches it by a dependency; a reference alone loads it after
+/// the class hierarchy is built, and its classes have no info ("No class info
+/// for ..."). So an import of a library of the module itself, or of a carried
+/// module (it binds), stays, and so does every `export`. Any other import
+/// goes: no module need carry its target, and the front end binds the target
+/// of every import it keeps.
+void Function() _withoutImports(
+  Library library,
+  Set<Library> own,
+  Map<String, String> moduleOf,
+  Set<String> carried,
+) {
   final List<LibraryDependency> dependencies = List.of(library.dependencies);
-  library.dependencies.clear();
-  return () => library.dependencies.addAll(dependencies);
+  library.dependencies.removeWhere(
+    (LibraryDependency d) =>
+        !d.isExport &&
+        !own.contains(d.targetLibrary) &&
+        !carried.contains(moduleOf['${d.targetLibrary.importUri}']),
+  );
+  return () => library.dependencies
+    ..clear()
+    ..addAll(dependencies);
 }
