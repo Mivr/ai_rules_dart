@@ -9,6 +9,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:runfiles/runfiles.dart';
@@ -1566,6 +1567,14 @@ class UsesM with M {}
       'out/kdep.klib',
     ];
 
+    /// The outputs of `kbig` in `kept` that are not what `cold` has.
+    List<String> outputDifferences() => [
+      for (final tree in ['kbig.kmod', 'kbig.koutline', 'kbig.klib'])
+        if (!_sameTree('cold/$tree', 'kept/$tree')) tree,
+      for (final file in ['kbig.unused', 'kbig.excluded'])
+        if (_text('kept/$file') != _text('cold/$file')) file,
+    ];
+
     /// The timing lines of `kbig`'s requests into `kept` in [worker]'s log.
     List<String> bigLines(_Worker worker) => [
       for (final String line in const LineSplitter().convert(worker.log))
@@ -1674,6 +1683,555 @@ class UsesM with M {}
       await step('again', kept(1, 10, outline: false), between: true);
       expect(await worker.close(), 0);
       expect(bigLines(worker), expected);
+    });
+
+    test('a dependency edit compiled from a seed of the last kernels writes '
+        'the kernels of a compile that starts over', () async {
+      final _Worker worker = await _Worker.start(
+        flags: [
+          '--worker-timing',
+          keep,
+          '--dep-edit-seed',
+          '--verify-dep-edit',
+          '--dep-edit-closure-percent=100',
+        ],
+      );
+      // `infer` takes its type from the dependency; `infer2` imports `infer`
+      // and nothing of the dependency, and its kernel holds the target of
+      // `toInt` that the type decides.
+      _append('kdep/lib/kdep.dart', 'int depInf() => 1;');
+      _write('kbig/lib/src/infer.dart', '''
+import 'package:kdep/kdep.dart';
+
+var inferred = depInf();
+''');
+      _write('kbig/lib/src/infer2.dart', '''
+import 'infer.dart';
+
+int useInferred() => inferred.toInt();
+''');
+      _compile(_digestArgs('kdep'));
+      Future<void> step(String name) async {
+        _compile(_digestArgs('kdep'));
+        _compile(big('cold'));
+        final ({int exitCode, String output}) result = await worker.request(
+          big('kept'),
+        );
+        expect(result.exitCode, 0, reason: '$name: ${result.output}');
+        expect(outputDifferences(), isEmpty, reason: name);
+      }
+
+      await step('first');
+      _append('kdep/lib/kdep.dart', 'int depOther() => 2;');
+      await step('a function nothing uses');
+      _edit('kdep/lib/src/shape.dart', "tag = 'shape'", "tag = 'square'");
+      await step('the const a super class gives');
+      _edit(
+        'kdep/lib/kdep.dart',
+        'int depInf() => 1;',
+        'double depInf() => 1.5;',
+      );
+      await step('a type an own library infers, and what imports it');
+      _edit('kdep/lib/kdep.dart', 'int depOther() => 2;', '');
+      await step('a function removed');
+      expect(await worker.close(), 0);
+      bigLines(worker).forEach(stderr.writeln);
+      expect(bigLines(worker).skip(1), [
+        for (var i = 0; i < 4; i++) contains(' seed=used '),
+      ]);
+    });
+
+    test('a seed of many libraries writes the kernels of a compile that starts '
+        'over (RDF_SEED_LIBS sets how many)', () async {
+      final int count =
+          int.tryParse(Platform.environment['RDF_SEED_LIBS'] ?? '') ?? 40;
+      // The first library of every ten uses the dependency. The other nine
+      // import the one before (RDF_SEED_CHAIN=1, the default: what imports
+      // an invalidated library is compiled again too) or stand alone.
+      final chain = Platform.environment['RDF_SEED_CHAIN'] != '0';
+      for (var i = 0; i < count; i++) {
+        final head = i % 10 == 0;
+        final uses = head ? 'depFn($i)' : 'l${i - 1}Value() + 1';
+        _write('kscale/lib/l$i.dart', '''
+${head ? "import 'package:kdep/kdep.dart';" : (chain ? "import 'l${i - 1}.dart';" : '')}
+
+class K$i {
+  const K$i();
+
+  int run(int x) {
+    final list = <int>[for (var j = 0; j < x; j++) j * $i];
+    return list.fold(${head || chain ? uses : '$i'}, (a, b) => a + b);
+  }
+}
+
+int l${i}Value() => ${head || chain ? uses : '$i'};
+''');
+      }
+      List<String> scale(String out) => [
+        ..._moduleArgs(
+          'kscale',
+          deps: ['kdep'],
+          out: out,
+          inputs: {'kdep': 'out/kdep.koutline'},
+        ),
+        '--output-library-digests',
+        '$out/kscale.klib',
+        '--name-shards',
+        '8',
+        for (final entity in Directory(
+          '${_ws.path}/kscale/lib',
+        ).listSync(recursive: true))
+          if (entity.path.endsWith('.dart')) ...[
+            '--library-digest',
+            _relative(entity, null),
+          ],
+        '--input-library-digests',
+        'out/kdep.koutline',
+        'out/kdep.klib',
+      ];
+      final _Worker worker = await _Worker.start(
+        flags: [
+          '--worker-timing',
+          keep,
+          '--dep-edit-seed',
+          '--verify-dep-edit',
+          '--dep-edit-closure-percent=100',
+        ],
+      );
+      _compile(_digestArgs('kdep'));
+      expect((await worker.request(scale('kept'))).exitCode, 0);
+      _append('kdep/lib/kdep.dart', 'int depAdded() => 3;');
+      _compile(_digestArgs('kdep'));
+      _compile(scale('cold'));
+      final ({int exitCode, String output}) result = await worker.request(
+        scale('kept'),
+      );
+      expect(result.exitCode, 0, reason: result.output);
+      expect(_sameTree('cold/kscale.kmod', 'kept/kscale.kmod'), isTrue);
+      expect(await worker.close(), 0);
+      final List<String> lines = [
+        for (final String line in const LineSplitter().convert(worker.log))
+          if (line.startsWith('module_compiler: timing kept/kscale.kmod '))
+            line,
+      ];
+      lines.forEach(stderr.writeln);
+      expect(lines.last, contains(' seed=used '));
+    });
+
+    test('a seeded compile writes the kernels of a compile that starts over, '
+        'over a randomized series of edits (RDF_SERIES_SEED, '
+        'RDF_SERIES_STEPS, RDF_SERIES_RULE)', () async {
+      final Map<String, String> env = Platform.environment;
+      final int seed = int.tryParse(env['RDF_SERIES_SEED'] ?? '') ?? 1;
+      final int stepCount = int.tryParse(env['RDF_SERIES_STEPS'] ?? '') ?? 6;
+      final String rule = env['RDF_SERIES_RULE'] ?? 'used';
+      const more = 'kdep/lib/src/more.dart';
+      _edit(
+        'kdep/lib/kdep.dart',
+        "export 'src/shape.dart';",
+        "export 'src/shape.dart';\nexport 'src/more.dart';",
+      );
+      _write(more, '''
+const int depK = 1;
+
+enum Mode { a, b }
+
+class Base {
+  const Base();
+
+  int get v => 1;
+}
+
+int depInf() => 1;
+''');
+      const own = 'kbig/lib/src';
+      _write('$own/u_print.dart', '''
+import 'package:kdep/kdep.dart';
+
+void uPrint() {
+  print('p');
+}
+''');
+      _write(
+        '$own/own_show.dart',
+        "export 'package:kdep/kdep.dart' show print;\n",
+      );
+      _write('$own/u_show.dart', '''
+import 'own_show.dart';
+
+void uShow() {
+  print('s');
+}
+''');
+      _write(
+        '$own/own_hide.dart',
+        "export 'package:kdep/kdep.dart' hide depHidden;\n",
+      );
+      _write('$own/u_hide.dart', '''
+import 'own_hide.dart';
+
+int uHide() => depK + 1;
+''');
+      _write('$own/own_ext.dart', '''
+extension OnNum on num {
+  String describe() => 'num';
+}
+''');
+      _write('$own/u_ext.dart', '''
+import 'package:kdep/kdep.dart';
+import 'own_ext.dart';
+
+String uExt() => 1.describe();
+''');
+      _write('$own/u_infer.dart', '''
+import 'package:kdep/kdep.dart';
+
+var inferred = depInf();
+''');
+      _write('$own/u_const.dart', '''
+import 'package:kdep/kdep.dart';
+
+const int c = depK + 1;
+const Mode m = Mode.a;
+
+int sw(Mode x) {
+  switch (x) {
+    case Mode.a:
+      return 1;
+    default:
+      return c;
+  }
+}
+''');
+      _write('$own/u_sub.dart', '''
+import 'package:kdep/kdep.dart';
+
+class Sub extends Base {
+  const Sub();
+}
+
+Object subW() => const Sub().v;
+''');
+      _write('$own/cond_a.dart', "String condName() => 'a';\n");
+      _write('$own/cond_b.dart', "String condName() => 'b';\n");
+      _write('$own/u_cond.dart', '''
+import 'cond_a.dart' if (FLAG == 'true') 'cond_b.dart';
+
+String uCond() => condName();
+''');
+      String infer2({required bool part}) =>
+          '''
+import 'u_infer.dart';
+${part ? "part 'u_infer2_p.dart';" : ''}
+
+int useInferred() => inferred.toInt();
+''';
+      _write('$own/u_infer2.dart', infer2(part: false));
+      // The fixture, to start every replay from.
+      final snapshot = <String, String>{
+        for (final String dir in ['kdep', 'kbig'])
+          for (final FileSystemEntity entity in Directory(
+            '${_ws.path}/$dir',
+          ).listSync(recursive: true))
+            if (entity is File)
+              _relative(entity, null): entity.readAsStringSync(),
+      };
+      final names = <String>[
+        'addUnused',
+        'dropUnused',
+        'shadowPrint',
+        'extInt',
+        'inferType',
+        'constBump',
+        'enumAdd',
+        'baseSig',
+        'hiddenAdd',
+        'ownBody',
+        'addLib',
+        'addPart',
+        'flipFlag',
+      ];
+      final random = Random(seed);
+      final String? given = switch (env['RDF_SERIES_SEQ']) {
+        final String text when text.isNotEmpty => text,
+        _ => null,
+      };
+      final List<List<String>> series = given != null
+          ? [for (final step in given.split(',')) step.split('+')]
+          : [
+              for (var i = 0; i < stepCount; i++)
+                [
+                  for (var j = 0; j <= random.nextInt(2); j++)
+                    names[random.nextInt(names.length)],
+                ],
+            ];
+      void reset() {
+        for (final dir in ['kdep', 'kbig', 'out', 'cold', 'kept']) {
+          final directory = Directory('${_ws.path}/$dir');
+          if (directory.existsSync()) directory.deleteSync(recursive: true);
+        }
+        snapshot.forEach(_write);
+        _compile(_digestArgs('kdep'));
+      }
+
+      // Applies the edit [name] to the files, toggling what it did before.
+      void apply(String name, Map<String, int> at) {
+        final int n = at[name] = (at[name] ?? 0) + 1;
+        final bool on = n.isOdd;
+        void toggle(String text) =>
+            on ? _append(more, text) : _edit(more, '\n$text', '');
+        switch (name) {
+          case 'addUnused':
+            final int unused = at['unused'] = (at['unused'] ?? 0) + 1;
+            _append(more, 'int depUnused$unused() => $unused;');
+          case 'dropUnused':
+            final int unused = at['unused'] ?? 0;
+            if (unused == 0) return;
+            _edit(more, '\nint depUnused$unused() => $unused;', '');
+            at['unused'] = unused - 1;
+          case 'shadowPrint':
+            toggle('void print(Object? o) {}');
+          case 'extInt':
+            toggle(
+              "extension OnInt on int {\n  String describe() => 'dep';\n}",
+            );
+          case 'inferType':
+            on
+                ? _edit(more, 'int depInf() => 1;', 'double depInf() => 1.5;')
+                : _edit(more, 'double depInf() => 1.5;', 'int depInf() => 1;');
+          case 'constBump':
+            _edit(more, 'const int depK = $n;', 'const int depK = ${n + 1};');
+          case 'enumAdd':
+            on
+                ? _edit(more, 'enum Mode { a, b }', 'enum Mode { a, b, c }')
+                : _edit(more, 'enum Mode { a, b, c }', 'enum Mode { a, b }');
+          case 'baseSig':
+            on
+                ? _edit(more, 'int get v => 1;', 'num get v => 1;')
+                : _edit(more, 'num get v => 1;', 'int get v => 1;');
+          case 'hiddenAdd':
+            toggle('int depHidden() => 1;');
+          case 'ownBody':
+            _append('$own/f1.dart', 'int ownBody$n() => $n;');
+          case 'addLib':
+            on
+                ? _write(
+                    '$own/added.dart',
+                    "import 'f0.dart';\n\nint added() => fn0(1);\n",
+                  )
+                : File('${_ws.path}/$own/added.dart').deleteSync();
+          case 'addPart':
+            if (on) {
+              _write('$own/u_infer2.dart', infer2(part: true));
+              _write(
+                '$own/u_infer2_p.dart',
+                "part of 'u_infer2.dart';\n\nint inP() => 1;\n",
+              );
+            } else {
+              _write('$own/u_infer2.dart', infer2(part: false));
+              File('${_ws.path}/$own/u_infer2_p.dart').deleteSync();
+            }
+        }
+      }
+
+      // Runs [steps] from the fixture; the outcome of each step, and the
+      // index of the first step whose seeded kernels differ (-1 for none).
+      Future<(List<String>, int)> run(List<List<String>> steps) async {
+        reset();
+        final _Worker worker = await _Worker.start(
+          flags: [
+            '--worker-timing',
+            keep,
+            '--dep-edit-seed',
+            '--dep-edit-rule=$rule',
+          ],
+        );
+        final at = <String, int>{};
+        final outcomes = <String>[];
+        var diff = -1;
+        for (final (int i, List<String> step) in [
+          <String>[],
+          ...steps,
+        ].indexed) {
+          for (final name in step) {
+            apply(name, at);
+          }
+          final List<String> flag = (at['flipFlag'] ?? 0).isOdd
+              ? ['-DFLAG=true']
+              : const [];
+          _compile(_digestArgs('kdep'));
+          _compile(big('cold', flag));
+          final ({int exitCode, String output}) result = await worker.request(
+            big('kept', flag),
+          );
+          expect(result.exitCode, 0, reason: '$i $step: ${result.output}');
+          final List<String> differing = outputDifferences();
+          final String line = bigLines(worker)[i];
+          String fact(String key) =>
+              RegExp(' $key=([^ ]*)').firstMatch(line)?[1] ?? '-';
+          if (differing.isNotEmpty && diff < 0) diff = i;
+          final how = line.contains(' seed=')
+              ? 'seeded'
+              : line.contains(' seedskip=')
+              ? 'skip ${fact('seedskip')}'
+              : 'no-seed ${fact('state')}';
+          outcomes.add(
+            '${differing.isEmpty ? 'same' : 'DIFF ${differing.join(',')}'} '
+            '$how affected=${fact('seedaffected')} '
+            'closure=${fact('seedclosure')} '
+            'recompiled=${fact('seedrecompiled')}',
+          );
+        }
+        expect(await worker.close(), 0);
+        return (outcomes, diff);
+      }
+
+      // A candidate that no longer compiles has no difference to keep.
+      Future<int> differsAt(List<List<String>> candidate) async {
+        try {
+          return (await run(candidate)).$2;
+        } on TestFailure {
+          return -1;
+        }
+      }
+
+      final (List<String> outcomes, int diff) = await run(series);
+      for (final (int i, String outcome) in outcomes.indexed) {
+        stderr.writeln(
+          'series seed=$seed rule=$rule step $i '
+          '${i == 0 ? 'initial' : series[i - 1].join('+')}: $outcome',
+        );
+      }
+      if (diff < 0) return;
+      // The seeded outputs differ: keep the seed and the sequence, and cut
+      // the sequence down to what still differs.
+      List<List<String>> minimal = series.sublist(0, diff);
+      for (var i = 0; i < minimal.length;) {
+        final candidate = [...minimal]..removeAt(i);
+        if (await differsAt(candidate) >= 0) {
+          minimal = candidate;
+        } else {
+          i++;
+        }
+      }
+      for (var i = 0; i < minimal.length; i++) {
+        for (var j = 0; j < minimal[i].length && minimal[i].length > 1;) {
+          final candidate = [...minimal];
+          candidate[i] = [...minimal[i]]..removeAt(j);
+          if (await differsAt(candidate) >= 0) {
+            minimal = candidate;
+          } else {
+            j++;
+          }
+        }
+      }
+      fail(
+        'rule=$rule seed=$seed: the seeded outputs differ at step $diff '
+        '(${series[diff - 1].join('+')}); sequence '
+        '${series.map((s) => s.join('+')).join(', ')}; minimal reproducer '
+        '${minimal.map((s) => s.join('+')).join(', ')}',
+      );
+    });
+
+    test('--verify-dep-edit fails a seeded compile that differs from one from '
+        'scratch, and passes the rule that does not', () async {
+      _write('kbig/lib/src/u_print.dart', '''
+import 'package:kdep/kdep.dart';
+
+void uPrint() {
+  print('p');
+}
+''');
+      Future<({int exitCode, String output})> shadow(String rule) async {
+        final String base = _text('kdep/lib/kdep.dart');
+        final _Worker worker = await _Worker.start(
+          flags: [
+            keep,
+            '--dep-edit-seed',
+            '--verify-dep-edit',
+            '--dep-edit-closure-percent=100',
+            '--dep-edit-rule=$rule',
+          ],
+        );
+        _compile(_digestArgs('kdep'));
+        expect((await worker.request(big('kept'))).exitCode, 0);
+        // A name `dart:core` has, now a dependency's: a library that names
+        // nothing that changed finds it.
+        _append('kdep/lib/kdep.dart', 'void print(Object? o) {}');
+        _compile(_digestArgs('kdep'));
+        final ({int exitCode, String output}) result = await worker.request(
+          big('kept'),
+        );
+        await worker.close();
+        _write('kdep/lib/kdep.dart', base);
+        return result;
+      }
+
+      final ({int exitCode, String output}) hole = await shadow(
+        'used-no-negative',
+      );
+      expect(hole.exitCode, isNot(0));
+      expect(
+        hole.output,
+        allOf(
+          contains('--verify-dep-edit: the compile of'),
+          contains('differs from a compile from scratch'),
+          contains('seed: '),
+          contains('dependency libraries changed: '),
+        ),
+      );
+      final ({int exitCode, String output}) sound = await shadow('used');
+      expect(sound.exitCode, 0, reason: sound.output);
+    });
+
+    test('a seed that cannot decide starts over and says why', () async {
+      final _Worker worker = await _Worker.start(
+        flags: [
+          '--worker-timing',
+          keep,
+          '--dep-edit-seed',
+          '--dep-edit-rule=direct',
+          '--dep-edit-closure-percent=30',
+        ],
+      );
+      Future<String> step(List<String> Function(String out) args) async {
+        _compile(_digestArgs('kdep'));
+        _compile(args('cold'));
+        final ({int exitCode, String output}) result = await worker.request(
+          args('kept'),
+        );
+        expect(result.exitCode, 0, reason: result.output);
+        expect(_sameTree('cold/kbig.kmod', 'kept/kbig.kmod'), isTrue);
+        return bigLines(worker).last;
+      }
+
+      _compile(_digestArgs('kdep'));
+      await step(big);
+      // The module itself changed (a define): the seed is not of this module.
+      _append('kdep/lib/kdep.dart', 'int depA() => 1;');
+      expect(
+        await step((out) => big(out, ['-DFLAG=true'])),
+        contains(' seedskip=own-key:'),
+      );
+      // A dependency edit that the importers of a library reach most of the
+      // module with.
+      _append('kdep/lib/kdep.dart', 'int depB() => 2;');
+      expect(
+        await step((out) => big(out, ['-DFLAG=true'])),
+        contains(' seedskip=closure:'),
+      );
+      // A module whose libraries were never scanned for what they use (the
+      // request has no library digests).
+      List<String> plain(String out) => _moduleArgs(
+        'kbig',
+        deps: ['kdep'],
+        out: out,
+        inputs: {'kdep': 'out/kdep.koutline'},
+      );
+      await step(plain);
+      _append('kdep/lib/kdep.dart', 'int depC() => 3;');
+      expect(await step(plain), contains(' seedskip=no-used-sets:'));
+      expect(await worker.close(), 0);
     });
 
     test('starts over after a request that fails, which fails as by '
