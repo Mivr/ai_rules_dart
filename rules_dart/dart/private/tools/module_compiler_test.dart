@@ -1768,6 +1768,21 @@ class UsesM with M {}
       ]);
     });
 
+    test('rejects a --module-kb-per-source that is not positive, naming '
+        'the flag', () async {
+      for (final value in ['0', '-5']) {
+        final ProcessResult result = await Process.run(_dartaotruntime, [
+          _tool,
+          '--module-kb-per-source=$value',
+        ], workingDirectory: _ws.path);
+        expect(result.exitCode, isNot(0), reason: value);
+        expect(
+          '${result.stderr}',
+          contains('--module-kb-per-source must be a positive number'),
+        );
+      }
+    });
+
     test('drops the oldest module once the modules cost more than the budget, '
         'and keeps both within it', () async {
       const both = '--keep-module-min-sources=2';

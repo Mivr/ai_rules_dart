@@ -3471,6 +3471,12 @@ Future<void> main(List<String> argv) async {
       moduleBudgetMb = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else if (arg.startsWith('--module-kb-per-source=')) {
       moduleKbPerSource = int.parse(arg.substring(arg.indexOf('=') + 1));
+      if (moduleKbPerSource <= 0) {
+        throw FormatException(
+          '--module-kb-per-source must be a positive number of kilobytes '
+          '(a kept module costs at least that much per source): $arg',
+        );
+      }
     } else {
       rest.add(arg);
     }
