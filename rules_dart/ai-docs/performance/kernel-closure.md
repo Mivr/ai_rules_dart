@@ -86,15 +86,15 @@ in DEV-18a** (CI runners and other lanes: load1 17-105 against 13-26), so absolu
 
 ### T2
 
-| edit                       | base                                      | closed                                    | median base -> closed | load1 |
-| -------------------------- | ----------------------------------------- | ----------------------------------------- | --------------------- | ----- |
-| API, pass b (6 pairs)      | 7.0 6.9 6.5 6.4 6.4 6.3                   | 3.7 4.1 3.0 3.0 2.4 2.5                   | 6.45 -> 3.0 (-53%)    | 24-28 |
-| API, pass a (6 pairs)      | 65.4 37.9 21.5 25.3 7.7 7.8               | 3.4 2.6 3.7 3.0 2.7 3.0                   | 31 -> 3.0             | 79-34 |
-| body, pass b (6 pairs)     | 3.2 2.4 2.4 2.3 2.2 2.4                   | 2.9 2.7 2.3 2.5 2.4 2.5                   | 2.4 -> 2.5 (+4%, noise) | 17-23 |
-| body, pass a (6 pairs)     | 3.5 7.0 6.5 5.9 5.5 6.1                   | 6.5 5.5 5.5 6.5 6.5 6.0                   | 6.0 -> 6.2 (load 100+) | 100-105 |
-| cold, pass a (5 pairs)     | 46.8 28.8 25.2 25.1 23.8                  | 34.8 19.6 18.1 15.2 15.0                  | 25.2 -> 18.1 (-28%); rounds 2-5: 25.2 -> 16.7 (-34%) | 25-37 |
-| cold, pass b (5 pairs)     | 235 45.3 26.6 60.3 25.9                   | 134.5 16.8 76.5 38.3 19.4                 | disturbed (outliers on both arms); 26.6 -> 38.3 | 25-35 |
-| cold, all 10 pairs         |                                           |                                           | 27.7 -> 19.5 (-30%)   |       |
+| edit                   | base                        | closed                    | median base -> closed                                | load1   |
+| ---------------------- | --------------------------- | ------------------------- | ---------------------------------------------------- | ------- |
+| API, pass b (6 pairs)  | 7.0 6.9 6.5 6.4 6.4 6.3     | 3.7 4.1 3.0 3.0 2.4 2.5   | 6.45 -> 3.0 (-53%)                                   | 24-28   |
+| API, pass a (6 pairs)  | 65.4 37.9 21.5 25.3 7.7 7.8 | 3.4 2.6 3.7 3.0 2.7 3.0   | 31 -> 3.0                                            | 79-34   |
+| body, pass b (6 pairs) | 3.2 2.4 2.4 2.3 2.2 2.4     | 2.9 2.7 2.3 2.5 2.4 2.5   | 2.4 -> 2.5 (+4%, noise)                              | 17-23   |
+| body, pass a (6 pairs) | 3.5 7.0 6.5 5.9 5.5 6.1     | 6.5 5.5 5.5 6.5 6.5 6.0   | 6.0 -> 6.2 (load 100+)                               | 100-105 |
+| cold, pass a (5 pairs) | 46.8 28.8 25.2 25.1 23.8    | 34.8 19.6 18.1 15.2 15.0  | 25.2 -> 18.1 (-28%); rounds 2-5: 25.2 -> 16.7 (-34%) | 25-37   |
+| cold, pass b (5 pairs) | 235 45.3 26.6 60.3 25.9     | 134.5 16.8 76.5 38.3 19.4 | disturbed (outliers on both arms); 26.6 -> 38.3      | 25-35   |
+| cold, all 10 pairs     |                             |                           | 27.7 -> 19.5 (-30%)                                  |         |
 
 - **API edit**: the base build re-evaluates every dependent (9,900 action-cache hits in the build's summary line, each
   checked against its 5,000-outline closure); the closed build reports 9 action-cache hits. Only the leaf's direct
@@ -114,12 +114,12 @@ in DEV-18a** (CI runners and other lanes: load1 17-105 against 13-26), so absolu
 
 ### T1 (2,000 libraries, 6 pairs; cold 4)
 
-| edit          | base                          | closed                        | median base -> closed |
-| ------------- | ----------------------------- | ----------------------------- | --------------------- |
-| body          | 2.8 1.1 0.9 0.9 0.8 0.8       | 1.1 0.8 1.0 0.8 0.9 0.8       | 0.85 -> 0.83          |
-| API           | 3.2 1.7 1.1 2.0 1.9 1.3       | 2.3 1.1 1.0 1.5 1.5 1.0       | 1.70 -> 1.11 (-35%)   |
-| cold (rounds 3-4) | 10.2 10.6                 | 10.4 10.8                     | no change             |
-| clean build   | 136 s                         | 102 s                         | one run each          |
+| edit              | base                    | closed                  | median base -> closed |
+| ----------------- | ----------------------- | ----------------------- | --------------------- |
+| body              | 2.8 1.1 0.9 0.9 0.8 0.8 | 1.1 0.8 1.0 0.8 0.9 0.8 | 0.85 -> 0.83          |
+| API               | 3.2 1.7 1.1 2.0 1.9 1.3 | 2.3 1.1 1.0 1.5 1.5 1.0 | 1.70 -> 1.11 (-35%)   |
+| cold (rounds 3-4) | 10.2 10.6               | 10.4 10.8               | no change             |
+| clean build       | 136 s                   | 102 s                   | one run each          |
 
 At 2,000 libraries the quadratic term of the cold edit is small (about 0.4 s by DEV-18a's fit), so the cold edit does
 not change; the gain is a large-monorepo one.
@@ -129,13 +129,13 @@ not change; the gain is a large-monorepo one.
 The worst case for closed outlines among the shapes measured: each library's outline names one dependency, so the reach
 of a module is a chain of up to 99 modules (`mksig.py`). Same sources, 6 pairs.
 
-| measure                                  | base          | closed        |
-| ---------------------------------------- | ------------- | ------------- |
-| clean build (one run each, load 35/38)   | 111 s         | 153 s (+38%)  |
-| `p99_0.koutline` directory               | 12 KB         | 1.2 MB, 99 carried modules |
-| body edit, median                        | 0.98 s        | 1.32 s (two 6-7 s outliers in 6) |
-| API edit, median                         | 1.02 s        | 1.15 s (+13%) |
-| kernels and kmods (4,003 files)          | equal SHA-256 | equal SHA-256 |
+| measure                                | base          | closed                           |
+| -------------------------------------- | ------------- | -------------------------------- |
+| clean build (one run each, load 35/38) | 111 s         | 153 s (+38%)                     |
+| `p99_0.koutline` directory             | 12 KB         | 1.2 MB, 99 carried modules       |
+| body edit, median                      | 0.98 s        | 1.32 s (two 6-7 s outliers in 6) |
+| API edit, median                       | 1.02 s        | 1.15 s (+13%)                    |
+| kernels and kmods (4,003 files)        | equal SHA-256 | equal SHA-256                    |
 
 That is the cost of carrying: every module copies the outlines it reaches (O(reach) bytes and files per module, and the
 worker parses a module again for each carrier path). A shape where signatures chain through the whole cone pays it in
