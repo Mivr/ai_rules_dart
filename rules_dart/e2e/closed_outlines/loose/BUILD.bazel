@@ -1,0 +1,21 @@
+# A library that imports a package it does not depend on directly, with the
+# layering check off: under closed outlines `//loose` declares `//mid`'s
+# outline only, so the module leaves the import to the program's own compile.
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library")
+
+dart_library(
+    name = "loose_lib",
+    package_name = "loose",
+    srcs = ["lib/loose.dart"],
+    features = ["-dart_layering_check"],
+    deps = ["//mid"],
+)
+
+dart_binary(
+    name = "loose",
+    compile_mode = "kernel",
+    features = ["-dart_layering_check"],
+    launcher = True,
+    main = "bin/main.dart",
+    deps = [":loose_lib"],
+)

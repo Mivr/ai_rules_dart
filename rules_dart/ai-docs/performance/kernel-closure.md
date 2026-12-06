@@ -175,8 +175,66 @@ full; T2's generator, with no signature naming a dependency, pays nothing.
   names a dependency.
 - Flutter (`rules_flutter`) does not write or read closed outlines; a Flutter dependency is declared in full.
 
+## Default on? The survey (DEV-36b)
+
+`bazel build //... --keep_going` per workspace on the Xeon, flag off and then on (`--@rules_dart//dart:closed_outlines`),
+one build at a time in a 22 GB scope, each arm in a fresh output base. A workspace passes when both arms end the same
+way (same rc and the same `ERROR:` lines). Script: `survey.sh` (see Reproduce).
+
+The first pass (the flag as merged in #117) found three workspaces that failed with the flag on and passed with it
+off. After #128 (DEV-36d) the same workspaces were rerun and match.
+
+| set                            | workspaces | same off and on | notes                                                                           |
+| ------------------------------ | ---------- | --------------- | ------------------------------------------------------------------------------- |
+| rules_dart e2e                 | 35         | 35              | `build_runner`, `gazelle`, `ext_exemplar` failed before #128 and match after it |
+| rules_flutter e2e              | 14         | 14              | `build_runner` failed before #128 and matches after it                          |
+| bench T1 (100 layers, `//...`) | 1          | 1               | 6,064 actions; 2,001 module kernels byte-identical to flag-off main             |
+
+`kernel_dep_shape` and `layering_check` (expected failures) and rules_flutter `plugin_example` (a C++ compile of the
+Linux runner) fail the same way in both arms. Not surveyed: the pub lock-failure workspaces, Android and Apple
+workspaces (no SDK or no macOS here), and T2 (not asked for; the T1 and e2e results leave nothing unclear).
+
+### Strict deps is not the break
+
+An import of a package the library does not depend on directly does not build a broken program with the flag on:
+
+- With the layering check on (the default for a target in the main repository) the module action already refuses it,
+  with or without the flag, and names the library, the package and the line to add:
+  `//top: top/lib/top.dart imports 'package:mid/mid.dart', but package 'mid' is not a direct dependency of //top, only of
+something it depends on. Add the target that provides package 'mid' to //top's deps.` The worker test
+  "a closed outline names the missing dependency ..." pins that text with the flag on.
+- With the check off (`-dart_layering_check`) the module leaves the import out and exits 0; the program's own compile
+  resolves it. `e2e/closed_outlines` (`//loose`) builds and runs that shape with the flag on.
+- Pub packages declare their dependencies in the pubspec, so they never import an undeclared package.
+
+So no new error and no fallback is needed for the strict-deps change; the existing check and message are enough.
+The cost of the check-off case is that the module is not built (the library is compiled with its binary).
+
+### What did fail: the closure writer
+
+Two shapes crashed the front end with `No class info for X` (a class a signature reaches, whose library was never
+loaded): a library only another library of the same module imports (`file`, `path`, `async` in `hello_world` and
+`library_deps`), and a class a dependency re-exports (`dart_style` over `analyzer`'s `CommentToken`; `native_toolchain_c`
+over `file`). Both are fixed on main (#128). They were bugs of the writer, not user errors.
+
+### Recommendation
+
+The correctness survey is clean: 50 workspaces and T1 match with the flag on. Flipping the default is a breaking
+change only for the checked-off layering case above (a silent loss of that module's kernel) and for the clean-build and
+disk cost of long signature-reach chains (+38% clean build on the 100-deep signature chain, see Limits). Flip it in the
+release the owner picks, with the migration note below; keep the flag so a user can go back. T2 was not rerun with
+the fixed writer; run it before the flip if the owner wants the API-edit and cold-edit numbers on the released code.
+
+### Migration note (for the release that flips it)
+
+- Set `--@rules_dart//dart:closed_outlines=false` to go back. Outputs are byte-identical; a clean build costs more where
+  a signature names a dependency (see Limits).
+- A target built with `-dart_layering_check` that imports an undeclared package keeps working but is not modular: add
+  the package's target to `deps` (the layering check names it) to get its module back.
+- Flutter libraries are declared in full; a Flutter graph gains nothing from the flag until DEV-36c.
+
 ## Reproduce
 
 Scripts and logs are under `~/aird-L3/dev36/` on the Xeon, and in the manager scratchpad `reports/DEV-36-artifacts/`.
-`meas.sh`, `alt.sh` (base and closed arms alternate, one server each), `mksig.py` (adds a signature reference to each
+`survey.sh ROOT LOG ws...` (flag off then on per workspace, `~/aird-L3/dev36b/`), `meas.sh`, `alt.sh` (base and closed arms alternate, one server each), `mksig.py` (adds a signature reference to each
 T1 library), `cmp.sh` (hashes the kernels), `e2e.sh`, `ident.sh`.

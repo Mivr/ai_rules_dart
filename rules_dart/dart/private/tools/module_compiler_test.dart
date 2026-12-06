@@ -2126,6 +2126,43 @@ void main() => print('$fromRequest|$fromFile|$overridden');
     );
   });
 
+  test('a closed outline names the missing dependency of an import no direct '
+      'dependency provides', () {
+    _compile(_moduleArgs('leaf', extra: ['--write-closure']));
+    _compile(_moduleArgs('mid', deps: ['leaf'], extra: ['--write-closure']));
+    // `top` imports `mid` but declares `leaf` only: under closed outlines a
+    // transitive outline is no longer an input, so `mid` does not resolve.
+    final List<String> args = _moduleArgs(
+      'top',
+      deps: ['leaf', 'mid'],
+      extra: [
+        '--write-closure',
+        '--check-imports',
+        '--target-label',
+        '//top',
+        '--own-package',
+        'top',
+        '--direct-package',
+        'leaf',
+      ],
+    );
+    // The package config lists `mid`, as Bazel's does for the whole closure,
+    // but no outline of it is an input.
+    final int at = args.indexOf('out/mid.koutline');
+    args.removeRange(at - 1, at + 1);
+    final ProcessResult result = _run(args);
+    expect(result.exitCode, 1);
+    expect(
+      result.stderr,
+      contains(
+        "//top: top/lib/top.dart imports 'package:mid/mid.dart', but package "
+        "'mid' is not a direct dependency of //top, only of something it "
+        "depends on. Add the target that provides package 'mid' to //top's "
+        'deps.',
+      ),
+    );
+  });
+
   test('the layering check reads the branch of a conditional import the '
       'target does not take', () {
     _compile(_moduleArgs('leaf'));
