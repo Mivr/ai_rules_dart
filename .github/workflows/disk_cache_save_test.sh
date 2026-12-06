@@ -11,9 +11,10 @@ trap 'rm -rf "$tmp"' EXIT
 fails=0
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # Jobs that restore a disk cache and do not save it: flake-sweep (pull requests only, uncached by design), unit-tests,
-# the macOS jobs (hosted macOS minutes are another card), and the two small Linux jobs examples and pub-scc (a few
+# e2e-linux-small and e2e-linux-android (one compressed entry of 0.5 to 1.5 GB per leg would not fit the 10 GB cap beside
+# the repository entries: see the PR), the macOS jobs (hosted macOS minutes are another card), and the two small Linux jobs examples and pub-scc (a few
 # minutes each, so not worth a share of the 10 GB cache cap); the Windows job has its own cache.
-exempt=" flake-sweep unit-tests e2e-macos-apple e2e-macos-toolchain e2e-linux-examples e2e-linux-pub-scc e2e-windows "
+exempt=" flake-sweep e2e-linux-small e2e-linux-android unit-tests e2e-macos-apple e2e-macos-toolchain e2e-linux-examples e2e-linux-pub-scc e2e-windows "
 for job in $(awk '/^  [a-z0-9-]+:$/ {gsub(/[ :]/, ""); j=$0} /actions\/cache\/restore@v4/ {print j}' "$wf" | sort -u); do
   block="$(awk -v n="  $job:" '$0 == n {f=1; print; next} f && /^  [A-Za-z0-9_-]+:$/ {exit} f {print}' "$wf")"
   if grep -q 'rules_flutter/.github/actions/disk-cache-save' <<<"$block"; then
@@ -22,8 +23,12 @@ for job in $(awk '/^  [a-z0-9-]+:$/ {gsub(/[ :]/, ""); j=$0} /actions\/cache\/re
     bad "$job restores a disk cache but neither saves it nor is exempt (add the save step or name it in the exemptions with a reason)"
   fi
 done
-for job in e2e-linux-app e2e-linux-small e2e-linux-integration e2e-linux-android; do
+for job in e2e-linux-app e2e-linux-integration; do
   awk -v n="  $job:" '$0 == n {f=1; print; next} f && /^  [A-Za-z0-9_-]+:$/ {exit} f {print}' "$wf" | grep -q disk-cache-save || bad "$job lost its disk cache save"
+done
+# Pull requests must not save prek environments (about 30 entries of 91 MB held 2.7 GB of the 10 GB cap).
+for f in dart-ci flutter-ci; do
+  grep -A3 'j178/prek-action' "$here/$f.yaml" | grep -q "cache: \${{ github.event_name != 'pull_request' }}" || bad "$f.yaml: the prek step saves its cache on pull requests"
 done
 # The prune step, with a fake gh: the entries (newest first) of this shard on main and one on another ref.
 awk '/Prune older disk cache entries/ {f=1} f && /^      run: \|$/ {r=1; next} r && /^        / {sub(/^        /, ""); print; next} r {exit}' "$act" > "$tmp/prune.sh"

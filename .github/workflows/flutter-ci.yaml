@@ -735,9 +735,11 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
-      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
-      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
+      # Pushes to main save this leg's disk cache (6631ccfe, CI-01, removed every save because the ~30 entries one
+      # push wrote were evicted by the 10 GB repository cap before the next run read them; the cap is the reason
+      # only the two legs with the best gain per GB save now: app 0.85 GB and integration 0.63 GB compressed, one
+      # entry each, pruned on every save, and the PR-created prek entries are gone). Hit vs miss medians: app 4.9
+      # vs 10.6 min, integration 4.3 vs 10.0.
       - name: Save the disk cache (main push)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
         uses: ./rules_flutter/.github/actions/disk-cache-save
@@ -994,12 +996,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
-      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
-      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
-      - name: Save the disk cache (main push)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
-        uses: ./rules_flutter/.github/actions/disk-cache-save
   e2e-linux-integration:
     needs: changes
     if: needs.changes.outputs.flutter == 'true'
@@ -1079,9 +1075,11 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
-      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
-      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
+      # Pushes to main save this leg's disk cache (6631ccfe, CI-01, removed every save because the ~30 entries one
+      # push wrote were evicted by the 10 GB repository cap before the next run read them; the cap is the reason
+      # only the two legs with the best gain per GB save now: app 0.85 GB and integration 0.63 GB compressed, one
+      # entry each, pruned on every save, and the PR-created prek entries are gone). Hit vs miss medians: app 4.9
+      # vs 10.6 min, integration 4.3 vs 10.0.
       - name: Save the disk cache (main push)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached
         uses: ./rules_flutter/.github/actions/disk-cache-save
@@ -1289,12 +1287,6 @@ jobs:
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-      # Pushes to main save this leg's disk cache (the restore above had nothing to find since 6631ccfe dropped the
-      # saves): a warm cache halves a leg's time (hit vs miss medians of 3 days of runs: app 4.9 vs 10.6 min,
-      # integration 4.3 vs 10.0). One entry per leg, pruned on each save; aar_host gains nothing from it.
-      - name: Save the disk cache (main push)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached && matrix.leg != 'aar_host'
-        uses: ./rules_flutter/.github/actions/disk-cache-save
   # The desktop examples whose targets all build on Linux: linux_example's
   # three Linux bundle approaches (plus its bundle-structure checks) and
   # cross_compile_example's LLVM-built Linux bundle. android_example also
@@ -1640,6 +1632,8 @@ jobs:
       # below rewrite files.
       - uses: j178/prek-action@v3.0.1
         with:
+          # Pull requests would each save a 91 MB entry (about 30 of them held 2.7 GB of the 10 GB cap): only main saves.
+          cache: ${{ github.event_name != 'pull_request' }}
           # Keep in step with prek in multitool.lock.json
           prek-version: 0.5.5
       - name: Enable Linux sandbox user namespaces
