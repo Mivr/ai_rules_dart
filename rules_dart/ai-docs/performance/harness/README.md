@@ -61,3 +61,10 @@ Gazelle targets stripped. Run it with modular compiles on and off on every chang
 to compilation or codegen. It is the widest codegen coverage in the repository
 (json_serializable, freezed, built_value, mockito, drift, stacked, ...), and
 skipping it let a modular-compile regression reach `main` (see `../in-flight.md`).
+
+## restart/
+
+`restart/` holds the experiment of `../restart-persist.md`: `gen_package.py <dir> <N>` writes a package of N libraries,
+`restore_experiment.py <dir> <N> <work>` runs frontend_server fresh, restarted from its dill and edited, and compares the
+dills byte for byte. It needs the pinned Dart SDK 3.13.5 unpacked at `~/aird-L6e/sdk/dart-sdk` (edit `SDK` in
+`frontend_server_client.py`).
