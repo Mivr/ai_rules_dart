@@ -286,9 +286,14 @@ bool _redRecently(
         s,
   ];
   if (during.isEmpty) {
-    return (
-      reason: null,
-      note: 'No CPU samples while the job ran: pollution not checked.',
+    // A sampler that ran but saw no job container means the container
+    // detection is broken: the check cannot run, and that is an error, not a
+    // quiet night.
+    throw StateError(
+      samples.isEmpty
+          ? 'the CPU samples file has no samples: the sampler did not run'
+          : 'the CPU samples file has ${samples.length} samples but none while '
+                'the job ran: the sampler cannot find the job container',
     );
   }
   final bad = during
@@ -604,6 +609,7 @@ final class Calibration {
     this.floor,
     this.falseReds,
     this.dropped,
+    this.tooManyDropped,
   );
 
   /// The flow.
@@ -632,6 +638,9 @@ final class Calibration {
   /// Rows of this flow that were not used: noisy, failed or without a number.
   final int dropped;
 
+  /// More than the allowed fraction of this flow's rows were dropped.
+  final bool tooManyDropped;
+
   /// Sigma as a percentage of the baseline.
   double get cvPct => baseline == 0 ? 0 : 100 * sigma / baseline;
 }
@@ -645,6 +654,7 @@ List<Calibration> calibrate(
   List<Row> rows, {
   GateConfig config = const GateConfig(),
   int minRepeats = 8,
+  double maxDroppedFraction = 0.5,
 }) {
   final byId = <String, List<double>>{};
   final dropped = <String, int>{};
@@ -689,6 +699,8 @@ List<Calibration> calibrate(
         floor,
         falseReds,
         dropped[e.key] ?? 0,
+        (dropped[e.key] ?? 0) / ((dropped[e.key] ?? 0) + m.length) >
+            maxDroppedFraction,
       ),
     );
   }
@@ -716,6 +728,14 @@ String calibrationTable(List<Calibration> lines) {
       '\nFlows whose own repeats would fail the gate (${bad.join(', ')}): the '
       'noise is wider than margin and floor; raise `sigmas`, look at the '
       'host (`cpu-samples.jsonl`), or leave the flow out of the gate.',
+    );
+  }
+  final lost = lines.where((c) => c.tooManyDropped).map((c) => c.id).toList();
+  if (lost.isNotEmpty) {
+    b.writeln(
+      '\nFlows that lost more than half of their rows (${lost.join(', ')}): '
+      'the numbers above rest on a minority of the runs and are not '
+      'trustworthy; find why the rows were noisy or failed.',
     );
   }
   return b.toString();

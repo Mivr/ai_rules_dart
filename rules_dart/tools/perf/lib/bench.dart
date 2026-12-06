@@ -436,16 +436,20 @@ int? _windowStart(_Opts o) {
   if (!f.existsSync()) {
     throw UsageError('--samples ${f.path} does not exist');
   }
-  return pollution(
-    [
-      for (final line in f.readAsLinesSync())
-        if (line.trim().startsWith('{'))
-          (jsonDecode(line) as Map).cast<String, Object?>(),
-    ],
-    maxForeignCores: double.parse(o['max-foreign-cores'] ?? '0.5'),
-    maxFraction: double.parse(o['max-polluted-fraction'] ?? '0.2'),
-    since: _windowStart(o),
-  );
+  try {
+    return pollution(
+      [
+        for (final line in f.readAsLinesSync())
+          if (line.trim().startsWith('{'))
+            (jsonDecode(line) as Map).cast<String, Object?>(),
+      ],
+      maxForeignCores: double.parse(o['max-foreign-cores'] ?? '0.5'),
+      maxFraction: double.parse(o['max-polluted-fraction'] ?? '0.2'),
+      since: _windowStart(o),
+    );
+  } on StateError catch (e) {
+    throw UsageError('${f.path}: ${e.message}');
+  }
 }
 
 int _calibrate(_Opts o) {
@@ -459,7 +463,10 @@ int _calibrate(_Opts o) {
       '\nToo few usable repeats: ${(left.toList()..sort()).join(', ')}',
     );
   }
-  return lines.any((c) => c.falseReds > 0) || left.isNotEmpty ? 1 : 0;
+  return lines.any((c) => c.falseReds > 0 || c.tooManyDropped) ||
+          left.isNotEmpty
+      ? 1
+      : 0;
 }
 
 int _gate(_Opts o) {
