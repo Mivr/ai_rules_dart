@@ -33,7 +33,7 @@ PLENTY_MEM = fake_meminfo(64)
 def sh(cmd, env=None, **kw):
     # The disk and memory gates measure the machine the tests run on: pinned to fixed numbers unless a test sets them.
     full = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "AIRD_SEED_MIN_FREE_MB": "0", "AIRD_WARM_MIN_FREE_GB": "0",
-            "AIRD_WARM_MEMINFO": PLENTY_MEM}
+            "AIRD_WARM_MEMINFO": PLENTY_MEM, "AIRD_WARM_NOW": "1200"}
     full.update(env or {})
     return subprocess.run(cmd, env=full, capture_output=True, text=True, **kw)
 
@@ -794,13 +794,30 @@ class WarmPublishTest(unittest.TestCase):
             self.assertEqual(run({var: bad}).returncode, 2, var)
         timer = (OPS / "systemd" / "aird-ci-warm.timer").read_text()
         service = (OPS / "systemd" / "aird-ci-warm.service").read_text()
-        start = re.search(r"(?m)^OnCalendar=\*-\*-\* (\d\d):(\d\d)$", timer)
+        start = re.search(r"(?m)^OnCalendar=\*-\*-\* (\d\d):(\d\d):00 Europe/Sofia$", timer)
         delay = re.search(r"(?m)^RandomizedDelaySec=(\d+)min$", timer)
         timeout = re.search(r"(?m)^TimeoutStartSec=(\d+)h$", service)
         self.assertTrue(start and delay and timeout, "timer or unit lost a setting")
         begin = int(start.group(1)) * 60 + int(start.group(2)) + int(delay.group(1))
         self.assertLess(begin + int(timeout.group(1)) * 60, 24 * 60 + 2 * 60, "the warm-up must end before 02:00")
         self.assertGreaterEqual(begin, 20 * 60, "the warm-up must start in the evening, after the working day")
+        # The zone is named (the perf timers name it too), a missed run is not made up at boot, the container dies with
+        # the script, and the inner timeout ends the run before systemd does.
+        self.assertNotRegex(timer, r"(?m)^Persistent=true")
+        self.assertIn("ExecStopPost=-/usr/bin/docker kill aird-warm", service)
+        script = (OPS / "warm_cache.sh").read_text()
+        self.assertIn("docker run --rm --init --name", script)
+        self.assertIn("trap 'docker kill \"$name\"", script)
+        inner = int(re.search(r"timeout --kill-after=(\d+) (\d+) ", script).group(2))
+        grace = int(re.search(r"timeout --kill-after=(\d+) ", script).group(1))
+        self.assertLess(inner + grace, int(timeout.group(1)) * 3600, "the inner timeout must end the run before the unit's")
+
+    def test_the_warm_up_does_not_start_inside_the_perf_window(self):
+        for now, skipped in (("0159", False), ("0200", True), ("0630", False), ("0629", True), ("2330", False), ("0415", True)):
+            r = sh([str(OPS / "warm_cache.sh"), str(self.state)], {"AIRD_WARM_NOW": now, "AIRD_CACHE_ENDPOINT": "10.42.0.1:47093",
+                   "PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state)})
+            self.assertEqual("SKIPPED, it is" in r.stderr, skipped, (now, r.stderr))
+        self.assertEqual(sh([str(OPS / "warm_cache.sh"), str(self.state)], {"AIRD_WARM_NOW": "noon", "AIRD_CACHE_ENDPOINT": "10.42.0.1:47093"}).returncode, 2)
 
     def test_clean_fill_and_a_failed_workspace_publish(self):
         for rc in (0, 1):

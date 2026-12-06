@@ -4,9 +4,9 @@ Description=Nightly warm-up of the AIRD CI remote cache
 [Timer]
 # The warm-up ran 74+ minutes at 12 CPUs. It starts at 23:30 (plus up to 15 minutes) and the unit's TimeoutStartSec
 # (2h) ends it before 02:00, when the perf61k window pauses the PR slots and needs idle CPUs.
-OnCalendar=*-*-* 23:30
+OnCalendar=*-*-* 23:30:00 Europe/Sofia
 RandomizedDelaySec=15min
-Persistent=true
+# No Persistent=true: a run missed while the host was off must not start at boot, at any hour, into the 02:00 window.
 
 [Install]
 WantedBy=timers.target

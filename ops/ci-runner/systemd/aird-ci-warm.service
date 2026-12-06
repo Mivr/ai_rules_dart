@@ -9,3 +9,5 @@ User=@USER@
 Environment=AIRD_CACHE_ENDPOINT=@CACHE_HOST@:@CACHE_PORT@
 TimeoutStartSec=2h
 ExecStart=@DIR@/warm_cache.sh @STATE@
+# Belt and braces with the script's trap: the warm container has a fixed name.
+ExecStopPost=-/usr/bin/docker kill aird-warm
