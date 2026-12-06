@@ -24,9 +24,13 @@
 # --experimental_repository_downloader_retries=5 and --http_timeout_scaling=2 (a blip on bcr.bazel.build, github.com,
 # storage.googleapis.com or proxy.golang.org is retried, not fatal) and points --repository_cache at a per-job
 # writable directory seeded with the content_addressable/ entries of the host's warmed read-only cache
-# (/opt/aird-cache/repos, a symlink the warm-up swaps atomically, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. In
+# (/opt/aird-cache/repos, a symlink the warm-up swaps atomically, ops/ci-runner/warm_cache.sh), so a job downloads only what the warm-up did not see. Where the slot lays a writable overlay over the seed (AIRD_REPO_OVERLAY, slot.py --repo-overlay-dir) that overlay is the job's cache and nothing is copied, so the seed may hold the unpacked repositories too. In
 # AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
 # (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
+#
+# Calling this script also turns on the remote-cache flags (mode ro on a PR, warm on main) for the leg, not only the
+# repository cache. An overlay that the job cannot write fails the step; a slot that had no seed (AIRD_REPO_OVERLAY_MISSING=1)
+# or a seed older than AIRD_SEED_MAX_AGE_DAYS (3) prints a ::warning:: and a line in the job summary.
 #
 # AIRD_CACHE_ENDPOINT (host:port) comes from the runner container (slot.py --cache-endpoint) and has no default; a routed
 # job (mode ro or warm) without it fails with ::error::. Every cold path adds a line to $GITHUB_STEP_SUMMARY.
@@ -68,6 +72,18 @@ dl_begin="# >>> aird downloads (ci_remote_cache.sh)"
 dl_end="# <<< aird downloads"
 seed="${AIRD_REPO_CACHE_SEED:-/opt/aird-cache/repos}"
 repo_cache="${AIRD_REPO_CACHE:-$HOME/.cache/aird-repos}"
+seed_age_alarm() {  # the warm-up skips itself on a busy host, so a seed can go stale without anyone seeing it
+    local target stamp max_days now
+    target="$(readlink -f "$seed" 2>/dev/null || true)"
+    stamp="${target##*/repos.}"
+    [[ "$target" == */repos.* && "$stamp" =~ ^[0-9]+$ ]] || return 0
+    max_days="${AIRD_SEED_MAX_AGE_DAYS:-3}"
+    now="$(date +%s)"
+    if (( now - stamp > max_days * 86400 )); then
+        echo "::warning::ci_remote_cache.sh: the repository seed is $(( (now - stamp) / 86400 )) days old (limit ${max_days}); the warm-up has not published a new one"
+        summary "STALE SEED: the repository seed on this runner is $(( (now - stamp) / 86400 )) days old; check aird-ci-warm.service"
+    fi
+}
 write_download_block() {
     local tmp
     mkdir -p "$(dirname "$rc_file")"
@@ -79,9 +95,25 @@ write_download_block() {
     fi
     if [ "${AIRD_CACHE_MODE:-}" = warm ]; then
         repo_cache="$seed"
+    elif [ -n "${AIRD_REPO_OVERLAY:-}" ]; then
+        # The slot laid a writable overlay over the seed (slot.py --repo-overlay-dir): the job's cache is that
+        # directory, with the seed's downloads and unpacked repositories in it and nothing copied.
+        [ -d "$AIRD_REPO_OVERLAY" ] || { echo "ci_remote_cache.sh: AIRD_REPO_OVERLAY=${AIRD_REPO_OVERLAY} is not a directory" >&2; exit 1; }
+        # The merged root has the owner and mode of the upper directory the slot made, and the job writes as this
+        # user: a mismatch is EACCES on the first new entry, deep inside a Bazel fetch. Prove it now.
+        probe="$AIRD_REPO_OVERLAY/.aird-write-probe.$$"
+        if ! { mkdir "$probe" && : > "$probe/f" && rm -rf "$probe"; } 2>/dev/null; then
+            echo "::error::ci_remote_cache.sh: the repository overlay ${AIRD_REPO_OVERLAY} is not writable by uid $(id -u) (owner $(stat -c %u "$AIRD_REPO_OVERLAY"), mode $(stat -c %a "$AIRD_REPO_OVERLAY")); slot.py makes its upper directory 777" >&2
+            exit 1
+        fi
+        repo_cache="$AIRD_REPO_OVERLAY"
+    elif [ "${AIRD_REPO_OVERLAY_MISSING:-}" = 1 ]; then
+        echo "::warning::ci_remote_cache.sh: the slot had no repository seed to lay an overlay over; this job downloads cold (the warm-up has published nothing, or its seed directory is gone)"
+        summary "COLD: no repository seed on this runner; the repositories are downloaded and unpacked from scratch (up to 30 min for an Android leg)"
     fi
+    seed_age_alarm
     mkdir -p "$repo_cache"
-    if [ "$repo_cache" != "$seed" ] && [ -d "$seed/content_addressable" ] && [ ! -e "$repo_cache/content_addressable" ]; then
+    if [ -z "${AIRD_REPO_OVERLAY:-}" ] && [ "$repo_cache" != "$seed" ] && [ -d "$seed/content_addressable" ] && [ ! -e "$repo_cache/content_addressable" ]; then
         # Bazel makes cache entries read-only: --no-preserve=mode gives the job's copy normal permissions. A failed
         # or partial copy (the seed was swapped away, the disk is full) is removed and the job runs cold: every
         # download is still verified, so cold is only slower.

@@ -111,7 +111,7 @@ python3 pins.py check >/dev/null || die "pins.json is not usable; see the error 
 # shellcheck disable=SC2024  # the rules are read by this shell, root only loads them
 if ! sudo iptables-restore --test --noflush < <(./firewall.sh print); then die "the firewall rules do not load on this host"; fi
 
-mkdir -p "$STATE/ro-cache" "$STATE/ci-runner/systemd"
+mkdir -p "$STATE/ro-cache" "$STATE/overlay" "$STATE/ci-runner/systemd"
 # The perf slot's volumes are made by the host user (the image user), not by docker as root.
 if [ "$PERF" = 1 ]; then mkdir -p "$STATE/perf61k/work" "$STATE/perf61k/cache"; fi
 chmod 700 "$STATE"

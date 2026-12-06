@@ -22,3 +22,6 @@ docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=aird-ci-ru
     [ "$i" = "$image" ] && continue
     docker rmi "$i" > /dev/null 2>&1 && echo "maintain.sh: removed old image $i" || echo "maintain.sh: kept $i (in use)"
 done
+
+# Leftover overlays of the repository seed (slot.py --repo-overlay-dir).
+./sweep_overlays.sh "$state" "$image"
