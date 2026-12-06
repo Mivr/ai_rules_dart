@@ -57,6 +57,8 @@ class _FakeProcess implements Process {
 }
 
 void main() {
+  _windowsLauncherTests();
+
   group('exit status', () {
     test('a normal exit code passes through', () {
       expect(exitStatus(0), 0);
@@ -74,7 +76,7 @@ void main() {
     test(
       'a signal that arrives before the child starts is delivered to it',
       () async {
-        final relay = SignalRelay(stdinIsTerminal: false)
+        final relay = SignalRelay(windows: false, stdinIsTerminal: false)
           ..handle(ProcessSignal.sigterm);
         final child = _FakeProcess();
         final Future<int> status = relay.wait(child);
@@ -87,7 +89,7 @@ void main() {
     test(
       'SIGINT is held back when stdin is a terminal, SIGTERM is not',
       () async {
-        final relay = SignalRelay(stdinIsTerminal: true);
+        final relay = SignalRelay(windows: false, stdinIsTerminal: true);
         final child = _FakeProcess();
         final Future<int> status = relay.wait(child);
         relay
@@ -109,6 +111,7 @@ void main() {
         final exits = <int>[];
         var cleaned = false;
         final relay = SignalRelay(
+          windows: false,
           stdinIsTerminal: true,
           exitProcess: exits.add,
         );
@@ -126,6 +129,7 @@ void main() {
       () async {
         final exits = <int>[];
         final relay = SignalRelay(
+          windows: false,
           stdinIsTerminal: false,
           exitProcess: exits.add,
         )..handle(ProcessSignal.sigint);
@@ -135,6 +139,59 @@ void main() {
         expect(child.killed, [ProcessSignal.sigint]);
         child.finish(7);
         expect(await status, 7);
+      },
+    );
+
+    test(
+      'on Windows a console interrupt is not forwarded: the VM saw it, and is '
+      'ended only when it outlives the grace',
+      () async {
+        final relay = SignalRelay(
+          windows: true,
+          stdinIsTerminal: false,
+          interruptGrace: const Duration(milliseconds: 50),
+        );
+        final child = _FakeProcess();
+        final Future<int> status = relay.wait(child);
+        relay.handle(ProcessSignal.sigint);
+        expect(child.killed, isEmpty, reason: 'no TerminateProcess at once');
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(child.killed, [
+          ProcessSignal.sigterm,
+        ], reason: 'ended after grace');
+        child.finish(-1);
+        await status;
+      },
+    );
+
+    test(
+      'on Windows a VM that ends within the grace is not ended again',
+      () async {
+        final relay = SignalRelay(
+          windows: true,
+          stdinIsTerminal: false,
+          interruptGrace: const Duration(milliseconds: 200),
+        );
+        final child = _FakeProcess();
+        final Future<int> status = relay.wait(child);
+        relay.handle(ProcessSignal.sigint);
+        child.finish(7);
+        expect(await status, 7);
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        expect(child.killed, isEmpty);
+      },
+    );
+
+    test(
+      'on Windows SIGINT before the VM exists on a terminal ends at 130',
+      () {
+        final exits = <int>[];
+        SignalRelay(
+          windows: true,
+          stdinIsTerminal: true,
+          exitProcess: exits.add,
+        ).handle(ProcessSignal.sigint);
+        expect(exits, [130]);
       },
     );
 
@@ -365,6 +422,85 @@ void main() {
           await expectGone(run);
         },
       );
+    },
+  );
+}
+
+/// Windows: the launcher is killed (`TerminateProcess`, as `bazel run` being
+/// stopped does) and the VM it started must go with it, through the job object.
+void _windowsLauncherTests() {
+  group(
+    'the launcher binary on Windows',
+    skip: Platform.isWindows ? null : 'Windows only',
+    () {
+      late Directory tmp;
+      late String launcher;
+
+      void configure(String program) {
+        File('${tmp.path}/program.dart').writeAsStringSync(program);
+        File('$launcher.kernel_launcher.json').writeAsStringSync(
+          jsonEncode({
+            'dart_exec': Platform.resolvedExecutable,
+            'dill_exec': '${tmp.path}/program.dart',
+          }),
+        );
+      }
+
+      setUp(() {
+        tmp = Directory.systemTemp.createTempSync('kl_win');
+        addTearDown(() {
+          try {
+            tmp.deleteSync(recursive: true);
+          } on FileSystemException {
+            // A just-killed VM may still hold a handle for a moment.
+          }
+        });
+        final built = Runfiles.create().rlocation(
+          Platform.environment['KERNEL_LAUNCHER_RLOCATION']!,
+        );
+        launcher = '${tmp.path}\\launcher.exe';
+        File(built).copySync(launcher);
+      });
+
+      bool alive(int pid) {
+        final result = Process.runSync('tasklist', [
+          '/FI',
+          'PID eq $pid',
+          '/NH',
+          '/FO',
+          'CSV',
+        ]);
+        return (result.stdout as String).contains('"$pid"');
+      }
+
+      test('the exit code of the program is the launcher\'s', () async {
+        configure('import \'dart:io\'; void main() => exit(3);');
+        final result = await Process.run(launcher, const []);
+        expect(result.exitCode, 3, reason: '${result.stderr}');
+      });
+
+      test('killing the launcher ends the VM it started', () async {
+        configure(_serverSource);
+        final launched = await Process.start(launcher, const []);
+        addTearDown(launched.kill);
+        final run = _Run(launched);
+        await run.firstLine.timeout(const Duration(seconds: 60));
+        final int vmPid = run.childPid;
+        expect(alive(vmPid), isTrue, reason: 'the VM runs');
+
+        launched.kill();
+        await launched.exitCode.timeout(const Duration(seconds: 30));
+
+        final deadline = DateTime.now().add(const Duration(seconds: 15));
+        while (alive(vmPid) && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        expect(
+          alive(vmPid),
+          isFalse,
+          reason: 'no orphan outlives the launcher',
+        );
+      });
     },
   );
 }
