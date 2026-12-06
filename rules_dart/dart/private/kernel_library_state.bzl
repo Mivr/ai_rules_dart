@@ -529,17 +529,38 @@ def lib_kernel_base(dep_kernels):
         unseeded_base_kmods = depset(unseeded_candidates.values() if unseeded_candidates != None else []),
     )
 
-def lib_kernel_facade(graph, bases, cross_pkg_srcs):
+def lib_kernel_recipes(dep_kernels, own = None):
+    """`DartKernelInfo.recipes` and `recipe_ids` of a library.
+
+    Args:
+      dep_kernels: The `DartKernelInfo` of each direct dependency.
+      own: The library's own recipe (`library_kernel_info`), or None for a façade.
+
+    Returns:
+      `(recipes, recipe_ids)`, both None when a dependency carries none.
+    """
+    if any([getattr(k, "recipes", None) == None for k in dep_kernels]):
+        return None, None
+    ids = {}
+    for k in dep_kernels:
+        for i in k.recipe_ids:
+            ids[i] = True
+    recipes = depset([own] if own != None else [], order = "postorder", transitive = [k.recipes for k in dep_kernels])
+    return recipes, ((own.id,) if own != None else tuple(ids))
+
+def lib_kernel_facade(graph, bases, cross_pkg_srcs, dep_kernels = ()):
     """The `DartKernelInfo` for a façade library with nothing to compile.
 
     Args:
       graph: The struct from `_lib_kernel_graph`.
       bases: The struct from `lib_kernel_base`.
       cross_pkg_srcs: The depset of cross-package sources.
+      dep_kernels: The `DartKernelInfo` of each direct dependency.
 
     Returns:
       The `DartKernelInfo` a façade library provides.
     """
+    recipes, recipe_ids = lib_kernel_recipes(dep_kernels)
 
     # A façade: nothing to compile, but its dependencies' modules still link.
     return DartKernelInfo(
@@ -557,6 +578,8 @@ def lib_kernel_facade(graph, bases, cross_pkg_srcs):
         base_keys = bases.base_keys,
         base_kmods = bases.base_kmods,
         unseeded_base_kmods = bases.unseeded_base_kmods,
+        recipes = recipes,
+        recipe_ids = recipe_ids,
     )
 
 # The Bazel feature that turns strict layering off.

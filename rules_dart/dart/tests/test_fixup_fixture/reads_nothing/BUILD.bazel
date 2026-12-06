@@ -1,0 +1,8 @@
+load("//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "reads_nothing",
+    srcs = ["lib/reads_nothing.dart"],
+    package_name = "test_fixup_reads_nothing",
+    visibility = ["//dart/tests/test_fixup_fixture:__subpackages__"],
+)

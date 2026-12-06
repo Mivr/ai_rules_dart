@@ -1,0 +1,8 @@
+load("//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "reads_key",
+    srcs = ["lib/reads_key.dart"],
+    package_name = "test_fixup_reads_key",
+    visibility = ["//dart/tests/test_fixup_fixture:__subpackages__"],
+)

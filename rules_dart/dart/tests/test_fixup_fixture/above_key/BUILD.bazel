@@ -1,0 +1,9 @@
+load("//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "above_key",
+    srcs = ["lib/above_key.dart"],
+    package_name = "test_fixup_above_key",
+    deps = ["//dart/tests/test_fixup_fixture/reads_key"],
+    visibility = ["//dart/tests/test_fixup_fixture:__subpackages__"],
+)

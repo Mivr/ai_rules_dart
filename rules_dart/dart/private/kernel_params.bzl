@@ -105,7 +105,9 @@ def kernel_module_inputs(
         packages,
         dep_kmods,
         extra_inputs = None,
-        dep_library_digests = ()):
+        dep_library_digests = (),
+        fixup = None,
+        bin_dir = None):
     """What a module compile reads: its own sources and its closure.
 
     Args:
@@ -126,6 +128,11 @@ def kernel_module_inputs(
         digest of each library of it the compile did not use: an edit to the
         outline of one of its libraries reruns only the dependants that use
         that library. Only for a compile that writes an unused-inputs list.
+      fixup: The struct from `fixup_of` (`fixup_args.bzl`) when the compile is the
+        fix-up of a module compiled once for another `dart.vm.product` value,
+        else None.
+      bin_dir: The exec path of the bin directory the sources were generated
+        into, when it is not the registering rule's own. None for the rule's.
 
     Returns:
       A struct with those fields.
@@ -136,6 +143,8 @@ def kernel_module_inputs(
         dep_kmods = dep_kmods,
         extra_inputs = extra_inputs,
         dep_library_digests = dep_library_digests,
+        fixup = fixup,
+        bin_dir = bin_dir,
     )
 
 def kernel_module_options(
@@ -190,7 +199,7 @@ def kernel_module_options(
         refused_libraries = refused_libraries,
     )
 
-def kernel_module_outputs(output, koutline = None, unused_inputs = False, library_digests = None, closed_outline = False):
+def kernel_module_outputs(output, koutline = None, unused_inputs = False, library_digests = None, closed_outline = False, env_record = None):
     """What a module compile produces.
 
     Args:
@@ -217,6 +226,8 @@ def kernel_module_outputs(output, koutline = None, unused_inputs = False, librar
       closed_outline: Whether the outline carries the outlines of the modules
         it names (`--write-closure`): a dependant then declares only the
         outlines of its direct dependencies. Needs `koutline`.
+      env_record: Optional File the compile writes what it read of the
+        environment to (`--output-env-record`), which a fix-up reads.
 
     Returns:
       A struct with those fields.
@@ -227,6 +238,7 @@ def kernel_module_outputs(output, koutline = None, unused_inputs = False, librar
         unused_inputs = unused_inputs,
         library_digests = library_digests,
         closed_outline = closed_outline,
+        env_record = env_record,
     )
 
 def library_kernel_sources(

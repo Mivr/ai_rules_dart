@@ -153,7 +153,8 @@ def _modular_entry_test_impl(ctx):
     env = analysistest.begin(ctx)
     mnemonics = [a.mnemonic for a in analysistest.target_actions(env)]
     asserts.true(env, "DartKernelLink" in mnemonics, "an executable with defines must link modules, got %s" % mnemonics)
-    entries = [a for a in analysistest.target_actions(env) if a.mnemonic == "DartKernel"]
+    # A test's other compiles are the fix-ups of its dependencies' modules.
+    entries = [a for a in analysistest.target_actions(env) if a.mnemonic == "DartKernel" and "--fixup-of" not in a.argv]
     asserts.equals(env, 1, len(entries), "one entry module compile, got %s" % mnemonics)
     if entries:
         defines = [a for a in entries[0].argv if a.startswith("-D") and not a.startswith("-Ddart.vm.")]

@@ -1,0 +1,8 @@
+load("//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "awaits",
+    srcs = ["lib/awaits.dart"],
+    package_name = "test_fixup_awaits",
+    visibility = ["//dart/tests/test_fixup_fixture:__subpackages__"],
+)

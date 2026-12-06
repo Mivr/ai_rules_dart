@@ -96,6 +96,8 @@ def dart_test(name, **kwargs):
     project_identity(kwargs, project)
     project_test_dir(kwargs, project)
     project_test_files(kwargs, project, "dart_test")
+    if "product_deps" not in kwargs and "deps" in kwargs:
+        kwargs["product_deps"] = kwargs["deps"]
     _dart_test(name = name, **kwargs)
 
 dart_package_member = _dart_package_member

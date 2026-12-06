@@ -14,7 +14,10 @@ load("//dart/private:build_hooks.bzl", "NATIVE_ASSETS_CONSUMER_ATTRS", "native_a
 load(
     "//dart/private:build_settings.bzl",
     "EXTRA_DART_DEFINES_ATTR",
+    "EXECUTABLE_DEFINES_FILE_SETTING",
+    "EXECUTABLE_DEFINES_SETTING",
     "REFUSED_DART_LIBRARIES_ATTR",
+    "executable_defines_settings",
     "executable_defines_transition",
 )
 load(
@@ -51,6 +54,7 @@ load(
     "executable_package_set",
     "executable_packages",
 )
+load("//dart/private:kernel_fixup.bzl", "fixed_up_kernel_infos")
 load("//dart/private:kernel_params.bzl", "kernel_compile_settings", "kernel_link_options")
 load("//dart/private:package_files.bzl", "collect_transitive_package_files")
 load("//dart/private:test_package_roots.bzl", "write_package_roots")
@@ -335,7 +339,7 @@ def _compile_modular_test_kernel(ctx, own, bootstrap, tools, native_assets, use_
         tools,
         entry_sources(entry_files + ctx.files.srcs),
         own.packages,
-        [dep[DartKernelInfo] for dep in ctx.attr.deps],
+        _dep_kernels(ctx),
         dill,
         kernel_compile_settings(product = False),
         kernel_link_options(use_base_dill = use_base_dill),
@@ -343,6 +347,16 @@ def _compile_modular_test_kernel(ctx, own, bootstrap, tools, native_assets, use_
         native_assets = native_assets_yaml,
     )
     return struct(dill = dill, base_dill = base_dill, runtime_libs = runtime_libs)
+
+def _dep_kernels(ctx):
+    """The `DartKernelInfo` of the test's dependencies.
+
+    The modules a binary links, fixed up for `dart.vm.product` false (`kernel_fixup.bzl`), when the test's
+    `product_deps` carry them. Otherwise the modules this configuration compiles itself.
+    """
+    product = getattr(ctx.attr, "product_deps", [])
+    fixed = fixed_up_kernel_infos(ctx, [dep[DartKernelInfo] for dep in product]) if product else None
+    return fixed if fixed != None else [dep[DartKernelInfo] for dep in ctx.attr.deps]
 
 def _write_modular_bootstrap(ctx, entry_point = None):
     """Writes the modular entrypoint: the runner's bootstrap, importing the test by URI.
@@ -482,6 +496,17 @@ _test_vm_transition = transition(
     outputs = ["//dart/private:vm_product"],
 )
 
+def _product_edge_impl(_settings, attr):
+    return executable_defines_settings(getattr(attr, "defines", None) or []) | {"//dart/private:vm_product": True}
+
+# The `product_deps` edge of `dart_test`: the closure as a binary builds it, in the binary's configuration, so
+# that `bazel build <binary>` and `bazel test <test>` share every module (`kernel_fixup.bzl` fixes them up).
+_product_edge_transition = transition(
+    implementation = _product_edge_impl,
+    inputs = [],
+    outputs = [EXECUTABLE_DEFINES_SETTING, EXECUTABLE_DEFINES_FILE_SETTING, "//dart/private:vm_product"],
+)
+
 _TEST_COMMON_ATTRS = (
     WINDOWS_CONSTRAINT_ATTR |
     DART_ABI_CONSTRAINT_ATTRS |
@@ -544,6 +569,12 @@ dart_test = rule(
             providers = [DartInfo],
             aspects = [dart_kernel_module_aspect, dart_import_check_aspect],
             cfg = executable_defines_transition,
+        ),
+        "product_deps": attr.label_list(
+            doc = "The same targets as `deps`, which the `dart_test` macro sets: their modules as a binary builds them, which the test fixes up for `dart.vm.product` false instead of compiling its own. Empty: the test compiles every module itself.",
+            providers = [DartInfo],
+            aspects = [dart_kernel_module_aspect],
+            cfg = _product_edge_transition,
         ),
         "env": attr.string_dict(
             doc = """Environment variables set when the test runs. Values expand \

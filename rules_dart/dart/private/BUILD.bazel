@@ -319,6 +319,7 @@ bzl_library(
         ":common",
         ":dart_info",
         ":entry_point",
+        ":fixup_args",
         ":kernel_exec_link",
         ":kernel_library_state",
         ":kernel_params",
@@ -464,6 +465,7 @@ bzl_library(
         ":dart_kernel",
         ":dart_test_runner",
         ":executable_package",
+        ":kernel_fixup",
         ":kernel_params",
         ":package_files",
         ":source_set",
@@ -546,6 +548,23 @@ bzl_library(
     deps = [
         ":common",
         ":dart_info",
+        "//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "fixup_args",
+    srcs = ["fixup_args.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "kernel_fixup",
+    srcs = ["kernel_fixup.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":dart_kernel",
+        ":kernel_params",
         "//dart:providers",
     ],
 )

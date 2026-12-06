@@ -261,5 +261,7 @@ fails, naming the library and `not_modular`.""",
         "base_keys": "File or None: the `.keys` manifest listing the `<kmod>:<dill>` SCCs already present in `base_dill`.",
         "base_kmods": "depset[File]: `.kmod` directories fully seeded into `base_dill`.",
         "unseeded_base_kmods": "depset[File]: `.kmod` directories in `base_dill`'s closure that were not seeded (e.g. CLI-only test deps), prunable unless also in user deps.",
+        "recipes": "depset[struct] or None, postorder: the compile of each module of this closure (`library_kernel_info`'s `recipe`), dependencies first, which a `dart_test` replays for its own `dart.vm.product` value (`kernel_fixup.bzl`). None when any module of the closure carries none, as every module of a Flutter closure.",
+        "recipe_ids": "tuple[str] or None: the ids of the recipes this library stands for: its own, or those of its dependencies for a façade. None with `recipes`.",
     },
 )

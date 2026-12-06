@@ -71,6 +71,7 @@ load(
 )
 load("//dart/private:dart_info.bzl", "package_lib_prefix")
 load("//dart/private:entry_point.bzl", "entry_point_library", "entry_sources_from_library")
+load("//dart/private:fixup_args.bzl", "add_fixup_args")
 load("//dart/private:kernel_exec_link.bzl", "exec_base_dill", "exec_link_closure")
 load(
     "//dart/private:kernel_library_state.bzl",
@@ -83,6 +84,7 @@ load(
     "lib_kernel_facade",
     "lib_kernel_fast_state",
     "lib_kernel_graph",
+    "lib_kernel_recipes",
     "lib_kernel_needs_graph",
     "lib_kernel_plain_srcs",
     "lib_owns_compatible",
@@ -1008,7 +1010,7 @@ def _kmod_args(ctx, args, request):
     if request.package_records != None:
         add_package_records(args, request.package_records)
     args.add("--multi-root", ".")
-    args.add("--multi-root", ctx.bin_dir.path)
+    args.add("--multi-root", request.bin_dir if request.bin_dir != None else ctx.bin_dir.path)
     args.add("--multi-root-scheme", request.scheme)
     if request.target == "vm":
         args.add_all([
@@ -1033,6 +1035,10 @@ def _kmod_args(ctx, args, request):
         if request.closed_outline:
             args.add("--write-closure")
     args.add("--excluded-output", request.excluded)
+    if request.env_record != None:
+        args.add("--output-env-record", request.env_record)
+    if request.fixup != None:
+        add_fixup_args(args, request.fixup)
     if request.unused_inputs_list != None:
         args.add("--unused-inputs-list", request.unused_inputs_list)
     add_library_digest_args(
@@ -1117,6 +1123,9 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         closed_outline = getattr(outputs, "closed_outline", False),
         library_digests = getattr(outputs, "library_digests", None),
         excluded = excluded,
+        env_record = getattr(outputs, "env_record", None),
+        fixup = getattr(inputs, "fixup", None),
+        bin_dir = getattr(inputs, "bin_dir", None),
         unused_inputs_list = unused_inputs_list,
         droppable = options.droppable,
         native_assets = options.native_assets,
@@ -1134,6 +1143,8 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         for digests in getattr(inputs, "dep_library_digests", ())
     ] if unused_inputs_list != None else []
     library_digests = getattr(outputs, "library_digests", None)
+    env_record = getattr(outputs, "env_record", None)
+    fixup = getattr(inputs, "fixup", None)
     if options.define_file != None:
         direct_inputs.append(options.define_file)
     if options.native_assets != None:
@@ -1155,14 +1166,16 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB, args],
         inputs = depset(
             direct = direct_inputs,
-            transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []) + dep_digest_inputs,
+            transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []) + dep_digest_inputs +
+                         ([fixup.inputs] if fixup != None else []),
         ),
         tools = [tools.dartaotruntime, tools.module_compiler],
         outputs = [outputs.output, excluded] + [f for f in [
             unused_inputs_list,
             outputs.koutline,
             package_config if package_records != None else None,
-        ] if f] + (library_digests.files if library_digests != None else []),
+        ] if f] + (library_digests.files if library_digests != None else []) +
+                  ([env_record] if env_record != None else []) + ([fixup.marker] if fixup != None else []),
         unused_inputs_list = unused_inputs_list,
         mnemonic = "DartKernel",
         progress_message = "Compiling Dart kernel module %s" % outputs.output.short_path,
@@ -1921,6 +1934,41 @@ def _lib_kernel_slow_state(ctx, library, options, deps, dep_kernels):
         module_packages = graph.pkgs,
     )
 
+def _tupled(value):
+    """A struct with each of its lists as a tuple."""
+    return struct(**{
+        name: tuple(getattr(value, name)) if type(getattr(value, name)) == "list" else getattr(value, name)
+        for name in dir(value)
+        if name not in ("to_json", "to_proto")
+    })
+
+def _lib_kernel_recipe(ctx, tools, sources, state, module_options, compile, env_record, shared, dep_kernels):
+    """What a `dart_test` needs to compile this module again for another `dart.vm.product` value."""
+    ids = {}
+    for k in dep_kernels:
+        for i in (getattr(k, "recipe_ids", None) or ()):
+            ids[i] = True
+
+    # A depset holds only values that cannot change, so every list of the recipe is a tuple.
+    module_options = _tupled(module_options)
+    compile = _tupled(compile)
+    packages = state.module_packages
+    return struct(
+        id = str(ctx.label),
+        dep_ids = tuple(ids),
+        name = ctx.label.name,
+        stem = "%s/%s" % (ctx.label.repo_name or "_main", ctx.label.package or "_"),
+        tools = tools,
+        sources = tuple(sources),
+        packages = (tuple(packages[0]), packages[1]) if type(packages) == "tuple" else None,
+        flat_packages = tuple(packages) if type(packages) != "tuple" else None,
+        extra_inputs = state.dep_cross_pkg_srcs,
+        options = module_options,
+        compile = compile,
+        bin_dir = ctx.bin_dir.path,
+        shared = struct(kmod = shared.kmod, koutline = shared.koutline, excluded = shared.excluded, env_record = env_record),
+    )
+
 def library_kernel_info(ctx, library, compile, options):
     """The `DartKernelInfo` a `dart_library` provides.
 
@@ -1964,7 +2012,7 @@ def library_kernel_info(ctx, library, compile, options):
 
     bases = lib_kernel_base(dep_kernels)
     if not library.own_srcs:
-        return lib_kernel_facade(graph, bases, cross_pkg_srcs)
+        return lib_kernel_facade(graph, bases, cross_pkg_srcs, dep_kernels)
 
     kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
     closed = library_closed_outlines(ctx)
@@ -1979,6 +2027,19 @@ def library_kernel_info(ctx, library, compile, options):
     # and reads library digests: the aspect's fallback compile is registered
     # by several evaluations, which must declare the same outputs.
     library_digests = declare_library_digests(ctx, ctx.label.name, koutline, library.own_srcs) if options.unused_inputs else None
+
+    # What the compile read of the environment: a `dart_test` fixes the module up from it (`kernel_fixup.bzl`).
+    env_record = ctx.actions.declare_file(ctx.label.name + ".env_record", sibling = kmod) if compile.target == "vm" else None
+    module_options = kernel_module_options(
+        defines = env.defines,
+        define_file = env.define_file,
+        droppable = True,
+        check_imports = LAYERING_FEATURE not in ctx.disabled_features and not ctx.label.workspace_name,
+        target_label = "//%s:%s" % (ctx.label.package, ctx.label.name),
+        own_packages = own_packages(own_records, library.package_name),
+        direct_packages = direct_packages(deps),
+        refused_libraries = ctx.attr._refused_dart_libraries[BuildSettingInfo].value if hasattr(ctx.attr, "_refused_dart_libraries") else (),
+    )
     excluded = kernel_module_action(
         ctx,
         tools,
@@ -1995,19 +2056,13 @@ def library_kernel_info(ctx, library, compile, options):
             unused_inputs = options.unused_inputs,
             library_digests = library_digests,
             closed_outline = closed,
+            env_record = env_record,
         ),
-        kernel_module_options(
-            defines = env.defines,
-            define_file = env.define_file,
-            droppable = True,
-            check_imports = LAYERING_FEATURE not in ctx.disabled_features and not ctx.label.workspace_name,
-            target_label = "//%s:%s" % (ctx.label.package, ctx.label.name),
-            own_packages = own_packages(own_records, library.package_name),
-            direct_packages = direct_packages(deps),
-            refused_libraries = ctx.attr._refused_dart_libraries[BuildSettingInfo].value if hasattr(ctx.attr, "_refused_dart_libraries") else (),
-        ),
+        module_options,
         compile,
     )
+    own_recipe = _lib_kernel_recipe(ctx, tools, sources, state, module_options, compile, env_record, struct(kmod = kmod, koutline = koutline, excluded = excluded), dep_kernels)
+    recipes, recipe_ids = lib_kernel_recipes(dep_kernels, own_recipe) if env_record != None else (None, None)
     publish_outline(ctx, koutline_raw, koutline)
     seeded = _lib_kernel_seed_base(ctx, graph.dep_closure, kmod, library.package_name, own_records, compile.target)
     if seeded != None:
@@ -2028,6 +2083,8 @@ def library_kernel_info(ctx, library, compile, options):
         base_keys = bases.base_keys,
         base_kmods = bases.base_kmods,
         unseeded_base_kmods = bases.unseeded_base_kmods,
+        recipes = recipes,
+        recipe_ids = recipe_ids,
     )
 
 def _dart_kernel_module_aspect_impl(target, ctx):

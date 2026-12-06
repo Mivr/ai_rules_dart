@@ -46,6 +46,7 @@ load(
     "package_prefix_index",
 )
 load("//dart/private:dart_test_runner.bzl", "dart_test_runner_main")
+load("//dart/private:kernel_library_state.bzl", "lib_kernel_recipes")
 load("//dart/private:kernel_params.bzl", "kernel_link_options")
 load(":pruned_inputs.bzl", "pruned_inputs_settings")
 load(":small_suite.bzl", "small_unittest_suite")
@@ -263,6 +264,24 @@ def _packages_consistent_test_impl(ctx):
         "one root package beside others is fine",
     )
     return unittest.end(env)
+
+def _recipes_test_impl(ctx):
+    env = unittest.begin(ctx)
+    a = struct(recipes = depset([struct(id = "a")]), recipe_ids = ("a",))
+    own = struct(id = "b", dep_ids = ("a",))
+    recipes, ids = lib_kernel_recipes([a], own)
+    asserts.equals(env, ("b",), ids, "a module stands for itself")
+    asserts.equals(env, ["a", "b"], [r.id for r in recipes.to_list()], "dependencies first")
+    recipes, ids = lib_kernel_recipes([a, a])
+    asserts.equals(env, ("a",), ids, "a façade stands for its dependencies' modules, once each")
+
+    # A closure with a module that has no recipe (a Flutter one, an unknown record) is never fixed up.
+    unknown = struct(recipes = None, recipe_ids = None)
+    asserts.equals(env, (None, None), lib_kernel_recipes([a, unknown], own), "a dependency without a recipe leaves none")
+    asserts.equals(env, (None, None), lib_kernel_recipes([unknown]), "a façade over one leaves none")
+    return unittest.end(env)
+
+_recipes_test = unittest.make(_recipes_test_impl)
 
 def _first_per_package_test_impl(ctx):
     env = unittest.begin(ctx)
@@ -1143,8 +1162,18 @@ def _test_modular_product_test_impl(ctx):
     env = analysistest.begin(ctx)
     actions = analysistest.target_actions(env)
     kernel_actions = [a for a in actions if a.mnemonic == "DartKernel"]
-    asserts.equals(env, 1, len(kernel_actions), "modular dart_test registers one DartKernel entry action")
-    _assert_vm_product(env, kernel_actions[0], False, "dart_test modular entry action")
+    entries = [a for a in kernel_actions if "--fixup-of" not in a.argv]
+    fixups = [a for a in kernel_actions if "--fixup-of" in a.argv]
+    asserts.equals(env, 1, len(entries), "modular dart_test registers one DartKernel entry action")
+    _assert_vm_product(env, entries[0], False, "dart_test modular entry action")
+
+    # Each module of the closure is the fix-up of the module a binary links: compiled again for `false`.
+    asserts.true(env, len(fixups) > 0, "dart_test fixes up the modules of its closure")
+    for fixup in fixups:
+        _assert_vm_product(env, fixup, False, "dart_test module fix-up")
+        asserts.true(env, "--fixup-marker" in fixup.argv, "a fix-up names its marker")
+        asserts.false(env, "--output-env-record" in fixup.argv, "a fix-up records no environment of its own")
+        asserts.true(env, [a for a in fixup.argv if a.endswith(".env_record")] != [], "a fix-up reads the shared module's environment record")
     return analysistest.end(env)
 
 _test_modular_product_test = analysistest.make(
@@ -1170,6 +1199,8 @@ def _library_product_test_impl(ctx):
     kernel_actions = [a for a in actions if a.mnemonic == "DartKernel"]
     asserts.equals(env, 1, len(kernel_actions), "dart_library registers one DartKernel module action")
     _assert_vm_product(env, kernel_actions[0], ctx.attr.expect_product, "dart_library module action")
+    asserts.true(env, "--output-env-record" in kernel_actions[0].argv, "a module records what it read of the environment, for a test's fix-up")
+    asserts.false(env, "--fixup-of" in kernel_actions[0].argv, "a library's own module is no fix-up")
     return analysistest.end(env)
 
 _library_product_attrs = {"expect_product": attr.bool()}
@@ -1548,6 +1579,7 @@ def kernel_test_suite(name):
         _package_config_custom_scheme_test,
         _packages_consistent_test,
         _first_per_package_test,
+        _recipes_test,
         _duplicated_source_test,
         _duplicated_source_message_test,
         _duplicated_source_lazy_edges_test,

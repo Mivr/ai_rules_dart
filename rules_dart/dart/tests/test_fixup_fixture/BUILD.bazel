@@ -1,0 +1,20 @@
+load("//dart:defs.bzl", "dart_test")
+
+# A `dart_test` links the modules a binary builds (`dart.vm.product` true), fixed up for its own value (false):
+# a module that reads the key is compiled again, one that does not is copied, and a test sees `false` either way.
+
+# The libraries sit in their own directories: a package has a root of its own. `reads_key` reads `dart.vm.product`
+# in code, so its module differs between a binary and a test; `reads_nothing` reads nothing, so one module serves
+# both; `awaits` lowers an `await for`, which the module compiler records as a read of the key; and `above_key`
+# depends on `reads_key`, which compiles again, and used its whole outline.
+dart_test(
+    name = "fixup_behaviour_test",
+    size = "small",
+    main = "fixup_behaviour_test.dart",
+    deps = [
+        "//dart/tests/test_fixup_fixture/above_key",
+        "//dart/tests/test_fixup_fixture/awaits",
+        "//dart/tests/test_fixup_fixture/reads_key",
+        "//dart/tests/test_fixup_fixture/reads_nothing",
+    ],
+)
