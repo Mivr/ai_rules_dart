@@ -179,7 +179,7 @@ full; T2's generator, with no signature naming a dependency, pays nothing.
 
 `bazel build //... --keep_going` per workspace on the Xeon, flag off and then on (`--@rules_dart//dart:closed_outlines`),
 one build at a time in a 22 GB scope, each arm in a fresh output base. A workspace passes when both arms end the same
-way (same rc and the same `ERROR:` lines). Script: `survey.sh` (see Reproduce).
+way (same rc and the same `ERROR:` lines). Script: `tools/closed_outlines_survey.sh`.
 
 The first pass (the flag as merged in #117) found three workspaces that failed with the flag on and passed with it
 off. After #128 (DEV-36d) the same workspaces were rerun and match.
@@ -220,7 +220,7 @@ over `file`). Both are fixed on main (#128). They were bugs of the writer, not u
 ### Recommendation
 
 The correctness survey is clean: 50 workspaces and T1 match with the flag on. Flipping the default is a breaking
-change only for the checked-off layering case above (a silent loss of that module's kernel) and for the clean-build and
+change only for the check-off layering case above and for the clean-build and
 disk cost of long signature-reach chains (+38% clean build on the 100-deep signature chain, see Limits). Flip it in the
 release the owner picks, with the migration note below; keep the flag so a user can go back. T2 was not rerun with
 the fixed writer; run it before the flip if the owner wants the API-edit and cold-edit numbers on the released code.
@@ -229,12 +229,12 @@ the fixed writer; run it before the flip if the owner wants the API-edit and col
 
 - Set `--@rules_dart//dart:closed_outlines=false` to go back. Outputs are byte-identical; a clean build costs more where
   a signature names a dependency (see Limits).
-- A target built with `-dart_layering_check` that imports an undeclared package keeps working but is not modular: add
-  the package's target to `deps` (the layering check names it) to get its module back.
+- A target built with `-dart_layering_check` that imports an undeclared package: add the package's target to `deps`
+  (the layering check names it).
 - Flutter libraries are declared in full; a Flutter graph gains nothing from the flag until DEV-36c.
 
 ## Reproduce
 
 Scripts and logs are under `~/aird-L3/dev36/` on the Xeon, and in the manager scratchpad `reports/DEV-36-artifacts/`.
-`survey.sh ROOT LOG ws...` (flag off then on per workspace, `~/aird-L3/dev36b/`), `meas.sh`, `alt.sh` (base and closed arms alternate, one server each), `mksig.py` (adds a signature reference to each
+`tools/closed_outlines_survey.sh ROOT LOG ws...` (flag off then on per workspace), `meas.sh`, `alt.sh` (base and closed arms alternate, one server each), `mksig.py` (adds a signature reference to each
 T1 library), `cmp.sh` (hashes the kernels), `e2e.sh`, `ident.sh`.
