@@ -46,6 +46,7 @@ inert_both() {
     .github/workflows/dart-floor-pr.yaml | .github/workflows/floor_pr.sh | .github/workflows/floor_pr_test.sh) return 0 ;;
     .github/workflows/release_prep.sh | .github/workflows/release_prep_test.sh) return 0 ;;
     .github/workflows/macos_skip.sh | .github/workflows/macos_skip_test.sh) return 0 ;;
+    .github/workflows/xeon_route_test.py) return 0 ;;
     .github/workflows/full_legs.sh | .github/workflows/full_legs_test.sh | .github/workflows/flake_sweep_scope_test.sh) return 0 ;;
     .github/macos_relevance.sh | .github/macos_relevance_test.sh | .github/macos_inert_paths.txt) return 0 ;;
     .github/macos_relevance_legs.sh | .github/macos_relevance_legs_test.sh | .github/macos_relevance_legs.txt) return 0 ;;
