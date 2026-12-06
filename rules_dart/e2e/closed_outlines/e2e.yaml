@@ -15,6 +15,37 @@ commands:
     expect:
       output_contains:
         - "loose hello 42"
+  - name: a class re-exported by an external module and one by a workspace facade reach the program
+    run: bazel run //app
+    expect:
+      output_contains:
+        - "closed base 42 7 9"
+  - name: the same program without closed outlines prints the same
+    run: bazel run --@rules_dart//dart:closed_outlines=false //app
+    expect:
+      output_contains:
+        - "closed base 42 7 9"
+  # `@closed_outlines_ext` is another module, so its repository is external:
+  # its outline is static (carried by no outline) and every dependent declares it.
+  - name: an external module compiles as a static outline
+    run: bazel aquery --output=text 'mnemonic("DartKernel", @closed_outlines_ext//:facade)'
+    expect:
+      output_contains:
+        - "--static-outline"
+  - name: a workspace module over it writes a closed outline and declares it
+    run: bazel aquery --output=text 'mnemonic("DartKernel", //uses_facade)'
+    expect:
+      output_contains:
+        - "--write-closure"
+        - "closed_outlines_ext+/facade.koutline"
+  # `//app:app_lib` does not depend on the facade: it declares the module only
+  # because `//uses_facade` forwards its `static_outlines`.
+  - name: a dependent two modules up declares the static module it reaches
+    run: bazel aquery --output=text 'mnemonic("DartKernel", //app:app_lib)'
+    expect:
+      output_contains:
+        - "closed_outlines_ext+/facade.koutline"
+        - "uses_facade.koutline"
   - name: an edit to a body of the base module reaches the program
     run: bazel run //app
     replace_in_files:

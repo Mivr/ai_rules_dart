@@ -160,6 +160,28 @@ full; T2's generator, with no signature naming a dependency, pays nothing.
 - An empty or unknown unused list means all inputs used: the worker names a module's directory unused only when neither
   it nor any module it carries was read, and a module with no `refs` is carried whole (tests above).
 
+## External modules exist once (DEV-36e)
+
+Carrying copies was priced twice after DEV-36: a 100-deep signature chain pays +38% on a clean build, and the 2,000-library
+Flutter graph paid 755 s against 175 s and 30 GB against 1 GB. For the Flutter graph the cause was proven from the
+output: `p17_2.flutter.koutline` held 3 KB of its own outline and six carried modules of 7.7 MB, the `flutter` outline
+alone 7.2 MB, in each of 2,000 outlines. The copies were of _external_ modules, which never change in an edit loop.
+
+Now a library of an external repository (`ctx.label.workspace_name` not empty) compiles with `--static-outline`: its index
+says `static`, it compiles as without the flag (its own full outline closure is declared), and no outline carries it.
+`DartKernelInfo.static_outlines` is that module and its closure; a workspace module forwards the union of its
+dependencies' and declares it in full next to its direct dependencies' outlines, so what is read is declared. A workspace
+outline records the name in `refs` and carries nothing for it (`module_closure.dart`); its imports of a static module stay,
+as every dependent declares the target. "Unknown means carry everything" is unchanged for a module with no marker.
+
+Measured (paired, alternating, one output base per arm): Dart T1 clean 119-129 s default against 54-63 s closed, output
+445 MB against 261 MB, API edit 1.01 s against 0.72 s, cold edit 8.3 s against 8.0 s; Flutter T1 (draft #124 wiring)
+clean 172-180 s against 175 s, output 1006 MB against 733 MB, API edit 1.39 s against 1.21 s, cold edit 11.1 s against 10.8 s (7 pairs). `app.dill` and every
+`.kmod` file hash the same flag on and off on both. A library of a sibling module (`local_path_override`, `git_override`) is external too: declared in full, carried by
+nothing, so edits to it get no narrower rebuild (all 2,000 libraries in a sibling module: clean +19%, API edit equal).
+Workspace modules that name each other in signatures still carry
+copies: storing those once needs a different mechanism (Bazel cannot declare files an action's output names).
+
 ## Rejected shapes
 
 - **Direct deps plus a per-module transitive outline digest.** Unsound or an API-edit rebuild of the cone: the digest

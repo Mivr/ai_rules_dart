@@ -14,6 +14,11 @@
 //    declarations name or re-export, never the ones it only imports) and
 //    `closure` (the ids it carries).
 //
+// An external module (`--static-outline`) is carried by no outline: its index
+// says `static`, every dependant declares it in full (`static_outlines` of
+// `DartKernelInfo`), and an outline that names it records the name in `refs`
+// and carries nothing, so a large module the whole graph names exists once.
+//
 // A module is reached when the outline names one of its libraries, and the
 // modules that one reaches in turn. What the front end loads of a dependency
 // outline is what the outline names, so a dependant that is given the
@@ -111,6 +116,10 @@ Set<String>? indexRefs(Map<String, dynamic>? index) {
   final Object? refs = index?['refs'];
   return refs == null ? null : (refs as List).cast<String>().toSet();
 }
+
+/// Whether [index] is a module no outline carries: a dependant declares it
+/// itself (`--static-outline`).
+bool isStaticIndex(Map<String, dynamic>? index) => index?['static'] == true;
 
 /// The directories of the modules [named] reaches: the module that defines
 /// each library in [named] (by [moduleOf]), and the modules those name in

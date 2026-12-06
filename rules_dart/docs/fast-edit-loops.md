@@ -167,16 +167,28 @@ and on CI; the README shows the three lines.
 **Experimental. Do not use it in general.** `--@rules_dart//dart:closed_outlines` is off by default and stays off until
 the issues below are closed. Known issues:
 
-- **Deep graphs pay heavily.** Each outline embeds copies of the modules it carries, so output and build time grow with
-  the depth of the graph. On a 2,000-library Flutter graph after
+- **Deep graphs paid heavily; external modules no longer do.** Each outline embedded copies of the modules it carried,
+  so output and build time grew with the depth of the graph. On a 2,000-library Flutter graph after
   [#128](https://github.com/Mivr/ai_rules_dart/pull/128): cold edit 15.3 s off, 118 s on; clean build about 175 s off,
-  755 s on; output 1.0 GB off, 30 GB on. On a 100-deep signature chain a clean build is +38% (111 to 153 s).
+  755 s on; output 1.0 GB off, 30 GB on; on a 100-deep signature chain a clean build is +38% (111 to 153 s,
+  [#131](https://github.com/Mivr/ai_rules_dart/pull/131)). Since [#135](https://github.com/Mivr/ai_rules_dart/pull/135)
+  external modules (pub packages, other repositories) exist once, and that graph measures at parity (tables below, still
+  experimental);
+  workspace modules that name each other in signatures still carry copies, so the 100-deep chain still pays.
+- **"External" means another repository, not "never edited".** A sibling Bazel module under `local_path_override` or
+  `git_override` (a monorepo's other modules) is an external repository, so its libraries are static: declared in full
+  by every dependent and carried by no outline, exactly as without the flag. Editing such a module gets no narrower
+  rebuild from the flag. Measured on a 2,000-library Dart graph held entirely in a sibling module (paired,
+  alternating): clean 134 s default, 159 s closed (+19%, one run each), output 588 MB on both, leaf API edit 1.2 s
+  default, 1.05 s closed (6 pairs): no fan-out penalty beyond the clean build, and no gain. Keep the code you edit in
+  the root module's repository.
 - **Failures.** Before #128, `e2e/build_runner`, `e2e/gazelle` and `e2e/ext_exemplar` failed with the flag on
   (`No class info`, for example `FileSystemEntity` in package `file`). They pass on main after #128 in the survey of
   [#131](https://github.com/Mivr/ai_rules_dart/pull/131); the survey did not cover every shape.
-- **The numbers below predate #128**, which changed what an outline carries. They are being re-measured.
-- **Not for Flutter.** `rules_flutter` neither writes nor reads closed outlines; a Flutter dependency is declared in
-  full.
+- **The T2 numbers below predate #128 and #135**, which changed what an outline carries and what it copies; they have
+  not been re-measured at T2 (the T1 rows below have).
+- **Flutter only with draft #124.** A released `rules_flutter` neither writes nor reads closed outlines; a Flutter
+  dependency is declared in full. The Flutter graph numbers in this section were measured with #124's wiring.
 
 What it does: every module compile normally declares the whole outline closure of its dependencies (about 5,000 outline
 directories on average at T2), and Bazel flattens and checks that set per action. With the flag a module compile writes
@@ -193,6 +205,43 @@ outlines only. On T2 before #128, alternating arms, one server each
 
 The built kernels are byte-identical. A library that imports a package its target does not depend on directly is left
 out of its module when the layering check is off; with the check on, the module action names the dependency to add.
+
+External modules (pub packages and any
+other repository) are the exception to carrying: no outline copies them, every
+dependent declares them in full (`DartKernelInfo.static_outlines`), so a large
+package such as `flutter` exists once. Before that rule an outline carried a
+copy of every module it named, and two measurements priced the copies:
+
+| carried copies, before the rule                       | default      | `closed_outlines` |
+| ----------------------------------------------------- | ------------ | ----------------- |
+| Dart T1 100-deep signature chain, clean build (#131)  | 111 s        | 153 s (+38%)      |
+| same chain, `p99_0.koutline` directory                | 12 KB        | 1.2 MB            |
+| Flutter T1 2,000 libraries (draft #124 wiring), clean | 172-180 s    | 755 s             |
+| same graph, output size, cold edit                    | 1.0 GB, 15 s | 30 GB, 118 s      |
+
+Each of the 2,000 Flutter outlines carried 7.7 MB of external modules (the
+`flutter` outline alone is 7.2 MB) next to 3 KB of its own. With the rule the
+same graphs measure (paired, alternating, this change):
+
+| T1, 2,000 libraries                     | default   | `closed_outlines` |
+| --------------------------------------- | --------- | ----------------- |
+| Dart clean build (2 pairs)              | 119-129 s | 54-63 s           |
+| Dart output size                        | 445 MB    | 261 MB            |
+| Dart API edit (7 pairs)                 | 1.01 s    | 0.72 s            |
+| Dart cold edit (5 pairs)                | 8.3 s     | 8.0 s             |
+| Flutter clean build (draft #124 wiring) | 172-180 s | 175 s             |
+| Flutter output size                     | 1006 MB   | 733 MB            |
+| Flutter API edit (6 pairs)              | 1.39 s    | 1.21 s            |
+| Flutter cold edit (7 pairs)             | 11.1 s    | 10.8 s            |
+
+A module that names another workspace module in a signature still carries a
+copy of it, so the 100-deep signature chain still pays for its chain; only
+external modules exist once.
+
+The Flutter numbers above were measured with draft PR #124's wiring (the
+`rules_flutter` module aspect reading and writing closed outlines), not with a
+released `rules_flutter`; without it a Flutter dependency is declared in full
+and the flag does nothing there.
 
 ## 6. Flutter Android
 

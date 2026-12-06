@@ -216,7 +216,9 @@ def kernel_module_outputs(output, koutline = None, unused_inputs = False, librar
         outline (`koutline` is then required).
       closed_outline: Whether the outline carries the outlines of the modules
         it names (`--write-closure`): a dependant then declares only the
-        outlines of its direct dependencies. Needs `koutline`.
+        outlines of its direct dependencies. Needs `koutline`. The string
+        `"static"` marks a module no outline carries (`--static-outline`): a
+        dependant declares it in full.
 
     Returns:
       A struct with those fields.

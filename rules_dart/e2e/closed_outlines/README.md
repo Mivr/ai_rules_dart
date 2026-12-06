@@ -10,11 +10,17 @@ compiles against both.
 constant that crosses the chain, an edit nothing uses, and the deletion of a
 symbol `//app` uses through `//mid`.
 
-`//facade` is a package of three libraries: `facade.dart` re-exports `impl.dart`
-and `result.dart`, and `result.dart` is imported only by `impl.dart`. `//app`
-names `Result` in a signature. The outline must keep those libraries loadable
-for a dependant (a facade that re-exports a class of its own package is the
-shape of `material_color_utilities`' `QuantizerResult`).
+`ext/` is a second Bazel module (`@closed_outlines_ext`, a `local_path_override`), so its repository is external. Its
+`facade` library re-exports `impl.dart` and `result.dart`, and `result.dart` is imported only by `impl.dart`. A library
+of an external repository compiles with `--static-outline`: no outline carries it and every dependent declares it in
+full (`DartKernelInfo.static_outlines`). `//uses_facade` names `Result` in a signature, and `//app` reaches it only
+through `//uses_facade`, so `//app:app_lib` declares the module because `//uses_facade` forwards it. `e2e.yaml` checks the
+program prints the same with the flag off, that the external module compiles with `--static-outline`, and (an aquery)
+that `//app:app_lib` declares the external outline: it fails if the forwarding of `static_outlines` is dropped.
+
+`wsfacade/` is the same facade shape inside the workspace (the `QuantizerResult` crash behind #128): `//app` names its
+`WsResult` in a signature, and the outline of `//wsfacade` must keep its exports and its import of `ws_result.dart`
+loadable. The program prints `closed base 42 7 9`.
 
 `//loose` imports `//base` without depending on it, with the layering check off
 (`-dart_layering_check`). Its module does not see `//base`, so the module
