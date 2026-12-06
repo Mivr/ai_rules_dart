@@ -764,7 +764,10 @@ jobs:
   # The list is default-deny: a path it does not name runs the jobs. A skipped
   # job counts as passing in `conclusion` (only `failure` and `cancelled` fail
   # it), and a failed `changes` fails it. `windows` is the same answer: the
-  # five `test-windows` shards follow it.
+  # five `test-windows` shards follow it. The one thing a Flutter-only change can
+  # break here is the ban-list lint (it reads both modules' sources, which test
+  # shard 1 runs): `ban-list-lint` below runs it when `dart` is false and `lint`
+  # is true.
   changes:
     name: changes (does Windows need to run?)
     runs-on: ubuntu-latest
@@ -774,6 +777,7 @@ jobs:
     outputs:
       dart: ${{ steps.classify.outputs.dart }}
       windows: ${{ steps.classify.outputs.dart }}
+      lint: ${{ steps.classify.outputs.lint }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         if: github.event_name == 'pull_request'
@@ -789,6 +793,7 @@ jobs:
         shell: bash
         run: |
           dart=true
+          lint=true
           if [ "$EVENT" = pull_request ]; then
             git rev-parse --verify -q 'HEAD^2' > /dev/null || { echo "::error::no merge commit to diff"; exit 1; }
             # --no-renames: a rename is a delete and an add, so both paths are judged.
@@ -801,8 +806,19 @@ jobs:
               1) ;;
               *) echo "::error::ci_scope.sh failed (exit $rc)"; exit 1 ;;
             esac
+            # The ban-list lint reads rules_flutter too: when `dart` is false it
+            # still has to run (job `ban-list-lint`); otherwise test shard 1 runs it.
+            rc=0
+            verdict="$(printf '%s\n' "$files" | .github/ci_scope.sh lint)" || rc=$?
+            echo "lint: $verdict"
+            case "$rc" in
+              0) lint=false ;;
+              1) ;;
+              *) echo "::error::ci_scope.sh lint failed (exit $rc)"; exit 1 ;;
+            esac
           fi
           echo "dart=$dart" | tee -a "$GITHUB_OUTPUT"
+          echo "lint=$lint" | tee -a "$GITHUB_OUTPUT"
   test-windows:
     defaults:
       run:
@@ -2629,6 +2645,35 @@ jobs:
       # query and was the only job that saw it, on `main`, after the merge.
       - name: Every branch of every select loads
         run: bazel query 'deps(//...)' --output=label > /dev/null
+  # The ban-list lint of test shard 1, alone: it reads the checked-in sources of
+  # both modules, so a pull request that is inert for rules_dart (and skips every
+  # job above) can still add a banned pattern to rules_flutter or move a line a
+  # `debt.json` entry matches. Runs only then (`dart` false, `lint` true); every
+  # other pull request and every push, nightly and tag run has the lint in
+  # `test` shard 1. See .github/ci_scope.sh for what `lint` covers.
+  ban-list-lint:
+    needs: changes
+    if: needs.changes.outputs.dart != 'true' && needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Enable and verify Linux user namespaces
+        run: rules_dart/.github/scripts/enable_linux_sandbox.sh
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_dart/tools
+          bazelisk-cache: true
+          disk-cache: false
+          repository-cache: true
+          cache-save: false
+          bazelrc: |
+            common --announce_rc
+            common --color=yes
+      - name: Ban-list lint
+        shell: bash
+        working-directory: rules_dart/tools
+        run: bazel --max_idle_secs=60 run //inventory:lint
   # For branch protection settings, this job provides a "stable" name that can be used to gate PR merges
   # on "all matrix jobs were successful".
   conclusion:
@@ -2645,6 +2690,7 @@ jobs:
       - pre-commit
       - mod-tidy
       - flake-sweep
+      - ban-list-lint
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()

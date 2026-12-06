@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Which module's CI does a pull request's diff need to run?
 #
-# Usage: ci_scope.sh dart|flutter < changed-paths
+# Usage: ci_scope.sh dart|flutter|lint < changed-paths
 #   stdin   the pull request's changed paths, one per line, repository-relative (renames
 #           listed as a delete and an add, so both paths are judged)
 #   dart    can the diff change anything a job of dart-ci.yaml builds or reads (every host)?
 #   flutter the same for flutter-ci.yaml
+#   lint    can the diff change the result of the ban-list lint (`bazel run //inventory:lint` in
+#           rules_dart/tools)? It reads the checked-in sources of BOTH modules (and every shell,
+#           Python and Starlark file of the repository for its long-file report), so a diff that
+#           is inert for dart can still be relevant for it. dart-ci.yaml's `ban-list-lint` job
+#           runs when dart is inert and lint is not; test shard 1 runs it otherwise.
 # Output: `inert` or `relevant <first relevant path>` on stdout.
 # Exit:   0  inert (every path is on the module's inert list)
 #         1  relevant
@@ -78,18 +83,34 @@ inert_flutter() {
   return 1
 }
 
-[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter < changed-paths"
+# The ban-list lint (rules_dart/tools/inventory/lib/lint.dart) reads rules_flutter's flutter/
+# sources, flutter/tests/dependency_floors.json and its Maven locks, and counts every file
+# with a source extension (subsystems.json: dart bzl bazel py sh kt java swift m mm h c cc cpp)
+# for the long-file report. So only files that are not sources and that no rule opens are
+# inert: Markdown, workflow YAML, the Registry metadata and the repository-level JSON/text.
+inert_lint() {
+  case "$1" in
+    *.md | LICENSE | rules_dart/LICENSE | rules_flutter/LICENSE | renovate.json) return 0 ;;
+    .bcr/* | .github/release.json | .github/macos_inert_paths.txt | .github/macos_relevance_legs.txt) return 0 ;;
+    .github/workflows/*.yaml) return 0 ;;
+  esac
+  return 1
+}
+
+[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter|lint < changed-paths"
 module="$1"
 case "$module" in
-  dart | flutter) ;;
-  *) die "module '$module' is not dart or flutter" ;;
+  dart | flutter | lint) ;;
+  *) die "module '$module' is not dart, flutter or lint" ;;
 esac
 
 seen=0
 while IFS= read -r path || [ -n "$path" ]; do
   [ -n "$path" ] || continue
   seen=$((seen + 1))
-  if inert_both "$path" || "inert_$module" "$path"; then
+  if [ "$module" = lint ]; then
+    ! inert_lint "$path" || continue
+  elif inert_both "$path" || "inert_$module" "$path"; then
     continue
   fi
   echo "relevant $path"
