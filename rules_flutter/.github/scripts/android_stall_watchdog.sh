@@ -3,17 +3,18 @@
 #
 #   android_stall_watchdog.sh <command> [args...]
 #
-# A stall is either of
-#   - the emulator process exists but `sys.boot_completed` is not 1 after STALL_BOOT_SECONDS (default 420), or
-#   - the command printed nothing for STALL_SILENCE_SECONDS (default 420).
-# Why 420 s (7 min), from the 15 healthy Android legs of 2026-12-06 (docs/ci-flakes.md): the longest silence of any
-# healthy command was 84 s (aar_host, `verify_aar_host_test`, with the emulator), every other leg stayed under 35 s;
-# and the launcher bounds an emulator boot at 300 s (`defaultAndroidBootTimeout`), so a boot that is merely slow is
-# failed by the launcher before this limit. 420 s is five times the longest healthy silence. The survey's timeouts sat
-# in the step for the whole 30 min, so a stall costs 7 min instead of 30.
+# A stall is: the command printed nothing for STALL_SILENCE_SECONDS (default 420).
+# There is no boot rule: the launcher runs the emulator on its own adb server (an ephemeral ANDROID_ADB_SERVER_PORT only
+# its children know), so nothing outside it can read `sys.boot_completed`; the launcher fails a slow boot itself at 300 s
+# (`defaultAndroidBootTimeout`), and that failure is output, not silence.
+# Why 420 s (7 min): in the step logs of 15 healthy Android legs of 2026-12-06 (job ids in the PR that added this) the
+# longest silence of any healthy command was 84 s (aar_host, `verify_aar_host_test`, with the emulator), every other
+# leg stayed under 35 s. 420 s is five times the longest. The survey's timeouts sat in the step for the whole 30 min,
+# so a stall costs 7 min instead of 30. Only CI runs it: it kills processes by pattern (of this user).
 #
-# On a stall: a diagnostics group (ps, `adb devices`, a logcat tail, the Gradle daemons), the command's process group
-# is killed, then the emulator and the Gradle daemons. Then:
+# On a stall: a diagnostics group (ps, the Gradle daemons, the last output; `adb` best effort), the command's process
+# group is killed, then the emulator and the Gradle daemons. A TERM or INT to this script (the sampler's timeout) kills
+# the same, so nothing is orphaned. Then:
 #   - if the command had already printed test results, the stall fails the step (status 75): a run that has begun to
 #     report is never repeated;
 #   - else, the first stall of the job (STALL_RETRY_STATE, a file shared by the workspaces of one job) prints a
@@ -24,12 +25,12 @@
 # For tests: ADB, STALL_EMULATOR_PATTERN (default `qemu-system`), STALL_GRADLE_PATTERN (default `GradleDaemon`),
 # STALL_POLL_SECONDS (default 5), STALL_RESULT_PATTERN.
 set -o nounset
+[ -n "${GITHUB_ACTIONS:-}" ] || { echo "android_stall_watchdog.sh: refusing to run outside GitHub Actions (GITHUB_ACTIONS is not set): it kills the emulator and Gradle daemons of this user" >&2; exit 2; }
 [ "$#" -ge 1 ] || { echo "android_stall_watchdog.sh: usage: android_stall_watchdog.sh <command> [args...]" >&2; exit 2; }
 
 num() { # name value
     [[ "$2" =~ ^[1-9][0-9]*$ ]] || { echo "android_stall_watchdog.sh: $1 must be a positive integer, got '$2'" >&2; exit 2; }
 }
-boot_limit="${STALL_BOOT_SECONDS:-420}"; num STALL_BOOT_SECONDS "$boot_limit"
 silence_limit="${STALL_SILENCE_SECONDS:-420}"; num STALL_SILENCE_SECONDS "$silence_limit"
 poll="${STALL_POLL_SECONDS:-5}"; num STALL_POLL_SECONDS "$poll"
 emulator_pattern="${STALL_EMULATOR_PATTERN:-qemu-system}"
@@ -50,6 +51,7 @@ diagnostics() { # reason
     echo "emulator, adb and Gradle processes:"
     ps -eo pid,etimes,stat,rss,args | grep -E "$emulator_pattern|adb|$gradle_pattern" | grep -v grep | cut -c1-200 || true
     if [[ -n "$adb_bin" ]]; then
+        echo "adb (best effort: the launcher's adb server is private to it, so this may list nothing):"
         timeout 10 "$adb_bin" devices -l 2>&1 || echo "adb devices failed or timed out"
         for serial in $(timeout 10 "$adb_bin" devices 2>/dev/null | awk '/^emulator-/ { print $1 }'); do
             echo "logcat tail of $serial:"
@@ -61,36 +63,20 @@ diagnostics() { # reason
     echo "::endgroup::"
 }
 
-boot_state() { # prints 1 when the emulator reports sys.boot_completed=1
-    [[ -n "$adb_bin" ]] || return 0
-    timeout 10 "$adb_bin" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true
-}
-
-# Watches pid $1 until it ends or stalls. Prints the stall reason, or nothing when the command ended.
+# Watches pid $1 until it ends or stalls (a silent output file); sets $reason to the stall, or leaves it empty. Not run
+# in a command substitution, and the poll is a `wait`, so a TERM reaches the trap at once.
 watch_command() {
-    local pid="$1" now last seen_pid="" seen_at=0 booted=0 emu
-    while kill -0 "$pid" 2>/dev/null; do
+    local now last
+    reason=""
+    while kill -0 "$1" 2>/dev/null; do
         now="$(date +%s)"
         last="$(stat -c %Y "$out" 2>/dev/null || echo "$now")"
         if (( now - last >= silence_limit )); then
-            echo "no output for $(( now - last )) s (limit ${silence_limit} s)"
+            reason="no output for $(( now - last )) s (limit ${silence_limit} s)"
             return 0
         fi
-        emu="$(pgrep -f "$emulator_pattern" 2>/dev/null | head -n 1 || true)"
-        if [[ -z "$emu" ]]; then
-            seen_pid=""
-        else
-            if [[ "$emu" != "$seen_pid" ]]; then seen_pid="$emu"; seen_at="$now"; booted=0; fi
-            if (( booted == 0 )); then
-                if [[ "$(boot_state)" == "1" ]]; then
-                    booted=1
-                elif (( now - seen_at >= boot_limit )); then
-                    echo "emulator up for $(( now - seen_at )) s without sys.boot_completed (limit ${boot_limit} s)"
-                    return 0
-                fi
-            fi
-        fi
-        sleep "$poll"
+        sleep "$poll" &
+        wait $! 2>/dev/null || true
     done
 }
 
@@ -98,9 +84,18 @@ kill_all() { # pid
     kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null || true
     sleep 3
     kill -KILL -- "-$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null || true
-    pkill -KILL -f "$emulator_pattern" 2>/dev/null || true
-    pkill -KILL -f "$gradle_pattern" 2>/dev/null || true
+    pkill -KILL -u "$(id -u)" -f "$emulator_pattern" 2>/dev/null || true
+    pkill -KILL -u "$(id -u)" -f "$gradle_pattern" 2>/dev/null || true
 }
+
+pid="" tailer=""
+on_signal() { # the sampler's timeout, or a cancelled job: leave nothing behind
+    echo "::error::stall watchdog: stopped by a signal, killing the step, the emulator and Gradle"
+    [[ -n "$tailer" ]] && kill "$tailer" 2>/dev/null
+    [[ -n "$pid" ]] && kill_all "$pid"
+    exit 143
+}
+trap on_signal TERM INT
 
 attempt=1
 while :; do
@@ -110,7 +105,7 @@ while :; do
     pid=$!
     tail -n +1 -f "$out" &
     tailer=$!
-    reason="$(watch_command "$pid")"
+    watch_command "$pid"
     if [[ -z "$reason" ]]; then
         rc=0
         wait "$pid" || rc=$?
@@ -124,7 +119,8 @@ while :; do
     diagnostics "$reason"
     kill_all "$pid"
     wait "$pid" 2>/dev/null || true
-    if grep -aEq "$result_pattern" "$out"; then
+    # The ANSI colours stripped first, as ci_retry_on_fetch_failure.sh does.
+    if sed 's/\x1b\[[0-9;]*m//g' "$out" | grep -aEq "$result_pattern"; then
         echo "::error::stall after the tests began to report results: not run again"
         exit 75
     fi

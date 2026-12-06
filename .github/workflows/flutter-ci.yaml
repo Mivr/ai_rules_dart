@@ -1248,18 +1248,20 @@ jobs:
       # under 250 MB for 15 s (with a diagnostic dump: memory pressure, process
       # list, `adb devices`, a logcat tail), so a starved host fails fast with
       # the evidence in the log. The emulator boot itself is already bounded
-      # (120 s) in the launcher, and each test by its Bazel `size`.
-      # A stalled workspace (no output for 7 min, or an emulator that does not report sys.boot_completed in
-      # 7 min; the survey of docs/ci-flakes.md: 10 of 10 timeouts of this job sat in the step to the 30 min limit,
+      # (300 s) in the launcher, and each test by its Bazel `size`.
+      # A stalled workspace (no output for 7 min; the survey of docs/ci-flakes.md: 10 of 10 timeouts of this job sat in the step to the 30 min limit,
       # 5 passed on rerun) is killed and run once more in the same job by .github/scripts/android_stall_watchdog.sh,
       # which explains the 10 minutes more than the longest healthy leg needs: a stall costs up to 7 min of silence
-      # plus a rerun of the workspace (13 min at most in the 15 healthy legs of 2026-12-06).
+      # plus a rerun of the workspace (13 min at most in the 15 healthy legs of 2026-12-06). There is no boot rule: the
+      # launcher fails a slow emulator boot itself at 300 s.
       - name: Run the workspaces (${{ matrix.workspaces }})
         timeout-minutes: 40
         env:
           WORKSPACES: ${{ matrix.workspaces }}
           GUARD_MIN_AVAIL_MB: "250"
-          WITH_TIMEOUT: "1500"
+          # Per workspace, the watchdog and its one rerun inside it: about twice the longest healthy workspace
+          # (13 min), not the 25 min it bounded before the watchdog.
+          WITH_TIMEOUT: "2400"
         run: |
           timeout --kill-after=30 900 bazel build //tools/e2e_runner
           runner="$PWD/bazel-bin/tools/e2e_runner/e2e_runner"
