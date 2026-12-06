@@ -59,4 +59,26 @@ void main() {
       expect(File('$out/bin/BUILD.bazel').existsSync(), binary);
     }
   });
+
+  test('generate --profile=app61k-tiny writes the app workspace', () async {
+    final dir = Directory.systemTemp.createTempSync('benchprof');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final out = '${dir.path}/out';
+    File('${dir.path}/repo/rules_dart/tools/perf/data/app61k.pubspec.lock')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('packages:\n');
+    final code = await bench([
+      'generate',
+      '--profile=app61k-tiny',
+      '--out=$out',
+      '--repo=${dir.path}/repo',
+    ]);
+    expect(code, 0);
+    expect(File('$out/app/BUILD.bazel').existsSync(), isTrue);
+    expect(File('$out/pubspec.lock').existsSync(), isTrue);
+    expect(
+      await bench(['generate', '--profile=nope', '--out=$out', '--repo=/r']),
+      2,
+    );
+  });
 }

@@ -35,6 +35,7 @@ dart_binary(
         ],
     )
     for name in [
+        "app61k_flows",
         "bazel",
         "bench",
         "check",
@@ -47,6 +48,7 @@ dart_binary(
         "ledger",
         "mobile_flows",
         "per_source",
+        "profile",
         "pub",
         "scale_flows",
         "stats",

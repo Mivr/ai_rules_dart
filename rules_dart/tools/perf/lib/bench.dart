@@ -11,6 +11,7 @@
 /// bazel run //perf:bench -- agree --a=pass1.jsonl --b=pass2.jsonl
 /// bazel run //perf:bench -- table --rows=rows.jsonl --out=table.md
 /// bazel run //perf:bench -- generate --libraries=2000 --shape=deep --out=DIR [--twin=DIR]
+/// bazel run //perf:bench -- generate --profile=app61k [--seed=N] --out=DIR
 /// ```
 library;
 
@@ -24,6 +25,7 @@ import 'src/flows/device.dart';
 import 'src/generate.dart';
 import 'src/ledger.dart';
 import 'src/proc.dart';
+import 'src/profile.dart';
 import 'src/stats.dart';
 import 'src/table.dart';
 
@@ -44,7 +46,9 @@ commands:
   table     write the plan's table from rows
   generate  write a generated graph workspace (and its stock twin)
             (--libraries=N --shape=deep|wide --lines=N --flutter --package-test
-            --binary --out=DIR [--twin=DIR] [--repo=DIR])
+            --binary --out=DIR [--twin=DIR] [--repo=DIR]), or
+            --profile=app61k|app61k-tiny [--seed=N] --out=DIR: the 61k-file
+            Flutter app (see the perf tier doc)
 
 flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "dart.bin_"; an exact id wins over a longer id it prefixes), "tag:<tag>", or
@@ -427,6 +431,28 @@ int _agree(_Opts o) {
   return ok ? 0 : 1;
 }
 
+int _generateProfile(_Opts o, String repo) {
+  final name = o['profile']!;
+  if (name != 'app61k' && name != 'app61k-tiny') {
+    throw UsageError('unknown --profile=$name (app61k, app61k-tiny)');
+  }
+  final seed = int.tryParse(o['seed'] ?? '');
+  final base = name == 'app61k' ? const AppProfile() : const AppProfile.tiny();
+  final profile = seed == null ? base : base.withSeed(seed);
+  final plan = planApp(profile);
+  writeApp(
+    plan,
+    o.required('out'),
+    repo,
+    lock: '$repo/rules_dart/tools/perf/data/app61k.pubspec.lock',
+  );
+  stdout.writeln(
+    'wrote ${profile.name}: ${plan.totalFiles} files, '
+    '${plan.packages.length} packages, ${plan.totalTests} tests',
+  );
+  return 0;
+}
+
 int _generate(_Opts o) {
   final n = int.parse(o['libraries'] ?? '2000');
   final shape = Shape.values.byName(o['shape'] ?? 'deep');
@@ -445,6 +471,7 @@ int _generate(_Opts o) {
       (ws == null ? null : Directory('$ws/../..').resolveSymbolicLinksSync());
   if (repo == null)
     throw const UsageError('--repo is required outside `bazel run`');
+  if (o['profile'] != null) return _generateProfile(o, repo);
   final hub = s.flutter || s.packageTest;
   writeBazelGraph(
     s,
