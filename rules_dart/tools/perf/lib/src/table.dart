@@ -9,6 +9,7 @@ import 'stats.dart';
 /// Mnemonics of actions that build Dart or package the app, not native code.
 const dartMnemonics = {
   'DartKernel',
+  'DartKernelBig',
   'DartKernelLink',
   'DartImportCheck',
   'FlutterAndroidDebugAssets',

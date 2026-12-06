@@ -30,7 +30,9 @@ load(
     "duplicated_source_owners",
     "entry_point_library",
     "entry_sources_from_library",
+    "kernel_keep_args",
     "kernel_link_action",
+    "kernel_mnemonic",
     "kernel_package_config",
     "kernel_packages_consistent",
     "library_module_source",
@@ -610,7 +612,7 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         # of other flavours and keeps the one in use. A user's
         # `--worker_extra_flag=DartKernel=--evict-others-above-mb=N` comes later
         # and wins; `--max-rss-mb=N` drops the state in use too.
-        arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048", args],
+        arguments = [tools.module_compiler.path, "--evict-others-above-mb=2048", kernel_keep_args(), args],
         inputs = depset(
             direct = direct_inputs,
             transitive = [module.dep_kmods] + ([module.extra_inputs] if module.extra_inputs else []) +
@@ -621,7 +623,7 @@ def flutter_kernel_module_action(ctx, tools, module, options):
         outputs = [module.output, excluded] + config_outputs + _optional_kernel_outputs(module, unused_inputs_list) +
                   ([env_record] if env_record != None else []) + ([fixup.marker] if fixup != None else []),
         unused_inputs_list = unused_inputs_list,
-        mnemonic = "DartKernel",
+        mnemonic = kernel_mnemonic(module.sources),
         progress_message = "Compiling Dart kernel module %s" % module.output.short_path,
         execution_requirements = {} if _is_manual(ctx) else {
             "supports-workers": "1",

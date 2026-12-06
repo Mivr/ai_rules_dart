@@ -24,6 +24,7 @@ final flutterMobileGraph = GraphSpec(
 /// The mnemonics of the Dart split chain, in the order an edit runs them.
 const dartSplitMnemonics = [
   'DartKernel',
+  'DartKernelBig',
   'DartKernelLink',
   'FlutterAndroidDebugAssets',
   'RdfZip',
@@ -389,6 +390,7 @@ final flutterIosGraph = GraphSpec(
 /// the wall of an edit.
 const iosSplitMnemonics = [
   'DartKernel',
+  'DartKernelBig',
   'DartKernelLink',
   'FlutterIOSDebugAssets',
   'BundleApp',

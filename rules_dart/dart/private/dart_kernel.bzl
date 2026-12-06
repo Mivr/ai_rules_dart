@@ -1061,6 +1061,32 @@ def _kmod_args(ctx, args, request):
 # use (see `--evict-others-above-mb` in `tools/module_compiler.dart`).
 _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB = 2048
 
+# A module of at least this many sources is one the worker keeps for its next
+# request (`--keep-module-min-sources`), and its action has the mnemonic
+# `DartKernelBig`: a pool of its own, so Bazel hands every request for a kept
+# module to the worker that keeps it. This one number is the rule's choice and
+# the worker's flag (`kernel_keep_args`), so they cannot drift.
+KEEP_MODULE_MIN_SOURCES = 256
+
+def kernel_mnemonic(sources):
+    """The mnemonic of a module of `sources`: `DartKernelBig` when the worker keeps it.
+
+    Args:
+      sources: The module's `struct(uri, file)` sources. A source directory
+        counts as a big module, since its files are not counted at analysis.
+
+    Returns:
+      `"DartKernelBig"` for `KEEP_MODULE_MIN_SOURCES` or more sources, else `"DartKernel"`.
+    """
+    n = 0
+    for s in sources:
+        n += KEEP_MODULE_MIN_SOURCES if getattr(s, "dir", None) != None else 1
+    return "DartKernelBig" if n >= KEEP_MODULE_MIN_SOURCES else "DartKernel"
+
+def kernel_keep_args():
+    """The worker's startup flag for the threshold, from the same constant as the mnemonic."""
+    return "--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES
+
 def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
     """Compiles one module with the SDK's module compiler.
 
@@ -1154,7 +1180,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         # flavour shares the pool. A user's
         # `--worker_extra_flag=DartKernel=--evict-others-above-mb=N` comes
         # later and wins; `--max-rss-mb=N` drops the state in use too.
-        arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB, args],
+        arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB, kernel_keep_args(), args],
         inputs = depset(
             direct = direct_inputs,
             transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []) + dep_digest_inputs,
@@ -1166,7 +1192,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
             package_config if package_records != None else None,
         ] if f] + (library_digests.files if library_digests != None else []),
         unused_inputs_list = unused_inputs_list,
-        mnemonic = "DartKernel",
+        mnemonic = kernel_mnemonic(inputs.sources),
         progress_message = "Compiling Dart kernel module %s" % outputs.output.short_path,
         env = writable_home_env(tools.dartaotruntime, outputs.output),
         # Not multiplexed: the front end compiles one module at a time, so Bazel
