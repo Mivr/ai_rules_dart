@@ -57,6 +57,18 @@ expect "flutter: shared CI scripts" flutter 1 "relevant .github/scripts/ci_cache
 expect "flutter: a new top-level directory" flutter 1 "relevant newdir/file" "newdir/file"
 expect "flutter: pre-commit config" flutter 1 "relevant .pre-commit-config.yaml" ".pre-commit-config.yaml"
 
+# --- lint: the ban-list lint reads the sources of both modules -----------------------------------
+expect "lint: flutter source" lint 1 "relevant rules_flutter/flutter/defs.bzl" "rules_flutter/flutter/defs.bzl"
+expect "lint: dependency floors table" lint 1 "relevant rules_flutter/flutter/tests/dependency_floors.json" "rules_flutter/flutter/tests/dependency_floors.json"
+expect "lint: a Maven lock" lint 1 "relevant rules_flutter/flutter/private/android_model/maven_install.json" "rules_flutter/flutter/private/android_model/maven_install.json"
+expect "lint: a shell script counts for the long-file report" lint 1 "relevant .github/workflows/release_prep.sh" ".github/workflows/release_prep.sh"
+expect "lint: ops python" lint 1 "relevant ops/ci-runner/pins.py" "ops/ci-runner/pins.py"
+expect "lint: e2e workspace" lint 1 "relevant rules_flutter/e2e/hello_world/BUILD.bazel" "rules_flutter/e2e/hello_world/BUILD.bazel"
+expect "lint: unknown path" lint 1 "relevant newdir/file" "newdir/file"
+expect "lint: markdown and workflows only" lint 0 inert $'rules_flutter/docs/android-model.md\n.github/workflows/flutter-ci.yaml\nREADME.md\n.bcr/metadata.json'
+expect "lint: one source among inert files" lint 1 "relevant rules_flutter/flutter/a.bzl" $'README.md\nrules_flutter/flutter/a.bzl'
+expect "lint: empty list" lint 2 "" ""
+
 # --- both modules read the same diff differently ------------------------------------------------
 expect "both: a rules_flutter-only PR is inert for dart, relevant for flutter" dart 0 inert "rules_flutter/flutter/a.bzl"
 expect "both: a bench-only PR is relevant for dart" dart 1 "relevant rules_dart/tools/perf/lib/bench.dart" "rules_dart/tools/perf/lib/bench.dart"
