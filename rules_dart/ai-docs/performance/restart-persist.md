@@ -27,6 +27,7 @@ start stay.
 ## 2. Q4 first: does a disk cache hit make the restart cheap?
 
 No for the module that was edited, yes for everything else, and the "everything else" is already cheap.
+
 - `--disk_cache` and the remote cache key an action by its inputs. The edit changes the module's source, so the key is
   new, whatever the cache holds; a hit needs someone to have built that exact text before (a revert, a teammate, CI).
 - For the unedited modules the on-disk action cache already makes a restart cheap (above). A disk cache adds nothing there.
@@ -43,7 +44,7 @@ No for the module that was edited, yes for everything else, and the "everything 
   reuses the bytes of the unchanged libraries when writing.
 - The module worker does not use that entry. It calls `initializeIncrementalCompiler`
   (`api_unstable/modular_incremental_compilation.dart`), which builds `IncrementalCompiler.fromComponent(context,
-  sdkComponent)`: only the SDK platform is an initial component; dependency outlines come through
+sdkComponent)`: only the SDK platform is an initial component; dependency outlines come through
   `workerInputCache`, and the module's own libraries are always compiled from source. There is no way to say "these
   are my own libraries as the last compile left them" in that entry.
 - So persisted state means one of: (a) a small patch to the front end (an initial component that carries user
@@ -107,6 +108,7 @@ compile as the kept-module path does today. Any difference of key, any read erro
 (and say why in the timing line, as `_droppedModules` does).
 
 **Soundness gate.**
+
 1. A byte-identity harness (extend `ai-docs/performance/harness/restart`): for a module and a series of edits (body,
    outline, deleted file, new file, part file, conditional import), the files and the unused-inputs list of
    "restart, restore, compile" must equal "fresh compile". It runs in CI on T1 and on the generated 2-5k-file package.
