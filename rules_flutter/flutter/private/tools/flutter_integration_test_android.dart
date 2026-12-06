@@ -55,6 +55,8 @@ AndroidPlatformLauncher androidLauncherFromEnv(
   final String adbBinary = r.rlocation(adbKey);
   final String kvmPath = env['FLUTTER_INTEGRATION_TEST_KVM_PATH'] ?? '/dev/kvm';
   return AndroidPlatformLauncher(
+    bootTimeout: androidBootTimeout(env),
+    bootReportPath: env['FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_REPORT'],
     apkPath: apkPath,
     packageName: packageName,
     emulatorBinary: emulatorBinary,
@@ -63,6 +65,26 @@ AndroidPlatformLauncher androidLauncherFromEnv(
     kvmPath: kvmPath,
   );
 }
+
+/// The most the emulator may take to boot: `FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT` in
+/// seconds, else [defaultAndroidBootTimeout]. A boot is polled, so a long limit costs nothing
+/// when the emulator is up in a minute and only bounds a boot that never finishes.
+Duration androidBootTimeout(Map<String, String> env) {
+  final String? raw = env['FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT'];
+  if (raw == null || raw.isEmpty) return defaultAndroidBootTimeout;
+  final int? seconds = int.tryParse(raw);
+  if (seconds == null || seconds < 30) {
+    throw FormatException(
+      'FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT must be a number of seconds of at least 30, '
+      'got "$raw".',
+    );
+  }
+  return Duration(seconds: seconds);
+}
+
+/// The boot limit when nothing sets one: boots measured at a host load of 40-70 on a 10-core slot took
+/// 72-158 s (CI-AND3), so 300 s is twice the slowest and a boot that never finishes still fails.
+const Duration defaultAndroidBootTimeout = Duration(seconds: 300);
 
 /// Verifies that [kvmPath] (normally `/dev/kvm`) exists and is both readable
 /// and writable by the current process.
@@ -221,6 +243,10 @@ List<String> buildAndroidEmulatorArguments({
   '-no-window',
   '-no-audio',
   '-no-boot-anim',
+  // Two guest cores: the AVD file asks for four, and on a CI slot that also runs Bazel and the
+  // Dart tools four vCPU threads contending with them boot slower than two.
+  '-cores',
+  '2',
   '-no-snapshot',
   '-no-snapshot-save',
   '-no-snapshot-load',
@@ -305,7 +331,8 @@ class AndroidPlatformLauncher implements PlatformLauncher {
     required this.adbBinary,
     required this.baseTempDir,
     this.kvmPath = '/dev/kvm',
-    this.bootTimeout = const Duration(seconds: 120),
+    this.bootTimeout = defaultAndroidBootTimeout,
+    this.bootReportPath,
   });
 
   /// APK installed on the emulator for the run.
@@ -328,6 +355,12 @@ class AndroidPlatformLauncher implements PlatformLauncher {
 
   /// How long the emulator may take to boot before the run fails.
   final Duration bootTimeout;
+
+  /// A file each boot appends one line to (`<seconds> s boot <package>`), for a CI summary.
+  final String? bootReportPath;
+
+  /// The last lines the emulator printed: a boot that stalls says why at its end, not its start.
+  final List<String> _emulatorTail = <String>[];
 
   Directory? _scratchDir;
   Process? _emulatorProcess;
@@ -408,6 +441,8 @@ class AndroidPlatformLauncher implements PlatformLauncher {
       if (emulatorLogs.length < 150) {
         emulatorLogs.add('[$prefix] $line');
       }
+      _emulatorTail.add('[$prefix] $line');
+      if (_emulatorTail.length > 60) _emulatorTail.removeAt(0);
     }
 
     emulator.stdout
@@ -430,20 +465,36 @@ class AndroidPlatformLauncher implements PlatformLauncher {
     return emulator;
   }
 
-  /// Waits for `sys.boot_completed`, failing fast when the emulator already
-  /// exited instead of sitting out the whole boot timeout.
+  /// Waits for the device to appear on `adb` and then for `sys.boot_completed`, failing fast when
+  /// the emulator already exited. A timeout names the stage it stopped in, how long the boot ran
+  /// and the emulator's first and last lines.
   Future<void> _waitForEmulatorBoot(
     String serial,
     List<String> emulatorLogs,
     DateTime bootDeadline,
   ) async {
+    final clock = Stopwatch()..start();
+    var stage = 'for the device to appear on adb';
     var booted = false;
+    var seen = false;
     while (DateTime.now().isBefore(bootDeadline)) {
       if (_emulatorExitCode != null) {
         throw StateError(
           'Android emulator exited prematurely with code $_emulatorExitCode '
-          'before completing boot:\n${emulatorLogs.join("\n")}',
+          'before completing boot (${clock.elapsed.inSeconds}s):\n'
+          '${_bootLogBlock(emulatorLogs)}',
         );
+      }
+      if (!seen) {
+        final ProcessResult wait = await _runAdb(serial, const <String>[
+          'wait-for-device',
+        ], timeout: const Duration(seconds: 5));
+        seen = wait.exitCode == 0;
+        if (seen) stage = 'for sys.boot_completed';
+        if (!seen) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          continue;
+        }
       }
       final ProcessResult propResult = await _runAdb(serial, const <String>[
         'shell',
@@ -458,8 +509,39 @@ class AndroidPlatformLauncher implements PlatformLauncher {
     }
     if (!booted) {
       throw TimeoutException(
-        'Timed out after ${bootTimeout.inSeconds}s waiting for Android '
-        'emulator ($serial) to finish booting:\n${emulatorLogs.join("\n")}',
+        'Timed out after ${bootTimeout.inSeconds}s waiting $stage on Android '
+        'emulator ($serial) to finish booting (set '
+        'FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_TIMEOUT to give it longer):\n'
+        '${_bootLogBlock(emulatorLogs)}',
+      );
+    }
+    _reportBoot(clock.elapsed);
+  }
+
+  /// The emulator's first lines, then its last ones when more were printed.
+  String _bootLogBlock(List<String> emulatorLogs) {
+    final String head = emulatorLogs.join('\n');
+    final List<String> tail = _emulatorTail
+        .where((String l) => !emulatorLogs.contains(l))
+        .toList();
+    return tail.isEmpty
+        ? head
+        : '$head\n[... last lines ...]\n${tail.join("\n")}';
+  }
+
+  /// Prints the boot time and appends it to [bootReportPath].
+  void _reportBoot(Duration took) {
+    final line = '${took.inSeconds} s boot $packageName';
+    stderr.writeln(
+      'flutter_integration_test: Android emulator booted in $line',
+    );
+    final String? path = bootReportPath;
+    if (path == null || path.isEmpty) return;
+    try {
+      File(path).writeAsStringSync('$line\n', mode: FileMode.append);
+    } on FileSystemException catch (e) {
+      stderr.writeln(
+        'flutter_integration_test: cannot write the boot report $path: ${e.message}',
       );
     }
   }
