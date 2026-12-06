@@ -1,0 +1,144 @@
+/// The 61k-file tier: a generated Flutter app shaped like the audited one
+/// (see `profile.dart` and `docs/perf-tier-61k.md`), with the edit flows a
+/// developer of that app runs. One clean build is long and large, so every
+/// flow is `on_request` and a scratch can be kept (`--reuse-scratch`).
+library;
+
+import 'dart:io';
+
+import '../flow.dart';
+import '../profile.dart';
+import 'analysis.dart';
+import 'common.dart';
+
+/// The profile of the tier.
+const app61kProfile = AppProfile();
+
+/// The plan of the tier.
+final app61kPlan = planApp(app61kProfile);
+
+/// The anchor of a body edit in every generated file.
+const app61kAnchor = '  int body(int x) {';
+
+/// Makes (once) the workspace of the tier under the scratch directory.
+Future<String> app61kWorkspace(Ctx c) async {
+  final dir = '${c.scratch}/gen/${app61kProfile.name}';
+  final stamp = File('$dir/.bench-generated');
+  if (!stamp.existsSync()) {
+    rmrf(dir);
+    writeApp(
+      app61kPlan,
+      dir,
+      c.repo,
+      lock: '${c.repo}/rules_dart/tools/perf/data/app61k.pubspec.lock',
+    );
+    stamp.writeAsStringSync(app61kProfile.name);
+  }
+  File('$dir/.bazelrc.user')
+      .writeAsStringSync('${c.bazelrcLines.join('\n')}\n');
+  return dir;
+}
+
+/// The path of the last hand-written file of [pkg], in the workspace.
+String lastFile(PkgPlan pkg) =>
+    '${pkgDir(pkg)}/lib/${mainPath(app61kProfile, pkg.split.main - 1)}';
+
+/// The path of hand-written file [m] of [pkg], in the workspace.
+String fileOf(PkgPlan pkg, int m) =>
+    '${pkgDir(pkg)}/lib/${mainPath(app61kProfile, m)}';
+
+/// The first feature module that has a test.
+PkgPlan get testedFeature => app61kPlan.packages.firstWhere(
+  (p) => p.kind == PkgKind.feature && p.tests > 0,
+);
+
+/// A leaf body edit in the big package: a file nothing imports.
+final bigBody = EditSpec(
+  lastFile(app61kPlan.pkg(bigName)),
+  EditKind.body,
+  anchor: app61kAnchor,
+);
+
+/// An API edit of a model the importers call: a member added to its class,
+/// under a name that changes with every run.
+final modelApi = EditSpec(
+  fileOf(app61kPlan.pkg(modelsName), 0),
+  EditKind.replace,
+  anchor: '  final int v;',
+  to: '  final int v;\n\n  /// Bench API edit.\n  int benchApi{n}() => v + {n};',
+);
+
+/// A name added to the barrel: a public function appended to a file it
+/// exports.
+final modelName = EditSpec(fileOf(app61kPlan.pkg(modelsName), 5), EditKind.api);
+
+/// A body edit in the last file of the first feature module (an app edit).
+final featureBody = EditSpec(
+  lastFile(app61kPlan.packages.firstWhere((p) => p.kind == PkgKind.feature)),
+  EditKind.body,
+  anchor: app61kAnchor,
+);
+
+/// A body edit in a widget test.
+final testBody = EditSpec(
+  '${testsDir(testedFeature)}/t0_test.dart',
+  EditKind.body,
+  anchor: 'void main() {',
+);
+
+BazelFlow _flow(
+  String id,
+  String flow,
+  String state,
+  List<EditSpec> edits, {
+  List<String> command = const ['build', '-c', 'dbg'],
+  List<String> targets = const ['//app:app'],
+  bool cold = false,
+}) => BazelFlow(
+  id: id,
+  tool: 'rules_flutter',
+  corpus: 'gen-${app61kProfile.name}',
+  flow: flow,
+  state: state,
+  tags: const {'heavy', '61k', 'on_request'},
+  warm: !cold,
+  coldServer: cold,
+  workspace: app61kWorkspace,
+  command: command,
+  targets: targets,
+  edits: edits,
+);
+
+/// The flows of the tier, `app61k.<edit>.rules`:
+/// `big_body` (a leaf body edit in the 20k-file package, then the app),
+/// `models_api` (a member added to a model the 56 importers call),
+/// `models_name` (a name added to the barrel), `feature_body` (a body edit in
+/// a feature module, then the app), `test_body` (a widget test edited and run
+/// alone), `lint_body` (the same big-package edit with the analyze and format
+/// aspects) and `cold_body` (the server restarted before the big-package
+/// edit).
+List<Flow> app61kFlows() => [
+  _flow('app61k.big_body.rules', 'app_edit', 'edit_body', [bigBody]),
+  _flow('app61k.models_api.rules', 'app_edit', 'edit_api', [modelApi]),
+  _flow('app61k.models_name.rules', 'app_edit', 'edit_api', [modelName]),
+  _flow('app61k.feature_body.rules', 'app_edit', 'edit_body', [featureBody]),
+  _flow(
+    'app61k.test_body.rules',
+    'test_after_edit',
+    'edit_body',
+    [testBody],
+    command: const ['test'],
+    targets: ['//${testsDir(testedFeature)}:t0_test'],
+  ),
+  _flow(
+    'app61k.lint_body.rules',
+    'lint_after_edit',
+    'edit_body',
+    [bigBody],
+    command: const ['build', ...aspectFlags],
+    targets: const ['//pkgs/core_big'],
+  ),
+  _flow('app61k.cold_body.rules', 'cold_server_edit', 'edit_body', [
+    bigBody,
+  ], cold: true),
+];

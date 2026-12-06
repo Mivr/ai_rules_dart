@@ -12,6 +12,7 @@ import '../generate.dart';
 import '../proc.dart';
 import '../workspace.dart';
 import 'analysis.dart';
+import 'app61k.dart';
 import 'codegen.dart';
 import 'common.dart';
 import 'dart_analyze_api.dart';
@@ -384,6 +385,7 @@ List<Flow> catalogue() {
   flows.addAll(analyzeApiFlows());
   flows.addAll(mobileFlows());
   flows.addAll(scaleFlows());
+  flows.addAll(app61kFlows());
 
   // Flutter debug app edits.
   BazelFlow flutterEdit(
