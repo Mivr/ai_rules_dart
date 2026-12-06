@@ -8,6 +8,9 @@
 #
 #   1. a line names a repository fetch: `An error occurred during the fetch of repository`, `fetch_repo:` (gazelle's
 #      Go module fetch) or `Error downloading [` (Bazel's downloader); and
+#      or the Windows sharing violation `no such package '...': ...<uuid>.recorded_inputs (The process cannot access
+#      the file because it is being used by another process)`: two Bazel servers of one shard share the repository
+#      contents cache and one read the other's record while it was written; the next attempt finds the repository; and
 #   2. a line of that kind ends in a network error: a TLS, read or connect timeout, a reset or refused connection, a
 #      name that does not resolve, an HTTP 5xx; and
 #   3. no test ran: no `Executed N out of M tests` line and no test result line (`//x:y ... PASSED|FAILED|TIMEOUT|FLAKY`).
@@ -16,8 +19,8 @@
 # and its lines are not fetch lines. A failure of the build for another reason, an HTTP 404 and a real test failure are
 # returned at once. Bazel keeps every repository it fetched, so the next attempt fetches only what is missing. The
 # status is the last attempt's.
-RETRY_FETCH_CONTEXT='An error occurred during the fetch of repository|fetch_repo:|Error downloading \['
-RETRY_FETCH_NETWORK='TLS handshake timeout|[Cc]onnection reset|[Cc]onnection refused|i/o timeout|[Rr]ead timed out|[Cc]onnect timed out|timed out after|unexpected EOF|Could not resolve host|no such host|dial tcp|GET returned 5[0-9][0-9]|HTTP/[0-9.]+ 5[0-9][0-9]|Bad Gateway|Service Unavailable|Gateway Time-?out'
+RETRY_FETCH_CONTEXT='An error occurred during the fetch of repository|fetch_repo:|Error downloading \[|Error accessing registry|no such package .*\.recorded_inputs'
+RETRY_FETCH_NETWORK='TLS handshake timeout|[Cc]onnection reset|[Cc]onnection refused|i/o timeout|[Rr]ead timed out|[Cc]onnect timed out|timed out after|unexpected EOF|Could not resolve host|no such host|dial tcp|GET returned 5[0-9][0-9]|HTTP/[0-9.]+ 5[0-9][0-9]|Bad Gateway|Service Unavailable|Gateway Time-?out|Network is unreachable|\.recorded_inputs \(The process cannot access the file because it is being used by another process\)'
 RETRY_FETCH_TESTS='^Executed [0-9]+ out of [0-9]+ tests?|^//[^ ]+ .*(PASSED|FAILED|TIMEOUT|FLAKY)'
 
 # The reason to run again, from the attempt's output on stdin: the network error of a fetch line, or nothing.

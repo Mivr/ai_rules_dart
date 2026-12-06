@@ -83,6 +83,23 @@ Error in fail: y: fetch_repo: golang.org/x/y@v1: Get "https://proxy.golang.org/"
 //x:other_test                                                          PASSED in 1.0s
 Executed 1 out of 2 tests: 1 test passes and 1 was skipped.
 EOF
+# The real error of Dart CI job 146145969948 (test (windows-latest, shard 5), #157), hash and uuid shortened.
+cat >"$tmp/recorded_inputs.txt" <<'EOF'
+ERROR: no such package '@@ai_rules_dart++pub+ext_pub_deps__logging//': D:\_bazel-repobuild\contents\0123abcd\4f6e0b3a-1111-2222-3333-444455556666.recorded_inputs (The process cannot access the file because it is being used by another process)
+ERROR: Build did NOT complete successfully
+EOF
+# Real lines of e2e-floor shard 3 (Dart CI 47579801114 and 47578639775), paths shortened.
+cat >"$tmp/network_unreachable.txt" <<'EOF'
+ERROR: no such package '@@ai_rules_dart++dart+dart_linux-x64//': java.io.IOException: Error downloading [https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.0/sdk/dartsdk-linux-x64-release.zip] to /tmp/x/dartsdk-linux-x64-release.zip: Network is unreachable
+EOF
+cat >"$tmp/bcr_connect.txt" <<'EOF'
+ERROR: Error computing the main repository mapping: Error accessing registry https://bcr.bazel.build/: Failed to fetch registry file https://bcr.bazel.build/modules/gazelle/0.54.0/MODULE.bazel: Connect timed out
+EOF
+# The same words on another file are not that blip.
+cat >"$tmp/other_sharing.txt" <<'EOF'
+ERROR: D:\a\x\BUILD.bazel (The process cannot access the file because it is being used by another process)
+ERROR: Build did NOT complete successfully
+EOF
 echo ok >"$tmp/empty.txt"
 
 # --- Runs again: a fetch failed on the network before any test ran.
@@ -91,7 +108,12 @@ run "Bazel downloader 503"                 1 "$tmp/downloader_503.txt"   2 0
 run "persistent fetch blip stops at limit" 9 "$tmp/real_go_proxy.txt"    2 1
 run "three attempts allowed"               2 "$tmp/real_go_proxy.txt"    3 0 3
 check "warning names the cause" 1 "$(grep -c "::warning::fetch failed on a network error ('TLS handshake timeout'): running again, attempt 2 of 3" "$tmp/log")"
+run "Windows contents-cache sharing violation" 1 "$tmp/recorded_inputs.txt" 2 0
+check "warning names the sharing violation" 1 "$(grep -c "::warning::fetch failed on a network error ('.recorded_inputs (The process cannot access" "$tmp/log")"
+run "Dart SDK download, network unreachable" 1 "$tmp/network_unreachable.txt" 2 0
+run "BCR registry connect timeout"         1 "$tmp/bcr_connect.txt"      2 0
 # --- Never runs again.
+run "sharing violation on another file"    9 "$tmp/other_sharing.txt"    1 1
 run "success is not retried"               0 "$tmp/empty.txt"            1 0
 run "HTTP 404 on a fetch"                  9 "$tmp/downloader_404.txt"   1 1
 run "test timeout / refused / dial / i-o"  9 "$tmp/test_timeout.txt"     1 1
