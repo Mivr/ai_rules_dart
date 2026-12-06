@@ -17,7 +17,7 @@
 # AIRD_CACHE_MODE (set by the host, never by a workflow) overrides: off | ro | warm (read and write; the nightly
 # warm job on the host, ops/ci-runner/warm_cache.sh).
 #
-# No --remote_cache_compression: the NativeLink at 10.42.0.72:47093 does not support it (Bazel 9.3 fails the build
+# No --remote_cache_compression: the NativeLink cache does not support it (Bazel 9.3 fails the build
 # with "remote does not support compression"; measured by the CI-18 spike).
 #
 # Downloads (CI-NET): a second marked block, written on every self-hosted run whatever the cache mode, sets
@@ -28,6 +28,9 @@
 # AIRD_CACHE_MODE=warm the seed directory itself is the repository cache, so the warm-up fills it. Go modules
 # (gazelle) come through Bazel's downloader, so the same cache covers them; no GOPROXY change is needed.
 #
+# AIRD_CACHE_ENDPOINT (host:port) comes from the runner container (slot.py --cache-endpoint) and has no default; a routed
+# job (mode ro or warm) without it fails with ::error::. Every cold path adds a line to $GITHUB_STEP_SUMMARY.
+#
 # If the cache endpoint does not answer a TCP connect within 5 s, no cache flag is written, the job runs cold and
 # a ::warning:: names the endpoint. `--remote_local_fallback` covers a cache that fails later.
 set -euo pipefail
@@ -35,13 +38,17 @@ set -euo pipefail
 module="${1:?usage: ci_remote_cache.sh <rules_dart|rules_flutter>}"
 case "$module" in rules_dart|rules_flutter) ;; *) echo "ci_remote_cache.sh: unknown module '$module' (rules_dart or rules_flutter)" >&2; exit 2 ;; esac
 
-endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
+endpoint="${AIRD_CACHE_ENDPOINT:-}"
 rc_file="${AIRD_BAZELRC:-$HOME/.bazelrc}"
 image_id_file="${AIRD_IMAGE_ID_FILE:-/etc/aird-image-id}"
 event="${GITHUB_EVENT_NAME:-}"
 ref="${GITHUB_REF:-}"
 begin="# >>> aird remote cache (ci_remote_cache.sh)"
 end="# <<< aird remote cache"
+
+summary() {  # a line in the job summary on every cold path, so a cold job is never silent
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$1" >>"$GITHUB_STEP_SUMMARY"; fi
+}
 
 strip_block() {  # remove an earlier block so a re-run replaces it
     [ -f "$rc_file" ] || return 0
@@ -113,11 +120,24 @@ fi
 
 write_download_block
 case "$mode" in
-    off) strip_block; echo "ci_remote_cache.sh: no remote cache for event '${event}' on '${ref}' (mode off)"; exit 0 ;;
+    off)
+        strip_block
+        echo "ci_remote_cache.sh: no remote cache for event '${event}' on '${ref}' (mode off)"
+        summary "Remote cache: off for event '${event}' on '${ref}' (cold by design)"
+        exit 0 ;;
     ro|warm) ;;
     *) echo "ci_remote_cache.sh: AIRD_CACHE_MODE must be off, ro or warm, got '$mode'" >&2; exit 2 ;;
 esac
 
+if [ -z "$endpoint" ]; then
+    # A routed job (mode ro or warm) with no endpoint is a host configuration error, not a reason to run cold: the
+    # outage of the old cache host hid behind a warning. install.sh --cache sets AIRD_CACHE_ENDPOINT in the slot
+    # container (slot.py --cache-endpoint) and in the warm-up unit. Only AIRD_CACHE_MODE=off (or an event that gets no
+    # cache) runs cold on purpose, and that path never reaches here.
+    echo "::error::ci_remote_cache.sh: AIRD_CACHE_ENDPOINT is not set on this runner (mode ${mode}); reinstall the host with install.sh --cache HOST:PORT"
+    summary "Remote cache: NOT USED, AIRD_CACHE_ENDPOINT is not set on this runner (host configuration error)"
+    exit 1
+fi
 [ -r "$image_id_file" ] || { echo "ci_remote_cache.sh: $image_id_file is missing; the runner image must bake its id there" >&2; exit 1; }
 image_id="$(tr -d '[:space:]' < "$image_id_file")"
 [[ "$image_id" =~ ^[0-9a-f]{12}$ ]] || { echo "ci_remote_cache.sh: $image_id_file does not hold a 12-hex image id" >&2; exit 1; }
@@ -129,6 +149,7 @@ port="${endpoint##*:}"
 if ! timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2>/dev/null; then
     strip_block
     echo "::warning::ci_remote_cache.sh: remote cache ${endpoint} does not answer; this job runs without it (cold)"
+    summary "Remote cache: NOT USED, ${endpoint} did not answer a TCP connect within 5 s; this job ran cold"
     exit 0
 fi
 
@@ -147,4 +168,4 @@ mkdir -p "$(dirname "$rc_file")"
     echo "build --remote_local_fallback"
     echo "$end"
 } >> "$rc_file"
-echo "ci_remote_cache.sh: ${endpoint}, instance ${instance}/${image_id} for ${module}, upload=${upload} (event '${event}', mode ${mode})"
+echo "ci_remote_cache.sh: cache endpoint ${endpoint} (AIRD_CACHE_ENDPOINT), instance ${instance}/${image_id} for ${module}, upload=${upload} (event '${event}', mode ${mode})"

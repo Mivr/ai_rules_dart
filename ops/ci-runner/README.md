@@ -1,7 +1,8 @@
 # Xeon CI runners for Mivr/ai_rules_dart (CI-12, CI-13, CI-16)
 
 Ephemeral GitHub Actions runners on the two Xeon hosts (`10.42.0.244`, `10.42.0.72`), a firewall that keeps them off
-the home network, and the nightly warm-up of the NativeLink remote cache at `10.42.0.72:47093`. The speed-up
+the home network, and the nightly warm-up of the NativeLink remote cache (the endpoint is `install.sh --cache`; today the
+owner's workstation, `10.42.0.1:47093`, data on `/data`). The speed-up
 measurements that justify it are in the PR that added this directory. **Nothing here registers a runner, changes
 repository settings or edits a workflow**: the manager does those steps (below).
 
@@ -39,7 +40,8 @@ self-hosted runner: read-only except on pushes to main; never on fork PRs; none 
 1. Create the token (see SECURITY.md, "The credential") and pipe it in; never type it on a command line:
    `cat token-file | ssh mihail@HOST 'git clone ... && ~/ai_rules_dart/ops/ci-runner/install.sh --token-from-stdin'`
    (without `--start` this installs units and builds the image and starts nothing).
-1b. On 10.42.0.72: `ops/ci-runner/cache/install_cache.sh 10.42.0.72` starts the cache container `aird-ci-cache`.
+1b. On the cache host (today the workstation, 10.42.0.1): `ops/ci-runner/cache/install_cache.sh 10.42.0.1 /data/aird-ci` starts the
+    cache container `aird-ci-cache`; the hosts are then installed with `install.sh --cache 10.42.0.1:47093` (required, no default).
 2. Check: `docker images 'aird-ci-runner'`, `systemctl cat aird-runner@.service`, `sudo ./firewall.sh check` after
    `systemctl start aird-ci-firewall`.
 3. `install.sh --start`, then `gh api repos/Mivr/ai_rules_dart/actions/runners --jq '.runners[].name'` lists the
@@ -82,6 +84,13 @@ real slots were busy, host load average 40-52): the `integration_android` leg's 
 + 1259 s (workspace) = 24 min, and all six tests passed (46-96 s each). An earlier run with 12 CPUs / 24 GB at load 22 took
 14.1 min. The hosted median of the whole job is 13.2 min, so on a loaded host the leg is not faster than hosted;
 the warm remote cache (CI-17) and an unloaded host are what should change that.
+
+## The cache endpoint (CI-CACHE-EP)
+
+`install.sh --cache HOST:PORT` is the one place the remote cache is named. It feeds the firewall unit, the slot units
+(`slot.py --cache-endpoint`, which starts each job container with `-e AIRD_CACHE_ENDPOINT=HOST:PORT`; the actions runner
+passes its environment to every step) and the warm-up unit (`Environment=AIRD_CACHE_ENDPOINT=`). `ci_remote_cache.sh` has
+no default address: without the variable a job runs cold with a `::warning::`, and `warm_cache.sh` refuses to start.
 
 ## Downloads (CI-NET)
 

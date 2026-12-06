@@ -5,5 +5,7 @@ After=docker.service
 [Service]
 Type=oneshot
 User=@USER@
+# The endpoint install.sh --cache set, the same one the firewall unit lets through.
+Environment=AIRD_CACHE_ENDPOINT=@CACHE_HOST@:@CACHE_PORT@
 TimeoutStartSec=3h
 ExecStart=@DIR@/warm_cache.sh @STATE@

@@ -1,7 +1,7 @@
 // Dedicated NativeLink remote cache for the CI runners (CI-16). Cache only: no execution, no workers.
 // One instance name, "aird". Run-to-run isolation between runner images is done on the client with
 // --remote_default_exec_properties=aird_image=<image id> (ci_remote_cache.sh), which is part of every action key.
-// Why not the shared referee server at 10.42.0.72:47092: it serves only the empty instance name, and it answers
+// Why not the shared referee server (port 47092 of the Xeon referee): it serves only the empty instance name, and it answers
 // "'instance_name' not configured" to any other name (measured by the CI-18 spike).
 // Unauthenticated and plain http: it must be reachable only from the Xeon hosts' runner network (firewall.sh allows
 // exactly this host:port). Bind address and storage paths are set by cache/install_cache.sh.

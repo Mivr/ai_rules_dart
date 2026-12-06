@@ -122,6 +122,10 @@ def docker_args(name: str, opts: argparse.Namespace) -> list[str]:
         args += ["--device", "/dev/kvm", "--group-add", str(opts.kvm_gid)]
     if opts.ro_cache:
         args += ["-v", f"{opts.ro_cache}:/opt/aird-cache:ro"]
+    if opts.cache_endpoint:
+        # The runner process inherits the container environment and hands it to every job step, so
+        # ci_remote_cache.sh reads the endpoint the host was installed with (install.sh --cache).
+        args += ["-e", f"AIRD_CACHE_ENDPOINT={opts.cache_endpoint}"]
     args += ["-e", f"AIRD_SLOT={opts.slot}", opts.image]
     return args
 
@@ -197,12 +201,15 @@ def parse(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--memory", default="24g")
     p.add_argument("--kvm-gid", type=int, default=None, help="group id of /dev/kvm; omit to give no KVM")
     p.add_argument("--ro-cache", default="", help="host directory mounted read-only at /opt/aird-cache")
+    p.add_argument("--cache-endpoint", default="", help="HOST:PORT of the remote cache, passed to jobs as AIRD_CACHE_ENDPOINT")
     p.add_argument("--labels", default=",".join(DEFAULT_LABELS))
     p.add_argument("--max-job-seconds", type=int, default=7 * 3600)
     p.add_argument("--pause-file", type=Path, default=None, help="while this file exists no runner is registered")
     opts = p.parse_args(argv)
     if bool(opts.image) == bool(opts.image_file):
         p.error("give exactly one of --image and --image-file")
+    if opts.cache_endpoint and not re.fullmatch(r"[A-Za-z0-9.-]+:[0-9]{1,5}", opts.cache_endpoint):
+        p.error(f"--cache-endpoint must be HOST:PORT, got {opts.cache_endpoint!r}")
     if not NAME_RE.match(opts.slot):
         p.error(f"--slot must match {NAME_RE.pattern}, got {opts.slot!r}")
     if opts.cpuset == "none":

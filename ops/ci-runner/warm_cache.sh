@@ -14,7 +14,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 state="${1:?usage: warm_cache.sh <state dir>}"
 image="$(tr -d '[:space:]' < "$state/image")"
 [[ "$image" =~ ^aird-ci-runner:[0-9a-f]{12}$ ]] || { echo "warm_cache.sh: $state/image does not name an aird-ci-runner image" >&2; exit 1; }
-cache_endpoint="${AIRD_CACHE_ENDPOINT:-10.42.0.72:47093}"
+cache_endpoint="${AIRD_CACHE_ENDPOINT:-}"
+[ -n "$cache_endpoint" ] || { echo "warm_cache.sh: AIRD_CACHE_ENDPOINT is not set; the unit sets it from install.sh --cache (host:port of the remote cache)" >&2; exit 1; }
 name="aird-warm-$(date +%s)"
 report="$state/warm-report"
 rm -rf "${report:?}"

@@ -111,6 +111,46 @@ class CacheScriptTest(unittest.TestCase):
         self.assertIn(f"common --repository_cache={self.seed}\n", self.rcfile())
         self.assertFalse(self.cache.exists())
 
+    def test_no_endpoint_on_a_routed_job_is_a_config_error(self):
+        summary = self.tmp / "summary"
+        for env in ({"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"},
+                    {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/feature"}):
+            r = self.run_cache(AIRD_CACHE_ENDPOINT="", GITHUB_STEP_SUMMARY=str(summary), **env)
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("::error::ci_remote_cache.sh: AIRD_CACHE_ENDPOINT is not set", r.stdout)
+            self.assertNotIn("--remote_cache", self.rcfile())
+        self.assertIn("NOT USED, AIRD_CACHE_ENDPOINT is not set", summary.read_text())
+
+    def test_explicit_mode_off_runs_cold_without_an_endpoint(self):
+        summary = self.tmp / "summary"
+        r = self.run_cache(AIRD_CACHE_ENDPOINT="", AIRD_CACHE_MODE="off", GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("(cold by design)", summary.read_text())
+
+    def test_an_unreachable_endpoint_warns_and_says_so_in_the_summary(self):
+        summary = self.tmp / "summary"
+        self.srv.close()
+        r = self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main", GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("::warning::", r.stdout)
+        self.assertIn("NOT USED", summary.read_text())
+        self.assertNotIn("10.42.0.72", r.stdout + self.rcfile())
+
+    def test_firewall_needs_the_cache_host(self):
+        r = sh([str(OPS / "firewall.sh"), "print"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("AIRD_CACHE_HOST is required", r.stderr)
+
+    def test_no_dead_cache_address_is_left_in_ops_or_the_script(self):
+        for path in [*OPS.rglob("*"), SCRIPTS / "ci_remote_cache.sh"]:
+            if path.is_file() and path.suffix in (".sh", ".py", ".service", ".json5") and "tests" not in path.parts:
+                self.assertNotIn("10.42.0.72", path.read_text(), str(path))
+        self.assertNotIn("10.42.0.72:47093", (OPS / "SECURITY.md").read_text())
+
+    def test_the_endpoint_in_use_is_logged(self):
+        r = self.run_cache(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        self.assertIn(f"cache endpoint 127.0.0.1:{self.port} (AIRD_CACHE_ENDPOINT)", r.stdout)
+
     def test_hosted_runner_gets_nothing(self):
         r = self.run_cache(RUNNER_ENVIRONMENT="github-hosted", GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -222,22 +262,22 @@ class ReportScriptTest(unittest.TestCase):
 
 class HostFilesTest(unittest.TestCase):
     def test_firewall_rules_allow_only_the_cache_and_block_private_ranges(self):
-        r = sh([str(OPS / "firewall.sh"), "print"], {"AIRD_CACHE_HOST": "10.42.0.72", "AIRD_CACHE_PORT": "47093"})
+        r = sh([str(OPS / "firewall.sh"), "print"], {"AIRD_CACHE_HOST": "192.0.2.7", "AIRD_CACHE_PORT": "47093"})
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stdout.splitlines()
-        self.assertIn("-A AIRD-CI -p tcp -d 10.42.0.72 --dport 47093 -j RETURN", lines)
+        self.assertIn("-A AIRD-CI -p tcp -d 192.0.2.7 --dport 47093 -j RETURN", lines)
         first_reject = next(i for i, l in enumerate(lines) if "REJECT" in l)
-        self.assertLess(lines.index("-A AIRD-CI -p tcp -d 10.42.0.72 --dport 47093 -j RETURN"), first_reject)
+        self.assertLess(lines.index("-A AIRD-CI -p tcp -d 192.0.2.7 --dport 47093 -j RETURN"), first_reject)
         for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"):
             self.assertIn(f"-A AIRD-CI -d {net} -j REJECT --reject-with icmp-admin-prohibited", lines)
-        self.assertEqual(lines[-3:], ["-A AIRD-CI-IN -p tcp -d 10.42.0.72 --dport 47093 -j ACCEPT",
+        self.assertEqual(lines[-3:], ["-A AIRD-CI-IN -p tcp -d 192.0.2.7 --dport 47093 -j ACCEPT",
                                       "-A AIRD-CI-IN -j DROP", "COMMIT"])
         self.assertEqual(sh([str(OPS / "firewall.sh"), "print"], {"AIRD_BRIDGE": "x;rm"}).returncode, 1)
         self.assertEqual(sh([str(OPS / "firewall.sh"), "apply"]).returncode, 1)  # not root: refuses
 
     def test_rendered_units_have_no_placeholder_left(self):
         with tempfile.TemporaryDirectory() as out:
-            r = sh([str(OPS / "install.sh"), "--render-only", out, "--state", "/srv/aird", "--cpus", "10", "--no-kvm"])
+            r = sh([str(OPS / "install.sh"), "--render-only", out, "--state", "/srv/aird", "--cpus", "10", "--cache", "192.0.2.7:47093", "--no-kvm"])
             self.assertEqual(r.returncode, 0, r.stderr)
             units = sorted(Path(out).iterdir())
             self.assertEqual(len(units), 6)
@@ -249,8 +289,24 @@ class HostFilesTest(unittest.TestCase):
             self.assertIn("/srv/aird/ci-runner/slot.py", slot_unit)
             self.assertRegex(slot_unit, r"ExecStopPost=.*label=aird-slot=aird-\S+-%i.*docker rm -f \$\$ids")
 
+    def test_cache_endpoint_is_rendered_into_the_slot_and_warm_units(self):
+        with tempfile.TemporaryDirectory() as out:
+            r = sh([str(OPS / "install.sh"), "--render-only", out, "--state", "/srv/aird", "--cache", "10.42.0.1:47093", "--no-kvm"])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("--cache-endpoint 10.42.0.1:47093", (Path(out) / "aird-runner@.service").read_text())
+            self.assertIn("Environment=AIRD_CACHE_ENDPOINT=10.42.0.1:47093\n", (Path(out) / "aird-ci-warm.service").read_text())
+            self.assertIn("10.42.0.1", (Path(out) / "aird-ci-firewall.service").read_text())
+
+    def test_warm_up_needs_an_endpoint(self):
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        (state / "image").write_text("aird-ci-runner:0123456789ab\n")
+        r = sh([str(OPS / "warm_cache.sh"), str(state)])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("AIRD_CACHE_ENDPOINT is not set", r.stderr)
+
     def test_installer_refuses_bad_values(self):
-        for args in (["--slots", "0"], ["--cache", "host:1"], ["--state", "relative"], ["--memory", "lots"], ["--bogus"]):
+        for args in (["--slots", "0"], ["--cache", "host:1"], ["--render-only", "/tmp/aird-no-cache"], ["--state", "relative"], ["--memory", "lots"], ["--bogus"]):
             self.assertEqual(sh([str(OPS / "install.sh"), *args]).returncode, 1, args)
 
     def test_sudo_shim_allows_the_known_calls_and_refuses_the_rest(self):
@@ -415,7 +471,8 @@ class WarmPublishTest(unittest.TestCase):
         self.fake = fake
 
     def warm(self, rc):
-        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc)}
+        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc),
+               "AIRD_CACHE_ENDPOINT": "10.42.0.1:47093"}
         return sh([str(OPS / "warm_cache.sh"), str(self.state)], env)
 
     def current(self):

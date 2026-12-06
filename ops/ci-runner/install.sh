@@ -5,13 +5,14 @@
 # It registers NOTHING with GitHub and starts nothing unless you pass --start: the slots register themselves
 # (slot.py, just-in-time ephemeral runners) once the token file exists and the units are started.
 #
-#   install.sh [--slots N] [--cpus C] [--memory M] [--state DIR] [--cache HOST:PORT] [--no-kvm]
+#   install.sh [--slots N] [--cpus C] [--memory M] [--state DIR] --cache HOST:PORT [--no-kvm]
 #              [--token-from-stdin] [--start] [--render-only DIR]
 #
 #   --slots N          runner slots on this host, one job container each          (default 2)
 #   --cpus C/--memory M  limits per job container                                  (default 12 / 24g)
 #   --state DIR        host directory for state and the installed copy            (default ~/aird-runner)
-#   --cache H:P        remote cache endpoint, the only private address reachable  (default 10.42.0.72:47093)
+#   --cache H:P        REQUIRED: remote cache endpoint, the only private address reachable (no default); also set as
+#                      AIRD_CACHE_ENDPOINT in the job containers (slot.py --cache-endpoint) and the warm-up unit
 #   --no-kvm           do not pass /dev/kvm (Android emulator legs then cannot run)
 #   --token-from-stdin read the GitHub token from one line of stdin into <state>/gh-token (mode 600). The token is
 #                      a fine-grained PAT limited to Mivr/ai_rules_dart with "Administration: read and write"
@@ -22,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 SRC="$(pwd)"
 
-SLOTS=2 CPUS=12 MEMORY=24g STATE="$HOME/aird-runner" CACHE="10.42.0.72:47093" KVM=1 TOKEN_STDIN=0 START=0 RENDER=""
+SLOTS=2 CPUS=12 MEMORY=24g STATE="$HOME/aird-runner" CACHE="" KVM=1 TOKEN_STDIN=0 START=0 RENDER=""
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 need() { [ "$#" -ge 2 ] || die "$1 needs a value"; }
 
@@ -44,6 +45,7 @@ done
 [[ "$SLOTS" =~ ^[1-9][0-9]?$ ]] || die "--slots must be 1..99, got '$SLOTS'"
 [[ "$CPUS" =~ ^[1-9][0-9]*$ ]] || die "--cpus must be a positive integer, got '$CPUS'"
 [[ "$MEMORY" =~ ^[1-9][0-9]*[mg]$ ]] || die "--memory must look like 24g, got '$MEMORY'"
+[ -n "$CACHE" ] || die "--cache HOST:PORT is required (the remote cache endpoint; no default, so a reinstall cannot renew an address that is gone)"
 [[ "$CACHE" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]{1,5}$ ]] || die "--cache must be IPv4:port, got '$CACHE'"
 case "$STATE" in /*) ;; *) die "--state must be an absolute path, got '$STATE'" ;; esac
 [ "$STATE" != "$HOME" ] && [ "$STATE" != "/" ] || die "--state must be a dedicated directory"

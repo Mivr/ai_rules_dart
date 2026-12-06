@@ -39,7 +39,7 @@ runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.h
 | Seccomp: Docker's default profile plus `clone`/`unshare`/`setns`/`mount`/`umount`/`pivot_root`/`sethostname`/`setdomainname`, so Bazel's `linux-sandbox` works; io_uring, keyctl and bpf stay blocked. AppArmor `unconfined` and `systempaths=unconfined` are needed for the sandbox's mounts and `/proc` | `seccomp-ci.json` (copy of the control repo's `seccomp-gate.json`, from Docker's profile at moby/profiles 6fe7deb1) |
 | No root and no `sudo` in the image: `/usr/local/bin/sudo` is a shim that allows exactly the calls the workflows make and prints what it skipped or refuses | `sudo-shim.sh` |
 | `/dev/kvm` is passed in only for slots started with a kvm group (Android emulator legs); `--no-kvm` removes it | `install.sh` |
-| Egress firewall: containers reach the internet, DNS and the cache `10.42.0.72:47093`, and nothing in 10/8, 172.16/12, 192.168/16, 169.254/16 or 100.64/10, including the host itself and other containers | `firewall.sh`, unit `aird-ci-firewall.service` |
+| Egress firewall: containers reach the internet, DNS and the one cache endpoint named by `install.sh --cache HOST:PORT` (required, no default; today `10.42.0.1:47093`, the owner's workstation, data on `/data`), and nothing in 10/8, 172.16/12, 192.168/16, 169.254/16 or 100.64/10, including the host itself and other containers | `firewall.sh`, unit `aird-ci-firewall.service` |
 | Images: every download pinned by version and sha256, checked in the build; base image pinned by digest; weekly rebuild and prune | `pins.json`, `Dockerfile`, `maintain.sh` |
 
 What a hostile job can still do: use the container's CPU and memory up to its limits for up to the 7 hour job
@@ -63,6 +63,11 @@ that may write could publish a wrong *action result* for a key a later job looks
   lets runner containers reach nothing else on the LAN. The shared referee server (47092) is not used: it serves only
   the empty instance name. A cache hit is not a proof the gate may trust blindly: tests tagged `external`/`no-cache`
   still rerun.
+- **Known limit: read-only for pull requests is enforced by the client only.** `ci_remote_cache.sh` writes
+  `--remote_upload_local_results=false` for them, but the server accepts writes from any address that can reach it, so a
+  job that edits its own `~/.bazelrc` (or calls the cache directly) could still write. The posture is the same as it was
+  on the Xeon host: the cache binds the Xeon LAN address only (today 10.42.0.1) and the firewall lets containers reach
+  nothing else. Server-side write protection (a separate read-only endpoint or credentials) is a follow-up idea.
 - OD (CI-15): the cache is on a private LAN and unreachable from hosted runners, so macOS and Windows stay cold.
   Do not expose it publicly without an authenticating front.
 
