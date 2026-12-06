@@ -13,14 +13,14 @@ Design note on paper. Nothing is built. Measurements are import-graph counts on 
   `core_big` shape, which imports earlier files only, splits cleanly (400 modules of 50 files). Dart allows cycles
   between files and between directories, and real code uses it.
 - **Even the best cut cannot break a cycle.** A cycle of libraries has to be one module. In the same packages 5 to 71
-  percent of the libraries are in one cycle (the library-level SCC); a module cannot be smaller than that.
+  percent of the libraries (5 to 71 percent of the files) are in one cycle (the library-level SCC); a module cannot be smaller than that.
   So the benefit on real code is bounded by the share of the biggest cycle, not by the file count.
 - **The split has to be committed.** Bazel cannot create actions from the output of another action, and a repository
   rule that reads 20,000 files reruns on each edit. The only workable form is a generator that writes the targets into BUILD
   files the user commits, as the Gazelle plugin does today (one target per directory, no cycle handling).
 - **Recommendation: first measure the owner's 20k package** with the report in `harness/split` (a minute of CPU). If its
   biggest library cycle is more than about half of the files, drop the idea: the split cannot help `core_big`. If it is
-  under about 15 percent, build the Gazelle option of section 5. Do not build a Starlark-only or directory-only split.
+  under about 15 percent, build the Gazelle option of section 3. Do not build a Starlark-only or directory-only split.
 
 ## 1. What Starlark can and cannot do (Q1)
 
@@ -52,19 +52,19 @@ per library SCC. Bazel creates actions at analysis time from declared `srcs` and
 - a cut that fills modules in dependency order up to a size limit ("topological chunks"), which is acyclic by
   construction. The limit is 10 percent of the package, the same ratio as 2,000 files in 20,000.
 
-| package (files)                  | libs in the biggest cycle | biggest directory module after merging cycles (depth 1 / 2) | topological chunks, 10% limit: files a cold body edit recompiles | same, API edit |
-| -------------------------------- | ------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------- | -------------- |
-| front_end (304)                  | 66%                       | 98% / 98%                                                   | 52%                                                              | 63%            |
-| analyzer, SDK 3.13.5 (447)       | 66%                       | 91% / 89%                                                   | 47%                                                              | 60%            |
-| kernel (85)                      | 39%                       | 88% / 88%                                                   | 31%                                                              | 45%            |
-| vm (78)                          | 5%                        | 62% / 62%                                                   | 13%                                                              | 22%            |
-| dev_compiler (43)                | 12%                       | 77% / 77%                                                   | not run                                                          | not run        |
-| Flutter `packages/flutter` (681) | 41%                       | 94% / 94%                                                   | 22%                                                              | 27%            |
-| flutter_tools (364)              | 45%                       | 99% / 99%                                                   | 26%                                                              | 40%            |
-| drift_dev (119)                  | 43%                       | 99% / 73%                                                   | 25%                                                              | 34%            |
-| `_fe_analyzer_shared` (140)      | 12%                       | 34% / 34%                                                   | 9%                                                               | 16%            |
-| dartdoc (90)                     | 71%                       | 100% / 100%                                                 | not run                                                          | not run        |
-| generated `core_big` (20,000)    | 0%                        | 0.25% (400 modules of 50) / same                            | 10% at limit 2,000; 5% at 1,000                                  | 13% / 6%       |
+| package (files)                  | biggest cycle, libraries | biggest cycle, files | biggest directory module after merging cycles (depth 1 / 2) | topological chunks, 10% limit: files a cold body edit recompiles | same, API edit |
+| -------------------------------- | ------------------------ | -------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------- | -------------- |
+| front_end (304)                  | 66%                      | 70%                  | 98% / 98%                                                   | 52%                                                              | 63%            |
+| analyzer, SDK 3.13.5 (447)       | 66%                      | 67%                  | 91% / 89%                                                   | 47%                                                              | 60%            |
+| kernel (85)                      | 39%                      | 51%                  | 88% / 88%                                                   | 31%                                                              | 45%            |
+| vm (78)                          | 5%                       | 5%                   | 62% / 62%                                                   | 13%                                                              | 22%            |
+| dev_compiler (43)                | 12%                      | 12%                  | 77% / 77%                                                   | 21%                                                              | 42%            |
+| Flutter `packages/flutter` (681) | 42%                      | 41%                  | 94% / 94%                                                   | 23%                                                              | 27%            |
+| flutter_tools (364)              | 45%                      | 46%                  | 99% / 99%                                                   | 26%                                                              | 40%            |
+| drift_dev (119)                  | 43%                      | 45%                  | 99% / 73%                                                   | 25%                                                              | 34%            |
+| `_fe_analyzer_shared` (140)      | 12%                      | 11%                  | 34% / 34%                                                   | 9%                                                               | 16%            |
+| dartdoc (90)                     | 71%                      | 71%                  | 100% / 100%                                                 | 53%                                                              | 71%            |
+| generated `core_big` (20,000)    | 0%                       | 0%                   | 0.25% (400 modules of 50) / same                            | 10% at limit 2,000; 5% at 1,000                                  | 13% / 6%       |
 
 - **Directory cycles are the rule.** Every real package has a cyclic directory group, and at depth 1 it holds 62 to 100 percent of the
   files (34 percent in one package). Depth 2 and 3 barely help (drift_dev: 99 to 73 percent). "One module per top-level directory under
@@ -76,7 +76,9 @@ per library SCC. Bazel creates actions at analysis time from declared `srcs` and
 - **Limits of this data.** The packages are 40 to 680 files, not 20,000. The share of a package that sits in one cycle
   shows no trend with size in these samples (kernel 39 percent, vm 5, front_end 66, analyzer 66, flutter 41); an application's `core`
   package, which the owner calls core_big, may be more layered than framework code. Only a run on that package tells.
-  Imports with a conditional `if (...)` clause are counted by their first URI only.
+  Conditional imports and exports are read with every alternate URI (`if (dart.library.io) 'io.dart'`), so the cycle
+  shares are not lower bounds on that account. The scan is textual, so a directive inside a comment or a string that
+  starts a line would be counted.
 - **Merging cyclic groups needs source reading**, as the question asks: the plugin has to parse directives, and it
   already does (`gazelle/dart/parser.go`, `ParseDartDir`).
 
@@ -127,8 +129,8 @@ All rows after the first are inferred (linear scaling of the 27 s compile and wr
 Persisting the worker's state (parked) would give about 43 s at any cycle share; the split gives it only if there are no
 big cycles.
 
-**Warm edits.** A kept module recompiles one library in 0.3 s (measured, `restart-persist.md`), so compile does not
-pay. What does pay at 61k, per L1's `perf/kernel-bundle`, is bytes and files per edit: Bazel deletes the module's
+**Warm edits.** A kept module recompiles one library in 0.24 to 0.34 s on frontend_server at 20,000 files (`restart-persist.md`)
+and 0.3 to 0.7 s in the real worker (the body of #155), so compile does not pay. What does pay at 61k, per L1's `perf/kernel-bundle`, is bytes and files per edit: Bazel deletes the module's
 directory before the request and hashes it after, the worker rewrites it, and `kernel_link` reads 15,000 kernels (3 to 15 s
 of prepare and hashing, 2 to 21 s of link read, 1 to 5 s of worker, for 18,182 kernels). A split makes those costs
 proportional to the module that changed, not to the package: about a tenth for an acyclic 2,000-file cut (inferred),
@@ -155,7 +157,7 @@ Read from the branches `perf/kernel-bundle` (kernels written in bundles of 64 wh
 | L1 change                | with a split                                                                                                                                                                                                                                                                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | bundling (512 kernels)   | composes: a 2,000-file module has about 1,800 kernels, so it is bundled (about 30 files; the generated shape has 18,182 kernels per 20,000 files); the files of the unchanged modules do not change, and `kernel_link` already caches a file by digest. Bundling removes the file count, the split removes the bytes rewritten per edit |
-| the 1,536 MB budget      | helps the split: a 20,000-file module is priced at 800 MB, so only two big modules fit; ten 2,000-file modules cost 80 MB each, so the whole package stays kept and a restart recompiles one of them                                                                                                                                    |
+| the 1,536 MB budget      | helps the split: a 20,000-file module is priced at 800 MB (20,000 x 40 KB), so one big module fits, or a 20,000-file and a 10,000-file one together (1,200 MB); ten 2,000-file modules cost 80 MB each, so the whole package stays kept and a restart recompiles one of them                                                            |
 | eviction fix and restart | the split is the Bazel-level form of the same cure: with the eviction fixed the restart cost is one module's fresh compile, and the split makes that module small                                                                                                                                                                       |
 | persisting the state     | parked; the split replaces it where the graph is layered, and where it is not (a big cycle) only persistence helps; they do not conflict                                                                                                                                                                                                |
 
@@ -168,7 +170,8 @@ the 40 KB figure change with module size?
 
 1. **Run the report on the owner's 20k package now** (`python3 -I harness/split/dirgraph.py <dir holding lib/> <package
    name>`; it reads files as text only and prints the table of section 2 for that package). The decision hinges on its
-   biggest library cycle: over about 50 percent of the files, stop (best case cold_body 65 s to about 59 s); under 15
+   biggest library cycle, as a share of the files (the script prints the share of libraries and of files; use the
+   files): over about 50 percent, stop (best case cold_body 65 s to about 59 s); under 15
    percent, go on.
 2. **If it goes on, build the Gazelle option** (section 3), with the measure in the plugin as `dart_split=report` so the
    check is repeatable. Targets: one `dart_library` per module, committed; sticky membership; a CI diff check; a test

@@ -8,7 +8,19 @@ Prints one block of numbers; reads sources only as text (imports, exports, parts
 import os, re, sys
 from collections import defaultdict
 
-DIRECTIVE = re.compile(r"""^\s*(import|export|part)\s+(?:r)?['"]([^'"]+)['"]""", re.M)
+STATEMENT = re.compile(r"""^\s*(import|export|part)\s+(r?['"][^;]*);""", re.M)
+FIRST_URI = re.compile(r"""^r?['"]([^'"]+)['"]""")
+ALTERNATE_URI = re.compile(r"""\)\s*r?['"]([^'"]+)['"]""")    # `if (dart.library.io) 'io.dart'`
+
+
+def directive_uris(text):
+    """(kind, uri) for every import, export and part of a file, with every alternate of a conditional one."""
+    for kind, body in STATEMENT.findall(text):
+        first = FIRST_URI.match(body)
+        if first:
+            yield kind, first.group(1)
+            for uri in ALTERNATE_URI.findall(body):
+                yield kind, uri
 
 
 def load_package(root, name):
@@ -19,9 +31,11 @@ def load_package(root, name):
     fileset = set(files)
     edges = defaultdict(set)
     owner = {}
+    kinds = {"import": defaultdict(set), "export": defaultdict(set)}
+    stats = {"parts": 0, "files": len(files)}
     for f in files:
         text = open(os.path.join(lib, f), encoding="utf-8", errors="replace").read()
-        for kind, uri in DIRECTIVE.findall(text):
+        for kind, uri in directive_uris(text):
             if uri.startswith("package:"):
                 if not uri.startswith(f"package:{name}/"):
                     continue
@@ -34,9 +48,11 @@ def load_package(root, name):
                 continue
             if kind == "part":
                 owner[target] = f
+                stats["parts"] += 1
             else:
                 edges[f].add(target)
-    return files, edges, owner
+                kinds[kind][f].add(target)
+    return files, edges, owner, kinds, stats
 
 
 def load_gen(n, per_dir):
@@ -48,7 +64,7 @@ def load_gen(n, per_dir):
             imps.append((m * 7 + 3) % m)
         for j in imps:
             edges[files[m]].add(files[j])
-    return files, edges, {}
+    return files, edges, {}, {"import": edges, "export": {}}, {"parts": 0, "files": n}
 
 
 def scc(nodes, succ):
@@ -93,10 +109,10 @@ def key_at(path, depth):
 
 def main():
     if sys.argv[1] == "--gen":
-        files, edges, owner = load_gen(int(sys.argv[2]), int(sys.argv[3]))
+        files, edges, owner, kinds, stats = load_gen(int(sys.argv[2]), int(sys.argv[3]))
         label = f"gen core_big shape, {sys.argv[2]} files, {sys.argv[3]} per dir"
     else:
-        files, edges, owner = load_package(sys.argv[1], sys.argv[2])
+        files, edges, owner, kinds, stats = load_package(sys.argv[1], sys.argv[2])
         label = f"{sys.argv[2]}"
     rep = {f: owner.get(f, f) for f in files}          # a part file travels with its library
     libs = sorted(set(rep.values()))
@@ -112,7 +128,35 @@ def main():
     comps = scc(libs, lambda v: succ_lib[v])
     big = max(comps, key=len)
     print(f"== {label}: {len(files)} files, {len(libs)} libraries, {sum(len(v) for v in succ_lib.values())} library edges")
-    print(f"   library-level SCCs: {len(comps)}; largest holds {len(big)} libraries ({100 * len(big) / len(libs):.1f}%)")
+    big_files = sum(size[l] for l in big)
+    print(f"   library-level SCCs: {len(comps)}; largest holds {len(big)} libraries ({100 * len(big) / len(libs):.1f}% of libraries) "
+          f"and {big_files} files ({100 * big_files / len(files):.1f}% of files)")
+    # Shape numbers the generator reproduces (GEN-v3): fan-out, SCC size histogram, exports, parts, depth.
+    out_deg = sorted(len({rep[b] for b in kinds["import"].get(f, ())} - {rep[f]}) for f in libs for f in [f])
+    exp_libs = [f for f in libs if kinds["export"].get(f)]
+    exp_edges = sum(len(v) for v in kinds["export"].values())
+    hist = defaultdict(int)
+    for c in comps:
+        sz = sum(size[l] for l in c)
+        hist["1" if sz == 1 else "2-4" if sz <= 4 else "5-20" if sz <= 20 else ">20"] += len(c) if False else sz
+    comp_of0 = {}
+    for ci, c in enumerate(comps):
+        for l in c:
+            comp_of0[l] = ci
+    depth_of = [0] * len(comps)
+    for ci, c in enumerate(comps):                       # dependencies come first
+        d = 0
+        for l in c:
+            for m in succ_lib[l]:
+                if comp_of0[m] != ci:
+                    d = max(d, depth_of[comp_of0[m]])
+        depth_of[ci] = d + 1
+    n_l = len(libs)
+    print(f"   fan-out (distinct imports+exports per library): mean {sum(out_deg) / n_l:.2f}, median {out_deg[n_l // 2]}, "
+          f"p90 {out_deg[int(n_l * 0.9)]}, max {out_deg[-1]}")
+    print(f"   SCC sizes, share of libraries by SCC size: " + ", ".join(f"{k}: {100 * hist[k] / len(files):.0f}%" for k in ("1", "2-4", "5-20", ">20")) + f"; SCC count {len(comps)}")
+    print(f"   exports: {len(exp_libs)} libraries export something ({100 * len(exp_libs) / n_l:.1f}%), {exp_edges} export edges ({exp_edges / n_l:.2f} per library)")
+    print(f"   parts: {stats['parts']} part files ({100 * stats['parts'] / len(files):.1f}% of files); depth (longest chain of SCCs): {max(depth_of)}")
     for depth in (1, 2, 3):
         grp = {l: key_at(l, depth) for l in libs}
         gs = sorted(set(grp.values()))
