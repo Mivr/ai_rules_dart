@@ -31,7 +31,9 @@
 # waits for a run it prints the run's job states (how many queued, running,
 # done, and which are queued), so a long wait shows where it is stuck.
 #
-# Usage: release_gate.sh <tag> <sha>
+# Usage: release_gate.sh [--dry-run] <tag> <sha>
+#   --dry-run makes every read call and says what the gate would do about a failed run (which job ids it would rerun, or
+#   that the failure is real) without rerunning or dispatching anything; it stops after saying so.
 # Env: GH_TOKEN (for gh) and REPO (owner/name). Tests shorten the waits with:
 #   RELEASE_GATE_POLL_SECONDS     (default 60)
 #   RELEASE_GATE_DEADLINE_MINUTES (default 350)
@@ -54,8 +56,12 @@ module="${RELEASE_GATE_MODULE:-flutter}"
 # as a CI run (its conclusion includes them, as the workflow's `conclusion` job
 # lists `full`); it is not a Full proof, which is a run of the Full workflow.
 
+if [ "${1:-}" = "--dry-run" ]; then
+  RELEASE_GATE_DRY_RUN=1
+  shift
+fi
 if [ "$#" -ne 2 ]; then
-  echo "usage: release_gate.sh <tag> <sha>" >&2
+  echo "usage: release_gate.sh [--dry-run] <tag> <sha>" >&2
   exit 2
 fi
 tag="$1"
@@ -171,64 +177,99 @@ ancestor_proof() {
 
 
 # --- Infrastructure failures (REL-01) ---------------------------------------------------------------------------
-# A required run that failed only because a runner was lost is rerun (`gh run rerun --failed`), at most
+# A required run that failed only because of infrastructure has its failed jobs rerun (`gh run rerun --failed`), at most
 # RELEASE_GATE_MAX_RETRIES times per workflow (default 2), and only while at least RELEASE_GATE_RETRY_MIN_MINUTES
-# (default 30) are left before the deadline: the job cap is 6 h, so a retry that cannot finish is not started. Every
-# failed job of the run must be infrastructure: a job concluded `cancelled` when the run itself was not cancelled (a
-# run cancelled as a whole is a person's cancel), or a failed job whose annotations say the runner lost communication
-# or the operation was canceled by a runner shutdown. Any other failed job (a test, a timeout, a job without such an
-# annotation) is a real failure and the gate fails at once, as before.
+# (default 30) are left before the deadline: the job cap is 6 h, so a retry that cannot finish is not started.
+# Every failed job of the run, except the workflow's fan-in job, is classified by its annotations:
+#   - "lost communication with the server" or "received a shutdown signal": the runner was lost, infrastructure,
+#     retried (up to the cap above);
+#   - "exceeded the maximum execution time" (a job-level time limit): a hang that is flaky more often than a code
+#     failure; retried at most ONCE per workflow, logged as "timeout, retrying once"; a second one is real;
+#   - a job `cancelled` with none of those, in a run that is not itself `cancelled`: infrastructure (a run cancelled
+#     as a whole is a person's cancel);
+#   - anything else, a step-level "The operation was canceled." included: a real failure, and the gate fails at once.
+# The fan-in job of a workflow (`conclusion`, named `Conclusion` in the Flutter workflows: "Fail if any job failed") fails
+# whenever any other job does and says only "Process completed with exit code 1."; it is found by name in the
+# workflow file and set aside, so it neither makes the failure real nor counts as the cause. A run whose only failed job
+# is the fan-in is a real failure (nothing explains it).
 max_retries="${RELEASE_GATE_MAX_RETRIES:-2}"
 retry_min_minutes="${RELEASE_GATE_RETRY_MIN_MINUTES:-30}"
-infra_annotation='lost communication with the server|The operation was canceled'
+workflow_dir="${RELEASE_GATE_WORKFLOW_DIR:-}"
+runner_lost_re='lost communication with the server|received a shutdown signal'
+timeout_re='exceeded the maximum execution time'
 
-# classify_failed_jobs <run id> <run conclusion>: 0 when the run has failed jobs and every one is infrastructure.
-# Says each decision on stdout.
+# fan_in_names <workflow file name>: the display names of the workflow's fan-in job (key `conclusion`), one per line.
+fan_in_names() {
+  local dir="$workflow_dir" file name
+  [ -n "$dir" ] || dir="$(git rev-parse --show-toplevel 2>/dev/null)/.github/workflows"
+  file="$dir/$1"
+  if [ ! -f "$file" ]; then
+    echo "release_gate:   $1: no workflow file at $file; no fan-in job is set aside" >&2
+    return 0
+  fi
+  name="$(awk '/^  conclusion:/ {in_job = 1; next} in_job && /^  [A-Za-z0-9_-]+:/ {in_job = 0} in_job && /^    name:/ {sub(/^    name: */, ""); gsub(/"/, ""); print; exit}' "$file")"
+  echo "${name:-conclusion}"
+}
+
+# classify_failed_jobs <run id> <run conclusion> <workflow>: 0 when the run's failed jobs (the fan-in set aside) are all
+# infrastructure or timeouts; sets CLASS_KIND to `timeout` when one of them is a timeout, else `infra`. Says each decision
+# on stdout, with the job ids it would rerun.
+CLASS_KIND=infra
 classify_failed_jobs() {
-  local id="$1" run_conclusion="$2" jobs_json row job_id job_name job_conclusion annotations total=0 infra=0
+  local id="$1" run_conclusion="$2" wf="$3" jobs_json row job_id job_name job_conclusion annotations total=0 ok=0 fan_in
+  CLASS_KIND=infra
+  fan_in="$(fan_in_names "$wf")"
   if ! jobs_json="$(gh run view "$id" --repo "$REPO" --json jobs)"; then
     echo "release_gate:   run $id: cannot read its jobs (gh run view failed); treating the failure as real"
     return 1
   fi
   while IFS= read -r row; do
     [ -n "$row" ] || continue
-    total=$((total + 1))
     job_id="$(jq -r .databaseId <<<"$row")"
     job_name="$(jq -r .name <<<"$row")"
     job_conclusion="$(jq -r .conclusion <<<"$row")"
-    if [ "$job_conclusion" = cancelled ]; then
-      if [ "$run_conclusion" = cancelled ]; then
-        echo "release_gate:   job '$job_name' ($job_id): cancelled and so is the run: a cancel by a person, not infrastructure"
-      else
-        echo "release_gate:   job '$job_name' ($job_id): cancelled while the run was not: infrastructure"
-        infra=$((infra + 1))
-      fi
+    if grep -qxF -- "$job_name" <<<"$fan_in"; then
+      echo "release_gate:   job '$job_name' ($job_id): the fan-in job; set aside"
       continue
     fi
-    if [ "$job_conclusion" != failure ]; then
-      echo "release_gate:   job '$job_name' ($job_id): concluded '$job_conclusion': a real failure"
-      continue
-    fi
+    total=$((total + 1))
     if ! annotations="$(gh api "repos/$REPO/check-runs/$job_id/annotations" --paginate)"; then
       echo "release_gate:   job '$job_name' ($job_id): cannot read its annotations; treating it as a real failure"
       continue
     fi
-    if jq -e --arg re "$infra_annotation" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
-      echo "release_gate:   job '$job_name' ($job_id): runner annotation '$(jq -r --arg re "$infra_annotation" '[.[] | select((.message // "") | test($re)) | .message][0] | .[0:80]' <<<"$annotations")': infrastructure"
-      infra=$((infra + 1))
+    if jq -e --arg re "$runner_lost_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
+      echo "release_gate:   job '$job_name' ($job_id): runner lost ('$(jq -r --arg re "$runner_lost_re" '[.[] | select((.message // "") | test($re)) | .message][0] | .[0:70]' <<<"$annotations")'): infrastructure"
+      ok=$((ok + 1))
+      RERUN_IDS="$RERUN_IDS $job_id"
+    elif jq -e --arg re "$timeout_re" 'any(.[]?; (.message // "") | test($re))' <<<"$annotations" >/dev/null; then
+      echo "release_gate:   job '$job_name' ($job_id): exceeded its time limit: timeout, retrying once"
+      CLASS_KIND=timeout
+      ok=$((ok + 1))
+      RERUN_IDS="$RERUN_IDS $job_id"
+    elif [ "$job_conclusion" = cancelled ] && [ "$run_conclusion" != cancelled ]; then
+      echo "release_gate:   job '$job_name' ($job_id): cancelled while the run was not: infrastructure"
+      ok=$((ok + 1))
+      RERUN_IDS="$RERUN_IDS $job_id"
+    elif [ "$job_conclusion" = cancelled ]; then
+      echo "release_gate:   job '$job_name' ($job_id): cancelled and so is the run: a cancel by a person, not infrastructure"
     else
-      echo "release_gate:   job '$job_name' ($job_id): failed with no runner-loss annotation: a real failure"
+      echo "release_gate:   job '$job_name' ($job_id): concluded '$job_conclusion' with no runner-loss or time-limit annotation: a real failure"
     fi
   done < <(jq -c '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")' <<<"$jobs_json")
-  [ "$total" -gt 0 ] && [ "$infra" -eq "$total" ]
+  [ "$total" -gt 0 ] && [ "$ok" -eq "$total" ]
 }
 
 retries=()
+timeout_retries=()
 rerun_url=()
 rerun_until=()
+RERUN_IDS=""
+dry_run="${RELEASE_GATE_DRY_RUN:-0}"
+dry_stop=0
 
 # retry_infra <workflow index> <run url> <run conclusion>: 0 when the run's failure is infrastructure and its failed
-# jobs were rerun (or a rerun asked a moment ago has not shown yet), 1 when the failure stands.
+# jobs were rerun (or a rerun asked a moment ago has not shown yet), 1 when the failure stands. With
+# RELEASE_GATE_DRY_RUN=1 (`--dry-run`) every read call is made and the decision is printed, but nothing is rerun.
 retry_infra() {
   local i="$1" url="$2" run_conclusion="$3" id now remaining
   id="${url##*/}"
@@ -242,21 +283,32 @@ retry_infra() {
     echo "release_gate: ${workflows[$i]}: already rerun ${retries[i]:-0} times (RELEASE_GATE_MAX_RETRIES=$max_retries); the failure stands"
     return 1
   fi
-  classify_failed_jobs "$id" "$run_conclusion" || return 1
+  RERUN_IDS=""
+  classify_failed_jobs "$id" "$run_conclusion" "${workflows[$i]}" || { echo "release_gate: ${workflows[$i]}: the failure is real; no rerun"; return 1; }
+  if [ "$CLASS_KIND" = timeout ] && [ "${timeout_retries[i]:-0}" -ge 1 ]; then
+    echo "release_gate: ${workflows[$i]}: a job hit its time limit again after a rerun: a real failure; no rerun"
+    return 1
+  fi
   remaining=$(((deadline - now) / 60))
   if [ "$remaining" -lt "$retry_min_minutes" ]; then
     echo "release_gate: ${workflows[$i]}: only $remaining minutes left before the deadline (a rerun needs $retry_min_minutes); not rerunning"
     return 1
+  fi
+  if [ "$dry_run" = 1 ]; then
+    echo "release_gate: dry-run: ${workflows[$i]}: would run 'gh run rerun $id --failed' (failed job ids to rerun:$RERUN_IDS; $CLASS_KIND; $remaining minutes left)"
+    dry_stop=1
+    return 0
   fi
   if ! gh run rerun "$id" --repo "$REPO" --failed; then
     echo "release_gate: ${workflows[$i]}: gh run rerun $id --failed failed; the failure stands"
     return 1
   fi
   retries[i]=$((${retries[i]:-0} + 1))
+  if [ "$CLASS_KIND" = timeout ]; then timeout_retries[i]=$((${timeout_retries[i]:-0} + 1)); fi
   rerun_url[i]="$url"
   rerun_until[i]=$((now + appear_seconds))
-  echo "release_gate: ${workflows[$i]}: every failed job is infrastructure; reran the failed jobs of $url (retry ${retries[i]} of $max_retries, $remaining minutes left)"
-  summary "release gate: reran the failed jobs of $url after an infrastructure failure (retry ${retries[i]} of $max_retries)"
+  echo "release_gate: ${workflows[$i]}: failed jobs are infrastructure ($CLASS_KIND:$RERUN_IDS); reran the failed jobs of $url (retry ${retries[i]} of $max_retries, $remaining minutes left)"
+  summary "release gate: reran the failed jobs of $url after an infrastructure failure ($CLASS_KIND; retry ${retries[i]} of $max_retries)"
 }
 
 passed=()
@@ -320,6 +372,11 @@ while true; do
         passed[i]=1
         continue
       fi
+      if [ "$dry_run" = 1 ] && [ -z "${dispatched_at[i]}" ]; then
+        echo "release_gate: dry-run: $wf: no run on $tag to judge; would dispatch it"
+        passed[i]=1
+        continue
+      fi
       if [ -z "${dispatched_at[i]}" ]; then
         gh workflow run "$wf" --repo "$REPO" --ref "$tag"
         echo "release_gate: $wf: dispatched run on $tag ($sha)"
@@ -347,6 +404,10 @@ while true; do
       exit 1
     fi
   done
+  if [ "$dry_stop" = 1 ]; then
+    echo "release_gate: dry-run: stopping after the decision above; nothing was rerun or dispatched"
+    exit 0
+  fi
   if [ -z "$waiting" ]; then
     echo "release_gate: ${workflows[*]} passed for $tag ($sha)"
     exit 0

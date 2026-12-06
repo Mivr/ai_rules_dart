@@ -37,7 +37,7 @@ jobs:
   # run that never appears, or no passing run within the deadline blocks the
   # release.
   # The exception: a failed run whose failed jobs are all infrastructure (a lost runner) has its
-  # failed jobs rerun, twice at most, while time remains.
+  # failed jobs rerun, twice at most (a job time limit once), while time remains.
   gate:
     if: vars.RELEASES_ENABLED == 'true'
     defaults:
