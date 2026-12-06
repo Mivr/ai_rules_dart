@@ -14,8 +14,14 @@
 //    component of the module's libraries, with offsets and line starts and
 //    without the source text, and an `index.json` that lists each kernel, the
 //    keys of the libraries it defines and the keys it imports. `kernel_link`
-//    links the kernels an executable reaches. An entry's module is one kernel,
-//    `entry.dill`, which keeps its source text.
+//    links the kernels an executable reaches. A module of many components
+//    (`_defaultBundleMinKernels` or more) writes them in bundles of
+//    `_defaultBundleKernels` consecutive components, one file each (`k<n>.bin`), and
+//    each entry of the index says which bundle holds its kernel, at what
+//    offset and how long: Bazel deletes, and a worker rewrites, every file of
+//    the directory on each request, so 18,000 files cost an edit more than
+//    the kernel it changed. An entry's module is one kernel, `entry.dill`,
+//    which keeps its source text.
 //  * the outline (`--output-outline`, a directory): `outline.dill`, the same
 //    libraries without executable code (see `module_outline.dart`), which is
 //    what a dependant compiles against; the sources this module left out,
@@ -80,7 +86,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:_fe_analyzer_shared/src/messages/diagnostic_message.dart'
@@ -126,6 +132,16 @@ import 'package_config.dart' show materializePackageConfig;
 
 const _tool = 'module_compiler';
 const _entryDill = 'entry.dill';
+
+/// A module of at least this many kernels is written in bundles (see the
+/// header; `--bundle-min-kernels=N`, 0 writes none): a small one keeps one
+/// file per kernel, which `kernel_link` caches one by one.
+const _defaultBundleMinKernels = 512;
+
+/// How many consecutive kernels a bundle holds (`--bundle-kernels=N`): an
+/// edit that leaves the order of the kernels as it was changes one bundle
+/// (about 64 x 4 KB), and a module of 20,000 kernels is some 300 files.
+const _defaultBundleKernels = 64;
 const _outlineDill = 'outline.dill';
 
 /// One compile, as `kernel_module_action` states it.
@@ -538,6 +554,8 @@ class Compiler {
     this.keepModuleMinSources = defaultKeepModuleMinSources,
     int moduleBudgetMb = defaultModuleBudgetMb,
     int moduleKbPerSource = defaultModuleKbPerSource,
+    this.bundleMinKernels = _defaultBundleMinKernels,
+    this.bundleKernels = _defaultBundleKernels,
   }) : _moduleBytesPerSource = moduleKbPerSource << 10,
        _modules = ModuleLru<_ModuleState>(moduleBudgetMb << 20);
 
@@ -562,6 +580,11 @@ class Compiler {
   /// worker for such packages sets about 40.
   static const defaultModuleKbPerSource = 360;
   final int _moduleBytesPerSource;
+
+  /// How many kernels make a module bundle its kernels (0 never does), and
+  /// how many consecutive kernels a bundle holds.
+  final int bundleMinKernels;
+  final int bundleKernels;
 
   /// The fewest sources a library module has for the worker to keep it
   /// (`--keep-module-min-sources=N`; 0 keeps none). See [_ModuleState].
@@ -2326,6 +2349,7 @@ class Compiler {
             _key(dependency.targetLibrary.fileUri, r),
     }.toList()..sort();
     final List<Map<String, Object>> kernels;
+    var bundled = false;
     if (r.entry) {
       // The entry keeps its source text. A native-assets mapping follows it
       // as a component of its own, as `frontend_server` writes it for a JIT
@@ -2366,6 +2390,7 @@ class Compiler {
           library: i,
       };
       final files = <String, Object>{};
+      final bytesOf = <Uint8List>[];
       var serialized = 0;
       _withTextless(component, ownFiles, () {
         try {
@@ -2384,7 +2409,7 @@ class Compiler {
               serialized++;
             }
             written?.groups[sorted.first] = kept;
-            files['$output/$i.dill'] = kept.bytes!;
+            bytesOf.add(kept.bytes!);
           }
         } finally {
           for (final Library library in own) {
@@ -2395,12 +2420,21 @@ class Compiler {
       if (written != null) {
         _timing?.fact('kernels', '$serialized/${groups.length}');
       }
+      bundled = bundleMinKernels > 0 && groups.length >= bundleMinKernels;
+      if (bundled) {
+        _bundleKernels(kernels, bytesOf, output, files, bundleKernels);
+        _timing?.fact('bundles', files.length);
+      } else {
+        for (final (int i, Uint8List bytes) in bytesOf.indexed) {
+          files['$output/$i.dill'] = bytes;
+        }
+      }
       await _writeFiles(files);
     }
     const json = JsonEncoder.withIndent('  ');
-    File(
-      '$output/index.json',
-    ).writeAsStringSync('${json.convert({'version': 1, 'sccs': kernels})}\n');
+    File('$output/index.json').writeAsStringSync(
+      '${json.convert({'version': bundled ? 2 : 1, 'sccs': kernels})}\n',
+    );
 
     // The sidecar: a count for the build log, then each source left out.
     if (r.excluded != null) {
@@ -2670,6 +2704,35 @@ Future<void> _writeLibraryDigests(
   }
   files['$root/$_extensionsFile'] = _lines(extensions);
   await _writeFiles(files);
+}
+
+/// Puts the kernels [bytesOf] (one per entry of [kernels], in order) into
+/// bundles of [size] consecutive kernels, `[output]/k<n>.bin` in
+/// [files], and says in each entry of [kernels] where its kernel is: the
+/// `bundle` file, the `offset` in it and the `length`. The entry's `dill`
+/// stays the name the kernel would have as a file of its own, which is what
+/// `kernel_link` and its base keys call it.
+void _bundleKernels(
+  List<Map<String, Object>> kernels,
+  List<Uint8List> bytesOf,
+  String output,
+  Map<String, Object> files,
+  int size,
+) {
+  final int step = max(size, 1);
+  for (var first = 0; first < kernels.length; first += step) {
+    final String name = 'k${first ~/ step}.bin';
+    final int end = min(first + step, kernels.length);
+    final bundle = BytesBuilder(copy: false);
+    for (var i = first; i < end; i++) {
+      kernels[i]
+        ..['bundle'] = name
+        ..['offset'] = bundle.length
+        ..['length'] = bytesOf[i].length;
+      bundle.add(bytesOf[i]);
+    }
+    files['$output/$name'] = bundle.takeBytes();
+  }
 }
 
 /// Writes each of [files], a path to its text or its bytes, each directory
@@ -3453,6 +3516,8 @@ Future<void> main(List<String> argv) async {
   int keepModuleMinSources = Compiler.defaultKeepModuleMinSources;
   int moduleBudgetMb = _moduleBudgetFromEnvironment();
   int moduleKbPerSource = Compiler.defaultModuleKbPerSource;
+  int bundleMinKernels = _defaultBundleMinKernels;
+  int bundleKernels = _defaultBundleKernels;
   var persistent = false;
   final rest = <String>[];
   final args = argv.toList();
@@ -3469,6 +3534,10 @@ Future<void> main(List<String> argv) async {
       keepModuleMinSources = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else if (arg.startsWith('--module-budget-mb=')) {
       moduleBudgetMb = int.parse(arg.substring(arg.indexOf('=') + 1));
+    } else if (arg.startsWith('--bundle-min-kernels=')) {
+      bundleMinKernels = int.parse(arg.substring(arg.indexOf('=') + 1));
+    } else if (arg.startsWith('--bundle-kernels=')) {
+      bundleKernels = int.parse(arg.substring(arg.indexOf('=') + 1));
     } else if (arg.startsWith('--module-kb-per-source=')) {
       moduleKbPerSource = int.parse(arg.substring(arg.indexOf('=') + 1));
       if (moduleKbPerSource <= 0) {
@@ -3489,6 +3558,8 @@ Future<void> main(List<String> argv) async {
     keepModuleMinSources: keepModuleMinSources,
     moduleBudgetMb: moduleBudgetMb,
     moduleKbPerSource: moduleKbPerSource,
+    bundleMinKernels: bundleMinKernels,
+    bundleKernels: bundleKernels,
   );
   if (persistent) {
     await serveWorker(
