@@ -152,9 +152,9 @@ def main():
                     d = max(d, depth_of[comp_of0[m]])
         depth_of[ci] = d + 1
     n_l = len(libs)
-    print(f"   fan-out (distinct imports+exports per library): mean {sum(out_deg) / n_l:.2f}, median {out_deg[n_l // 2]}, "
+    print(f"   fan-out (distinct imports per library, exports not counted): mean {sum(out_deg) / n_l:.2f}, median {out_deg[n_l // 2]}, "
           f"p90 {out_deg[int(n_l * 0.9)]}, max {out_deg[-1]}")
-    print(f"   SCC sizes, share of libraries by SCC size: " + ", ".join(f"{k}: {100 * hist[k] / len(files):.0f}%" for k in ("1", "2-4", "5-20", ">20")) + f"; SCC count {len(comps)}")
+    print(f"   SCC sizes, share of FILES by the size of their SCC in files: " + ", ".join(f"{k}: {100 * hist[k] / len(files):.0f}%" for k in ("1", "2-4", "5-20", ">20")) + f"; SCC count {len(comps)}")
     print(f"   exports: {len(exp_libs)} libraries export something ({100 * len(exp_libs) / n_l:.1f}%), {exp_edges} export edges ({exp_edges / n_l:.2f} per library)")
     print(f"   parts: {stats['parts']} part files ({100 * stats['parts'] / len(files):.1f}% of files); depth (longest chain of SCCs): {max(depth_of)}")
     for depth in (1, 2, 3):
