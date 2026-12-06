@@ -82,6 +82,20 @@ not 5% of its files. The names compose with `--structure=real`: the directory is
 `app61000-s61-n2-v3-<hash>`. The pool holds no name `package:flutter/widgets.dart`
 exports, and a test pins that.
 
+What the names change, measured at 61k (v2 names, `DartKernel` recompiles of the
+last edit; wall times are the median of 3 on a loaded shared host, so noisy):
+
+| Flow                   | Recompiles, closed outlines off | on  | Median, off | Median, on |
+| ---------------------- | ------------------------------- | --- | ----------- | ---------- |
+| `app61k.models_name`   | 1                               | 1   | 16.9 s      | 15.4 s     |
+| `app61k.models_member` | 1                               | 1   | 15.3 s      | 15.2 s     |
+| `app61k.models_api`    | 50                              | 50  | 64.8 s      | 66.7 s     |
+
+On v1 the name edit recompiled the colliding dependants too (about 60 s). On v2
+a name or a member nobody calls recompiles only `api_models`. `models_api`
+keeps its 50: the 56 importers call through the edited class, so their digests
+really change, with closed outlines on or off. That fan-out is legitimate.
+
 What is not reproduced: plugins and native code, assets, flavours, generated
 code that reads the environment, `part of` chains and conditional imports.
 
