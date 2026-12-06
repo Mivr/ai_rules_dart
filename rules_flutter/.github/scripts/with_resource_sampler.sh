@@ -20,6 +20,7 @@
 # Runner.Listener/Runner.Worker are exempted from the OOM killer, when sudo
 # allows, so memory pressure takes the emulator and not the agent.
 set -o nounset
+cmd_label="${1:-}"
 
 interval="${SAMPLE_SECONDS:-15}"
 guard_secs="${GUARD_SECONDS:-5}"
@@ -50,18 +51,42 @@ diagnostics() {
   echo "::endgroup::"
 }
 
+# Resident megabytes of the Gradle and Kotlin daemon JVMs together, and the heap and metaspace
+# options of each distinct one, printed once: the record that the cap in the Gradle user home
+# reached the JVMs a Bazel action starts.
+gradle_rss() {
+  ps -eo rss=,args= | awk '/GradleDaemon|GradleWrapperMain|gradle-launcher|KotlinCompileDaemon/ && !/awk/ { s += $1 } END { print int(s / 1024) }'
+}
+
+gradle_jvms() {
+  ps -eo args= | grep -E 'GradleDaemon|KotlinCompileDaemon' | grep -v grep | grep -oE -- '-Xmx[0-9]+[mMgG]|-XX:MaxMetaspaceSize=[0-9]+[mMgG]|GradleDaemon|KotlinCompileDaemon' | tr '\n' ' '
+}
+
+stats_file="$(mktemp)"
+
 sample() {
-  local tick=0 low=0 avail ticks_per_line=$(( interval / guard_secs ))
+  local tick=0 low=0 avail ticks_per_line=$(( interval / guard_secs )) gr peak_gr=0 peak_used=0 min_avail=999999 used jv last_jv=""
   (( ticks_per_line < 1 )) && ticks_per_line=1
   while sleep "$guard_secs"; do
     tick=$(( tick + 1 ))
     avail="$(free -m | awk 'NR==2 { print $7 }')"
+    used="$(free -m | awk 'NR==2 { print $3 }')"
+    gr="$(gradle_rss)"
+    (( gr > peak_gr )) && peak_gr=$gr
+    (( used > peak_used )) && peak_used=$used
+    (( avail < min_avail )) && min_avail=$avail
+    echo "peak gradle ${peak_gr}M, peak used ${peak_used}M, min available ${min_avail}M" > "$stats_file"
+    jv="$(gradle_jvms)"
+    if [[ -n "$jv" && "$jv" != "$last_jv" ]]; then
+      echo "gradle JVMs at $(date -u +%T): $jv"
+      last_jv="$jv"
+    fi
     if (( tick % ticks_per_line == 0 )); then
       mem="$(free -m | awk 'NR==2 { printf "used=%sM avail=%sM", $3, $7 }')"
       swap="$(free -m | awk 'NR==3 { printf "%sM", $3 }')"
       load="$(cut -d' ' -f1-3 /proc/loadavg)"
       top="$(ps -eo comm=,rss= --sort=-rss | head -n 3 | awk '{ printf "%s:%dM ", $1, $2 / 1024 }')"
-      echo "sample $(date -u +%T): mem $mem swap $swap load $load top $top"
+      echo "sample $(date -u +%T): mem $mem swap $swap load $load gradle ${gr}M top $top"
     fi
     if (( guard_min > 0 )); then
       if (( avail < guard_min )); then low=$(( low + 1 )); else low=0; fi
@@ -86,7 +111,11 @@ done
 sample &
 sampler=$!
 cmd_pid=""
-cleanup() { kill "$sampler" 2>/dev/null || true; }
+cleanup() {
+  kill "$sampler" 2>/dev/null || true
+  [[ -s "$stats_file" ]] && echo "with_resource_sampler: $(cat "$stats_file") (${cmd_label})"
+  rm -f "$stats_file"
+}
 trap cleanup EXIT
 
 if (( limit > 0 )); then
