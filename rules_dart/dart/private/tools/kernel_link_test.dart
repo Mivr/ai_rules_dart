@@ -70,6 +70,112 @@ void main(List<String> args) {
     },
   );
 
+  group('a module whose kernels are bundled', () {
+    final String? skip = _toolDillPath.isEmpty
+        ? 'kernel_link worker not in runfiles'
+        : null;
+
+    /// A module `dep` of three kernels, `a` (imports `b`), `b` and `c`, and an
+    /// entry that imports `a`: one file per kernel when [bundled] is false,
+    /// else `a` and `b` in one bundle and `c` in another.
+    List<String> write({required bool bundled, int offsetOfB = 3}) {
+      final name = bundled ? 'bundled' : 'plain';
+      File('${_tmp.path}/$name/entry/index.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"version": 1, "sccs": [{"dill": "entry.dill", "defines": [], '
+          '"imports": ["dep/lib/a.dart"]}]}',
+        );
+      File('${_tmp.path}/$name/entry/entry.dill').writeAsStringSync('E');
+      const kernels = [
+        ('0.dill', 'dep/lib/a.dart', ['dep/lib/b.dart'], 'AAA'),
+        ('1.dill', 'dep/lib/b.dart', <String>[], 'BB'),
+        ('2.dill', 'dep/lib/c.dart', <String>[], 'C'),
+      ];
+      final entries = <Map<String, Object>>[];
+      for (final (
+            int i,
+            (String dill, String key, List<String> imports, String bytes),
+          )
+          in kernels.indexed) {
+        entries.add({
+          'dill': dill,
+          'defines': [key],
+          'imports': imports,
+          if (bundled) ...{
+            'bundle': i < 2 ? 'k0.bin' : 'k1.bin',
+            'offset': i == 1 ? offsetOfB : 0,
+            'length': bytes.length,
+          },
+        });
+        if (!bundled) {
+          File('${_tmp.path}/$name/dep/$dill')
+            ..createSync(recursive: true)
+            ..writeAsStringSync(bytes);
+        }
+      }
+      if (bundled) {
+        File('${_tmp.path}/$name/dep/k0.bin')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('AAABB');
+        File('${_tmp.path}/$name/dep/k1.bin').writeAsStringSync('C');
+      }
+      File('${_tmp.path}/$name/dep/index.json').writeAsStringSync(
+        jsonEncode({'version': bundled ? 2 : 1, 'sccs': entries}),
+      );
+      return [
+        '${_tmp.path}/$name/out.dill',
+        '${_tmp.path}/$name/entry',
+        '${_tmp.path}/$name/dep',
+      ];
+    }
+
+    test(
+      'links the same bytes as a module of one file per kernel',
+      skip: skip,
+      () async {
+        for (final bundled in [false, true]) {
+          final List<String> args = write(bundled: bundled);
+          final ProcessResult result = await Process.run(_dartBin, [
+            _toolDillPath,
+            ...args,
+          ]);
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+        }
+        final List<int> plain = File('${_tmp.path}/plain/out.dill')
+            .readAsBytesSync();
+        final List<int> bundled = File('${_tmp.path}/bundled/out.dill')
+            .readAsBytesSync();
+        // The entry and the two kernels it reaches; `c` is not reached.
+        expect(
+          utf8.decode(plain),
+          allOf(
+            startsWith('E'),
+            contains('AAA'),
+            contains('BB'),
+            isNot(contains('C')),
+          ),
+        );
+        expect(bundled, plain);
+      },
+    );
+
+    test(
+      'names the kernel an index puts outside its bundle',
+      skip: skip,
+      () async {
+        final List<String> args = write(bundled: true, offsetOfB: 9);
+        final ProcessResult result = await Process.run(_dartBin, [
+          _toolDillPath,
+          ...args,
+        ]);
+        expect(result.exitCode, isNot(0));
+        expect('${result.stderr}', contains('the index lists'));
+        expect('${result.stderr}', contains('dep:1.dill'));
+      },
+    );
+  });
+
   group('with --worker-timing', () {
     final String? skip = _toolDillPath.isEmpty
         ? 'kernel_link worker not in runfiles'
