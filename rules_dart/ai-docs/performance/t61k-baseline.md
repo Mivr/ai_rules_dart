@@ -25,7 +25,7 @@ Generator: `rules_dart/tools/perf` (`bench generate --profile=app61k`), seed 61,
 ## Clean build (consumer-equivalent)
 
 Empty output base and empty disk cache, `-c dbg //app:app`: **287 s** client wall, Bazel elapsed 249 s, critical path 115 s,
-619 actions (206 worker, 198 sandbox, 204 local). Server peak 5.0 GB, workers peak 10.0 GB.
+619 actions (206 worker, 198 sandbox, 204 local, 11 internal). Server peak 5.0 GB, workers peak 10.0 GB.
 
 | part | cost |
 | --- | --- |
@@ -41,11 +41,11 @@ never has. It is kept only so nobody mistakes it for the product.
 
 ## Edit flows
 
-Seconds, `n=5` per flow, five rounds of the seven flows in a rotated order (below), with the other perf lanes paused (other projects' processes were not). `p90` is the
-second-slowest of five. `cpu 0-35` is the mean busy percent of the pinned CPUs over the run, from `/proc/stat`
+Seconds, `n=5` per flow, five rounds of the seven flows in a rotated order (below), with the other perf lanes paused (other projects' processes were not). `max` is the slowest of the five runs; with five runs there is no
+meaningful p90. `cpu 0-35` is the mean busy percent of the pinned CPUs over the run, from `/proc/stat`
 deltas at 10 s; whole-host load is recorded for each run but includes the neighbours.
 
-| flow | what is edited | median | p90 | min-max | spawns (critical path) |
+| flow | what is edited | median | max of 5 | min-max | spawns (critical path) |
 | --- | --- | --- | --- | --- | --- |
 | `feature_body` | body of a file in one feature module | 5.5 | 6.2 | 4.8-6.2 | 1 DartKernel, 1 link (1.5 s + 1.8 s) |
 | `test_body` | body of a widget test, `bazel test` | 7.0 | 15.1 | 4.8-15.1 | 1 DartKernel, 1 link, 1 TestRunner (2.6 s) |
@@ -67,8 +67,8 @@ Per run (seconds, load1 at the start, mean cpu 0-35 percent), in execution order
 
 The pinned CPUs were 12-22 percent busy on average and never saturated: Bazel's actions on these edits are mostly
 serial, so the host's other load did not decide these numbers. The `test_body` outlier (15.1 s, round 2) was at 15
-percent CPU and load 51 (shared memory or disk); it was not redone. Its other four runs are 4.8-7.4 s. The p90 of that
-flow is therefore one run, not a spread.
+percent CPU and load 51 (shared memory or disk); it was not redone. Its other four runs are 4.8-7.4 s, so the max of
+that flow is one run, not a spread.
 
 Flow order, which changes the numbers (the earlier run of one flow leaves its edit and its workers behind):
 round 1: `feature_body, test_body, lint_body, cold_body, big_body, models_api, models_name`; round 2: `cold_body, big_body,
@@ -76,7 +76,8 @@ models_api, models_name, feature_body, test_body, lint_body`; round 3: `models_n
 cold_body, big_body, models_api`; round 4: `lint_body, cold_body, big_body, models_api, models_name, feature_body,
 test_body`; round 0 (run last): `big_body, models_api, models_name, feature_body, test_body, lint_body, cold_body`. Each
 round starts from the server of the round before; `cold_body` shuts the server down itself. The flow `lint_body` is in
-the order but not in the table, see below.
+the order but not in the table, see below. The lint flow runs the analyze aspect only, without the format group
+(which fails on unformatted generated files).
 
 **`lint_body` is excluded from this reference set.** It failed in all five rounds: the generator wrote an unused
 `import 'package:meta/meta.dart'` into the 364 files whose class extends Equatable, and the analyze aspect exits 1 on a
@@ -93,8 +94,8 @@ An assumed day, so the ranking is by cost and the assumptions can be changed: 60
 | 1 | shared-model edit (`models_api` / `models_name`) | 60 s | about 480 s | 50 DartKernel actions on every run; probably the generator artifact, see below |
 | 2 | feature-module edit | 5.5 s | about 330 s | 1 kernel + 1 link, 1.5 s + 1.8 s on the critical path; the rest is Bazel's fixed cost per command |
 | 3 | test run | 7 s | about 210 s | 2.6 s of test runner on top of 1 kernel + 1 link |
-| 4 | server restart, then the first edit | 58 s against 18.5 s warm | about 160 s | `cold_body` critical path: DartKernel 35.6 s against 14.1 s warm; the restart itself is cheap, see (a) |
-| 5 | `core_big` edit | 18.5 s | about 185 s | DartKernel 14.1 s on one 20k-file package; L1 found that most of it is worker eviction |
+| 4 | `core_big` edit | 18.5 s | about 185 s | DartKernel 14.1 s on one 20k-file package; how much of it is worker eviction (the kept state of `core_big` evicted when `api_models` compiles in the same worker) is not measured here |
+| 5 | server restart, then the first edit | 58 s against 18.5 s warm | about 160 s | `cold_body` critical path: DartKernel 35.6 s against 14.1 s warm; the restart itself is cheap, see (a) |
 | (daily) | clean build | 287 s | 287 s | 54 s of it is the one-time fetch |
 
 ## Analysis (loading and analysis phases)
@@ -111,17 +112,16 @@ warm-up. `--nobuild //app:app` means no action runs: the cost is the Bazel serve
 The (c) profile: Bazel launch 2.1 s; module processing 4.1 s; package loading 3.7 s summed over threads (431 packages);
 repository fetch 2.2 s summed (everything cached); Starlark user functions 22.4 s summed (78 calls, nested ones counted
 twice; the heaviest, `_dart_library_impl`, is 11 calls, 2.6 s). The loading and analysis phases are therefore not a
-bottleneck of the released rules here: a restart costs about 11-14 s and an option change about 4-5 s, in line with
-L3's own numbers (analysis 9.3 s after shutdown; whole command 21-37 s at higher load). The 61k tier does not show a
+bottleneck of the released rules here: a restart costs about 11-14 s and an option change about 4-5 s, so the 61k tier does not show a
 500 s analysis phase; the large "analysis" time of the first 61k run was the source build of the module compiler (783 s), not analysis.
 
 ## Known artifact: the `models_*` rows
 
 All packages of generator v1 declare the same top-level names. The module compiler resolves a looked-up name to every
 library that declares it, so an importer's own `C5` counts as a use of `api_models`' `C5`; all 50 importers then
-recompile for a member nobody calls. L3's `.unused_inputs` check of one importer supports this. If a v2 generator with
+recompile for a member nobody calls. The `.unused_inputs` of one importer (not part of these runs) would show it: it should list the shared names as used. If a v2 generator with
 per-package unique names (plus a realistic share of common names) drops those rows, the 480 s per day of rank 1 shrinks
-accordingly and rank 2 and 3 become the top. Re-run the `models_*` flows on the new generator before acting on rank 1.
+accordingly and the feature edit, the test run and the `core_big` edit become the top three. Re-run the `models_*` flows on the new generator before acting on rank 1.
 
 ## Not done in this document
 

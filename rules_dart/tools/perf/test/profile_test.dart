@@ -225,7 +225,7 @@ void main() {
     const dart =
         'dart@0.43.0:sha256-1tbs4dP7uPW+xVcAqME/P5NRsZChLMjD96gUEQoGbSo=';
     const flutter =
-        'flutter@0.48.0:sha256-PRSbHNKZRry4ZTa3URUcT+OK4Rl742JjtES5wBLmCdw=';
+        'flutter@0.48.0:sha256-b9Kb3rgjVt+H98PUxNXh6Ij48Vs8DzwW3FNR3g3FKD0=';
 
     test('parse, and name the release asset and its prefix', () {
       final a = parseRuleArchives('$dart,$flutter');
