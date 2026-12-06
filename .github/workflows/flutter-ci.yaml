@@ -1408,10 +1408,17 @@ jobs:
             echo "flutter=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The classifier is the BASE commit's copy, not the merge commit's: a pull request that edits
+          # .github/ci_scope.sh must not decide which jobs it runs. The base copy calls the classifier
+          # itself relevant, so such a change runs everything. (Pushes, tags, the nightly and dispatches
+          # never classify: they run everything.)
+          scope="$RUNNER_TEMP/ci_scope.sh"
+          git show HEAD^1:.github/ci_scope.sh > "$scope" \
+            || { echo "::error::the base commit has no .github/ci_scope.sh; cannot classify this pull request"; exit 1; }
           # --no-renames: a rename is a delete and an add, so both paths are judged.
           files="$(git diff --no-renames --name-only HEAD^1 HEAD)"
           rc=0
-          verdict="$(printf '%s\n' "$files" | .github/ci_scope.sh flutter)" || rc=$?
+          verdict="$(printf '%s\n' "$files" | bash "$scope" flutter)" || rc=$?
           echo "$verdict"
           case "$rc" in
             0)

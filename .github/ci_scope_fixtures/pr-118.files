@@ -1,0 +1,10 @@
+rules_dart/tools/perf/lib/bench.dart
+rules_dart/tools/perf/lib/src/bazel.dart
+rules_dart/tools/perf/lib/src/flow.dart
+rules_dart/tools/perf/lib/src/flows/common.dart
+rules_dart/tools/perf/lib/src/table.dart
+rules_dart/tools/perf/test/bazel_test.dart
+rules_dart/tools/perf/test/flow_test.dart
+rules_dart/tools/perf/test/ledger_test.dart
+rules_dart/tools/perf/test/scale_flows_test.dart
+rules_dart/tools/perf/test/table_test.dart

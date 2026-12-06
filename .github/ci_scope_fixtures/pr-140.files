@@ -1,0 +1,6 @@
+.github/workflows/flutter-perf-macos.yaml
+rules_dart/tools/perf/lib/src/flows/catalogue.dart
+rules_dart/tools/perf/lib/src/flows/mobile.dart
+rules_dart/tools/perf/lib/src/table.dart
+rules_dart/tools/perf/test/mobile_flows_test.dart
+rules_dart/tools/perf/test/table_test.dart

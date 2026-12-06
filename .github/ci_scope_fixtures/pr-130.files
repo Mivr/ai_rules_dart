@@ -1,0 +1,5 @@
+.github/macos_relevance_legs.txt
+.github/macos_relevance_legs_test.sh
+.github/workflows/flutter-full.yaml
+.github/workflows/macos_skip_test.sh
+RELEASING.md
