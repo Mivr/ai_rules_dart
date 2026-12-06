@@ -162,39 +162,37 @@ times as long in three paired runs (1.72 s against 1.93 s in the quietest).
 (`test:lint ...`) and run `bazel test //app/... --config=lint` before you push
 and on CI; the README shows the three lines.
 
-## 5. Large workspaces
+## 5. Experimental: closed outlines for large workspaces
 
-Every module compile normally declares the whole outline closure of its
-dependencies (about 5,000 outline directories on average at T2), and Bazel
-flattens and checks that set per action. With the opt-in
-`--@rules_dart//dart:closed_outlines` (off by default) a module compile writes
-beside its outline a copy of the outlines its declarations name, and a
-dependent declares its direct dependencies' outlines only. On T2, alternating
-arms, one server each: ([#117](https://github.com/Mivr/ai_rules_dart/pull/117),
-[report](../ai-docs/performance/kernel-closure.md))
+**Experimental. Do not use it in general.** `--@rules_dart//dart:closed_outlines` is off by default and stays off until
+the issues below are closed. Known issues:
+
+- **Deep graphs pay heavily.** Each outline embeds copies of the modules it carries, so output and build time grow with
+  the depth of the graph. On a 2,000-library Flutter graph after
+  [#128](https://github.com/Mivr/ai_rules_dart/pull/128): cold edit 15.3 s off, 118 s on; clean build about 175 s off,
+  755 s on; output 1.0 GB off, 30 GB on. On a 100-deep signature chain a clean build is +38% (111 to 153 s).
+- **Failures.** Before #128, `e2e/build_runner`, `e2e/gazelle` and `e2e/ext_exemplar` failed with the flag on
+  (`No class info`, for example `FileSystemEntity` in package `file`). They pass on main after #128 in the survey of
+  [#131](https://github.com/Mivr/ai_rules_dart/pull/131); the survey did not cover every shape.
+- **The numbers below predate #128**, which changed what an outline carries. They are being re-measured.
+- **Not for Flutter.** `rules_flutter` neither writes nor reads closed outlines; a Flutter dependency is declared in
+  full.
+
+What it does: every module compile normally declares the whole outline closure of its dependencies (about 5,000 outline
+directories on average at T2), and Bazel flattens and checks that set per action. With the flag a module compile writes
+beside its outline a copy of the outlines its declarations name, and a dependent declares its direct dependencies'
+outlines only. On T2 before #128, alternating arms, one server each
+([#117](https://github.com/Mivr/ai_rules_dart/pull/117), [report](../ai-docs/performance/kernel-closure.md)):
 
 | T2 edit                              | default | `closed_outlines` |
 | ------------------------------------ | ------- | ----------------- |
-| API edit (6 pairs, load 24-28)       | 6.45 s  | **3.0 s** (-53%)  |
+| API edit (6 pairs, load 24-28)       | 6.45 s  | 3.0 s (-53%)      |
 | cold-server edit (all 10 pairs)      | 27.7 s  | 19.5 s            |
 | cold-server edit (quiet rounds only) | 25.2 s  | 16.7 s            |
 | body edit                            | 2.4 s   | 2.5 s (no change) |
 
-The built kernels are byte-identical. Cost: a shape where signatures chain
-through the whole cone pays for the carried copies, +38% on a clean build (111
-to 153 s; a single run each, on a loaded host) on a 100-deep signature chain, and an outline directory of 1.2 MB
-instead of 12 KB; T2's generated libraries, whose signatures name no
-dependency, pay nothing. It is a clear win above about 5,000 libraries where
-outlines name few dependencies; smaller workspaces were not measured.
-
-- **Strict-deps caveat.** A library that imports a package its target does not
-  depend on directly (which resolves today through the transitive outline when
-  layering is off, or in an external repository) is not found: it is left out of
-  its module as any import "no dependency module defines". Add the dependency.
-  That is why the flag is off by default.
-- **Not for Flutter.** `rules_flutter` neither writes nor reads closed
-  outlines; a Flutter dependency is declared in full, so a Flutter app gets
-  nothing from the flag. It has not been measured at Flutter shapes.
+The built kernels are byte-identical. A library that imports a package its target does not depend on directly is left
+out of its module when the layering check is off; with the check on, the module action names the dependency to add.
 
 ## 6. Flutter Android
 
