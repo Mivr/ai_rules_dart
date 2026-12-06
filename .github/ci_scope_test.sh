@@ -133,41 +133,106 @@ if command -v git >/dev/null 2>&1; then
   rm -rf "$g"
 fi
 
-# 2. Nothing that builds or runs names a path this classifier calls inert. For every tracked path that is inert for
-#    dart or flutter and is a Markdown file, an ai-docs file, a docs/ file or the survey script: no BUILD, BUILD.bazel,
-#    e2e.yaml, shell script or workflow line (comments aside) of the repository names it; in a .bzl file only a whole
-#    quoted string naming it counts (docstrings say "see docs/pub.md"). The rules_dart tree also gets the literal
-#    patterns `*.md`, `ai-docs`, `"docs/` and the survey script, which catch a glob. Skipped outside a git checkout.
-if [ -n "$root" ]; then
-  names="$(mktemp)"
-  git -C "$root" ls-files | grep -v '^\.github/ci_scope_fixtures/' | while IFS= read -r f; do
+# 2. Nothing that builds or runs names a path this classifier calls inert. `inert_reference_hits <repo root>` prints one
+#    line per reference and nothing when the tree is clean; it runs on this repository (must print nothing) and on
+#    synthetic trees that each contain one gap (must print something). The inert paths are the tracked Markdown files,
+#    ai-docs files, docs/ Markdown and the survey script that the classifier calls inert for dart or flutter. A
+#    reference is, comments aside:
+#    - a line of a BUILD, BUILD.bazel, e2e.yaml, shell script or workflow naming such a path (full, or from the module
+#      root), or a top-level note by its bare name (README.md) inside its own module;
+#    - a .bzl line naming one as a whole quoted string (docstrings say "see docs/pub.md");
+#    - a line of a .dart or .py file naming one, or the literals `ai-docs` or a quoted `.md` name;
+#    - an extension-less glob (`glob(["**"])`, `"*"`, `"**/*"`, also on its own line) or a `.md"` pattern in the BUILD
+#      file of a directory that holds or contains an inert path (it would take the docs in);
+#    - the literals `*.md`, `ai-docs`, `"docs/` and the survey script in rules_dart's BUILD/.bzl/e2e.yaml/*.sh.
+#    Allowlist (each is a synthetic tree or a manual tool, never a CI input): the probe repository of yaml2json_probe.bzl,
+#    the release tool and its tests (they edit a temporary checkout), the inventory test's fake tree, the swiftpm test's
+#    fake package, floor_pr_test.sh's fake output, and the manual perf harness under rules_flutter/ai-docs.
+inert_reference_hits() {
+  local r="$1" names bare quoted hits="" mod d
+  names="$(mktemp)"; bare="$(mktemp)"; quoted="$(mktemp)"
+  git -C "$r" ls-files | grep -v '^\.github/ci_scope_fixtures/' | while IFS= read -r f; do
     case "$f" in
       *.md | */ai-docs/* | */docs/*.md | rules_dart/tools/closed_outlines_survey.sh) ;;
       *) continue ;;
     esac
     for m in dart flutter; do
       if printf '%s\n' "$f" | bash "$script" "$m" >/dev/null 2>&1; then
-        printf '%s\n' "$f" "${f#*/}"
+        printf '%s\n' "$f"
+        # the path from the module root, and a module's top-level note by its bare name
+        printf '%s\n' "${f#*/}"
         break
       fi
     done
-  done | sort -u | awk 'index($0, "/") > 0' >"$names"
-  scan_all="$(git -C "$root" ls-files '*BUILD' '*BUILD.bazel' '*e2e.yaml' '*.sh' '.github/workflows/*.yaml' ':!:rules_dart/third_party' ':!:.github/ci_scope_test.sh' ':!:.github/macos_relevance_test.sh' ':!:.github/macos_relevance_legs_test.sh' ':!:.github/workflows/macos_skip_test.sh' ':!:rules_dart/.github/workflows/release_gate_test.sh' ':!:rules_flutter/.github/workflows/release_gate_test.sh' ':!:ops/*')"
-  hits="$(cd "$root" && printf '%s\n' "$scan_all" | xargs grep -nHF -f "$names" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*(#|//)' || true)"
-  quoted="$(mktemp)"
-  sed -e 's/.*/"&"/' "$names" >"$quoted"
-  sed -e "s/.*/'&'/" "$names" >>"$quoted"
-  hits="$hits$(cd "$root" && git ls-files '*.bzl' ':!:rules_dart/third_party' | xargs grep -nHF -f "$quoted" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*(#|//)' || true)"
-  # a synthetic repository the probe writes: not the repository's docs
-  literal="$(cd "$root" && git ls-files 'rules_dart/*BUILD' 'rules_dart/*BUILD.bazel' 'rules_dart/*.bzl' 'rules_dart/*e2e.yaml' 'rules_dart/*.sh' ':!:rules_dart/third_party' ':!:rules_dart/dart/pub/tests/yaml2json_probe.bzl' | xargs grep -nHE '\*\.md|ai-docs|"docs/|closed_outlines_survey' 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*(#|//)' || true)"
+  done | sort -u >"$names"
+  awk 'index($0, "/") > 0' "$names" >"$names.paths"
+  # bare top-level notes: "<module>/<NAME>.md" -> NAME.md, searched inside <module>/ and .github/ only
+  sed -e 's/.*/"&"/' "$names.paths" >"$quoted"; sed -e "s/.*/'&'/" "$names.paths" >>"$quoted"
+  local nocomment='^[^:]*:[0-9]+:\s*(#|//)'
+  hits="$(git -C "$r" ls-files '*BUILD' '*BUILD.bazel' '*e2e.yaml' '*.sh' '.github/workflows/*.yaml' ':!:rules_dart/third_party' ':!:.github/ci_scope_test.sh' ':!:.github/macos_relevance_test.sh' ':!:.github/macos_relevance_legs_test.sh' ':!:.github/workflows/macos_skip_test.sh' ':!:.github/workflows/floor_pr_test.sh' ':!:rules_dart/.github/workflows/release_gate_test.sh' ':!:rules_flutter/.github/workflows/release_gate_test.sh' ':!:ops/*' | (cd "$r" && xargs grep -nHF -f "$names.paths" 2>/dev/null) | grep -vE "$nocomment" || true)"
+  for mod in $(git -C "$r" ls-files | grep -E '^rules_[a-z]+/[^/]+\.md$' | cut -d/ -f1 | sort -u); do
+    git -C "$r" ls-files "$mod/*.md" | grep -E "^$mod/[^/]+\.md$" | sed "s#^$mod/##" >"$bare"
+    hits="$hits
+$(git -C "$r" ls-files "$mod/*BUILD" "$mod/*BUILD.bazel" "$mod/*e2e.yaml" "$mod/*.sh" ".github/*.sh" ".github/workflows/*.yaml" ':!:rules_dart/third_party' ':!:.github/ci_scope_test.sh' ':!:.github/workflows/floor_pr_test.sh' ':!:*release_gate_test.sh' ':!:*_test.sh' | (cd "$r" && xargs grep -nHwF -f "$bare" 2>/dev/null) | grep -vE "$nocomment" || true)"
+  done
+  hits="$hits
+$(git -C "$r" ls-files '*.bzl' ':!:rules_dart/third_party' ':!:rules_flutter/flutter/tests/swiftpm_package_test.bzl' | (cd "$r" && xargs grep -nHF -f "$quoted" 2>/dev/null) | grep -vE "$nocomment" || true)"
+  hits="$hits
+$(git -C "$r" ls-files 'rules_*/*.dart' 'rules_*/*.py' '.github/*.py' ':!:rules_dart/third_party' ':!:rules_flutter/third_party' ':!:rules_dart/tools/release/*' ':!:rules_dart/tools/inventory/test/subsystems_test.dart' ':!:rules_flutter/ai-docs/performance/harness/*' | (cd "$r" && xargs grep -nHE "ai-docs|\.md['\"\`]|\*\.md|closed_outlines_survey" 2>/dev/null; cd "$r" && git ls-files 'rules_*/*.dart' 'rules_*/*.py' ':!:rules_dart/third_party' ':!:rules_flutter/third_party' ':!:rules_dart/tools/release/*' ':!:rules_dart/tools/inventory/test/subsystems_test.dart' ':!:rules_flutter/ai-docs/performance/harness/*' | xargs grep -nHF -f "$names.paths" 2>/dev/null) | grep -vE "$nocomment" || true)"
+  # a glob in the BUILD file of a directory that holds an inert path, or contains one
+  git -C "$r" ls-files | grep -v '^\.github/ci_scope_fixtures/' | while IFS= read -r f; do
+    case "$f" in *.md | */ai-docs/* | */docs/*.md | rules_dart/tools/closed_outlines_survey.sh) ;; *) continue ;; esac
+    d="$(dirname "$f")"
+    while [ "$d" != . ] && [ "$d" != "$(dirname "$d")" ]; do printf '%s\n' "$d"; d="$(dirname "$d")"; done
+  done | sort -u | while IFS= read -r d; do
+    case "$d" in rules_dart | rules_flutter) ;; rules_*/*) ;; *) continue ;; esac
+    for b in BUILD BUILD.bazel; do
+      [ -f "$r/$d/$b" ] && grep -nHE 'glob\(\s*\[?\s*"(\*\*?|\*\*/\*)"|^\s*"(\*\*?|\*\*/\*)",?\s*$|\.md"' "$r/$d/$b" | grep -vE "$nocomment" | sed "s#^$r/##" || true
+    done
+  done >"$names.globs"
+  hits="$hits
+$(cat "$names.globs")
+$(git -C "$r" ls-files 'rules_dart/*BUILD' 'rules_dart/*BUILD.bazel' 'rules_dart/*.bzl' 'rules_dart/*e2e.yaml' 'rules_dart/*.sh' ':!:rules_dart/third_party' ':!:rules_dart/dart/pub/tests/yaml2json_probe.bzl' | (cd "$r" && xargs grep -nHE '\*\.md|ai-docs|"docs/|closed_outlines_survey' 2>/dev/null) | grep -vE "$nocomment" || true)"
+  rm -f "$names" "$names.paths" "$names.globs" "$bare" "$quoted"
   # .github/ci_scope.sh itself lists the paths
-  hits="$(printf '%s\n%s\n' "$hits" "$literal" | grep -v '^\.github/ci_scope\.sh:' | grep -v '^$' || true)"
+  printf '%s\n' "$hits" | grep -v '^\.github/ci_scope\.sh:' | grep -v '^$' || true
+}
+
+if command -v git >/dev/null 2>&1 && [ -n "$root" ]; then
+  hits="$(inert_reference_hits "$root")"
   if [ -z "$hits" ]; then
     PASS=$((PASS + 1))
   else
     FAILS=$((FAILS + 1)); echo "FAIL a build, test or workflow file names a path ci_scope.sh calls inert (add the file to the relevant list or fix the reference):"; printf '%s\n' "$hits" | cut -c1-200
   fi
-  rm -f "$names" "$quoted"
+  # Negative fixtures: a clean tree is quiet, and each gap makes the guard speak.
+  fixture() { # fixture <name> <file=content>... : a tracked tree with rules_dart/{README.md,docs/g.md,ai-docs/a/b.json,tools/closed_outlines_survey.sh}
+    local name="$1" g f c
+    shift
+    g="$(mktemp -d)"
+    (
+      cd "$g" && git init -q -b main . && git config user.email t@t && git config user.name t
+      mkdir -p rules_dart/docs rules_dart/ai-docs/a rules_dart/tools
+      echo n > rules_dart/README.md; echo n > rules_dart/docs/g.md; echo '{}' > rules_dart/ai-docs/a/b.json; echo '#!/bin/sh' > rules_dart/tools/closed_outlines_survey.sh
+      printf 'exports_files(["BUILD.bazel"])\n' > rules_dart/BUILD.bazel
+      for fc in "$@"; do f="${fc%%=*}"; c="${fc#*=}"; mkdir -p "$(dirname "$f")"; printf '%s\n' "$c" > "$f"; done
+      git add -A
+    )
+    FIXTURE="$g"
+  }
+  expect_quiet() { fixture "$1" "${@:2}"; out="$(inert_reference_hits "$FIXTURE")"; if [ -z "$out" ]; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL guard fixture '$1' should be quiet: $out"; fi; rm -rf "$FIXTURE"; }
+  expect_loud() { fixture "$1" "${@:2}"; out="$(inert_reference_hits "$FIXTURE")"; if [ -n "$out" ]; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL guard fixture '$1' should be reported"; fi; rm -rf "$FIXTURE"; }
+  expect_quiet "clean tree" "rules_dart/docs/BUILD.bazel=exports_files([\"x.bzl\"])" "rules_dart/tools/lib/a.dart=void main() {}"
+  expect_loud "BUILD names a docs file" "rules_dart/docs/BUILD.bazel=filegroup(name = \"d\", srcs = [\"docs/g.md\"])"
+  expect_loud "bare top-level note in a BUILD" "rules_dart/BUILD.bazel=filegroup(name = \"d\", srcs = [\"README.md\"])"
+  expect_loud "extension-less glob in the docs package" "rules_dart/docs/BUILD.bazel=filegroup(name = \"d\", srcs = glob([\"**\"]))"
+  expect_loud "glob in the module root package" "rules_dart/BUILD.bazel=filegroup(name = \"d\", srcs = glob([\"*\"]))"
+  expect_loud "dart reader of a docs path" "rules_dart/tools/lib/a.dart=final text = File('docs/g.md').readAsStringSync();"
+  expect_loud "dart reader of a note by glob" "rules_dart/tools/lib/a.dart=final md = Glob('**.md');   // .md'"
+  expect_loud "python reader of ai-docs" "rules_dart/tools/b.py=open('ai-docs/a/b.json')"
+  expect_loud "shell script naming a doc" "rules_dart/tools/run.sh=cat docs/g.md"
+  expect_loud "bzl naming a doc as a string" "rules_dart/dart/x.bzl=_DOC = \"docs/g.md\""
+  expect_quiet "bzl docstring mentioning a doc" "rules_dart/dart/x.bzl=_DOC = \"see docs/g.md for details\""
 fi
 
 # --- lint: the ban-list lint reads the sources of both modules -----------------------------------
