@@ -122,7 +122,7 @@ request workflows only; the other for the Full workflows.
 |---|---|---|
 | `CI_LINUX_RUNNER` | `dart-full.yaml`: `coverage`, `flake-sweep-nightly` | push to main, nightly, dispatch, release gate (never a fork pull request) |
 | `CI_LINUX_RUNNER` | `flutter-full.yaml`: `e2e-linux-nightly` (android_example) | same as above |
-| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1)`, `e2e-floor (shard 3)`, `flake-sweep`; `flutter-ci.yaml`: `E2E Linux Android` legs `integration_android` and `gradle models 1` | same-repository pull requests only |
+| `CI_PR_RUNNER` | `dart-ci.yaml`: `test (ubuntu-latest, shard 1..5)`, `e2e-floor (shard 1..4)`, `flake-sweep`; `flutter-ci.yaml`: `E2E Linux Android` legs `integration_android` and `gradle models 1` | same-repository pull requests only |
 
 Fork pull requests are always hosted: both expressions compare `github.event.pull_request.head.repo.full_name` with
 `github.repository`. A job that is not routed keeps the `runs-on` it had (`ubuntu-latest`). The jobs that name a
@@ -132,14 +132,15 @@ Set and unset: `gh variable set CI_PR_RUNNER --body xeon`, `gh variable delete C
 a job is queued, so a running job is not moved; a job already queued for a runner that is offline stays queued, so
 flip the variable and re-run it. Check where a job ran: `gh run view <id> --json jobs --jq '.jobs[]|[.name,.runnerName]'`.
 
-Capacity: 4 slots (2 per host). A pull request routes 3 jobs at once (shard 1, floor shard 3, flake-sweep), so a
-second pull request queues behind it; the Full run routes 2. Do not route more jobs without more slots.
+Capacity: .244 has 20 pull request slots (CPUs 36-55). A pull request routes 9 Dart jobs at once (`test` Ubuntu
+shards 1-5, `e2e-floor` shards 1-4; `flake-sweep` runs on main pushes only) plus the 2 Flutter Android legs, so one
+pull request takes 11 slots and a second one queues for the rest. The Windows shards (`test-windows`) stay hosted.
+`.github/workflows/xeon_route_test.py` pins this set and that no fork, push, schedule or tag path can reach the Xeon.
 
 Which Android legs are routed is the `xeon: true` line of a leg in the matrix of `e2e-linux-android` in
 `flutter-ci.yaml`: add or delete the line to move one. Routed now: `integration_android` (emulator, the leg that lost
-hosted runners 3 of 104 times) and `gradle models 1` (1 of 44). Not routed: `aar_host` (emulator, short; add it if capacity allows), `gradle models 2` and `3`. Slot count: 2 slots per host at 16g each, no more. The lane agents' Bazel (about 20 GB each) runs on the same hosts, so a
-third slot is out. With the Dart routing a pull request asks for 5 slots (3 Dart + 2 Android) and there are 4, so the
-fifth job queues behind the first to finish, which is still better than the hosted queue. Steps that only make sense on hosted
+hosted runners 3 of 104 times) and `gradle models 1` (1 of 44). Not routed: `aar_host` (emulator, short; add it if capacity allows), `gradle models 2` and `3`. Slot count: see Capacity above; the Dart routing asks for 9 slots per pull request and the Android legs 2 more, so a
+second pull request queues, which is still better than the hosted queue. Steps that only make sense on hosted
 runners: the KVM udev rule and the swap steps are answered (skipped, loudly) by the sudo shim, and the `free-disk`
 step of `e2e-linux-nightly` carries `if: runner.environment == 'github-hosted'`.
 

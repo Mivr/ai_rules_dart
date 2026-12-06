@@ -118,6 +118,12 @@ repos:
         language: system
         files: ^rules_flutter/\.github/workflows/release_gate(_test)?\.sh$
         pass_filenames: false
+      - id: xeon-route-test
+        name: xeon routing (no fork path reaches the Xeon) tests
+        entry: python3 -I .github/workflows/xeon_route_test.py
+        language: system
+        files: ^\.github/workflows/(xeon_route_test\.py|dart-ci\.yaml|dart-full\.yaml|flutter-ci\.yaml|flutter-full\.yaml)$
+        pass_filenames: false
       - id: macos-skip-test
         name: macos skip (dedupe) tests
         entry: bash .github/workflows/macos_skip_test.sh

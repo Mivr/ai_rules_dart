@@ -261,6 +261,7 @@ jobs:
           # Two servers at two cores each.
           - os: ubuntu-latest
             shard: 2
+            xeon: true
             parallelism: 2
             cpu: 2
             memory: HOST_RAM*.3
@@ -270,6 +271,7 @@ jobs:
               dev
           - os: ubuntu-latest
             shard: 3
+            xeon: true
             parallelism: 3
             cache: test-linux-3
             folders: |
@@ -285,6 +287,7 @@ jobs:
               e2e/guard_reuse
           - os: ubuntu-latest
             shard: 4
+            xeon: true
             parallelism: 3
             cache: test-linux-4
             folders: |
@@ -300,6 +303,7 @@ jobs:
               e2e/closed_outlines
           - os: ubuntu-latest
             shard: 5
+            xeon: true
             parallelism: 3
             cache: test-linux-5
             folders: |
@@ -955,9 +959,9 @@ jobs:
       run:
         working-directory: rules_dart
     name: e2e-floor (shard ${{ matrix.shard }})
-    # Shard 3 runs on the Xeon runners while the repository variable CI_PR_RUNNER is
-    # `xeon` (same-repository pull requests only); the rest, and every fork pull
-    # request, stay hosted.
+    # All four shards run on the Xeon runners while the repository variable CI_PR_RUNNER is
+    # `xeon` (same-repository pull requests only); every fork pull request
+    # and every other event stay hosted.
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.CI_PR_RUNNER == 'xeon' && matrix.xeon && fromJSON('["self-hosted","linux","x64","aird-xeon"]')) || 'ubuntu-latest' }}
     timeout-minutes: 120
     env:
@@ -971,6 +975,7 @@ jobs:
           # folders are guard_reuse, web_app, smoke, library_deps, dart_test,
           # sdk_coupling, other_sdk and build_hooks. Slowest first.
           - shard: 1
+            xeon: true
             # ext_exemplar alone takes ~10 min (run 47505343619: finished at 15.9 min
             # because it started last): listed first so it runs beside the others.
             folders: |
@@ -980,6 +985,7 @@ jobs:
               e2e/smoke
               e2e/pub_lock_git
           - shard: 2
+            xeon: true
             folders: |
               e2e/library_deps
               e2e/dart_test
@@ -1001,6 +1007,7 @@ jobs:
               e2e/pub_lock_dedup
               e2e/pub_lock_cross_module
           - shard: 4
+            xeon: true
             folders: |
               e2e/pub_lock_upgrade
               e2e/pub_workspace
