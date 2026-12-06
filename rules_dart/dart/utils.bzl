@@ -65,6 +65,7 @@ load(
 )
 load(
     "//dart/private:dart_kernel.bzl",
+    _KEEP_MODULE_MIN_SOURCES = "KEEP_MODULE_MIN_SOURCES",
     _KERNEL_MODULE_ATTRS = "KERNEL_MODULE_ATTRS",
     _MODULAR_KERNEL_ATTRS = "MODULAR_KERNEL_ATTRS",
     _MODULAR_KERNEL_TOOLCHAINS = "MODULAR_KERNEL_TOOLCHAINS",
@@ -83,7 +84,9 @@ load(
     _first_per_package = "first_per_package",
     _global_dart_defines = "global_dart_defines",
     _has_cross_pkg_cycle = "has_cross_pkg_cycle",
+    _kernel_keep_args = "kernel_keep_args",
     _kernel_link_action = "kernel_link_action",
+    _kernel_mnemonic = "kernel_mnemonic",
     _kernel_module_action = "kernel_module_action",
     _kernel_package_config = "kernel_package_config",
     _kernel_packages_consistent = "kernel_packages_consistent",
@@ -256,6 +259,9 @@ entry_source_uri = _entry_source_uri
 library_source_uri = _library_source_uri
 library_module_source = _library_module_source
 add_module_source_args = _add_module_source_args
+KEEP_MODULE_MIN_SOURCES = _KEEP_MODULE_MIN_SOURCES
+kernel_keep_args = _kernel_keep_args
+kernel_mnemonic = _kernel_mnemonic
 entry_sources = _entry_sources
 kernel_package_config = _kernel_package_config
 kernel_packages_consistent = _kernel_packages_consistent

@@ -761,6 +761,19 @@ Both run as persistent workers that keep state between requests:
   `RULES_DART_MODULE_BUDGET_MB` sets it for a measurement, and the flag wins)
   and another per-source cost with `--module-kb-per-source=N` (a 20,000-file
   package held 39 KB per source).
+  A module of 256 or more sources (the worker's `--keep-module-min-sources`,
+  one constant for both) runs as `DartKernelBig`, a pool of its own, so that
+  Bazel hands every request for a kept module to the worker that keeps it.
+  Bazel hands a request to any idle worker of a mnemonic: with four workers
+  a kept module sits in a random one, and a 20,000-file package then compiles
+  from scratch again (35 s against 16 s). `dart/consumer.bazelrc` sets one
+  `DartKernelBig` worker with a 1,536 MB budget and 40 KB per source.
+  Migrating: the action key of a big module changes once (the mnemonic is
+  in it), so expect one cache miss; a `--strategy=DartKernel=...`,
+  `--worker_extra_flag=DartKernel=...` or `--modify_execution_info=DartKernel=...`
+  of yours needs a `DartKernelBig` twin, and the `worker_timing` config
+  needs its second line (`--worker_extra_flag=DartKernelBig=--worker-timing`);
+  the worker's log is `worker-<n>-DartKernelBig.log`.
   `--evict-others-above-mb` leaves them, `--max-rss-mb` drops them. Set
   another size with
   `--worker_extra_flag=DartKernel=--keep-module-min-sources=N`, or keep none
@@ -776,6 +789,7 @@ why:
 ```
 # .bazelrc
 build:worker_timing --worker_extra_flag=DartKernel=--worker-timing
+build:worker_timing --worker_extra_flag=DartKernelBig=--worker-timing
 build:worker_timing --worker_extra_flag=DartKernelLink=--worker-timing
 ```
 
