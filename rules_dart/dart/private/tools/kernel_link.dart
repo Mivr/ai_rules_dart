@@ -55,13 +55,44 @@ import 'lib/worker_timing.dart';
 const _tool = 'kernel_link';
 
 /// A kernel an index lists: its file, its `<dir>:<dill>` key, and what it defines and imports.
+///
+/// A kernel in a bundle (an index entry with `bundle`, `offset` and `length`)
+/// is the [length] bytes at [offset] of the file [path], which holds other
+/// kernels too; any other is the whole of its file.
 class _Kernel {
-  _Kernel(this.path, this.key, this.defines, this.imports);
+  _Kernel(
+    this.path,
+    this.key,
+    this.defines,
+    this.imports, {
+    this.offset,
+    this.length,
+  });
 
   final String path;
   final String key;
   final List<String> defines;
   final List<String> imports;
+  final int? offset;
+  final int? length;
+
+  /// What messages call this kernel: its file, or its key when its file holds
+  /// others too.
+  String get name => offset == null ? path : key;
+
+  /// The bytes of this kernel in [file], the contents of [path].
+  Uint8List bytesIn(Uint8List file) {
+    final int? start = offset;
+    final int? size = length;
+    if (start == null || size == null) return file;
+    if (start < 0 || size < 0 || start + size > file.length) {
+      throw FormatException(
+        'kernel_link: the index lists $key at bytes $start to ${start + size} '
+        'of $path, which has ${file.length}.',
+      );
+    }
+    return Uint8List.sublistView(file, start, start + size);
+  }
 }
 
 class _CachedEntry<T> {
@@ -327,10 +358,12 @@ class KernelLinkCache {
     final List<_Kernel> kernels = [
       for (final scc in (json['sccs'] as List).cast<Map<String, dynamic>>())
         _Kernel(
-          '$dir/${scc['dill']}',
+          '$dir/${scc['bundle'] ?? scc['dill']}',
           '$dir:${scc['dill']}',
           (scc['defines'] as List).cast<String>(),
           (scc['imports'] as List).cast<String>()..sort(),
+          offset: scc['bundle'] == null ? null : scc['offset'] as int,
+          length: scc['bundle'] == null ? null : scc['length'] as int,
         ),
     ];
     if (entryBytes > maxIndexCacheBytes || entryBytes > maxCacheBytes) {
@@ -788,7 +821,7 @@ bool _checkDuplicateDefines(List<_Kernel> linked, StringSink errSink) {
       final _Kernel? other = definedBy[key];
       if (other != null) {
         errSink.writeln(
-          'kernel_link: $key is defined by ${other.path} and ${kernel.path}.',
+          'kernel_link: $key is defined by ${other.name} and ${kernel.name}.',
         );
         return false;
       }
@@ -833,7 +866,9 @@ void _emitLinked(_LinkedOutput linked) {
       out.writeFromSync(linked.cache.dillBytesOf(platform, linked.inputs));
     }
     for (final kernel in emitted) {
-      out.writeFromSync(linked.cache.dillBytesOf(kernel.path, linked.inputs));
+      out.writeFromSync(
+        kernel.bytesIn(linked.cache.dillBytesOf(kernel.path, linked.inputs)),
+      );
     }
   } finally {
     out.closeSync();
