@@ -68,3 +68,9 @@ skipping it let a modular-compile regression reach `main` (see `../in-flight.md`
 `restore_experiment.py <dir> <N> <work>` runs frontend_server fresh, restarted from its dill and edited, and compares the
 dills byte for byte. It needs the pinned Dart SDK 3.13.5 unpacked, with `DART_SDK` set to its `dart-sdk` directory (it exits with a
 message when unset).
+
+## split/
+
+`split/dirgraph.py <dir holding lib/> <package name>` prints, for one package, its library cycles, the cycles between its
+directories and the effect of a cut into modules (see `../split-big-library.md`). `--gen <files> <files per dir>` runs the
+same report on the generated `core_big` shape. Standard library only; it reads sources as text and runs nothing.
