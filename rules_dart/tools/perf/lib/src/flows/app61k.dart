@@ -19,8 +19,12 @@ final app61kPlan = planApp(app61kProfile);
 /// The anchor of a body edit in every generated file.
 const app61kAnchor = '  int body(int x) {';
 
-/// Makes (once) the workspace of the tier under the scratch directory.
-Future<String> app61kWorkspace(Ctx c) async {
+/// Makes (once per profile and rule archives) the workspace of the tier under
+/// the scratch directory; [profile] is for tests, which use a small one.
+Future<String> app61kWorkspace(
+  Ctx c, {
+  AppProfile profile = app61kProfile,
+}) async {
   // `--option=rules_archives=dart@0.43.0:sha256-...,flutter@0.48.0:sha256-...`
   // makes a workspace of the released rules, with their prebuilt tools.
   final spec = c.options['rules_archives'];
@@ -28,18 +32,20 @@ Future<String> app61kWorkspace(Ctx c) async {
       ? <String, RuleArchive>{}
       : parseRuleArchives(spec);
   final dir =
-      '${c.scratch}/gen/${app61kProfile.name}${archives.isEmpty ? '' : '-release'}';
+      '${c.scratch}/gen/${profile.name}${archives.isEmpty ? '' : '-release'}';
   final stamp = File('$dir/.bench-generated');
-  if (!stamp.existsSync()) {
+  // The stamp names the archives too: another spec makes another workspace.
+  final want = '${profile.name}\n${spec ?? ''}';
+  if (!stamp.existsSync() || stamp.readAsStringSync() != want) {
     rmrf(dir);
     writeApp(
-      app61kPlan,
+      profile == app61kProfile ? app61kPlan : planApp(profile),
       dir,
       c.repo,
       lock: '${c.repo}/rules_dart/tools/perf/data/app61k.pubspec.lock',
       archives: archives,
     );
-    stamp.writeAsStringSync(app61kProfile.name);
+    stamp.writeAsStringSync(want);
   }
   File('$dir/.bazelrc.user')
       .writeAsStringSync('${c.bazelrcLines.join('\n')}\n');
