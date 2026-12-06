@@ -28,7 +28,7 @@ const binaryFlowTargets = {
   'bin_exe': 'exe_src',
   'bin_exe_link': 'exe_link',
   'bin_kernel': 'kernel',
-  'bin_auto': 'auto',
+  'bin_auto_kernel': 'auto',
 };
 
 BazelFlow _flow(

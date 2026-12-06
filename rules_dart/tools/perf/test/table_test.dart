@@ -81,7 +81,8 @@ void main() {
     for (final id in [
       'dart.bin_kernel.body.rules',
       'dart.bin_kernel.api.rules',
-      'dart.bin_auto.body.rules',
+      'dart.bin_auto_kernel.body.rules',
+      'dart.bin_exe_link.body.rules',
       'dart.test1.body.rules',
       'dart.analyze_api.rules',
       'dart.analyze_body.rules',

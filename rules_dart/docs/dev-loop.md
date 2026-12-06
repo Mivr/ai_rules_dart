@@ -67,25 +67,33 @@ What a program or a build sees in a fastbuild or dbg `auto` binary, kernel
 against `exe` (checked with `e2e/hello_world`: `audit.dart`, `audit_wrap_test`
 and the commands of its `e2e.yaml`):
 
-| Area                                                                    | `exe`                             | kernel (new default)                                                    |
-| ----------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------- |
-| `bazel run`, arguments (with spaces), stdin, stdout, stderr             | as run                            | same                                                                    |
-| Exit code                                                               | the program's                     | same                                                                    |
-| Working directory, `data` in runfiles, `rlocation`                      | the runfiles tree                 | same                                                                    |
-| `Platform.executable`, `Platform.resolvedExecutable`                    | the binary                        | the `dart` VM                                                           |
-| `Platform.script`                                                       | the binary                        | `app.dill`                                                              |
-| `RUNFILES_DIR` in the environment                                       | not set by the launcher           | set by the launcher                                                     |
-| `dart:ffi` (`DynamicLibrary.process()`), `HOME`, no `RULES_DART_*` leak | as run                            | same                                                                    |
-| `assert`s, `dart.vm.product`                                            | off, true                         | off, true                                                               |
-| `dart:mirrors`                                                          | the build is refused (link check) | builds and runs                                                         |
-| `split_debug_info = True`, a `dart_compile_flags` entry other than `-D` | builds                            | analysis fails; use `compile_mode = "exe"`                              |
-| Startup, hello                                                          | 4 ms                              | 112 ms                                                                  |
-| Startup, 2,000-library program                                          | 8 ms                              | 1.03 s                                                                  |
-| `DefaultInfo.files`                                                     | the executable                    | the launcher only                                                       |
-| Copying the output out of `bazel-bin` (`pkg_tar`, an image, `dist/`)    | self-contained                    | not self-contained: needs the `.dill`, its JSON and the SDK in runfiles |
-| Cross-compiling with `platform_data`                                    | an executable for the target      | a launcher for the target (ELF header checked) next to the `.dill`      |
-| `genrule` tools, `cfg = "exec"`                                         | `exe`                             | `exe` (unchanged)                                                       |
-| `-c opt`                                                                | `exe`                             | `exe`, identical                                                        |
+| Area                                                                                                          | `exe`                             | kernel (new default)                                                                                            |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `bazel run`, arguments (with spaces), stdin, stdout, stderr                                                   | as run                            | same                                                                                                            |
+| Exit code                                                                                                     | the program's                     | same; a launcher killed by a signal exits 128+N                                                                 |
+| Working directory, `data` in runfiles, `rlocation`                                                            | the runfiles tree                 | same; also with manifest-only runfiles (Windows)                                                                |
+| `Platform.executable`, `Platform.resolvedExecutable`                                                          | the binary                        | the `dart` VM                                                                                                   |
+| `Platform.script`                                                                                             | `app`                             | `app.dill`                                                                                                      |
+| Re-running itself with `Platform.resolvedExecutable` or `Platform.executable` and the program's own arguments | runs the program again            | runs `dart` with those arguments: `dart --child` exits 64                                                       |
+| Re-running itself with `Platform.resolvedExecutable` and `Platform.script`                                    | works                             | works                                                                                                           |
+| Stack traces                                                                                                  | `file:line`                       | `file:line:column`; same frames                                                                                 |
+| `RUNFILES_DIR` in the environment                                                                             | not set by the launcher           | set by the launcher                                                                                             |
+| `dart:ffi`, `HOME`, no `RULES_DART_*` leak                                                                    | as run                            | same                                                                                                            |
+| `assert`s, `dart.vm.product`                                                                                  | off, true                         | off, true                                                                                                       |
+| A terminal: `stdin.hasTerminal`, echo, line input, escape sequences, partial lines                            | as run                            | same (under a pty)                                                                                              |
+| Ctrl-C                                                                                                        | the program's                     | reaches the launcher and the VM; the launcher waits for the VM and returns its status (#139)                    |
+| SIGTERM, SIGHUP to the launcher                                                                               | the program's                     | forwarded to the VM; no orphan (#139). Windows: ending the launcher still leaves the VM running                 |
+| CPU-bound run, 1.8 s mix of loops, sort, maps, recursion (T1 host)                                            | 1.85 s wall, 62 MB peak           | 1.70-1.86 s wall, 89 MB peak (loops and sort faster, recursion warm-up slower)                                  |
+| Startup, hello                                                                                                | 4 ms                              | 112 ms (the VM's own start; the launcher adds about 4 ms)                                                       |
+| Startup, 2,000-library program                                                                                | 8 ms                              | 1.03 s                                                                                                          |
+| `dart:mirrors`                                                                                                | the build is refused (link check) | builds and runs                                                                                                 |
+| `split_debug_info = True`, a `dart_compile_flags` entry other than `-D`                                       | builds                            | analysis fails; use `compile_mode = "exe"`                                                                      |
+| `launcher = False` on an `auto` binary                                                                        | n/a                               | ignored: the launcher is always there (tested)                                                                  |
+| `DefaultInfo.files`                                                                                           | the executable                    | the launcher only                                                                                               |
+| Copying the output out of `bazel-bin` (`pkg_tar`, an image, `dist/`)                                          | self-contained                    | not self-contained: needs the `.dill`, its JSON and the SDK; run alone, the launcher says so and names the file |
+| `platform_data` cross-compile                                                                                 | an executable for the target      | a launcher for the target (ELF header checked) next to the `.dill`                                              |
+| `genrule` tools, `cfg = "exec"`                                                                               | `exe`                             | `exe` (unchanged)                                                                                               |
+| `-c opt`                                                                                                      | `exe`                             | `exe`, identical                                                                                                |
 
 Package or ship from `-c opt`, or from a target with `compile_mode = "exe"`; a
 fastbuild kernel is for running in the workspace.
@@ -93,11 +101,11 @@ fastbuild kernel is for running in the workspace.
 ## Measured
 
 Generated 2,000-library tier (500k lines), `bench run
---flows=dart.bin_auto.body.rules` with paired arms, a leaf body edit and a warm
+--flows=dart.bin_auto_kernel.body.rules` with paired arms, a leaf body edit and a warm
 server:
 
 ```
-bench run --flows=dart.bin_auto.body.rules --runs=7 --scratch=DIR \
+bench run --flows=dart.bin_auto_kernel.body.rules --runs=7 --scratch=DIR \
   --arm=kernel: --arm=exe:--@rules_dart//dart:auto_binary_mode=exe
 ```
 
@@ -114,3 +122,12 @@ Running the program: the native `exe` starts in 8 ms; the 2,000-library
 `.dill` takes 1.03 s under `dart` to load, which is the VM-start cost named
 above. A small program (hello) starts in 4 ms as an `exe` and 112 ms through
 the kernel launcher.
+
+Edit and run together, on the same program: the `exe` is 6.80 s to build plus
+8 ms to start, 6.81 s; the kernel is 0.66 s to build plus 1.03 s to load, 1.69 s.
+For a program that runs once per edit the kernel is four times faster end to
+end; for one that runs many times per edit, the load is paid each time.
+
+The nightly flow for the `auto` binary is `dart.bin_auto_kernel.body.rules`
+(the old `dart.bin_auto.body.rules` series, an `exe`, ends at the flip);
+`dart.bin_exe_link.body.rules` keeps the `exe` series going.

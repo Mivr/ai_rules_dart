@@ -182,6 +182,8 @@ genrule(
     name = "audit_genrule",
     outs = ["audit_genrule.txt"],
     cmd = "echo | $(execpath :audit_auto_launcher) from-genrule > $@ 2>/dev/null",
+    # A shell command: built by name, not by `//...` (Windows has no `echo |`).
+    tags = ["manual"],
     tools = [":audit_auto_launcher"],
 )
 
@@ -189,6 +191,7 @@ genrule(
     name = "audit_genrule_nolauncher",
     outs = ["audit_genrule_nolauncher.txt"],
     cmd = "echo | $(execpath :audit_auto) from-genrule > $@ 2>/dev/null",
+    tags = ["manual"],
     tools = [":audit_auto"],
 )
 

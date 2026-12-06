@@ -56,23 +56,44 @@ commands:
   # An `auto` binary needs no `launcher = True` to run: the launcher is implied
   # when it resolves to a kernel. The program sees its arguments, stdin, runfiles
   # and exit code the same in both modes.
-  - name: run auto without a launcher attribute, with arguments and an exit code
+  # The same, portable: no shell, so it runs on Windows (manifest-only runfiles)
+  # too. The program finds its `data` through the runfiles library.
+  - name: run auto with arguments and an exit code
+    run: bazel run //:audit_auto -- first --exit=3
+    expect:
+      exit_code: 3
+      output_contains:
+        - "args=first"
+        - "data=marker-data"
+  - name: run auto as an exe with arguments and an exit code
+    run: bazel run --@rules_dart//dart:auto_binary_mode=exe //:audit_auto -- first --exit=3
+    expect:
+      exit_code: 3
+      output_contains:
+        - "args=first"
+        - "data=marker-data"
+  # With a pipe: stdin and a spaced argument. `bash` is not on every host, so
+  # these two skip Windows; `audit_wrap_test` covers the same on Windows.
+  - name: run auto with stdin and a spaced argument
+    os: [linux, macos]
     run: bash -c 'echo piped | bazel run //:audit_auto -- first "second arg" --exit=3'
     expect:
       exit_code: 3
       output_contains:
         - "args=first|second arg"
         - "stdin=piped"
-        - "data=marker-data"
-  - name: run auto as an exe, with arguments and an exit code
+  - name: run auto as an exe with stdin and a spaced argument
+    os: [linux, macos]
     run: bash -c 'echo piped | bazel run --@rules_dart//dart:auto_binary_mode=exe //:audit_auto -- first "second arg" --exit=3'
     expect:
       exit_code: 3
       output_contains:
         - "args=first|second arg"
         - "stdin=piped"
-        - "data=marker-data"
+  # A genrule runs a shell; its tools build in the exec configuration, where
+  # the setting does not reach, so they stay exes.
   - name: a genrule runs an auto tool, which stays an exe in the exec configuration
+    os: [linux, macos]
     run: bazel build //:audit_genrule //:audit_genrule_nolauncher
   # `dart:mirrors` links as a kernel and is refused for an exe's modules.
   - name: auto with dart:mirrors builds as a kernel

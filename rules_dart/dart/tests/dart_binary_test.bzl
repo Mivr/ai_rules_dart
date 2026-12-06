@@ -306,6 +306,17 @@ def _auto_mode_tests():
         main = "//dart/private/tools:noop.dart",
         tags = ["manual"],
     )
+
+    # `launcher = False` is the attribute's default and is not an error: an
+    # `auto` binary that resolves to `kernel` carries the launcher whatever it
+    # says, because without it `bazel run` would execute the `.dill`.
+    dart_binary(
+        name = "auto_mode_no_launcher_fixture",
+        compile_mode = "auto",
+        launcher = False,
+        main = "//dart/private/tools:noop.dart",
+        tags = ["manual"],
+    )
     dart_binary(
         name = "auto_mode_flags_fixture",
         compile_mode = "auto",
@@ -342,6 +353,13 @@ def _auto_mode_tests():
             expected_mode = mode,
             target_under_test = ":auto_mode_fixture",
         )
+    _auto_default_fastbuild_test(
+        name = "dart_binary_auto_launcher_false_test",
+        size = "small",
+        expected_basename = "auto_mode_no_launcher_fixture.dill",
+        expected_mode = "kernel",
+        target_under_test = ":auto_mode_no_launcher_fixture",
+    )
     _auto_mode_failure_test(
         name = "dart_binary_auto_kernel_refusal_test",
         size = "small",
@@ -520,6 +538,7 @@ def dart_binary_test_suite(name):
             ":dart_binary_auto_default_fastbuild_test",
             ":dart_binary_auto_default_opt_test",
             ":dart_binary_auto_exe_fastbuild_test",
+            ":dart_binary_auto_launcher_false_test",
             ":dart_binary_auto_exe_opt_test",
             ":dart_binary_auto_kernel_fastbuild_test",
             ":dart_binary_auto_kernel_opt_test",

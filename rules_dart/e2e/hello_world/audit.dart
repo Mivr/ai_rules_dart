@@ -21,7 +21,11 @@ Future<void> main(List<String> args) async {
   final data = Runfiles.create().rlocation(
     'hello_world/e2e_hello_world_marker.txt',
   );
-  final getpid = DynamicLibrary.process().lookup('getpid');
+  // A symbol every process has: `getpid` in libc, `GetCurrentProcessId` in
+  // kernel32.
+  final getpid = Platform.isWindows
+      ? DynamicLibrary.open('kernel32.dll').lookup('GetCurrentProcessId')
+      : DynamicLibrary.process().lookup('getpid');
   final facts = <String, Object?>{
     'args': rest.join('|'),
     'stdin': stdin.readLineSync(),
@@ -31,7 +35,7 @@ Future<void> main(List<String> args) async {
     'resolved_base': _base(Platform.resolvedExecutable),
     'script_base': _base(Platform.script.path),
     'script_scheme': Platform.script.scheme,
-    'is_dart_vm': _base(Platform.resolvedExecutable) == 'dart',
+    'is_dart_vm': _base(Platform.resolvedExecutable).startsWith('dart'),
     'has_runfiles_dir': env.containsKey('RUNFILES_DIR'),
     'leaked_controls': env.keys
         .where((k) => k.startsWith('RULES_DART_'))
