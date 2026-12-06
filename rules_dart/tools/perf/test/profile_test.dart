@@ -185,7 +185,7 @@ void main() {
       final plan = planApp(const AppProfile.tiny());
       final pkg = plan.pkg(modelsName);
       expect(mainSource(plan, pkg, 9), contains("part 'f9.g.dart';"));
-      expect(generatedSource(9), contains("part of 'f9.dart';"));
+      expect(generatedSource(plan, pkg, 9), contains("part of 'f9.dart';"));
       expect(mainSource(plan, pkg, 8), isNot(contains('part ')));
     });
   });
@@ -306,5 +306,109 @@ void main() {
         reason: 'file $m',
       );
     }
+  });
+
+  group('names', () {
+    final v1 = planApp(const AppProfile().withNames(NameStyle.colliding));
+    final v2 = planApp(const AppProfile());
+
+    /// The top-level classes and functions a package's hand-written files
+    /// declare.
+    Set<String> declared(AppPlan plan, PkgPlan pkg) => {
+      for (var m = 0; m < pkg.split.main; m++) plan.cls(pkg, m),
+      for (var m = 0; m < pkg.split.main; m++) plan.fn(pkg, m),
+    };
+
+    test('v1 is the colliding names of the first profile, and its own dir', () {
+      final pkg = v1.pkg(modelsName);
+      expect(v1.cls(pkg, 5), 'C5');
+      expect(v1.fn(pkg, 5), 'g5');
+      expect(v1.widget(pkg, 7), 'W7');
+      expect(mainSource(v1, pkg, 9), contains('class C9 {'));
+      expect(generatedSource(v1, pkg, 9), contains('C9 _\$C9FromJson('));
+      expect(v1.profile.name, 'app61000-s61');
+      expect(v2.profile.name, 'app61000-s61-n2');
+    });
+
+    test('v2 never repeats a name inside a package', () {
+      for (final pkg in v2.packages) {
+        final names = [
+          for (var m = 0; m < pkg.split.main; m++) v2.cls(pkg, m),
+          for (var m = 0; m < pkg.split.main; m++) v2.fn(pkg, m),
+        ];
+        expect(names.toSet(), hasLength(names.length), reason: pkg.name);
+      }
+    });
+
+    test('v2 shares only pool names, a few per package, between packages', () {
+      final pool = sharedNamePool.take(60).toSet();
+      var shared = 0;
+      for (final pkg in v2.packages) {
+        final s = v2.sharedNames(pkg);
+        expect(pool, containsAll(s.values), reason: pkg.name);
+        expect(s.values.toSet(), hasLength(s.length), reason: pkg.name);
+        shared += s.length;
+      }
+      expect(shared, greaterThan(100));
+      // The models package and an importer share names, and nothing else
+      // they declare (the tags differ), so a lookup of `C5` meets one library.
+      final a = declared(v2, v2.pkg(modelsName));
+      final b = declared(v2, v2.pkg(v2.modelImporters[1].name));
+      final common = a.intersection(b);
+      expect(common, isNotEmpty);
+      expect(
+        common.every((n) => pool.contains(n) || pool.any((p) => n.startsWith(p[0].toLowerCase() + p.substring(1)))),
+        isTrue,
+        reason: '$common',
+      );
+    });
+
+    test('the shared pool holds no name package:flutter/widgets.dart exports', () {
+      // Checked against the dartdoc index of the widgets library (api.flutter.dev/flutter/widgets/), 1349 names.
+      const widgets = [
+        'Title', 'Table', 'Form', 'Builder', 'Container', 'Text', 'Image',
+        'Icon', 'Overlay', 'Router', 'Actions', 'Intent', 'Banner',
+        'Placeholder', 'Action', 'Route', 'Notification', 'Listener',
+        'Navigator', 'Semantics', 'Theme', 'Align', 'Center', 'Column',
+        'Row', 'Stack', 'Wrap', 'Flex', 'Expanded', 'Padding', 'Opacity',
+        'Visibility',
+      ];
+      expect(sharedNamePool, hasLength(60));
+      expect(sharedNamePool.toSet(), hasLength(60));
+      expect(sharedNamePool.toSet().intersection(widgets.toSet()), isEmpty);
+    });
+
+    test('v2 with a rate of 0 shares nothing, and one seed is one answer', () {
+      final none = planApp(const AppProfile().withNames(NameStyle.unique, rate: 0));
+      for (final pkg in none.packages) {
+        expect(none.sharedNames(pkg), isEmpty);
+      }
+      final again = planApp(const AppProfile());
+      for (final pkg in v2.packages) {
+        expect(again.sharedNames(again.pkg(pkg.name)), v2.sharedNames(pkg));
+      }
+    });
+
+    test('an importer calls a function the barrel package really declares', () {
+      final dir = Directory.systemTemp.createTempSync('names');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final plan = planApp(const AppProfile.tiny());
+      final models = plan.pkg(modelsName);
+      writePackage(plan, models, dir.path);
+      final lib = '${dir.path}/${pkgDir(models)}/lib';
+      final barrel = File('$lib/$modelsName.dart').readAsStringSync();
+      final src = mainSource(plan, plan.modelImporters[1], 0);
+      final called = RegExp(r'\bd\d+\.(\w+)\(x\)').allMatches(src);
+      expect(called, isNotEmpty);
+      for (final e in callable(models)) {
+        final file = mainPath(plan.profile, e);
+        final declaring = File('$lib/$file').readAsStringSync();
+        final fn = RegExp(r'^int (\w+)\(int x\)', multiLine: true)
+            .firstMatch(declaring)!
+            .group(1)!;
+        expect(src, contains('.$fn(x)'));
+        expect(barrel, contains("export '$file';"));
+      }
+    });
   });
 }

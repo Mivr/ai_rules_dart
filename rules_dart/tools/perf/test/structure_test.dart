@@ -56,14 +56,28 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   group('v1 (flat)', () {
-    // Checksums taken on the generator before Structure existed (main at 3e861cc3), retaken once for the dropped
-    // unused meta import (#171) and for the guarded g calls (#172: `x < 0 ? g(x) : 0`): nothing else changed.
+    // Checksums taken on the generator before Structure and the names existed (main at 3e861cc3), retaken once for
+    // the dropped unused meta import (#171) and the guarded g calls (#172): flat structure with the colliding names
+    // (`--names=v1`) is otherwise unchanged. The default names are v2.
     test('writes the same bytes as before for the tiny profile', () {
-      expect(_checksum(const AppProfile.tiny(), dir), '639:-9f0c3f976809309');
+      expect(
+        _checksum(
+          const AppProfile.tiny().withNames(NameStyle.colliding),
+          dir,
+        ),
+        '639:-9f0c3f976809309',
+      );
     });
 
     test('writes the same bytes as before for a mid-size profile', () {
-      expect(_checksum(_mid, dir), '6166:-4f50e96169e68c97');
+      expect(
+        _checksum(_mid.withNames(NameStyle.colliding), dir),
+        '6166:-4f50e96169e68c97',
+      );
+    });
+
+    test('writes other bytes with the default names', () {
+      expect(_checksum(const AppProfile.tiny(), dir), isNot('639:-9f0c3f976809309'));
     });
   });
 
@@ -138,6 +152,74 @@ void main() {
             .length;
         expect(n, p.files, reason: p.name);
       }
+    });
+  });
+
+  group('every name a generated file uses is declared', () {
+    /// The top-level classes and `int` functions of [text].
+    Set<String> declaredIn(String text) => {
+      for (final m in RegExp(r'^(?:class|int) (\w+)', multiLine: true).allMatches(text))
+        m.group(1)!,
+    };
+
+    /// Writes [profile] and checks what a file names against what the packages declare (not a compile: it needs no
+    /// SDK, and it is what the break of a hard-coded `C$j` under the v2 names needed).
+    void check(AppProfile profile) {
+      final plan = planApp(profile);
+      final texts = <String, String>{};
+      final declared = <String, Set<String>>{};
+      for (final p in plan.packages) {
+        writePackage(plan, p, dir.path);
+        final lib = Directory('${dir.path}/${pkgDir(p)}/lib');
+        declared[p.name] = {};
+        for (final f in lib.listSync(recursive: true)) {
+          if (f is! File || !f.path.endsWith('.dart')) continue;
+          final text = f.readAsStringSync();
+          texts[f.path] = text;
+          declared[p.name]!.addAll(declaredIn(text));
+        }
+      }
+      final everywhere = {for (final d in declared.values) ...d};
+      final v1Form = RegExp(r'\b[CgW]\d+\b');
+      final helper = RegExp(r'\bu\d+_\d+\((\w+) o\)');
+      final json = RegExp(r'^(\w+) _\$\w+FromJson', multiLine: true);
+      final call = RegExp(r'\bd\d+\.(\w+)\(x\)');
+      var checked = 0;
+      for (final p in plan.packages) {
+        final own = declared[p.name]!;
+        for (final e in texts.entries) {
+          if (!e.key.startsWith('${dir.path}/${pkgDir(p)}/lib/')) continue;
+          final where = '${p.name}: ${e.key.substring(dir.path.length)}';
+          if (profile.names == NameStyle.unique) {
+            expect(v1Form.hasMatch(e.value), isFalse, reason: where);
+          }
+          for (final m in helper.allMatches(e.value)) {
+            expect(own, contains(m.group(1)), reason: '$where takes ${m.group(1)}');
+            checked++;
+          }
+          for (final m in json.allMatches(e.value)) {
+            expect(own, contains(m.group(1)), reason: '$where reads ${m.group(1)}');
+            checked++;
+          }
+          for (final m in call.allMatches(e.value)) {
+            expect(everywhere, contains(m.group(1)), reason: '$where calls ${m.group(1)}');
+            checked++;
+          }
+        }
+      }
+      expect(checked, greaterThan(100));
+    }
+
+    test('under the v2 names, flat', () => check(_mid));
+
+    test('under the v2 names and the v3 structure', () {
+      check(_mid.withStructure(const Structure.v3()));
+    });
+
+    test('under the v1 names and the v3 structure', () {
+      check(
+        _mid.withStructure(const Structure.v3()).withNames(NameStyle.colliding),
+      );
     });
   });
 }
