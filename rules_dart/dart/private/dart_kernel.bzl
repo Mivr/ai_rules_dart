@@ -1061,6 +1061,46 @@ def _kmod_args(ctx, args, request):
 # use (see `--evict-others-above-mb` in `tools/module_compiler.dart`).
 _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB = 2048
 
+# A module of at least `KEEP_MODULE_MIN_SOURCES` sources is one the worker keeps
+# for its next request (the worker's `--keep-module-min-sources`, which
+# `kernel_keep_args` passes from this constant). One of at least
+# `BIG_MODULE_MIN_SOURCES` has the mnemonic `DartKernelBig`: a pool of its own,
+# so Bazel hands every request for such a module to the worker that keeps it.
+# The pool is for the few packages of thousands of files: with the keep
+# threshold, the 500-file feature modules of an app fill the one worker's
+# budget and evict the big ones (measured at 61k: `core_big` was dropped for
+# the 16 features and recompiled from scratch).
+KEEP_MODULE_MIN_SOURCES = 256
+BIG_MODULE_MIN_SOURCES = 2048
+
+def kernel_mnemonic(sources):
+    """The mnemonic of a module of `sources`: `DartKernelBig` for a package of thousands of files.
+
+    Args:
+      sources: The module's `struct(uri, file)` sources. A source directory
+        counts as one source: its files are not counted at analysis, and the
+        packages assembled that way are pub dependencies, rarely edited, so
+        they stay in the small pool (a big pool would serialize their compiles).
+
+    Returns:
+      `"DartKernelBig"` for `BIG_MODULE_MIN_SOURCES` or more sources, else `"DartKernel"`.
+    """
+    return "DartKernelBig" if len(sources) >= BIG_MODULE_MIN_SOURCES else "DartKernel"
+
+def kernel_keep_args(mnemonic):
+    """The worker's startup flag for the keep threshold of a `DartKernelBig` action.
+
+    A small module's action is left as it was (the worker's default is the same
+    number), so its key does not change and no cache entry is lost.
+
+    Args:
+      mnemonic: The action's mnemonic, from `kernel_mnemonic`.
+
+    Returns:
+      A list: the flag, from `KEEP_MODULE_MIN_SOURCES`, for `DartKernelBig`; else none.
+    """
+    return ["--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES] if mnemonic == "DartKernelBig" else []
+
 def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
     """Compiles one module with the SDK's module compiler.
 
@@ -1144,6 +1184,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         # An inline-written config is an input; a worker-written one is an output.
         direct_inputs.append(package_config)
     exec_tc = ctx.toolchains[EXEC_TOOLS_TOOLCHAIN] if EXEC_TOOLS_TOOLCHAIN in ctx.toolchains else None
+    mnemonic = kernel_mnemonic(inputs.sources)
     ctx.actions.run(
         executable = tools.dartaotruntime,
         # The startup arguments name the SDK's compiler, so every module of one
@@ -1154,7 +1195,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         # flavour shares the pool. A user's
         # `--worker_extra_flag=DartKernel=--evict-others-above-mb=N` comes
         # later and wins; `--max-rss-mb=N` drops the state in use too.
-        arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB, args],
+        arguments = [tools.module_compiler.path, "--evict-others-above-mb=%d" % _MODULE_COMPILER_EVICT_OTHERS_ABOVE_MB] + kernel_keep_args(mnemonic) + [args],
         inputs = depset(
             direct = direct_inputs,
             transitive = [inputs.dep_kmods] + ([inputs.extra_inputs] if inputs.extra_inputs else []) + dep_digest_inputs,
@@ -1166,7 +1207,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
             package_config if package_records != None else None,
         ] if f] + (library_digests.files if library_digests != None else []),
         unused_inputs_list = unused_inputs_list,
-        mnemonic = "DartKernel",
+        mnemonic = mnemonic,
         progress_message = "Compiling Dart kernel module %s" % outputs.output.short_path,
         env = writable_home_env(tools.dartaotruntime, outputs.output),
         # Not multiplexed: the front end compiles one module at a time, so Bazel

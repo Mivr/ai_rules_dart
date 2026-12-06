@@ -12,6 +12,8 @@ load("//dart:defs.bzl", "dart_binary", "dart_test")
 load("//dart:providers.bzl", "DartKernelInfo")
 load(
     "//dart:utils.bzl",
+    "BIG_MODULE_MIN_SOURCES",
+    "KEEP_MODULE_MIN_SOURCES",
     "STABLE_SCHEME",
     "dart_kernel_module_aspect",
     "duplicated_source",
@@ -23,7 +25,9 @@ load(
     "generate_stable_package_config",
     "has_cross_pkg_cycle",
     "kernel_compile_settings",
+    "kernel_keep_args",
     "kernel_link_action",
+    "kernel_mnemonic",
     "kernel_module_action",
     "kernel_module_inputs",
     "kernel_module_options",
@@ -59,6 +63,21 @@ def _pkg(package_name, lib_root, language_version = ""):
         lib_root = lib_root,
         language_version = language_version,
     )
+
+def _kernel_mnemonic_test_impl(ctx):
+    env = unittest.begin(ctx)
+    n = BIG_MODULE_MIN_SOURCES
+    srcs = lambda k: [struct(uri = "package:p/%d.dart" % i, file = None) for i in range(k)]
+    asserts.equals(env, "DartKernel", kernel_mnemonic(srcs(n - 1)), "one source under the threshold is a small module")
+    asserts.equals(env, "DartKernelBig", kernel_mnemonic(srcs(n)), "the threshold itself is a big module")
+    asserts.equals(env, "DartKernelBig", kernel_mnemonic(srcs(n + 1)))
+    asserts.equals(env, "DartKernel", kernel_mnemonic([]))
+    asserts.equals(env, "DartKernel", kernel_mnemonic([struct(uri = "package:p/", file = None, dir = "d")]), "a source directory is one source: a pub package stays in the small pool")
+    asserts.equals(env, ["--keep-module-min-sources=%d" % KEEP_MODULE_MIN_SOURCES], kernel_keep_args("DartKernelBig"), "the worker flag comes from the same constant")
+    asserts.equals(env, [], kernel_keep_args("DartKernel"), "a small module's action is unchanged, so its key is")
+    return unittest.end(env)
+
+_kernel_mnemonic_test = unittest.make(_kernel_mnemonic_test_impl)
 
 def _root_path_test_impl(ctx):
     env = unittest.begin(ctx)
@@ -1539,6 +1558,7 @@ def kernel_test_suite(name):
     small_unittest_suite(
         name + "_unit",
         _root_path_test,
+        _kernel_mnemonic_test,
         _multi_root_uri_test,
         _multi_root_uri_custom_scheme_test,
         _entry_source_uri_test,

@@ -53,6 +53,8 @@ def _merged_impl(ctx):
     asserts.equals(env, 1, len(compiles), "the merged cycle compiles one module")
     if compiles:
         action = compiles[0]
+        asserts.equals(env, "DartKernel", action.mnemonic, "a small module is in the small pool")
+        asserts.true(env, not [a for a in action.argv if a.startswith("--keep-module-min-sources")], "a small module's action carries no keep flag, so its key is unchanged: %s" % action.argv)
         outs = [f.basename for f in action.outputs.to_list() if f.basename.endswith(".kmod")]
         asserts.equals(env, ["merged.flutter.kmod"], outs)
         asserts.equals(env, _SOURCES, sorted(_flag_values(action.argv, "--source")), "every member's source, named by its member's package")

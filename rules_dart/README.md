@@ -765,6 +765,22 @@ Both run as persistent workers that keep state between requests:
   another size with
   `--worker_extra_flag=DartKernel=--keep-module-min-sources=N`, or keep none
   with `0`.
+  A module of 2,048 or more sources (`BIG_MODULE_MIN_SOURCES`; the worker keeps
+  any module of 256, `KEEP_MODULE_MIN_SOURCES`, passed to it as a flag) runs as
+  `DartKernelBig`, a pool of its own, so that Bazel hands every request for a
+  big module to a worker that keeps big modules only. (A source directory,
+  which pub packages use, counts as one source.) Bazel hands a request to any
+  idle worker of a mnemonic: among the small ones a kept module sits in a
+  random worker, and the 256 to 2,047 band is still routed that way. That
+  split alone takes a 20,000-file body edit from 36 s to about 15 s. For one
+  worker with a 1,536 MB budget and 40 KB per source, import
+  `dart/consumer_big_module.bazelrc` after `consumer.bazelrc`.
+  Migrating: the action key of a big module changes once (the mnemonic is
+  in it), so expect one cache miss; a `--strategy=DartKernel=...`,
+  `--worker_extra_flag=DartKernel=...` or `--modify_execution_info=DartKernel=...`
+  of yours needs a `DartKernelBig` twin, and the `worker_timing` config
+  needs its second line (`--worker_extra_flag=DartKernelBig=--worker-timing`);
+  the worker's log is `worker-<n>-DartKernelBig.log`.
 - `kernel_link` keeps the `index.json`, base keys and `.dill` files it read,
   within 1024 MB: enough for an app of about 60k files, whose kernels come to
   about 850 MB. Set another budget with
@@ -776,6 +792,7 @@ why:
 ```
 # .bazelrc
 build:worker_timing --worker_extra_flag=DartKernel=--worker-timing
+build:worker_timing --worker_extra_flag=DartKernelBig=--worker-timing
 build:worker_timing --worker_extra_flag=DartKernelLink=--worker-timing
 ```
 

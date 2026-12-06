@@ -1,0 +1,17 @@
+# Optional: one worker, and a bigger budget, for the packages of thousands of
+# files. Import it from your own `.bazelrc`, after `consumer.bazelrc`:
+#
+#   import %workspace%/path/to/rules_dart/dart/consumer_big_module.bazelrc
+#
+# A module of 2,048 or more sources has the mnemonic `DartKernelBig`, and the
+# kernel worker keeps its front-end state between edits. That alone (no
+# import) takes a body edit of a 20,000-file package from 36 s to about 15 s.
+# This file adds two things. One worker for the pool: Bazel hands a request to
+# any idle worker of a mnemonic, so with several a big module can be kept in
+# more than one. And a bigger budget for that worker: with 1,536 MB it keeps a
+# 20,000-file and a 10,000-file package together (the per-source estimate is
+# the 40 KB measured on such packages), so an edit of one does not drop the
+# other. Without this file the budget is the default 768 MB.
+common --worker_max_instances=DartKernelBig=1
+common --worker_extra_flag=DartKernelBig=--module-budget-mb=1536
+common --worker_extra_flag=DartKernelBig=--module-kb-per-source=40
