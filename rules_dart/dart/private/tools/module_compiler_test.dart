@@ -48,6 +48,23 @@ List<String> _dills(String dir) => [
     if (entity.path.endsWith('.dill')) entity.uri.pathSegments.last,
 ];
 
+/// The bytes of each kernel of the module [dir], in the order its index lists
+/// them, wherever they are: a file of their own or a slice of a bundle.
+List<List<int>> _kernelsOf(String dir) {
+  final index = jsonDecode(_text('$dir/index.json')) as Map<String, dynamic>;
+  return [
+    for (final Map<String, dynamic> scc
+        in (index['sccs'] as List).cast<Map<String, dynamic>>())
+      if (scc['bundle'] case final String bundle)
+        _read('$dir/$bundle').sublist(
+          scc['offset'] as int,
+          (scc['offset'] as int) + (scc['length'] as int),
+        )
+      else
+        _read('$dir/${scc['dill']}'),
+  ];
+}
+
 /// The request that compiles package [name] (every file below `<name>/lib`)
 /// against the outlines of [deps], into `<out>/<name>.kmod` and
 /// `<out>/<name>.koutline`. [inputs] maps a dependency to the directory it
@@ -1834,6 +1851,31 @@ class UsesM with M {}
       ]);
     });
 
+    test('writes bundles of the same bytes from a module it keeps', () async {
+      const both = '--keep-module-min-sources=2';
+      final _Worker worker = await _Worker.start(
+        flags: [both, '--bundle-min-kernels=2', '--bundle-kernels=3'],
+      );
+      _compile(big('cold'));
+      for (final out in ['first', 'kept']) {
+        final ({int exitCode, String output}) result = await worker.request(
+          big(out),
+        );
+        expect(result.exitCode, 0, reason: result.output);
+      }
+      expect(await worker.close(), 0);
+      final List<List<int>> cold = _kernelsOf('cold/kbig.kmod');
+      expect(cold.length, greaterThan(3));
+      for (final out in ['first', 'kept']) {
+        expect(_kernelsOf('$out/kbig.kmod'), cold);
+        expect(
+          (jsonDecode(_text('$out/kbig.kmod/index.json'))
+              as Map<String, dynamic>)['version'],
+          2,
+        );
+      }
+    });
+
     test('keeps no module with --keep-module-min-sources=0', () async {
       final _Worker worker = await _Worker.start(
         flags: ['--worker-timing', '--keep-module-min-sources=0'],
@@ -1841,6 +1883,71 @@ class UsesM with M {}
       expect((await worker.request(big('kept'))).exitCode, 0);
       expect(await worker.close(), 0);
       expect(bigLines(worker), [matches(' state=fresh ')]);
+    });
+  });
+
+  group('a module of many kernels', () {
+    test(
+      'rejects a --bundle-kernels that is not positive, naming the flag',
+      () {
+        for (final value in ['0', '-1']) {
+          final ProcessResult result = Process.runSync(_dartaotruntime, [
+            _tool,
+            '--bundle-kernels=$value',
+          ], workingDirectory: _ws.path);
+          expect(result.exitCode, isNot(0), reason: value);
+          expect(
+            '${result.stderr}',
+            contains('--bundle-kernels must be a positive number'),
+          );
+        }
+      },
+    );
+
+    test('is written in bundles of consecutive kernels, with the same bytes '
+        'as one file per kernel', () {
+      _compile(_moduleArgs('leaf'));
+      _compile([
+        ..._moduleArgs('leaf', out: 'bundled'),
+        '--bundle-min-kernels=2',
+        '--bundle-kernels=2',
+      ]);
+      final index = jsonDecode(
+        _text('bundled/leaf.kmod/index.json'),
+      ) as Map<String, dynamic>;
+      final List<Map<String, dynamic>> sccs = (index['sccs'] as List)
+          .cast<Map<String, dynamic>>();
+      expect(index['version'], 2);
+      expect(sccs.length, greaterThan(2));
+      expect(
+        sccs.map((scc) => scc['bundle']).toSet().length,
+        lessThan(sccs.length),
+      );
+      expect(_dills('bundled/leaf.kmod'), isEmpty);
+      expect(_kernelsOf('bundled/leaf.kmod'), _kernelsOf('out/leaf.kmod'));
+      // The index says the same of every kernel but where it is.
+      final plain =
+          jsonDecode(_text('out/leaf.kmod/index.json')) as Map<String, dynamic>;
+      for (final (int i, Map<String, dynamic> scc) in sccs.indexed) {
+        final Map<String, dynamic> was = ((plain['sccs'] as List)[i] as Map)
+            .cast<String, dynamic>();
+        for (final key in ['dill', 'defines', 'imports']) {
+          expect(scc[key], was[key]);
+        }
+      }
+      expect(_sameTree('out/leaf.koutline', 'bundled/leaf.koutline'), isTrue);
+    });
+
+    test('keeps one file per kernel below the threshold, and with 0', () {
+      _compile(_moduleArgs('leaf'));
+      for (final flag in [
+        '--bundle-min-kernels=1000',
+        '--bundle-min-kernels=0',
+      ]) {
+        _compile([..._moduleArgs('leaf', out: 'flag'), flag]);
+        expect(_dills('flag/leaf.kmod'), _dills('out/leaf.kmod'));
+        expect(_sameTree('out/leaf.kmod', 'flag/leaf.kmod'), isTrue);
+      }
     });
   });
 
