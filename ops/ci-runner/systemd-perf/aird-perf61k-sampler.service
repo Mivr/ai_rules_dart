@@ -1,0 +1,13 @@
+[Unit]
+Description=AIRD perf61k CPU sampler: per-CPU use of the perf CPUs and the CPU time of everything else allowed on them
+After=aird-runner-perf.service
+# Started by aird-runner-perf.service (Wants=) and stopped with it.
+PartOf=aird-runner-perf.service
+
+[Service]
+Type=simple
+# Root: it reads every process in /proc. One JSON line per 10 s in <state>/perf61k/work/cpu-samples.jsonl, next to
+# window.json; the job container reads it as /var/lib/aird-perf61k/cpu-samples.jsonl, so the gate can mark a night noisy.
+ExecStart=/usr/bin/python3 @DIR@/perf_window.py sample --state @STATE@ --perf-slot-name aird-@HOST@-perf --cpuset @PERF_CPUSET@ --interval 10
+Restart=on-failure
+RestartSec=5

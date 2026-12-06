@@ -1,0 +1,14 @@
+[Unit]
+Description=AIRD perf61k night window: drain the PR slots, start the perf slot (skips the night when the host is busy)
+After=docker.service
+
+[Service]
+Type=oneshot
+# Root: it starts a system unit, removes idle runner containers and deregisters their runners. It writes only
+# /run/aird-perf61k (the pause files; tmpfs, so a reboot resumes the PR slots) and perf61k/ under the state.
+ExecStart=/usr/bin/python3 @DIR@/perf_window.py start --state @STATE@ --perf-slot-name aird-@HOST@-perf --cpuset @PERF_CPUSET@ --max-cpu-util @PERF_MAX_CPU_UTIL@
+# Whatever way this ends (an error, a timeout, SIGKILL), the PR slots are resumed unless the perf unit runs.
+ExecStopPost=/usr/bin/python3 @DIR@/perf_window.py guard --state @STATE@ --perf-slot-name aird-@HOST@-perf --cpuset @PERF_CPUSET@
+# The drain waits up to 3600 s for running PR jobs, and the CPU watch is 30 s a look.
+TimeoutStartSec=4200
+TimeoutStopSec=120

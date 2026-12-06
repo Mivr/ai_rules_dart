@@ -148,3 +148,47 @@ Not routed, and why: `aar_host` and `gradle models 2` and `3` of `flutter-ci.yam
 hosted) and wait for the remote cache (CI-17); `free-disk`, Docker, Windows and macOS stay hosted. A job moved here
 later that has a `free-disk`, swap or KVM-udev step needs `if: runner.environment == 'github-hosted'` on a step the
 shim does not answer.
+
+## The perf61k night slot (PERF-GATE-61k-b)
+
+An opt-in third slot (`install.sh --perf-slot`, default off) that runs the nightly 61k performance gate
+(`rules_dart/ai-docs/performance/perf-gate-61k.md`, `.github/workflows/dart-perf-61k.yaml`) alone on the host, at night.
+Nothing here is deployed by the change that adds it; the manager installs it.
+
+**Label.** `self-hosted, linux, x64, perf61k`, and NOT `aird-xeon`. A runner takes every job whose labels are a subset of
+its own, so a perf slot that also carried `aird-xeon` would run pull request jobs; `slot.py` refuses that combination, and
+a PR job (which asks for `aird-xeon`) can never land on it. The workflow's `runs-on` is the same four labels.
+
+**What the slot gets** (`systemd-perf/aird-runner-perf.service`, one unit, never enabled):
+
+| | |
+|---|---|
+| CPUs | `18-27,46-55`: 10 physical cores with both SMT siblings (cpu N and N+28), all on NUMA node 1 (node 1 is 14-27,42-55 on the E5-2690 v4 host), `--cpus 20` so `nproc` in the job is 20 |
+| Memory | 28g (`--memory-swap` equal, no swap); the clean build peaks at 15 GB, the rest is page cache and the Bazel server. `/proc/meminfo` on the host showed 62 GB total, about 40 GB available by day |
+| Warm workspace | `<state>/perf61k/work` mounted at `/var/lib/aird-perf61k` (the generated app and its output base; `PERF_SCRATCH` of the workflow); the window writes `window.json` there (cpuset, load, free disk, governors, turbo) |
+| Disk cache | `<state>/perf61k/cache` mounted at `/var/cache/aird-perf61k`, private to this slot (no PR job mounts it) |
+| Network | the `aird-ci` network and firewall like every slot; no remote-cache endpoint and no read-only repository seed (the flows must measure local work) |
+| Job limit | 16200 s (4.5 h); the workflow's `timeout-minutes` is 240 |
+
+**Why those CPUs.** Read-only inspection of .244 (2026-12-06): PR slot 1 is `46-55`, slot 2 `36-45`, the lane agents' referee worker `0-15`, another lane container `32-35`; by day the lanes use 0-35. `18-27,46-55` is whole cores (sibling pairs), on one NUMA node, shares no CPU or SMT sibling with the referee worker (0-15, 28-43) or the lane container (32-35, which is the siblings of 4-7), and overlaps only PR slot 1 (46-55) and the siblings of lane CPUs 18-27: both idle in the window, the PR slots because they are drained. `--perf-cpuset` changes it.
+
+**The window** (host zone `Europe/Sofia`, EET = UTC+2 in winter, UTC+3 in summer; the timers say the zone, so the clock setting cannot move them):
+
+| Time (EET) | Unit | What |
+|---|---|---|
+| 02:00 | `aird-perf61k-start.timer` -> `.service` (`perf_window.py start`) | (1) Writes `/run/aird-perf61k/PAUSE-PR`: the PR slots (`--pause-file`) stop registering runners. It is under `/run` (tmpfs), so a reboot in the window can never keep them paused. (2) Waits 45 s, one slot round, for a slot that was mid-registration (invisible to `docker ps`). (3) Looks at the CI containers (label `aird-ci=1`): a PR container that runs a job (has a `Runner.Worker`) is WAITED for, never killed; the cache warm-up (`aird-warm-*`, which has no slot label) is waited for; an idle PR container is retired by first DEREGISTERING its runner with GitHub (the API answers 422 for a runner that has a job, so none can be assigned between the check and the removal), re-checking, then `docker rm -f`; a container that vanishes between two calls counts as gone. (4) Watches the perf CPUs for 30 s: if their mean use is over `--perf-max-cpu-util` (10 %) or processes allowed on them (`Cpus_allowed_list` includes one of them, other than the perf job) use more than 0.5 cores, it waits and looks again, naming the processes. (5) 40 GB free. (6) Writes `window.json`, starts `aird-runner-perf.service` (which starts the sampler). If this is not true by 03:00, or a hand `PAUSE` exists, **the night is skipped**: PR slots resume, nothing starts, the reason is in `journalctl -u aird-perf61k-start` and `<state>/perf61k/last-skip.txt`. **After 2 skipped nights in a row the unit FAILS (exit 3) with an `ALERT` line at priority err**, so `systemctl --failed` and the journal show that the gate is not running. Not `Persistent`: a missed 02:00 is never run in the morning |
+| 06:30 | `aird-perf61k-stop.timer` -> `.service` (`perf_window.py stop`) | Writes `PAUSE-PERF` (no new perf job); waits up to 1800 s for a running one (`HARD STOP` in the log when it overruns: 07:00); stops the unit (`ExecStopPost` removes the container; the sampler stops with it). `Persistent`: after a reboot in the window the stop still runs |
+
+**The PR slots are always resumed.** Every way out of `start` and `stop` removes `PAUSE-PR` unless the perf unit is running: a `try/finally` around each command body, a SIGTERM handler (systemd's timeout), an `ExecStopPost=` `perf_window.py guard` on both services (a crash or SIGKILL) that removes it unless `aird-runner-perf.service` is active, and `/run` itself on reboot. `stop` stops the perf unit even when waiting for the job failed. `tests/test_perf_window.py` has a test for each failure path (docker, the GitHub API, a bad volume, `systemctl`, SIGTERM).
+
+**Polluted nights.** `aird-perf61k-sampler.service` (`PartOf` the perf unit) writes one JSON line per 10 s to `<state>/perf61k/work/cpu-samples.jsonl` (visible to the job as `/var/lib/aird-perf61k/cpu-samples.jsonl`, next to `window.json`): the mean use of the perf CPUs and the CPU time (cores) of every process allowed on them that is not in the perf job's container. A gate that reads it can mark a night with foreign CPU time noisy; reading it in `bench gate` is not built yet.
+
+Why 02:00 to 06:30: a dispatch's `timeout-minutes` is 240, a start no later than 03:00 ends by 07:00; a sample of the last 100 pull request `Dart CI` runs (UTC+2 hours) started 3, 6, 3, 8 and 5 runs in hours 01 to 05 and none in hours 15 to 22 of the sample, so there is no hour the PR slots are certainly idle: the drain (wait or skip) is what protects them. The Sunday image rebuild (`aird-ci-maintain.timer`) moved from `Sun 03:30` to `Sun 07:30` so the weekly clean build is not rebuilt under. The cache warm-up (`01:15` plus up to 15 minutes) ends before the window or the load check holds the start back.
+
+**A PR job started in the window waits** (the PR slots are paused from 02:00 to the end of the run, up to 06:30). The previous behaviour of routing it to hosted runners is unchanged when the variable is `hosted`.
+
+**Not isolated by this change:** the other containers on the host that have no cpuset (`nativelink-worker` 54 CPUs, the `rdf-*` gate runners) are not moved off the perf CPUs; the 30 s CPU watch before the start (and the sampler during the night) is what finds them. If they use those CPUs at 02:00 the night is skipped, so a busy host costs a night, not a bad number. `--perf-max-cpu-util` (10 %) and the 0.5 cores of foreign work are guesses until an idle night has been measured. Lane agents are asked to keep off CPUs 18-27 and 46-55 from 02:00 to 07:00 EET.
+
+**Governor.** Not toggled. Read-only on .244: driver `intel_cpufreq` (intel_pstate in passive mode), `scaling_governor` is already `performance` on the CPUs checked (0, 20, 40, 55), `intel_pstate/no_turbo` is 0 (turbo on, which is what developers see; the gate judges change). A toggle would only be built if a later host showed otherwise: `perf_window.py` records the governors of the perf cpuset and the turbo flag in `window.json`, warns if one is not `performance`, and never writes to cpufreq.
+
+**Install and roll back** (the manager, with sudo): `install.sh ... --cache 10.42.0.1:47093 --perf-slot [--start]`. `--perf-slot` creates `<state>/perf61k/{work,cache}`, renders and installs the six units (the perf slot, the sampler, two timers and their two services) and (with `--start`) enables the two timers only. Check: `systemctl list-timers 'aird-perf61k-*'`, `systemd-analyze calendar '*-*-* 02:00:00 Europe/Sofia'`. Dry run of the start without waiting: `sudo systemctl start aird-perf61k-start.service` (it drains and starts the slot at once; `systemctl start aird-perf61k-stop.service` closes it). Roll back: `sudo systemctl disable --now aird-perf61k-start.timer aird-perf61k-stop.timer; sudo systemctl start aird-perf61k-stop.service; rm -f <state>/PAUSE-PR` (the stop service also resumes the PR slots). Install without `--perf-slot` leaves installed perf units as they are.

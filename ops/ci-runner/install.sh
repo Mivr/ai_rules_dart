@@ -7,6 +7,7 @@
 #
 #   install.sh [--slots N] [--cpus C] [--memory M] [--state DIR] --cache HOST:PORT [--no-kvm]
 #              [--token-from-stdin] [--start] [--render-only DIR]
+#              [--perf-slot [--perf-cpuset LIST] [--perf-memory M] [--perf-max-cpu-util PCT]]
 #
 #   --slots N          runner slots on this host, one job container each          (default 2)
 #   --cpus C/--memory M  limits per job container                                  (default 12 / 24g)
@@ -17,6 +18,16 @@
 #   --token-from-stdin read the GitHub token from one line of stdin into <state>/gh-token (mode 600). The token is
 #                      a fine-grained PAT limited to Mivr/ai_rules_dart with "Administration: read and write"
 #                      (needed to create runner configurations). Never put it on a command line.
+#   --perf-slot        OPT-IN (default off): also install the perf61k night slot: a third slot with label perf61k
+#                      (never aird-xeon), its own cpuset, memory cap, private disk-cache and warm-workspace volumes under
+#                      <state>/perf61k, and the two timers that open the window at 02:00 and close it at 06:30
+#                      (Europe/Sofia), draining the PR slots first. README: "The perf61k night slot". Without the flag
+#                      nothing of it is rendered, installed or started, and installed perf units are left as they are.
+#   --perf-cpuset L    CPUs of the perf slot, whole physical cores with their SMT siblings (default 18-27,46-55: NUMA node 1,
+#                      the PR slot 1's CPUs and the siblings of lane CPUs 18-27, all idle in the window)
+#   --perf-memory M    memory cap of the perf container (default 28g)
+#   --perf-max-cpu-util PCT  mean use (percent) of the perf CPUs allowed over a 30 s look before the job starts, else
+#                      the night is skipped (default 10); processes allowed on those CPUs are named in the log
 #   --start            enable and start the firewall and slot units, the cache warm-up and weekly timers
 #   --render-only DIR  write the systemd units with their values filled in to DIR and exit; touches nothing else
 set -euo pipefail
@@ -24,6 +35,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 SRC="$(pwd)"
 
 SLOTS=2 CPUS=12 MEMORY=24g STATE="$HOME/aird-runner" CACHE="" KVM=1 TOKEN_STDIN=0 START=0 RENDER=""
+PERF=0 PERF_CPUSET="18-27,46-55" PERF_MEMORY=28g PERF_MAX_CPU_UTIL=10
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 need() { [ "$#" -ge 2 ] || die "$1 needs a value"; }
 
@@ -37,6 +49,10 @@ while [ "$#" -gt 0 ]; do
         --no-kvm) KVM=0; shift ;;
         --token-from-stdin) TOKEN_STDIN=1; shift ;;
         --start) START=1; shift ;;
+        --perf-slot) PERF=1; shift ;;
+        --perf-cpuset) need "$@"; PERF_CPUSET="$2"; shift 2 ;;
+        --perf-memory) need "$@"; PERF_MEMORY="$2"; shift 2 ;;
+        --perf-max-cpu-util) need "$@"; PERF_MAX_CPU_UTIL="$2"; shift 2 ;;
         --render-only) need "$@"; RENDER="$2"; shift 2 ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument '$1' (try --help)" ;;
@@ -47,6 +63,16 @@ done
 [[ "$MEMORY" =~ ^[1-9][0-9]*[mg]$ ]] || die "--memory must look like 24g, got '$MEMORY'"
 [ -n "$CACHE" ] || die "--cache HOST:PORT is required (the remote cache endpoint; no default, so a reinstall cannot renew an address that is gone)"
 [[ "$CACHE" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]{1,5}$ ]] || die "--cache must be IPv4:port, got '$CACHE'"
+[[ "$PERF_CPUSET" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || die "--perf-cpuset must be a CPU list such as 18-27,46-55, got '$PERF_CPUSET'"
+[[ "$PERF_MEMORY" =~ ^[1-9][0-9]*[mg]$ ]] || die "--perf-memory must look like 28g, got '$PERF_MEMORY'"
+[[ "$PERF_MAX_CPU_UTIL" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--perf-max-cpu-util must be a number, got '$PERF_MAX_CPU_UTIL'"
+perf_cpus="$(python3 -c 'import sys
+n = 0
+for part in sys.argv[1].split(","):
+    lo, _, hi = part.partition("-")
+    if int(hi or lo) < int(lo): sys.exit("descending range " + part)
+    n += int(hi or lo) - int(lo) + 1
+print(n)' "$PERF_CPUSET")" || die "--perf-cpuset '$PERF_CPUSET' is not a valid CPU list"
 case "$STATE" in /*) ;; *) die "--state must be an absolute path, got '$STATE'" ;; esac
 [ "$STATE" != "$HOME" ] && [ "$STATE" != "/" ] || die "--state must be a dedicated directory"
 
@@ -59,8 +85,11 @@ render() {  # render <out dir>: the units with their placeholders filled in
         kvm_gid=""
     fi
     mkdir -p "$out"
-    for f in systemd/*; do
-        sed -e "s|@USER@|$(id -un)|g" -e "s|@DIR@|${STATE}/ci-runner|g" -e "s|@STATE@|${STATE}|g" \
+    local files=(systemd/*)
+    [ "$PERF" = 1 ] && files+=(systemd-perf/*)
+    for f in "${files[@]}"; do
+        sed -e "s|@PERF_CPUSET@|${PERF_CPUSET}|g" -e "s|@PERF_CPUS@|${perf_cpus}|g" -e "s|@PERF_MEMORY@|${PERF_MEMORY}|g" \
+            -e "s|@PERF_MAX_CPU_UTIL@|${PERF_MAX_CPU_UTIL}|g" -e "s|@USER@|$(id -un)|g" -e "s|@DIR@|${STATE}/ci-runner|g" -e "s|@STATE@|${STATE}|g" \
             -e "s|@HOST@|$(hostname -s | tr A-Z_ a-z-)|g" -e "s|@CPUS@|${CPUS}|g" -e "s|@MEMORY@|${MEMORY}|g" \
             -e "s|@CACHE_HOST@|${CACHE%:*}|g" -e "s|@CACHE_PORT@|${CACHE##*:}|g" \
             -e "s|--kvm-gid @KVM_GID@|${kvm_gid:+--kvm-gid $kvm_gid}|" "$f" > "$out/$(basename "$f")"
@@ -69,6 +98,11 @@ render() {  # render <out dir>: the units with their placeholders filled in
 
 if [ -n "$RENDER" ]; then render "$RENDER"; printf 'install.sh: units written to %s\n' "$RENDER"; exit 0; fi
 
+if [ "$PERF" = 1 ]; then
+    host_cpus="$(nproc --all)"
+    top="$(tr ',-' '\n' <<<"$PERF_CPUSET" | sort -n | tail -1)"
+    [ "$top" -lt "$host_cpus" ] || die "--perf-cpuset names CPU $top but this host has $host_cpus CPUs"
+fi
 [ "$(id -u)" -ne 0 ] || die "run as the host user, not root: the image user must own the state directory"
 for t in docker python3 sudo systemctl; do command -v "$t" >/dev/null 2>&1 || die "$t is not installed or not on PATH"; done
 userns="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
@@ -78,6 +112,8 @@ python3 pins.py check >/dev/null || die "pins.json is not usable; see the error 
 if ! sudo iptables-restore --test --noflush < <(./firewall.sh print); then die "the firewall rules do not load on this host"; fi
 
 mkdir -p "$STATE/ro-cache" "$STATE/ci-runner/systemd"
+# The perf slot's volumes are made by the host user (the image user), not by docker as root.
+if [ "$PERF" = 1 ]; then mkdir -p "$STATE/perf61k/work" "$STATE/perf61k/cache"; fi
 chmod 700 "$STATE"
 # The installed copy is what the units run, so deleting the checkout cannot break a running host.
 cp -a "$SRC/." "$STATE/ci-runner/"
@@ -113,6 +149,8 @@ if [ "$START" = 1 ]; then
     [ -f "$STATE/gh-token" ] || die "--start needs $STATE/gh-token (pass --token-from-stdin)"
     sudo systemctl enable --now aird-ci-firewall.service aird-ci-maintain.timer aird-ci-warm.timer
     for i in $(seq 1 "$SLOTS"); do sudo systemctl enable --now "aird-runner@${i}.service"; done
+    # Only the two timers: the perf slot itself is never enabled, the window starts and stops it.
+    if [ "$PERF" = 1 ]; then sudo systemctl enable --now aird-perf61k-start.timer aird-perf61k-stop.timer; fi
     printf 'install.sh: started. Pause all slots with: touch %s/PAUSE\n' "$STATE"
 else
     printf 'install.sh: nothing started. To start: re-run with --start (needs %s/gh-token)\n' "$STATE"

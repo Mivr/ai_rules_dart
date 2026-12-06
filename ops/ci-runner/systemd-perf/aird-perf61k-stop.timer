@@ -1,0 +1,10 @@
+[Unit]
+Description=AIRD perf61k night window closes (06:30 Europe/Sofia; a running job gets 30 minutes, hard stop 07:00)
+
+[Timer]
+OnCalendar=*-*-* 06:30:00 Europe/Sofia
+# Persistent: after a reboot in the window the stop must still run.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

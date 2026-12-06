@@ -297,6 +297,88 @@ class HostFilesTest(unittest.TestCase):
             self.assertIn("Environment=AIRD_CACHE_ENDPOINT=10.42.0.1:47093\n", (Path(out) / "aird-ci-warm.service").read_text())
             self.assertIn("10.42.0.1", (Path(out) / "aird-ci-firewall.service").read_text())
 
+    def render(self, *extra):
+        out = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", out])
+        r = sh([str(OPS / "install.sh"), "--render-only", out, "--state", "/srv/aird", "--cache", "10.42.0.1:47093", "--no-kvm", *extra])
+        return r, Path(out)
+
+    def test_the_perf_slot_is_opt_in_and_off_by_default(self):
+        r, out = self.render()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p.name for p in out.iterdir() if "perf" in p.name), [])
+
+    def test_the_perf_slot_renders_a_unit_two_timers_and_their_services(self):
+        r, out = self.render("--perf-slot")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        names = sorted(p.name for p in out.iterdir() if "perf" in p.name)
+        self.assertEqual(names, ["aird-perf61k-sampler.service", "aird-perf61k-start.service", "aird-perf61k-start.timer",
+                                 "aird-perf61k-stop.service", "aird-perf61k-stop.timer", "aird-runner-perf.service"])
+        for p in out.iterdir():
+            self.assertNotRegex(p.read_text(), r"@[A-Z_]+@", p.name)
+        unit = (out / "aird-runner-perf.service").read_text()
+        self.assertIn("--labels self-hosted,linux,x64,perf61k ", unit)
+        self.assertNotIn("aird-xeon", unit.split("ExecStart=")[1].split("\n")[0], "the perf slot must not carry the PR label")
+        for needle in ("--cpus 20", "--cpuset 18-27,46-55", "--memory 28g", "--max-job-seconds 16200",
+                       "--mount /srv/aird/perf61k/work:/var/lib/aird-perf61k", "--mount /srv/aird/perf61k/cache:/var/cache/aird-perf61k",
+                       "--pause-file /srv/aird/PAUSE --pause-file /run/aird-perf61k/PAUSE-PERF"):
+            self.assertIn(needle, unit)
+        self.assertNotIn("--cache-endpoint", unit, "perf flows measure local work")
+        self.assertNotRegex(unit, r"(?m)^\[Install\]", "the perf unit is started by the window only, never enabled")
+        self.assertNotIn("--kvm-gid", unit)
+
+    def test_the_services_resume_the_pr_slots_whatever_way_they_end(self):
+        r, out = self.render("--perf-slot")
+        for name in ("aird-perf61k-start.service", "aird-perf61k-stop.service"):
+            text = (out / name).read_text()
+            self.assertRegex(text, r"ExecStopPost=\S+ \S+/perf_window.py guard --state /srv/aird", name)
+            self.assertIn("TimeoutStartSec=", text)
+        sampler = (out / "aird-perf61k-sampler.service").read_text()
+        self.assertIn("PartOf=aird-runner-perf.service", sampler)
+        self.assertIn("perf_window.py sample", sampler)
+        self.assertIn("aird-perf61k-sampler.service", (out / "aird-runner-perf.service").read_text().split("[Service]")[0])
+
+    def test_the_window_timers_are_explicit_about_the_time_zone(self):
+        r, out = self.render("--perf-slot")
+        start = (out / "aird-perf61k-start.timer").read_text()
+        stop = (out / "aird-perf61k-stop.timer").read_text()
+        self.assertIn("OnCalendar=*-*-* 02:00:00 Europe/Sofia", start)
+        self.assertIn("OnCalendar=*-*-* 06:30:00 Europe/Sofia", stop)
+        self.assertIn("Persistent=false", start)  # a missed start is skipped, never run in the morning
+        self.assertIn("Persistent=true", stop)
+        self.assertIn("perf_window.py start --state /srv/aird --perf-slot-name", (out / "aird-perf61k-start.service").read_text())
+        self.assertIn("--grace-seconds 1800", (out / "aird-perf61k-stop.service").read_text())
+
+    def test_perf_flags_are_rendered_and_validated(self):
+        r, out = self.render("--perf-slot", "--perf-cpuset", "20-25", "--perf-memory", "16g", "--perf-max-cpu-util", "4.5")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        unit = (out / "aird-runner-perf.service").read_text()
+        for needle in ("--cpus 6", "--cpuset 20-25", "--memory 16g"):
+            self.assertIn(needle, unit)
+        self.assertIn("--max-cpu-util 4.5", (out / "aird-perf61k-start.service").read_text())
+        for bad in (["--perf-cpuset", "a-b"], ["--perf-cpuset", "27-18"], ["--perf-memory", "lots"], ["--perf-max-cpu-util", "x"]):
+            r, _ = self.render("--perf-slot", *bad)
+            self.assertEqual(r.returncode, 1, bad)
+
+    def test_the_pr_slots_pause_for_the_night_window(self):
+        r, out = self.render()
+        unit = (out / "aird-runner@.service").read_text()
+        self.assertIn("--pause-file /srv/aird/PAUSE --pause-file /run/aird-perf61k/PAUSE-PR", unit)
+        self.assertNotIn("/srv/aird/PAUSE-PR", unit, "PAUSE-PR is on tmpfs: a reboot in the window must not keep the PR slots paused")
+
+    def test_the_weekly_image_rebuild_is_after_the_window_closes(self):
+        r, out = self.render()
+        self.assertIn("OnCalendar=Sun 07:30", (out / "aird-ci-maintain.timer").read_text())
+
+    def test_no_perf_cpu_is_also_a_lane_cpu_the_window_does_not_own(self):
+        # The default perf cpuset is node 1 (14-27, 42-55), whole cores: every CPU's SMT sibling (cpu + 28) is in it too.
+        cpus = set()
+        for part in "18-27,46-55".split(","):
+            lo, _, hi = part.partition("-")
+            cpus |= set(range(int(lo), int(hi or lo) + 1))
+        self.assertEqual({c for c in cpus if c < 28}, {c - 28 for c in cpus if c >= 28})
+        self.assertTrue(all(14 <= c % 28 <= 27 for c in cpus), "the perf cpuset must stay on NUMA node 1")
+
     def test_warm_up_needs_an_endpoint(self):
         state = Path(tempfile.mkdtemp())
         self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])

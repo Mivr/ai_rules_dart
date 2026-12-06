@@ -1,0 +1,11 @@
+[Unit]
+Description=AIRD perf61k night window opens (02:00 Europe/Sofia = EET, UTC+2 in winter, UTC+3 in summer)
+
+[Timer]
+# Explicit zone: the window is a local-time hour, whatever the host clock is set to.
+OnCalendar=*-*-* 02:00:00 Europe/Sofia
+# Not Persistent: a window missed (host down) is skipped, never run in the morning when the PR slots are busy.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

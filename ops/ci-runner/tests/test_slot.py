@@ -59,6 +59,42 @@ class SlotTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             opts(self.tmp, "--labels", "self-hosted,linux")
 
+    def test_a_perf_slot_must_not_carry_the_pr_label(self):
+        # A runner takes every job whose labels are a subset of its own: perf61k + aird-xeon would run PR jobs.
+        with self.assertRaises(SystemExit):
+            opts(self.tmp, "--labels", "self-hosted,linux,x64,aird-xeon,perf61k")
+        o = opts(self.tmp, "--labels", "self-hosted,linux,x64,perf61k")
+        self.assertEqual(o.labels, ("self-hosted", "linux", "x64", "perf61k"))
+        with self.assertRaises(SystemExit):
+            opts(self.tmp, "--labels", "self-hosted,linux,x64")
+
+    def test_mounts_are_validated_and_must_exist(self):
+        for bad in ("relative:/x", "/x:relative", "/x", "/x:/y:ro;rm"):
+            with self.assertRaises(SystemExit, msg=bad):
+                opts(self.tmp, "--mount", bad)
+        work = self.tmp / "work"
+        o = opts(self.tmp, "--mount", f"{work}:/var/lib/aird-perf61k")
+        with self.assertRaisesRegex(slot.SlotError, "is not a directory"):
+            slot.docker_args("aird-x-1-1", o)
+        work.mkdir()
+        args = slot.docker_args("aird-x-1-1", o)
+        mounts = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
+        self.assertIn(f"{work}:/var/lib/aird-perf61k", mounts)
+
+    def test_explicit_cpuset_and_cpus_reach_docker(self):
+        args = slot.docker_args("n", opts(self.tmp, "--cpuset", "18-27,46-55", "--cpus", "20", "--memory", "28g"))
+        joined = " ".join(args)
+        for needle in ("--cpus 20", "--cpuset-cpus 18-27,46-55", "--memory 28g", "--memory-swap 28g"):
+            self.assertIn(needle, joined)
+
+    def test_any_pause_file_pauses_the_slot(self):
+        a, b = self.tmp / "PAUSE", self.tmp / "PAUSE-PR"
+        o = opts(self.tmp, "--pause-file", str(a), "--pause-file", str(b))
+        self.assertEqual(o.pause_file, [a, b])
+        self.assertEqual([f for f in o.pause_file if f.exists()], [])
+        b.write_text("")
+        self.assertEqual([f for f in o.pause_file if f.exists()], [b])
+
     def test_exactly_one_image_source(self):
         with self.assertRaises(SystemExit):
             slot.parse(["--slot", "aird-x-1", "--token-file", "/x"])
