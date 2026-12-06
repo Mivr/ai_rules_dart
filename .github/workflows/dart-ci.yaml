@@ -514,6 +514,7 @@ jobs:
           # log and, on a network error during a repository fetch (a Go proxy
           # TLS timeout broke a Windows shard's `//:gazelle_bin_main`), runs it
           # once more (see ci_retry_on_fetch_failure.sh).
+          # shellcheck disable=SC2329 # called through retry_on_fetch_failure
           folder_cmd() {
             (
               cd "$(bazel_home "$1")" &&
