@@ -67,25 +67,25 @@ What a program or a build sees in a fastbuild or dbg `auto` binary, kernel
 against `exe` (checked with `e2e/hello_world`: `audit.dart`, `audit_wrap_test`
 and the commands of its `e2e.yaml`):
 
-| Area | `exe` | kernel (new default) |
-| --- | --- | --- |
-| `bazel run`, arguments (with spaces), stdin, stdout, stderr | as run | same |
-| Exit code | the program's | same |
-| Working directory, `data` in runfiles, `rlocation` | the runfiles tree | same |
-| `Platform.executable`, `Platform.resolvedExecutable` | the binary | the `dart` VM |
-| `Platform.script` | the binary | `app.dill` |
-| `RUNFILES_DIR` in the environment | not set by the launcher | set by the launcher |
-| `dart:ffi` (`DynamicLibrary.process()`), `HOME`, no `RULES_DART_*` leak | as run | same |
-| `assert`s, `dart.vm.product` | off, true | off, true |
-| `dart:mirrors` | the build is refused (link check) | builds and runs |
-| `split_debug_info = True`, a `dart_compile_flags` entry other than `-D` | builds | analysis fails; use `compile_mode = "exe"` |
-| Startup, hello | 4 ms | 112 ms |
-| Startup, 2,000-library program | 8 ms | 1.03 s |
-| `DefaultInfo.files` | the executable | the launcher only |
-| Copying the output out of `bazel-bin` (`pkg_tar`, an image, `dist/`) | self-contained | not self-contained: needs the `.dill`, its JSON and the SDK in runfiles |
-| Cross-compiling with `platform_data` | an executable for the target | a launcher for the target (ELF header checked) next to the `.dill` |
-| `genrule` tools, `cfg = "exec"` | `exe` | `exe` (unchanged) |
-| `-c opt` | `exe` | `exe`, identical |
+| Area                                                                    | `exe`                             | kernel (new default)                                                    |
+| ----------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------- |
+| `bazel run`, arguments (with spaces), stdin, stdout, stderr             | as run                            | same                                                                    |
+| Exit code                                                               | the program's                     | same                                                                    |
+| Working directory, `data` in runfiles, `rlocation`                      | the runfiles tree                 | same                                                                    |
+| `Platform.executable`, `Platform.resolvedExecutable`                    | the binary                        | the `dart` VM                                                           |
+| `Platform.script`                                                       | the binary                        | `app.dill`                                                              |
+| `RUNFILES_DIR` in the environment                                       | not set by the launcher           | set by the launcher                                                     |
+| `dart:ffi` (`DynamicLibrary.process()`), `HOME`, no `RULES_DART_*` leak | as run                            | same                                                                    |
+| `assert`s, `dart.vm.product`                                            | off, true                         | off, true                                                               |
+| `dart:mirrors`                                                          | the build is refused (link check) | builds and runs                                                         |
+| `split_debug_info = True`, a `dart_compile_flags` entry other than `-D` | builds                            | analysis fails; use `compile_mode = "exe"`                              |
+| Startup, hello                                                          | 4 ms                              | 112 ms                                                                  |
+| Startup, 2,000-library program                                          | 8 ms                              | 1.03 s                                                                  |
+| `DefaultInfo.files`                                                     | the executable                    | the launcher only                                                       |
+| Copying the output out of `bazel-bin` (`pkg_tar`, an image, `dist/`)    | self-contained                    | not self-contained: needs the `.dill`, its JSON and the SDK in runfiles |
+| Cross-compiling with `platform_data`                                    | an executable for the target      | a launcher for the target (ELF header checked) next to the `.dill`      |
+| `genrule` tools, `cfg = "exec"`                                         | `exe`                             | `exe` (unchanged)                                                       |
+| `-c opt`                                                                | `exe`                             | `exe`, identical                                                        |
 
 Package or ship from `-c opt`, or from a target with `compile_mode = "exe"`; a
 fastbuild kernel is for running in the workspace.
@@ -101,10 +101,10 @@ bench run --flows=dart.bin_auto.body.rules --runs=7 --scratch=DIR \
   --arm=kernel: --arm=exe:--@rules_dart//dart:auto_binary_mode=exe
 ```
 
-| Arm                                  | Median of 7 edits | Range         |
-| ------------------------------------ | ----------------- | ------------- |
-| `exe` (`auto_binary_mode=exe`)       | 6.80 s            | 6.27-7.44 s   |
-| `kernel` (the default)               | 0.66 s            | 0.56-0.78 s   |
+| Arm                            | Median of 7 edits | Range       |
+| ------------------------------ | ----------------- | ----------- |
+| `exe` (`auto_binary_mode=exe`) | 6.80 s            | 6.27-7.44 s |
+| `kernel` (the default)         | 0.66 s            | 0.56-0.78 s |
 
 The paired ratio (geometric mean over 7 pairs, order alternating) is 0.094x
 (0.08-0.11): 6.8 s to 0.66 s. Xeon, Bazel 9.3.0, Dart 3.14.2,

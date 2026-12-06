@@ -181,14 +181,14 @@ dart_binary(
 genrule(
     name = "audit_genrule",
     outs = ["audit_genrule.txt"],
-    cmd = "echo | $(location :audit_auto_launcher) from-genrule > $@ 2>/dev/null",
+    cmd = "echo | $(execpath :audit_auto_launcher) from-genrule > $@ 2>/dev/null",
     tools = [":audit_auto_launcher"],
 )
 
 genrule(
     name = "audit_genrule_nolauncher",
     outs = ["audit_genrule_nolauncher.txt"],
-    cmd = "echo | $(location :audit_auto) from-genrule > $@ 2>/dev/null",
+    cmd = "echo | $(execpath :audit_auto) from-genrule > $@ 2>/dev/null",
     tools = [":audit_auto"],
 )
 
