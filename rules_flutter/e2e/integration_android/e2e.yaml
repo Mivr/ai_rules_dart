@@ -10,7 +10,14 @@ commands:
     # At most two worker JVMs at a time (the default is four of each mnemonic,
     # about 1.3 GB each) while four bundles build: the passing run of this leg
     # peaked at 8 GB of swap and a load of 22 in this phase.
-    run: bazel build //... --worker_quit_after_build --worker_max_instances=2
+    # `--worker_max_instances` counts per worker key, and each of the app models
+    # (the root, `sub`, `flavored`) has its own tool and so its own keys: at the
+    # build's peak about eleven idle JVMs held 11-12 GB of the 16 GB (CI-AND2,
+    # measured in the CI runner image under a 16 GB limit: 12.6-14.4 GB of
+    # anonymous memory at the peak). Bazel ends idle workers beyond a 3 GB total
+    # (`--experimental_shrink_worker_pool`): the peak is 5.2 GB, and the build
+    # takes as long (592 s without, 600 s with).
+    run: bazel build //... --worker_quit_after_build --worker_max_instances=2 --experimental_total_worker_memory_limit_mb=3072 --experimental_shrink_worker_pool
   - name: test all targets
     # The emulator needs /dev/kvm, which only a Linux host has.
     os: [linux]
