@@ -1,5 +1,8 @@
 # A performance gate in CI: what it needs
 
+The nightly gate of the 61k tier is designed in `ai-docs/performance/perf-gate-61k.md` (skeleton and `bench gate` built,
+not yet scheduled). What follows is the list for the 2k-tier merge gate.
+
 Not built. `bazel run //perf:bench -- check` (in `rules_dart/tools`) already
 decides pass or fail for a set of flows against baseline rows; what CI lacks
 is everything around it. This lists what the gate job needs, from the bench

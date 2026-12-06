@@ -9,6 +9,7 @@
 /// bazel run //perf:bench -- run --flows=all --scratch=... --out=rows.jsonl
 /// bazel run //perf:bench -- check --flows=tag:cheap --baseline=rows.jsonl --scratch=...
 /// bazel run //perf:bench -- agree --a=pass1.jsonl --b=pass2.jsonl
+/// bazel run //perf:bench -- gate --rows=tonight.jsonl --history=nights/ --sha=SHA --out=gate-out
 /// bazel run //perf:bench -- table --rows=rows.jsonl --out=table.md
 /// bazel run //perf:bench -- generate --libraries=2000 --shape=deep --out=DIR [--twin=DIR]
 /// bazel run //perf:bench -- generate --profile=app61k [--seed=N] --out=DIR
@@ -22,6 +23,7 @@ import 'src/check.dart';
 import 'src/flow.dart';
 import 'src/flows/catalogue.dart';
 import 'src/flows/device.dart';
+import 'src/gate.dart';
 import 'src/generate.dart';
 import 'src/ledger.dart';
 import 'src/proc.dart';
@@ -30,6 +32,7 @@ import 'src/stats.dart';
 import 'src/table.dart';
 
 export 'src/check.dart';
+export 'src/gate.dart';
 export 'src/flow.dart';
 export 'src/ledger.dart';
 export 'src/stats.dart';
@@ -54,6 +57,24 @@ flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "dart.bin_"; an exact id wins over a longer id it prefixes), "tag:<tag>", or
 "all"; an item starting with "-" removes what it matches
 ("analysis.,-tag:stock").
+
+gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
+  --rows=FILE            tonight's rows (JSON lines)
+  --history=DIR          the earlier nights (night-*.json, as `gate` writes them)
+  --sha=SHA --date=ISO   the commit measured and the night's date
+  --out=DIR              writes gate-summary.markdown, verdict.json and night.json here
+  --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
+                         exceed by more than --budget
+  --accepted=FILE        JSON {flow id: ISO date}: an accepted slowdown; the
+                         flow's baseline starts again from that date
+  --window=N --min-nights=N --min-margin=X --sigmas=X --min-floor=S
+  --floor-fraction=X --budget=X
+                         the thresholds (defaults 14, 5, 0.10, 3, 0.3, 0.05,
+                         0.15); the floor in seconds is the largest of
+                         --min-floor, --floor-fraction of the baseline and
+                         --sigmas robust sigmas
+                         exit 1 when a flow is red on 2 of the last 3 nights
+                         (a flow red once is SUSPECT and exits 0)
 
 run and check options:
   --scratch=DIR          workspaces, copies and logs (required)
@@ -124,6 +145,8 @@ Future<int> bench(List<String> args) async {
         return rows.every((r) => r.status != 'failed') ? 0 : 1;
       case 'check':
         return await _check(opts);
+      case 'gate':
+        return _gate(opts);
       case 'agree':
         return _agree(opts);
       case 'table':
@@ -366,6 +389,74 @@ Future<List<Row>> _measure(_Opts o) async {
     }
   }
   return rows;
+}
+
+List<Night> _readNights(String dir) => [
+  for (final f
+      in Directory(dir).listSync().whereType<File>().toList()
+        ..sort((a, b) => a.path.compareTo(b.path)))
+    if (f.uri.pathSegments.last.startsWith('night-') &&
+        f.path.endsWith('.json'))
+      Night.fromJson(
+        (jsonDecode(f.readAsStringSync()) as Map).cast<String, Object?>(),
+      ),
+];
+
+int _gate(_Opts o) {
+  final sha = o.required('sha');
+  final tonight = Night(
+    date: o['date'] ?? DateTime.now().toIso8601String(),
+    sha: sha,
+    rows: readRows(o.required('rows')),
+  );
+  final history = o['history'] == null ? <Night>[] : _readNights(o['history']!);
+  final pinned = o['pinned'] == null
+      ? <String, double>{}
+      : {
+          for (final e in (jsonDecode(
+            File(o['pinned']!).readAsStringSync(),
+          ) as Map).entries)
+            e.key as String: (e.value as num).toDouble(),
+        };
+  final accepted = o['accepted'] == null
+      ? <String, String>{}
+      : {
+          for (final e in (jsonDecode(
+            File(o['accepted']!).readAsStringSync(),
+          ) as Map).entries)
+            e.key as String: e.value as String,
+        };
+  double d(String k, double dflt) => double.parse(o[k] ?? '$dflt');
+  final verdicts = judge(
+    tonight,
+    history,
+    pinned: pinned,
+    accepted: accepted,
+    config: GateConfig(
+      window: int.parse(o['window'] ?? '14'),
+      minNights: int.parse(o['min-nights'] ?? '5'),
+      minMargin: d('min-margin', 0.10),
+      sigmas: d('sigmas', 3.0),
+      minFloorSeconds: d('min-floor', 0.3),
+      floorFraction: d('floor-fraction', 0.05),
+      budget: d('budget', 0.15),
+    ),
+  );
+  final allPass = lastAllPassSha(history);
+  final md = summaryTable(
+    verdicts,
+    sha: sha,
+    allPass: allPass,
+    creepChecked: pinned.isNotEmpty,
+  );
+  final out = Directory(o.required('out'))..createSync(recursive: true);
+  File('${out.path}/gate-summary.markdown').writeAsStringSync(md);
+  File('${out.path}/verdict.json')
+      .writeAsStringSync(verdictJson(verdicts, sha: sha, allPass: allPass));
+  File('${out.path}/night.json')
+      .writeAsStringSync(jsonEncode(recorded(tonight, verdicts).toJson()));
+  stdout.write(md);
+  return verdicts.any((v) => v.red) ? 1 : 0;
 }
 
 Future<int> _check(_Opts o) async {
