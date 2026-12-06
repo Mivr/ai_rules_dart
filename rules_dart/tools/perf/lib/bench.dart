@@ -58,6 +58,12 @@ flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
 "all"; an item starting with "-" removes what it matches
 ("analysis.,-tag:stock").
 
+calibrate: --rows=FILE[,FILE] [--min-repeats=8]
+                         repeated same-commit runs of each flow (one row per
+                         repeat): prints the margin and floor the gate would
+                         use and how many repeats would fail against the
+                         others (exit 1 when any, or when a flow has too few)
+
 gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
   --rows=FILE            tonight's rows (JSON lines)
   --history=DIR          the earlier nights (night-*.json, as `gate` writes them)
@@ -65,6 +71,15 @@ gate options (the nightly 61k gate; design: perf-gate-61k, performance notes):
   --out=DIR              writes gate-summary.markdown, verdict.json and night.json here
   --pinned=FILE          JSON {flow id: seconds}: the reference a flow may not
                          exceed by more than --budget
+  --window-json=FILE     the slot's window.json: only samples taken since its
+                         started_epoch count (the file holds one night, this
+                         is the second guard)
+  --max-unusable-nights=N  fail the gate after N nights in a row with no usable
+                         number (2)
+  --samples=FILE         the perf slot's cpu-samples.jsonl: a night is unusable when
+                         other processes used more than --max-foreign-cores (0.5)
+                         of the perf CPUs in at least --max-polluted-fraction
+                         (0.2) of the samples taken while the job ran
   --accepted=FILE        JSON {flow id: ISO date}: an accepted slowdown; the
                          flow's baseline starts again from that date
   --window=N --min-nights=N --min-margin=X --sigmas=X --min-floor=S
@@ -147,6 +162,8 @@ Future<int> bench(List<String> args) async {
         return await _check(opts);
       case 'gate':
         return _gate(opts);
+      case 'calibrate':
+        return _calibrate(opts);
       case 'agree':
         return _agree(opts);
       case 'table':
@@ -402,6 +419,49 @@ List<Night> _readNights(String dir) => [
       ),
 ];
 
+int? _windowStart(_Opts o) {
+  final w = o['window-json'];
+  if (w == null) return null;
+  final f = File(w);
+  if (!f.existsSync()) throw UsageError('--window-json $w does not exist');
+  final e = (jsonDecode(f.readAsStringSync()) as Map)['started_epoch'];
+  if (e is! num) {
+    throw UsageError('$w has no started_epoch: the slot that wrote it is old');
+  }
+  return e.toInt();
+}
+
+({String? reason, String? note}) _pollution(_Opts o) {
+  final f = File(o['samples']!);
+  if (!f.existsSync()) {
+    throw UsageError('--samples ${f.path} does not exist');
+  }
+  return pollution(
+    [
+      for (final line in f.readAsLinesSync())
+        if (line.trim().startsWith('{'))
+          (jsonDecode(line) as Map).cast<String, Object?>(),
+    ],
+    maxForeignCores: double.parse(o['max-foreign-cores'] ?? '0.5'),
+    maxFraction: double.parse(o['max-polluted-fraction'] ?? '0.2'),
+    since: _windowStart(o),
+  );
+}
+
+int _calibrate(_Opts o) {
+  final rows = [for (final p in o.required('rows').split(',')) ...readRows(p)];
+  final lines = calibrate(rows, minRepeats: int.parse(o['min-repeats'] ?? '8'));
+  final ids = {for (final r in rows) r.id};
+  final left = ids.difference({for (final c in lines) c.id});
+  stdout.write(calibrationTable(lines));
+  if (left.isNotEmpty) {
+    stdout.writeln(
+      '\nToo few usable repeats: ${(left.toList()..sort()).join(', ')}',
+    );
+  }
+  return lines.any((c) => c.falseReds > 0) || left.isNotEmpty ? 1 : 0;
+}
+
 int _gate(_Opts o) {
   final sha = o.required('sha');
   final tonight = Night(
@@ -426,12 +486,16 @@ int _gate(_Opts o) {
           ) as Map).entries)
             e.key as String: e.value as String,
         };
+  final sampled = o['samples'] == null
+      ? (reason: null as String?, note: null as String?)
+      : _pollution(o);
   double d(String k, double dflt) => double.parse(o[k] ?? '$dflt');
   final verdicts = judge(
     tonight,
     history,
     pinned: pinned,
     accepted: accepted,
+    polluted: sampled.reason,
     config: GateConfig(
       window: int.parse(o['window'] ?? '14'),
       minNights: int.parse(o['min-nights'] ?? '5'),
@@ -443,20 +507,30 @@ int _gate(_Opts o) {
     ),
   );
   final allPass = lastAllPassSha(history);
+  final streak = unusableStreak({
+    for (final v in verdicts) v.id: v.outcome,
+  }, history);
+  final alert = streak >= int.parse(o['max-unusable-nights'] ?? '2');
   final md = summaryTable(
     verdicts,
     sha: sha,
     allPass: allPass,
     creepChecked: pinned.isNotEmpty,
+    notes: [
+      if (sampled.note != null) sampled.note!,
+      if (alert)
+        'ALERT: $streak nights in a row gave no usable number (polluted, noisy or failed): there is no gate until that stops.',
+    ],
   );
   final out = Directory(o.required('out'))..createSync(recursive: true);
   File('${out.path}/gate-summary.markdown').writeAsStringSync(md);
-  File('${out.path}/verdict.json')
-      .writeAsStringSync(verdictJson(verdicts, sha: sha, allPass: allPass));
+  File('${out.path}/verdict.json').writeAsStringSync(
+    verdictJson(verdicts, sha: sha, allPass: allPass, unusableNights: streak),
+  );
   File('${out.path}/night.json')
       .writeAsStringSync(jsonEncode(recorded(tonight, verdicts).toJson()));
   stdout.write(md);
-  return verdicts.any((v) => v.red) ? 1 : 0;
+  return verdicts.any((v) => v.red) || alert ? 1 : 0;
 }
 
 Future<int> _check(_Opts o) async {

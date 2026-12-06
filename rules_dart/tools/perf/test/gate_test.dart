@@ -314,6 +314,167 @@ void main() {
     expect(summaryTable(vs, sha: 'x'), isNot(contains('creep not checked')));
   });
 
+  group('calibration from repeated runs', () {
+    List<Row> repeats(String id, List<double> medians) => [
+      for (final m in medians) _row(id, [m - 0.01, m, m + 0.01]),
+    ];
+
+    test('a steady flow gets the minimum margin and no false reds', () {
+      final c = calibrate(
+        repeats('a', [
+          60,
+          60.4,
+          59.7,
+          60.2,
+          59.9,
+          60.1,
+          60.3,
+          59.8,
+          60.0,
+          60.2,
+        ]),
+      ).single;
+      expect(c.repeats, 10);
+      expect(c.margin, closeTo(0.10, 1e-9));
+      expect(c.floor, closeTo(3.0, 0.3));
+      expect(c.falseReds, 0);
+    });
+
+    test('a two-level flow cannot be gated: its repeats fail each other', () {
+      // 50 and 70 alternating (a flow that lands in one of two states): any
+      // threshold that passes the high level lets a real 20% slowdown pass.
+      final c = calibrate(
+        repeats('bi', [50, 70, 50, 70, 50, 70, 50, 70, 50, 70]),
+      ).single;
+      expect(c.falseReds, greaterThan(0));
+    });
+
+    test(
+      'a noisy flow gets a wider margin that its own repeats still pass',
+      () {
+        final c = calibrate(
+          repeats('b', [55, 62, 58, 66, 60, 64, 57, 63, 59, 65]),
+        ).single;
+        expect(c.margin, greaterThan(0.10));
+        expect(c.falseReds, 0);
+      },
+    );
+
+    test('a flow with one wild repeat is reported with a false red', () {
+      final c = calibrate(
+        repeats('c', [60, 60.1, 59.9, 60.2, 59.8, 60.0, 60.1, 59.9, 60.0, 95]),
+      ).single;
+      expect(c.falseReds, greaterThan(0));
+      expect(calibrationTable([c]), contains('would fail the gate (c)'));
+    });
+
+    test('a flow with too few repeats is left out; noisy rows are skipped', () {
+      expect(calibrate(repeats('d', [1, 1, 1])), isEmpty);
+      final rows = [
+        ...repeats('e', [1, 1.01, 0.99, 1, 1, 1.02, 0.98, 1]),
+        _row('e', [9, 9, 9], noisy: true),
+      ];
+      final c = calibrate(rows).single;
+      expect(c.repeats, 8);
+      expect(c.dropped, 1);
+      expect(calibrationTable([c]), contains('| e | 8 | 1 |'));
+    });
+  });
+
+  group('perf CPU pollution', () {
+    Map<String, Object?> sample(double foreign, {bool job = true, int t = 0}) =>
+        {
+          't': t,
+          'job_container': job,
+          'foreign_cores': foreign,
+          'util_pct': 50.0,
+        };
+
+    test('a quiet night is not polluted', () {
+      final r = pollution([for (var i = 0; i < 100; i++) sample(0.1)]);
+      expect((r.reason, r.note), (null, null));
+    });
+
+    test('foreign load in 20% of the job samples pollutes the night', () {
+      final r = pollution([
+        for (var i = 0; i < 80; i++) sample(0.1),
+        for (var i = 0; i < 20; i++) sample(3.0),
+      ]);
+      expect(r.reason, contains('20 of 100 samples'));
+    });
+
+    test('two nights in one file: only the samples since the start count', () {
+      final both = [
+        for (var i = 0; i < 100; i++) sample(3.0, t: 1000 + i),
+        for (var i = 0; i < 100; i++) sample(0.1, t: 5000 + i),
+      ];
+      expect(pollution(both).reason, contains('100 of 200 samples'));
+      expect(pollution(both, since: 5000).reason, isNull);
+      final other = [
+        for (var i = 0; i < 100; i++) sample(0.1, t: 1000 + i),
+        for (var i = 0; i < 100; i++) sample(3.0, t: 5000 + i),
+      ];
+      expect(pollution(other).reason, contains('100 of 200'));
+      expect(pollution(other, since: 5000).reason, contains('100 of 100'));
+    });
+
+    test('unusable nights in a row count from tonight back', () {
+      Night n(int d, Outcome o) => Night(
+        date: '2026-12-0$d',
+        sha: 's',
+        rows: const [],
+        outcomes: {'f': o},
+      );
+      final hist = [
+        n(1, Outcome.pass),
+        n(2, Outcome.unusable),
+        n(3, Outcome.unusable),
+      ];
+      expect(unusableStreak({'f': Outcome.unusable}, hist), 3);
+      expect(unusableStreak({'f': Outcome.pass}, hist), 0);
+      expect(unusableStreak({'f': Outcome.unusable}, [n(4, Outcome.pass)]), 1);
+    });
+
+    test('a short blip under the fraction does not', () {
+      final r = pollution([
+        for (var i = 0; i < 90; i++) sample(0.1),
+        for (var i = 0; i < 10; i++) sample(3.0),
+      ]);
+      expect(r.reason, isNull);
+    });
+
+    test('samples without the job (setup, teardown) are ignored', () {
+      final r = pollution([
+        for (var i = 0; i < 50; i++) sample(9.0, job: false),
+        for (var i = 0; i < 50; i++) sample(0.0),
+      ]);
+      expect(r.reason, isNull);
+    });
+
+    test('no sample during the job says it did not check', () {
+      final r = pollution([sample(9.0, job: false)]);
+      expect(r.reason, isNull);
+      expect(r.note, contains('pollution not checked'));
+    });
+
+    test('a polluted night makes every flow unusable, never red', () {
+      final vs = judge(
+        Night(
+          date: '2026-12-20',
+          sha: 'x',
+          rows: [
+            _row('f', [90, 90, 90]),
+          ],
+        ),
+        _confirmed(_history(), 'f'),
+        polluted: 'other processes used more than 0.5 cores',
+      );
+      expect(vs.single.outcome, Outcome.unusable);
+      expect(vs.single.red, isFalse);
+      expect(vs.single.reasons.single, contains('not quiet'));
+    });
+  });
+
   test('a night round-trips through json', () {
     final n = recorded(_night(3, 'f', 60), [
       const FlowVerdict('f', Outcome.suspect, []),

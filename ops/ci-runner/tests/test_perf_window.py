@@ -155,7 +155,7 @@ class StartTest(Base):
         host = Host({"pr1": ("aird-host-1", False)})
         rc, out = self.go(self.window(host))
         self.assertEqual(rc, 0)
-        self.assertEqual(host.api_calls, [("GET", f"/repos/{slot.REPO}/actions/runners?per_page=100"),
+        self.assertEqual(host.api_calls, [("GET", f"/repos/{slot.REPO}/actions/runners?per_page=100&page=1"),
                                           ("DELETE", f"/repos/{slot.REPO}/actions/runners/1")])
         self.assertEqual(host.cmds(["docker", "rm", "-f"]), [["docker", "rm", "-f", "pr1"]])
         self.assertNotIn("pr1", host.containers)
@@ -245,7 +245,7 @@ class StartTest(Base):
         rc, out = self.go(self.window(host))
         self.assertEqual(rc, 0)
         self.assertIn("SKIP the night", out)
-        self.assertEqual(host.cmds(["systemctl"]), [])
+        self.assertEqual(host.cmds(["systemctl", "start"]), [])
         self.assertEqual(host.cmds(["docker", "rm"]), [])
         self.assertFalse(self.pr_paused())
         self.assertGreaterEqual(host.now, 3600)
@@ -254,14 +254,14 @@ class StartTest(Base):
         host = Host()
         rc, out = self.go(self.window(host, sampler=Quiet(util=55.0)))
         self.assertIn("55.0% busy", out)
-        self.assertEqual(host.cmds(["systemctl"]), [])
+        self.assertEqual(host.cmds(["systemctl", "start"]), [])
         self.assertFalse(self.pr_paused())
 
     def test_a_foreign_process_allowed_on_the_perf_cpus_is_named(self):
         host = Host()
         rc, out = self.go(self.window(host, sampler=Quiet(util=2.0, foreign={"nativelink": 3.2, "java": 0.8})))
         self.assertIn("nativelink 3.2", out)
-        self.assertEqual(host.cmds(["systemctl"]), [])
+        self.assertEqual(host.cmds(["systemctl", "start"]), [])
 
     def test_the_cpu_sample_watches_the_perf_cpus_for_the_configured_time(self):
         q = Quiet()
@@ -373,6 +373,132 @@ class EveryFailurePathResumesThePrSlots(Base):
         self.assert_resumed()
 
 
+class HardeningTest(Base):
+    """The round-3 findings of L4 on #154."""
+
+    def test_a_sigterm_right_after_systemctl_start_keeps_the_pr_slots_paused(self):
+        host = Host()
+        orig = host.run
+
+        def run(argv, **kw):
+            r = orig(argv, **kw)
+            if argv[:2] == ["systemctl", "start"]:
+                raise SystemExit(143)  # the signal lands after start returned, before `ready` is set
+            return r
+        host.run = run
+        with self.assertRaises(SystemExit):
+            self.go(self.window(host))
+        self.assertEqual(host.active, "active")
+        self.assertTrue(self.pr_paused(), "the perf unit runs: resuming the PR slots now would share the CPUs")
+
+    def test_a_failed_systemctl_start_still_resumes(self):
+        host = Host(fail={"systemctl start": "nope"})
+        with self.assertRaises(pw.WindowError):
+            self.go(self.window(host))
+        self.assertFalse(self.pr_paused())
+
+    def test_the_guard_treats_activating_as_running(self):
+        for state, paused in (("active", True), ("activating", True), ("reloading", True),
+                              ("inactive", False), ("failed", False), ("deactivating", False)):
+            self.run_dir.mkdir(exist_ok=True)
+            (self.run_dir / "PAUSE-PR").write_text("")
+            self.go(self.window(Host(systemctl_active=state), cmd="guard"), "guard")
+            self.assertEqual(self.pr_paused(), paused, state)
+
+    def test_stop_deregisters_the_idle_perf_runner_before_stopping_the_unit(self):
+        host = Host({"perfjob": (PERF, False)})
+        self.run_dir.mkdir(exist_ok=True)
+        order = []
+        orig_api, orig_run = host.api, host.run
+        host.api = lambda m, p, t, b=None: (order.append(m), orig_api(m, p, t, b))[1]
+        host.run = lambda argv, **kw: (order.append(" ".join(argv[:2])), orig_run(argv, **kw))[1]
+        self.go(self.window(host, "stop"), "stop")
+        self.assertLess(order.index("DELETE"), order.index("systemctl stop"))
+        self.assertEqual(host.runners, {})
+
+    def test_a_perf_job_assigned_between_top_and_stop_is_waited_for_not_killed(self):
+        host = Host({"perfjob": (PERF, False)}, busy_runners={"perfjob"})
+        stopped_while_busy = []
+
+        def finish(h):
+            if h.now >= 400:
+                h.busy_runners.clear()
+            stopped_while_busy.extend(h.cmds(["systemctl", "stop"]))
+        host.on_sleep = finish
+        self.run_dir.mkdir(exist_ok=True)
+        self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(stopped_while_busy, [], "GitHub refused the deregistration (422): a job is assigned")
+        self.assertGreaterEqual(host.now, 400)
+
+    def test_stop_waits_one_slot_round_before_it_looks(self):
+        host = Host()
+        self.run_dir.mkdir(exist_ok=True)
+        self.go(self.window(host, "stop"), "stop")
+        first_docker = next(i for i, c in enumerate(host.calls) if c[0] == "docker")
+        self.assertGreaterEqual(host.now, 45)
+
+    def test_runners_are_listed_across_all_pages(self):
+        host = Host({"pr1": ("aird-host-1", False)}, runners={})
+        host.runners = {f"other-{i}": i + 1000 for i in range(230)}
+        host.runners["pr1"] = 5
+        pages = []
+
+        def api(method, path, token, body=None):
+            if method == "GET":
+                n = int(path.rsplit("page=", 1)[1])
+                pages.append(n)
+                items = [{"id": i, "name": nm} for nm, i in host.runners.items()]
+                return {"runners": items[(n - 1) * 100: n * 100]}
+            return Host.api(host, method, path, token, body)
+        host.api = api
+        w = self.window(host)
+        self.assertTrue(w.deregister("pr1"), "the runner on page 3 was not found")
+        self.assertEqual(pages, [1, 2, 3])
+        self.assertNotIn("pr1", host.runners)
+
+    def test_a_corrupt_skip_counter_counts_from_zero_and_says_so(self):
+        (self.state / "perf61k").mkdir()
+        (self.state / "perf61k" / "consecutive-skips").write_text("two\n")
+        host = Host({"pr2": ("aird-host-2", True)})
+        rc, out = self.go(self.window(host))
+        self.assertEqual(rc, 0)
+        self.assertIn("is not a number", out)
+        self.assertEqual((self.state / "perf61k" / "consecutive-skips").read_text().strip(), "1")
+
+
+class RotationTest(Base):
+    def test_last_nights_samples_are_rotated_before_the_unit_starts(self):
+        work = self.state / "perf61k" / "work"
+        work.mkdir(parents=True)
+        (work / "cpu-samples.jsonl").write_text('{"t": 1, "job_container": true}\n')
+        host = Host()
+        order = []
+        orig = host.run
+        host.run = lambda argv, **kw: (order.append((argv[:2], (work / "cpu-samples.jsonl").exists())), orig(argv, **kw))[1]
+        rc, out = self.go(self.window(host))
+        self.assertEqual(rc, 0)
+        self.assertIn("rotated the previous night's CPU samples", out)
+        rotated = sorted(work.glob("cpu-samples.2*.jsonl"))
+        self.assertEqual(len(rotated), 1)
+        self.assertEqual(rotated[0].read_text(), '{"t": 1, "job_container": true}\n')
+        start = next(o for o in order if o[0] == ["systemctl", "start"])
+        self.assertFalse(start[1], "tonight's file must not exist (hold last night's lines) when the unit starts")
+
+    def test_window_json_carries_the_start_epoch_for_the_gate(self):
+        self.go(self.window(Host()))
+        facts = json.loads((self.state / "perf61k" / "work" / "window.json").read_text())
+        self.assertGreater(facts["started_epoch"], 1_700_000_000)
+
+    def test_only_two_weeks_of_rotated_files_are_kept(self):
+        work = self.state / "perf61k" / "work"
+        work.mkdir(parents=True)
+        for i in range(20):
+            (work / f"cpu-samples.20261{i // 10}{i % 10:01d}T000000.jsonl").write_text("x\n")
+        (work / "cpu-samples.jsonl").write_text("y\n")
+        self.go(self.window(Host()))
+        self.assertLessEqual(len(list(work.glob("cpu-samples.2*.jsonl"))), 14)
+
+
 class StopTest(Base):
     def setUp(self):
         super().setUp()
@@ -393,7 +519,7 @@ class StopTest(Base):
         host = Host({"perfjob": (PERF, True)})
         rc, out = self.go(self.window(host, "stop", extra=["--grace-seconds", "600"]), "stop")
         self.assertIn("HARD STOP", out)
-        self.assertEqual(host.now, 600)
+        self.assertEqual(host.now, 645, "one settle (45 s) plus the 600 s grace")
         self.assertEqual(host.cmds(["systemctl", "stop"]), [["systemctl", "stop", pw.UNIT]])
         self.assertFalse(self.pr_paused())
 

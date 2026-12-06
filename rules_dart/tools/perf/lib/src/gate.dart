@@ -262,6 +262,49 @@ bool _redRecently(
   return false;
 }
 
+/// What the perf slot's CPU sampler saw while the job ran.
+///
+/// [samples] are the lines of `cpu-samples.jsonl` (`job_container`,
+/// `foreign_cores`, `util_pct`). A night is polluted when, among the samples
+/// taken while the job container existed, at least [maxFraction] had more
+/// than [maxForeignCores] cores of CPU time from processes that are not the
+/// job but are allowed on the perf CPUs. Returns the reason, or null; with no
+/// sample taken during the job, null and [note] says nothing was checked.
+({String? reason, String? note}) pollution(
+  List<Map<String, Object?>> samples, {
+  double maxForeignCores = 0.5,
+  double maxFraction = 0.2,
+  int? since,
+}) {
+  // [since] (epoch seconds, the night's `started_epoch` of window.json) drops
+  // lines an earlier night left in the file: the slot rotates the file at
+  // each start, this is the second guard.
+  final during = [
+    for (final s in samples)
+      if (s['job_container'] == true &&
+          (since == null || ((s['t'] as num?) ?? 0) >= since))
+        s,
+  ];
+  if (during.isEmpty) {
+    return (
+      reason: null,
+      note: 'No CPU samples while the job ran: pollution not checked.',
+    );
+  }
+  final bad = during
+      .where((s) => ((s['foreign_cores'] as num?) ?? 0) > maxForeignCores)
+      .length;
+  final fraction = bad / during.length;
+  if (fraction < maxFraction) return (reason: null, note: null);
+  return (
+    reason:
+        'other processes used more than $maxForeignCores cores of the perf '
+        'CPUs in $bad of ${during.length} samples '
+        '(${(fraction * 100).round()}%, limit ${(maxFraction * 100).round()}%)',
+    note: null,
+  );
+}
+
 /// Judges tonight's [current] rows against [history].
 ///
 /// [pinned] maps a flow id to its reference median in seconds (the released
@@ -279,14 +322,20 @@ List<FlowVerdict> judge(
   GateConfig config = const GateConfig(),
   Map<String, double> pinned = const {},
   Map<String, String> accepted = const {},
+  String? polluted,
 }) => [
   for (final r in current.rows)
-    _confirm(
-      _judge(r, history, config, pinned[r.id], accepted[r.id]),
-      history,
-      accepted[r.id],
-      current.date,
-    ),
+    if (polluted != null)
+      FlowVerdict(r.id, Outcome.unusable, [
+        'the perf CPUs were not quiet: $polluted',
+      ], now: r.median)
+    else
+      _confirm(
+        _judge(r, history, config, pinned[r.id], accepted[r.id]),
+        history,
+        accepted[r.id],
+        current.date,
+      ),
 ];
 
 FlowVerdict _confirm(
@@ -417,6 +466,7 @@ String summaryTable(
   String? sha,
   String? allPass,
   bool creepChecked = true,
+  List<String> notes = const [],
 }) {
   int rank(FlowVerdict v) => v.red ? 0 : (v.suspect ? 1 : 2);
   final sorted = [...verdicts]
@@ -443,6 +493,9 @@ String summaryTable(
       '\nNo pinned references: creep not checked (a slow drift under the '
       'nightly threshold would not fail).',
     );
+  }
+  for (final n in notes) {
+    b.writeln('\n$n');
   }
   if (sha != null) {
     b.writeln(
@@ -475,8 +528,10 @@ String verdictJson(
   List<FlowVerdict> verdicts, {
   required String sha,
   String? allPass,
+  int unusableNights = 0,
 }) => const JsonEncoder.withIndent('  ').convert({
   'sha': sha,
+  'unusable_nights': unusableNights,
   'all_pass': allPass,
   'red': [
     for (final v in verdicts)
@@ -504,6 +559,23 @@ String verdictJson(
   ],
 });
 
+/// How many nights in a row, ending with tonight, no flow produced a usable
+/// number: every outcome of the night is [Outcome.unusable] (a polluted or
+/// all-noisy night, a dead sampler or host). [tonight] is the outcomes of the
+/// night being judged; [history] is sorted by date here.
+int unusableStreak(Map<String, Outcome> tonight, List<Night> history) {
+  bool allUnusable(Map<String, Outcome> o) =>
+      o.isNotEmpty && o.values.every((x) => x == Outcome.unusable);
+  if (!allUnusable(tonight)) return 0;
+  final sorted = [...history]..sort((a, b) => b.date.compareTo(a.date));
+  var n = 1;
+  for (final h in sorted) {
+    if (!allUnusable(h.outcomes)) break;
+    n++;
+  }
+  return n;
+}
+
 /// The commit of the newest night in [history] on which no flow was red or
 /// suspect and at least one passed, or null. Other flows may have been noisy
 /// or collecting that night; it says nothing about the nights after it.
@@ -518,4 +590,133 @@ String? lastAllPassSha(List<Night> history) {
     }
   }
   return null;
+}
+
+/// What repeated runs of one flow on one commit say about the gate's noise.
+final class Calibration {
+  /// A line of the calibration of flow [id].
+  const Calibration(
+    this.id,
+    this.repeats,
+    this.baseline,
+    this.sigma,
+    this.margin,
+    this.floor,
+    this.falseReds,
+    this.dropped,
+  );
+
+  /// The flow.
+  final String id;
+
+  /// How many repeats (one row, one median each) were measured.
+  final int repeats;
+
+  /// Median of the repeats' medians in seconds.
+  final double baseline;
+
+  /// Robust sigma of the repeats' medians in seconds.
+  final double sigma;
+
+  /// The margin the [GateConfig] would hold this flow to.
+  final double margin;
+
+  /// The floor in seconds.
+  final double floor;
+
+  /// How many repeats would have failed against a baseline of the others
+  /// (leave one out) with this margin and floor. Anything above 0 means the
+  /// noise is wider than the thresholds allow.
+  final int falseReds;
+
+  /// Rows of this flow that were not used: noisy, failed or without a number.
+  final int dropped;
+
+  /// Sigma as a percentage of the baseline.
+  double get cvPct => baseline == 0 ? 0 : 100 * sigma / baseline;
+}
+
+/// Turns the repeated same-commit runs of each flow (one row per repeat, as
+/// `bench run` writes them; [minRepeats] or more per flow) into the margin and
+/// floor [config] would use, and checks them by leave-one-out: a repeat judged
+/// against the median of the others must not fail. Flows with fewer repeats
+/// are left out of the result (the caller says so).
+List<Calibration> calibrate(
+  List<Row> rows, {
+  GateConfig config = const GateConfig(),
+  int minRepeats = 8,
+}) {
+  final byId = <String, List<double>>{};
+  final dropped = <String, int>{};
+  for (final r in rows) {
+    if (r.status == 'ok' && !r.noisy && r.unit == 's' && r.median != null) {
+      (byId[r.id] ??= []).add(r.median!);
+    } else {
+      dropped[r.id] = (dropped[r.id] ?? 0) + 1;
+      byId.putIfAbsent(r.id, () => []);
+    }
+  }
+  final out = <Calibration>[];
+  for (final e in byId.entries) {
+    final m = e.value;
+    if (m.length < minRepeats) continue;
+    final base = medianOf(m);
+    final sigma = robustSigma(m);
+    final margin = math.max(config.minMargin, config.sigmas * sigma / base);
+    final floor = math.max(
+      config.minFloorSeconds,
+      math.max(config.floorFraction * base, config.sigmas * sigma),
+    );
+    var falseReds = 0;
+    for (var i = 0; i < m.length; i++) {
+      final others = [...m]..removeAt(i);
+      final b = medianOf(others);
+      final sg = robustSigma(others);
+      final mg = math.max(config.minMargin, config.sigmas * sg / b);
+      final fl = math.max(
+        config.minFloorSeconds,
+        math.max(config.floorFraction * b, config.sigmas * sg),
+      );
+      if (m[i] > b * (1 + mg) && m[i] - b > fl) falseReds++;
+    }
+    out.add(
+      Calibration(
+        e.key,
+        m.length,
+        base,
+        sigma,
+        margin,
+        floor,
+        falseReds,
+        dropped[e.key] ?? 0,
+      ),
+    );
+  }
+  out.sort((a, b) => a.id.compareTo(b.id));
+  return out;
+}
+
+/// The calibration as a table, with what to do about a flow whose repeats
+/// would have failed.
+String calibrationTable(List<Calibration> lines) {
+  final b = StringBuffer(
+    '| flow | repeats | dropped | baseline (s) | sigma (s) | sigma % | margin | floor (s) | false reds |\n'
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|\n',
+  );
+  for (final c in lines) {
+    b.writeln(
+      '| ${c.id} | ${c.repeats} | ${c.dropped} | ${round3(c.baseline)} | ${round3(c.sigma)} | '
+      '${c.cvPct.toStringAsFixed(1)} | ${(c.margin * 100).toStringAsFixed(1)}% | '
+      '${c.floor.toStringAsFixed(2)} | ${c.falseReds} |',
+    );
+  }
+  final bad = lines.where((c) => c.falseReds > 0).map((c) => c.id).toList();
+  if (bad.isNotEmpty) {
+    b.writeln(
+      '\nFlows whose own repeats would fail the gate (${bad.join(', ')}): the '
+      'noise is wider than margin and floor; raise `sigmas`, look at the '
+      'host (`cpu-samples.jsonl`), or leave the flow out of the gate.',
+    );
+  }
+  return b.toString();
 }
