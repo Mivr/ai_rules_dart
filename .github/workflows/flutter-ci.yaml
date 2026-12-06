@@ -1184,7 +1184,8 @@ jobs:
           echo "test --sandbox_writable_path=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
       # Xeon runners only: the slot lays a writable overlay over the host's repository seed, which this makes the
       # repository cache, so the leg does not download and unpack the workspaces' repositories cold (33 min
-      # cold, 2.3 min with the seed). Hosted runs skip the step.
+      # cold, 2.3 min with the seed). The script also switches on the remote-cache flags of the leg (ro on a PR,
+      # warm on a main push). Hosted runs skip the step.
       - name: Point Bazel at the Xeon repository cache
         if: runner.environment != 'github-hosted'
         shell: bash

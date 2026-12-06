@@ -104,6 +104,7 @@ def cpuset_for(slot: str, cpus: int, host_cpus: int) -> str:
 
 
 OVERLAY_MOUNT = "/home/runner/.cache/aird-repos"
+VOLUME_RM_TRIES = 5
 
 
 def overlay_lower(opts: argparse.Namespace) -> Path | None:
@@ -130,6 +131,11 @@ def make_overlay(name: str, opts: argparse.Namespace, run=subprocess.run) -> str
     try:
         (base / "upper").mkdir(parents=True)
         (base / "work").mkdir()
+        # The merged root has the owner and mode of the upper directory, and the job writes as the image's runner
+        # user, whose uid this process (not root) cannot chown to: open the directory to every uid instead. The
+        # parent is private to this user, and root's docker reaches the upper directory through it.
+        base.chmod(0o711)
+        (base / "upper").chmod(0o777)
     except OSError as exc:
         raise SlotError(f"cannot create the overlay directories {base}: {exc.strerror or exc}") from exc
     volume = f"aird-repos-{name}"
@@ -142,23 +148,67 @@ def make_overlay(name: str, opts: argparse.Namespace, run=subprocess.run) -> str
     return volume
 
 
-def drop_overlay(name: str, opts: argparse.Namespace, run=subprocess.run) -> None:
-    """Remove the job's overlay volume and its upper and work directories. The work directory is root's, so the
-    directories are removed by a container running as root."""
+def drop_overlay(name: str, opts: argparse.Namespace, run=subprocess.run, sleep=time.sleep) -> bool:
+    """Remove the job's overlay volume and its upper and work directories; True when both are gone. The volume goes
+    first and is retried, because `docker run --rm` can still be releasing it: the directories are never deleted
+    under a volume that is still there (that would break a live mount), they stay for the sweep at the next slot
+    start. The work directory is root's, so a container running as root removes the directories."""
     if not opts.repo_overlay_dir:
-        return
+        return True
     base = Path(opts.repo_overlay_dir) / name
-    run(["docker", "volume", "rm", "-f", f"aird-repos-{name}"], check=False, capture_output=True, text=True)
+    volume = f"aird-repos-{name}"
+    err = ""
+    for attempt in range(VOLUME_RM_TRIES):
+        done = run(["docker", "volume", "rm", "-f", volume], check=False, capture_output=True, text=True)
+        if done.returncode == 0:
+            break
+        err = (done.stderr or "").strip()
+        if attempt + 1 < VOLUME_RM_TRIES:
+            sleep(2)
+    else:
+        print(f"slot: WARNING: cannot remove the volume {volume} ({err}); its directory {base} stays for the sweep",
+              file=sys.stderr, flush=True)
+        return False
+    return remove_overlay_dir(base, opts, run)
+
+
+def remove_overlay_dir(base: Path, opts: argparse.Namespace, run=subprocess.run) -> bool:
+    """`rm -rf` of one overlay directory by a root container (the work directory is root's); True when it is gone."""
     if not base.exists():
-        return
+        return True
     done = run(["docker", "run", "--rm", "--user", "0", "--network", "none", "-v", f"{opts.repo_overlay_dir}:/o",
-                "--entrypoint", "rm", opts.image, "-rf", f"/o/{name}"], check=False, capture_output=True, text=True)
+                "--entrypoint", "rm", opts.image, "-rf", f"/o/{base.name}"], check=False, capture_output=True, text=True)
     if done.returncode != 0:
         print(f"slot: WARNING: cannot remove the overlay {base}: {(done.stderr or '').strip()}", file=sys.stderr,
               flush=True)
+        return False
+    return True
 
 
-def docker_args(name: str, opts: argparse.Namespace, overlay: str | None = None) -> list[str]:
+def sweep_own_overlays(opts: argparse.Namespace, run=subprocess.run) -> int:
+    """At slot start: remove the volumes and directories of this slot's earlier jobs (a SIGKILL or an OOM of this
+    process leaves them; ExecStopPost has removed their containers, and one slot runs one job at a time, so none is
+    in use). Only names that begin with `<slot>-` are touched, so another slot's job is never. Returns how many."""
+    if not opts.repo_overlay_dir:
+        return 0
+    prefix = f"{opts.slot}-"
+    done = run(["docker", "volume", "ls", "-q", "--filter", f"name=aird-repos-{prefix}"], check=False,
+               capture_output=True, text=True)
+    if done.returncode != 0:
+        raise SlotError(f"docker volume ls failed: {(done.stderr or '').strip()}")
+    names = [v[len("aird-repos-"):] for v in done.stdout.split() if v.startswith(f"aird-repos-{prefix}")]
+    root = Path(opts.repo_overlay_dir)
+    if root.is_dir():
+        names += [d.name for d in root.iterdir() if d.name.startswith(prefix) and d.name not in names]
+    for n in names:
+        if opts.image_file:
+            opts.image = read_image(opts.image_file)
+        drop_overlay(n, opts, run)
+        print(f"slot: removed the leftover overlay {n}", flush=True)
+    return len(names)
+
+
+def docker_args(name: str, opts: argparse.Namespace, overlay: str | None = None, no_seed: bool = False) -> list[str]:
     """The `docker run` command line of one job container (everything except the JIT configuration)."""
     args = [
         "docker", "run", "--rm", "-i", "--name", name, "--hostname", name,
@@ -185,6 +235,9 @@ def docker_args(name: str, opts: argparse.Namespace, overlay: str | None = None)
     if overlay:
         # The writable view of the seed; ci_remote_cache.sh makes it the job's repository cache.
         args += ["-v", f"{overlay}:{OVERLAY_MOUNT}", "-e", f"AIRD_REPO_OVERLAY={OVERLAY_MOUNT}"]
+    elif no_seed:
+        # ci_remote_cache.sh turns this into a ::warning:: and a summary line of the job.
+        args += ["-e", "AIRD_REPO_OVERLAY_MISSING=1"]
     if opts.cache_endpoint:
         # The runner process inherits the container environment and hands it to every job step, so
         # ci_remote_cache.sh reads the endpoint the host was installed with (install.sh --cache).
@@ -216,8 +269,9 @@ def run_job(name: str, jit: str, opts: argparse.Namespace, run=subprocess.run) -
     """Run one container to completion; kill it if it outlives the job limit. Returns docker's exit code."""
     ACTIVE["name"] = name
     overlay = make_overlay(name, opts, run)
+    no_seed = overlay is None and bool(opts.repo_overlay_dir)
     try:
-        done = run(docker_args(name, opts, overlay), input=jit + "\n", text=True, timeout=opts.max_job_seconds,
+        done = run(docker_args(name, opts, overlay, no_seed), input=jit + "\n", text=True, timeout=opts.max_job_seconds,
                    check=False)
     except subprocess.TimeoutExpired:
         run(["docker", "rm", "-f", name], check=False)
@@ -319,6 +373,10 @@ def main(argv: list[str]) -> int:
     signal.signal(signal.SIGTERM, stop_handler)
     signal.signal(signal.SIGINT, stop_handler)
     n, failures = 0, 0
+    try:
+        sweep_own_overlays(opts)
+    except SlotError as exc:
+        print(f"slot: WARNING: {exc}", file=sys.stderr, flush=True)
     while not stop["now"]:
         held = [f for f in opts.pause_file if f.exists()]
         if held:

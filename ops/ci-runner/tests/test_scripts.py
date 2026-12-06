@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -17,7 +18,8 @@ IMAGE_ID = "0123456789ab"
 
 
 def sh(cmd, env=None, **kw):
-    full = {"PATH": os.environ["PATH"], "HOME": "/nonexistent"}
+    # The disk gates measure the machine the tests run on: off unless a test turns them on.
+    full = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "AIRD_SEED_MIN_FREE_MB": "0", "AIRD_WARM_MIN_FREE_GB": "0"}
     full.update(env or {})
     return subprocess.run(cmd, env=full, capture_output=True, text=True, **kw)
 
@@ -102,6 +104,48 @@ class CacheScriptTest(unittest.TestCase):
         self.assertIn(f"common --repository_cache={overlay}\n", self.rcfile())
         self.assertFalse((self.cache / "content_addressable").exists())
         self.assertFalse((overlay / "content_addressable").exists())
+
+    def test_unwritable_overlay_fails_loudly(self):
+        if os.geteuid() == 0:
+            self.skipTest("root writes anywhere")
+        overlay = self.tmp / "overlay"
+        overlay.mkdir()
+        overlay.chmod(0o555)
+        self.addCleanup(overlay.chmod, 0o755)
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", AIRD_REPO_OVERLAY=str(overlay))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("::error::", r.stderr)
+        self.assertIn("not writable", r.stderr)
+        self.assertNotIn("repository_cache", self.rcfile())
+
+    def test_writable_overlay_leaves_no_probe_behind(self):
+        overlay = self.tmp / "overlay"
+        overlay.mkdir()
+        self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", AIRD_REPO_OVERLAY=str(overlay))
+        self.assertEqual(list(overlay.iterdir()), [])
+
+    def test_missing_seed_marker_warns_and_writes_a_summary_line(self):
+        summary = self.tmp / "summary.md"
+        r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", AIRD_REPO_OVERLAY_MISSING="1",
+                        GITHUB_STEP_SUMMARY=str(summary))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("::warning::", r.stdout + r.stderr)
+        self.assertIn("COLD: no repository seed", summary.read_text())
+
+    def test_old_seed_raises_an_alarm_and_a_fresh_one_does_not(self):
+        summary = self.tmp / "summary.md"
+        for stamp, alarm in ((1000, True), (int(time.time()), False)):
+            real = self.tmp / f"repos.{stamp}"
+            (real / "content_addressable").mkdir(parents=True)
+            link = self.tmp / "seed"
+            if link.is_symlink():
+                link.unlink()
+            link.symlink_to(real.name)
+            summary.write_text("")
+            r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", GITHUB_STEP_SUMMARY=str(summary))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual("STALE SEED" in summary.read_text(), alarm, stamp)
+            self.assertEqual("days old" in r.stdout, alarm, stamp)
 
     def test_overlay_that_is_not_a_directory_is_an_error(self):
         r = self.run_dl(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature",
@@ -459,6 +503,9 @@ class HostFilesTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("SKIPPED", r.stderr)
         self.assertIn("100000 GB needed", r.stderr)
+        disk = sh([str(OPS / "warm_cache.sh"), state], {"AIRD_WARM_MIN_FREE_GB": "999999"})
+        self.assertEqual(disk.returncode, 0, disk.stderr)
+        self.assertIn("GB free under", disk.stderr)
         bad = sh([str(OPS / "warm_cache.sh"), state], {"AIRD_WARM_MIN_AVAIL_GB": "lots"})
         self.assertEqual(bad.returncode, 2)
 
@@ -546,12 +593,47 @@ class PublishSeedTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("AIRD_SEED_KEEP_CONTENTS", r.stderr)
 
-    def test_previous_seed_is_kept_one_round_and_older_ones_removed(self):
+    def test_replaced_seed_is_kept_by_age_not_by_count(self):
         for n in (100, 200, 300):
             self.fill(f"repos.{n}", [("a", 10, 0)])
             self.assertEqual(self.publish(f"repos.{n}").returncode, 0)
-        self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.200", "repos.300"])
+        # Three publishes within seconds: the two replaced seeds are younger than the keep time, so both stay (a job
+        # that started just before the swap may still run on repos.100).
+        self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.100", "repos.200", "repos.300"])
         self.assertEqual(os.readlink(self.dir / "repos"), "repos.300")
+
+    def test_a_replaced_seed_older_than_the_keep_time_is_removed(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        self.publish("repos.100")
+        self.fill("repos.200", [("a", 10, 0)])
+        self.publish("repos.200")
+        os.utime(self.dir / "repos.100", (1, 1))  # replaced long ago
+        self.fill("repos.300", [("a", 10, 0)])
+        r = self.publish("repos.300", AIRD_SEED_KEEP_SECONDS="3600")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.200", "repos.300"])
+
+    def test_total_size_over_the_cap_is_not_published(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        self.publish("repos.100")
+        self.fill("repos.200", [("a", 10, 0)])
+        r = self.publish("repos.200", AIRD_SEED_MAX_TOTAL_MB="0")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("AIRD_SEED_MAX_TOTAL_MB", r.stderr)
+        self.assertEqual(os.readlink(self.dir / "repos"), "repos.100")
+        self.assertFalse((self.dir / "repos.200").exists())
+
+    def test_too_little_free_disk_is_not_published(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        r = self.publish("repos.100", AIRD_SEED_MIN_FREE_MB="999999999")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("AIRD_SEED_MIN_FREE_MB", r.stderr)
+        self.assertFalse((self.dir / "repos").exists())
+
+    def test_publish_states_the_total(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        r = self.publish("repos.100")
+        self.assertRegex(r.stdout, r"MB in total")
 
     def test_size_cap_prunes_the_oldest_files_first(self):
         mb = 1048576
@@ -576,6 +658,56 @@ class PublishSeedTest(unittest.TestCase):
         r = self.publish("repos.1", AIRD_SEED_MAX_MB="lots")
         self.assertEqual(r.returncode, 2)
         self.assertIn("AIRD_SEED_MAX_MB", r.stderr)
+
+
+class SweepOverlaysTest(unittest.TestCase):
+    """sweep_overlays.sh with a fake docker: only overlays older than the longest job are touched."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.state = self.tmp / "state"
+        (self.state / "overlay").mkdir(parents=True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.log = self.tmp / "docker.log"
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30 * 3600))
+        new = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+        (self.bin / "docker").write_text(f"""#!/bin/bash
+echo "$*" >> {self.log}
+case "$1 $2" in
+  "volume ls") if [[ "$*" == *"name=aird-repos-aird-x-1-1"* ]]; then echo aird-repos-aird-x-1-1; fi
+               if [[ "$*" == *"name=aird-repos-"*  && "$*" != *"aird-x"* ]]; then echo aird-repos-aird-x-1-1; echo aird-repos-aird-x-1-2; fi ;;
+  "volume rm") [ -z "$FAIL_RM" ] || exit 1 ;;
+  "volume inspect") case "$*" in *aird-x-1-1) echo {old} ;; *) echo {new} ;; esac ;;
+esac
+""")
+        (self.bin / "docker").chmod(0o755)
+
+    def run_sweep(self, **env):
+        return sh([str(OPS / "sweep_overlays.sh"), str(self.state), "img"],
+                  {"PATH": f"{self.bin}:{os.environ['PATH']}", **env})
+
+    def test_young_volumes_and_directories_are_left_alone(self):
+        for d in ("aird-x-1-1", "aird-x-1-2"):
+            (self.state / "overlay" / d).mkdir()
+        old = time.time() - 30 * 3600
+        os.utime(self.state / "overlay" / "aird-x-1-1", (old, old))
+        r = self.run_sweep()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        log = self.log.read_text()
+        self.assertIn("volume rm aird-repos-aird-x-1-1", log)
+        self.assertNotIn("volume rm aird-repos-aird-x-1-2", log)
+        self.assertNotIn("/o/aird-x-1-2", log)
+
+    def test_a_directory_whose_volume_remains_is_kept(self):
+        (self.state / "overlay" / "aird-x-1-1").mkdir()
+        old = time.time() - 30 * 3600
+        os.utime(self.state / "overlay" / "aird-x-1-1", (old, old))
+        r = self.run_sweep(FAIL_RM="1")
+        self.assertIn("kept overlay volume", r.stdout)
+        self.assertNotIn("/o/aird-x-1-1", self.log.read_text())
 
 
 class WarmPublishTest(unittest.TestCase):

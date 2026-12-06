@@ -23,14 +23,5 @@ docker images --format '{{.Repository}}:{{.Tag}}' --filter 'reference=aird-ci-ru
     docker rmi "$i" > /dev/null 2>&1 && echo "maintain.sh: removed old image $i" || echo "maintain.sh: kept $i (in use)"
 done
 
-# Overlays of the repository seed (slot.py --repo-overlay-dir) of jobs whose slot died before it removed them: volumes
-# and directories more than a day old. A root container removes the directories (overlayfs' work directory is root's).
-if [ -d "$state/overlay" ]; then
-    docker volume ls -q --filter name=aird-repos- | while IFS= read -r v; do
-        [ -n "$(docker ps -q --filter "volume=$v")" ] || docker volume rm -f "$v" > /dev/null 2>&1 || true
-    done
-    find "$state/overlay" -mindepth 1 -maxdepth 1 -mtime +0 -printf '%f\n' | while IFS= read -r d; do
-        docker run --rm --user 0 --network none -v "$state/overlay:/o" --entrypoint rm "$image" -rf "/o/$d" > /dev/null \
-            && echo "maintain.sh: removed stale overlay $d"
-    done
-fi
+# Leftover overlays of the repository seed (slot.py --repo-overlay-dir).
+./sweep_overlays.sh "$state" "$image"
