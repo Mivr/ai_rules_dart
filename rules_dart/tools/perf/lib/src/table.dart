@@ -411,12 +411,14 @@ Map<String, double> _medianByKey(Object? v) {
   };
 }
 
-String _split(Map<String, double> m, {int digits = 1}) {
-  final top = m.entries.where((e) => e.value > 0).toList()
+/// The [top] largest entries of [m] as `key value`, largest first.
+String _split(Map<String, double> m, {int digits = 1, int top = 3}) {
+  final big = m.entries.where((e) => e.value > 0).toList()
     ..sort((a, b) => b.value.compareTo(a.value));
-  return top.isEmpty
+  return big.isEmpty
       ? '-'
-      : top
+      : big
+            .take(top)
             .map((e) => '${e.key} ${e.value.toStringAsFixed(digits)}')
             .join(', ');
 }
@@ -424,13 +426,19 @@ String _split(Map<String, double> m, {int digits = 1}) {
 /// The profile attribution of the rows that carry it: the critical path by
 /// mnemonic, the actions that ran, `handleDiffs`, the longest action, the
 /// bytes of the linked output and the peak resident memory of the Bazel
-/// server and its workers; medians over the runs. Empty when no row has a
-/// profile.
+/// server and its workers; medians over the runs, the critical path and the
+/// actions showing their three largest mnemonics (a regression names the
+/// action that got slower). Empty when no row has a profile.
 String attributionTable(List<Row> rows) {
   final shown = byId(rows).values
       .where((r) => r.status == 'ok' && r.extra['critical_path_s'] != null);
   if (shown.isEmpty) return '';
   final b = StringBuffer()
+    ..writeln()
+    ..writeln(
+      'Where the time went: the profile of the timed command, medians over the '
+      'runs; critical path and spawns show the three largest mnemonics.',
+    )
     ..writeln()
     ..writeln(
       '| Flow | Wall (s) | Critical path (s) by mnemonic | Spawns | '
