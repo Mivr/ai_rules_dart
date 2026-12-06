@@ -39,6 +39,13 @@ args=(
 echo "warm_cache.sh: $image, cache $cache_endpoint, report $report"
 rc=0
 timeout --kill-after=60 10800 "${args[@]}" || rc=$?
-# Publish even when one workspace failed (rc 1): what it fetched is verified, and the others are complete.
-./publish_seed.sh "$state/ro-cache" "$seed_name" || { echo "warm_cache.sh: publishing the seed $seed_name failed" >&2; rc=1; }
+# Publish only after a clean fill. rc 0: everything ran. rc 1: warm_in_container.sh ran to its end and one workspace
+# failed (its build or test, not a download: Bazel writes each downloaded file after its checksum matched, and the other
+# workspaces finished), so every entry is whole. Anything else (124 or 137 from the timeout kill, 125-127 from docker,
+# a signal) can leave a truncated entry: the old seed stays and the reason is logged.
+case "$rc" in
+    0|1) ./publish_seed.sh "$state/ro-cache" "$seed_name" || { echo "warm_cache.sh: publishing the seed $seed_name failed" >&2; rc=1; } ;;
+    *) echo "warm_cache.sh: the warm-up container exited with $rc (timeout kill is 124 or 137); not publishing $seed_name, the old seed stays" >&2
+       rm -rf "${state:?}/ro-cache/${seed_name:?}" ;;
+esac
 exit "$rc"

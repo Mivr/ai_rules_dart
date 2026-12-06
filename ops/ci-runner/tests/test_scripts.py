@@ -389,3 +389,50 @@ class PublishSeedTest(unittest.TestCase):
         r = self.publish("repos.1", AIRD_SEED_MAX_MB="lots")
         self.assertEqual(r.returncode, 2)
         self.assertIn("AIRD_SEED_MAX_MB", r.stderr)
+
+
+class WarmPublishTest(unittest.TestCase):
+    """warm_cache.sh with a fake docker: when does the seed it filled become the shared one?"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.state = self.tmp / "state"
+        (self.state / "ro-cache" / "repos.1" / "content_addressable").mkdir(parents=True)
+        (self.state / "ro-cache" / "repos.1" / "content_addressable" / "old").write_text("o")
+        (self.state / "ro-cache" / "repos").symlink_to("repos.1")
+        (self.state / "image").write_text("aird-ci-runner:0123456789ab\n")
+        fake = self.tmp / "bin"
+        fake.mkdir()
+        (fake / "docker").write_text(
+            "#!/usr/bin/env bash\n"
+            'for a in "$@"; do case "$a" in AIRD_REPO_CACHE_SEED=*) d="${a#*=/opt/aird-cache/}";'
+            ' mkdir -p "$STATE_DIR/ro-cache/$d/content_addressable"; echo new > "$STATE_DIR/ro-cache/$d/content_addressable/new";;'
+            " esac; done\n"
+            'exit "${FAKE_RC:-0}"\n')
+        (fake / "docker").chmod(0o755)
+        self.fake = fake
+
+    def warm(self, rc):
+        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc)}
+        return sh([str(OPS / "warm_cache.sh"), str(self.state)], env)
+
+    def current(self):
+        return os.readlink(self.state / "ro-cache" / "repos")
+
+    def test_clean_fill_and_a_failed_workspace_publish(self):
+        for rc in (0, 1):
+            r = self.warm(rc)
+            self.assertEqual(r.returncode, rc, r.stderr)  # the exit code still reports the failed workspace
+            self.assertNotEqual(self.current(), "repos.1", f"rc {rc}")
+            (self.state / "ro-cache" / "repos").unlink()
+            (self.state / "ro-cache" / "repos").symlink_to("repos.1")
+
+    def test_timeout_kill_and_docker_errors_keep_the_old_seed(self):
+        for rc in (124, 137, 125):
+            r = self.warm(rc)
+            self.assertEqual(r.returncode, rc, r.stderr)
+            self.assertEqual(self.current(), "repos.1", f"rc {rc}")
+            self.assertIn(f"exited with {rc}", r.stderr)
+            self.assertEqual([p.name for p in (self.state / "ro-cache").glob("repos.*")], ["repos.1"], f"rc {rc}")
