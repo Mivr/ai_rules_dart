@@ -291,6 +291,7 @@ or `ANDROID_SERIAL` when there are several; `--no-launch` leaves the app stopped
 
 - **One command.** The splits are the target's `data`, so the run builds what it installs. The
   documented loop after an edit is `bazel run //:app_install`, nothing before it.
+  The measured loop, and when to use hot reload instead, are in [Fast edit loops](https://github.com/Mivr/ai_rules_dart/blob/main/rules_dart/docs/fast-edit-loops.md).
 - **Only what changed travels.** The device keeps `/data/local/tmp/rdf-install-<package>.txt`: the
   sha256 of each installed split. A split with the same digest stays; after a Dart edit that is the
   `dart` split only. A changed `base`, a changed set of splits or a device that lost the app installs

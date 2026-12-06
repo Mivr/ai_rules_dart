@@ -671,6 +671,9 @@ None of them relaxes a gate, the lockfile mode, sandboxing or a checksum.
 
 #### The edit-loop preset
 
+For the whole edit loop (this preset, a long-lived server, linked binaries, tests,
+Flutter Android), see [Fast edit loops](docs/fast-edit-loops.md).
+
 `dart/dev.bazelrc` holds settings for the edit loop only. Import it after
 `consumer.bazelrc` and pass `--config=dev` (or put `build --config=dev` in
 `.bazelrc.user`):
