@@ -5,7 +5,10 @@ Run by systemd (`aird-runner@N.service`). Python standard library only; no third
 
 Security shape (ops/ci-runner/SECURITY.md):
   * The only long-lived credential is a fine-grained token file on the host (mode 600, never mounted into a
-    container, never printed). It can create runner configurations for Mivr/ai_rules_dart and nothing else.
+    container, never printed). It creates runner configurations for Mivr/ai_rules_dart and, in the perf night window
+    (perf_window.py), switches the repo variable CI_PR_RUNNER to hosted and back. A fine-grained token needs
+    "Administration: read and write" for the first and "Variables: read and write" for the second; without the
+    second the night switch logs `ERROR route` every night and stays inert. This widens what the host token is used for.
   * The container gets a single-use JIT configuration on stdin, no host mounts except an optional read-only
     cache directory, no capabilities, a pids/cpu/memory limit and the firewalled `aird-ci` docker network.
   * `--rm` and a fresh anonymous work volume: nothing a job writes survives it.
@@ -71,12 +74,15 @@ def github(method: str, path: str, token: str, body: dict | None = None, opener=
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "aird-ci-slot"})
     try:
         with opener(req, timeout=30) as resp:
-            raw = resp.read()
+            raw, status = resp.read(), getattr(resp, "status", "?")
     except urllib.error.HTTPError as exc:
         raise SlotError(f"GitHub {method} {path} failed: HTTP {exc.code} {exc.reason}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise SlotError(f"GitHub {method} {path} failed: {exc}") from exc
-    return json.loads(raw) if raw else {}
+    try:
+        return json.loads(raw) if raw else {}
+    except (ValueError, KeyError) as exc:
+        raise SlotError(f"GitHub {method} {path} failed: HTTP {status} with a body that is not JSON ({type(exc).__name__})") from exc
 
 
 def jit_config(name: str, labels: tuple[str, ...], token: str, api=github) -> tuple[int, str]:

@@ -669,3 +669,95 @@ class RouteTest(Base):
         host.fail_variables = False
         self.go(self.window(host, "guard"), "guard")
         self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+
+
+class RouteRobustnessTest(Base):
+    """Stale state, crashes, a bad body, a reboot, and the token never leaving the API header."""
+
+    prev = property(lambda self: self.state / "perf61k" / "route-prev")
+
+    def test_stale_route_prev_does_not_block_the_night(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"  # set by hand after a failed morning restore
+        self.prev.parent.mkdir(parents=True, exist_ok=True)
+        self.prev.write_text("xeon\n")
+        _, out = self.go(self.window(host))
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "hosted")
+        self.assertEqual(self.prev.read_text().strip(), "xeon")
+        self.assertIn("xeon -> hosted", out)
+
+    def test_hosted_with_a_stale_file_keeps_the_file_and_says_so(self):
+        host = Host()
+        self.prev.parent.mkdir(parents=True, exist_ok=True)
+        self.prev.write_text("xeon\n")
+        _, out = self.go(self.window(host))
+        self.assertTrue(self.prev.exists())
+        self.assertIn("left alone; route-prev kept", out)
+        self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+
+    def test_a_crash_between_the_file_write_and_the_patch(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        orig = host.api
+
+        def api(method, path, token, body=None):
+            if method == "PATCH":
+                raise slot.SlotError("GitHub PATCH failed: HTTP 500")
+            return orig(method, path, token, body)
+
+        host.api = api
+        _, out = self.go(self.window(host))
+        self.assertIn("ERROR route", out)
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        host.api = orig
+        _, out = self.go(self.window(host, "stop"), "stop")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        self.assertFalse(self.prev.exists())
+
+    def test_a_reboot_in_the_night_restores_on_the_next_guard(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        self.go(self.window(host))
+        for f in self.run_dir.glob("PAUSE-*"):  # /run is cleared; the state directory is not
+            f.unlink()
+        host.active = "inactive"  # the perf unit is not running after the reboot
+        self.assertTrue(self.prev.exists())
+        self.go(self.window(host, "guard"), "guard")
+        self.assertEqual(host.variables["CI_PR_RUNNER"], "xeon")
+        self.assertFalse(self.prev.exists())
+
+    def test_a_body_that_is_not_json_is_a_slot_error_naming_the_call(self):
+        class Resp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b"<html>oops</html>"
+
+        with self.assertRaises(slot.SlotError) as cm:
+            slot.github("GET", "/repos/x/actions/variables/V", "ghp_fake", opener=lambda req, timeout: Resp())
+        self.assertIn("GET /repos/x/actions/variables/V", str(cm.exception))
+        self.assertIn("HTTP 200", str(cm.exception))
+        self.assertNotIn("ghp_fake", str(cm.exception))
+
+    def test_a_bad_body_does_not_kill_start(self):
+        host = Host()
+        host.api = lambda *a, **k: (_ for _ in ()).throw(slot.SlotError("GitHub GET failed: HTTP 200 with a body that is not JSON"))
+        rc, out = self.go(self.window(host))
+        self.assertEqual(rc, 0)
+        self.assertIn("ERROR route", out)
+
+    def test_the_token_is_not_in_argv_or_the_log(self):
+        host = Host()
+        host.variables["CI_PR_RUNNER"] = "xeon"
+        _, out1 = self.go(self.window(host))
+        _, out2 = self.go(self.window(host, "stop"), "stop")
+        self.assertNotIn("ghp_fake", " ".join(" ".join(c) for c in host.calls))
+        self.assertNotIn("ghp_fake", out1 + out2)
+        self.assertEqual({t for _, _, t in host.var_calls}, {"ghp_fake"})

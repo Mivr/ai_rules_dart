@@ -318,15 +318,15 @@ class Window:
 
     def route_to_hosted(self) -> None:
         """Night: while the PR slots are paused, PR jobs must not be routed to them (they would queue until morning).
-        Set CI_PR_RUNNER to hosted when it is xeon and remember that in route-prev. Never raises: a failure is an
-        ERROR line (the night goes on; the jobs of that night may queue)."""
+        Always reads the variable. xeon: (re)write route-prev as xeon, then set hosted. hosted: leave route-prev as it
+        is (a file left by a failed restore still says xeon). Never raises: a failure is an ERROR line (the night goes
+        on; the jobs of that night may queue)."""
         try:
             token = slot.read_token(self.o.token_file)
-            if self.route_file.exists():
-                say(f"route: {self.route_file} exists from an earlier night; keeping it")
-                return
-            if self.variable("GET", token).get("value") != "xeon":
-                say(f"route: {VARIABLE} is not xeon: left alone")
+            now = self.variable("GET", token).get("value")
+            if now != "xeon":
+                kept = f"; {self.route_file.name} kept" if self.route_file.exists() else ""
+                say(f"route: {VARIABLE} is {now!r}: left alone{kept}")
                 return
             self.route_file.parent.mkdir(parents=True, exist_ok=True)
             self.route_file.write_text("xeon\n")
