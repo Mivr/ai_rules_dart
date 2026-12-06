@@ -247,6 +247,23 @@ expect "lint: markdown and workflows only" lint 0 inert $'rules_flutter/docs/and
 expect "lint: one source among inert files" lint 1 "relevant rules_flutter/flutter/a.bzl" $'README.md\nrules_flutter/flutter/a.bzl'
 expect "lint: empty list" lint 2 "" ""
 
+# --- the `ops` output of dart-ci.yaml's `changes` job: ops-tests run only for the runner sources ------
+# The pattern lives in the workflow (the base commit's classifier must not need to know it): read it.
+ops_re="$(sed -n "s/^ *OPS_RE='\(.*\)'$/\1/p" "$here/workflows/dart-ci.yaml")"
+if [ -z "$ops_re" ]; then
+  FAILS=$((FAILS + 1))
+  echo "FAIL ops: no OPS_RE in dart-ci.yaml"
+else
+  for p in ops/ci-runner/slot.py ops/ci-runner/tests/test_scripts.py .github/ci_scope.sh .github/workflows/dart-ci.yaml; do
+    if printf '%s\n' "$p" | grep -Eq "$ops_re"; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL ops: $p must run the ops tests"; fi
+  done
+  for p in rules_dart/dart/defs.bzl README.md ops/other/x.py .github/workflows/flutter-ci.yaml .github/ci_scope_test.sh; do
+    if printf '%s\n' "$p" | grep -Eq "$ops_re"; then FAILS=$((FAILS + 1)); echo "FAIL ops: $p must not run the ops tests"; else PASS=$((PASS + 1)); fi
+  done
+fi
+grep -q 'ops-tests' "$here/workflows/dart-ci.yaml" && sed -n '/^  conclusion:/,/runs-on/p' "$here/workflows/dart-ci.yaml" | grep -q -- '- ops-tests' \
+  && PASS=$((PASS + 1)) || { FAILS=$((FAILS + 1)); echo "FAIL ops: ops-tests is not in the conclusion job's needs"; }
+
 # --- both modules read the same diff differently ------------------------------------------------
 expect "both: a rules_flutter-only PR is inert for dart, relevant for flutter" dart 0 inert "rules_flutter/flutter/a.bzl"
 expect "both: a bench-only PR is relevant for dart" dart 1 "relevant rules_dart/tools/perf/lib/bench.dart" "rules_dart/tools/perf/lib/bench.dart"

@@ -34,7 +34,8 @@ die() {
 
 # Paths no job of either module reads: the release, publish, tag and perf workflows, the
 # macOS classifiers (read by the Full workflows only), the floor pull request, the runner
-# image sources (ops/ci-runner is built and tested by its own tooling), the Bazel Central
+# image sources (ops/ci-runner: no job of dart or flutter reads it; its own tests run in the `ops-tests`
+# job of dart-ci.yaml, selected by the `ops` step of `changes`, not by this file), the Bazel Central
 # Registry metadata, and repository-level notes.
 inert_both() {
   case "$1" in
