@@ -126,6 +126,17 @@ repos:
         language: system
         files: ^\.github/(macos_relevance_legs(_test)?\.(sh|txt)|macos_relevance\.sh|macos_inert_paths\.txt|workflows/flutter-full\.yaml)$
         pass_filenames: false
+  # A job that calls a reusable workflow must grant what that workflow's jobs ask for, or the run dies with
+  # `startup_failure` (rules_flutter v0.48.0): .github/workflow_permissions_test.py reads every workflow.
+  - repo: local
+    hooks:
+      - id: workflow-permissions-test
+        name: called workflows get the permissions they request
+        entry: python .github/workflow_permissions_test.py
+        language: python
+        additional_dependencies: ["pyyaml==6.0.3"]
+        files: ^\.github/(workflow_permissions_test\.py|workflows/.*\.yaml)$
+        pass_filenames: false
   # The pull-request scope classifier that the `changes` jobs of dart-ci.yaml and
   # flutter-ci.yaml run: no git, no network, under a second.
   - repo: local
