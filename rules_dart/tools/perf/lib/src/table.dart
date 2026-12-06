@@ -162,7 +162,8 @@ String planTable(List<Row> rows) {
   for (final (name, id) in [
     ('kernel binary, body edit', 'dart.bin_kernel.body.rules'),
     ('kernel binary, API edit', 'dart.bin_kernel.api.rules'),
-    ('auto binary, body edit', 'dart.bin_auto.body.rules'),
+    ('auto binary, body edit', 'dart.bin_auto_kernel.body.rules'),
+    ('exe binary, linked modules, body edit', 'dart.bin_exe_link.body.rules'),
     ('one test, body edit', 'dart.test1.body.rules'),
     ('analyze check, API edit', 'dart.analyze_api.rules'),
     ('analyze check, body edit', 'dart.analyze_body.rules'),

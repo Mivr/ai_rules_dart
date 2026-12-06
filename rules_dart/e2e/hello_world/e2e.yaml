@@ -11,39 +11,97 @@ commands:
     run: bazel run //:hello
     expect:
       output_contains: Hello, World!
-  # `compile_mode = "auto"`: an exe by default, a linked kernel with the
-  # setting, an exe again under `-c opt`. Every way prints the same stdout.
-  - name: run auto as an exe
+  # `compile_mode = "auto"`: a linked kernel behind a launcher by default, an
+  # exe again with `auto_binary_mode=exe` and under `-c opt`. Every way prints
+  # the same stdout.
+  - name: run auto as a kernel by default
     run: bazel run //:hello_auto
     expect:
       output_contains: Hello, World!
-  - name: run auto as a kernel
-    run: bazel run --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+  - name: run auto as an exe with the setting at exe
+    run: bazel run --@rules_dart//dart:auto_binary_mode=exe //:hello_auto
     expect:
       output_contains: Hello, World!
   - name: run auto as a kernel under -c dbg
-    run: bazel run -c dbg --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    run: bazel run -c dbg //:hello_auto
     expect:
       output_contains: Hello, World!
   - name: run auto under -c opt stays an exe
-    run: bazel run -c opt --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+    run: bazel run -c opt //:hello_auto
     expect:
       output_contains: Hello, World!
-  - name: auto compiles an exe by default
+  - name: auto links a kernel by default
     run: bazel aquery --output=text //:hello_auto
-    expect:
-      output_contains: Compiling Dart exe
-  - name: auto compiles an exe from sources with link_modules off
-    run: bazel aquery --output=text --@rules_dart//dart:link_modules=false //:hello_auto
-    expect:
-      output_contains: Compiling Dart exe
-      output_not_contains: Linking Dart kernel
-  - name: auto links a kernel with the setting
-    run: bazel aquery --output=text --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
     expect:
       output_contains: Linking Dart kernel
       output_not_contains: Compiling Dart exe
-  - name: auto compiles an exe under -c opt
-    run: bazel aquery --output=text -c opt --@rules_dart//dart:auto_binary_mode=kernel //:hello_auto
+  - name: auto compiles an exe with the setting at exe
+    run: bazel aquery --output=text --@rules_dart//dart:auto_binary_mode=exe //:hello_auto
     expect:
       output_contains: Compiling Dart exe
+  - name: auto compiles an exe from sources with link_modules off
+    run: bazel aquery --output=text --@rules_dart//dart:auto_binary_mode=exe --@rules_dart//dart:link_modules=false //:hello_auto
+    expect:
+      output_contains: Compiling Dart exe
+      output_not_contains: Linking Dart kernel
+  - name: auto compiles an exe under -c opt
+    run: bazel aquery --output=text -c opt //:hello_auto
+    expect:
+      output_contains: Compiling Dart exe
+  # A binary that does not say `auto` is an exe whatever the setting holds.
+  - name: a plain binary stays an exe
+    run: bazel aquery --output=text //:hello
+    expect:
+      output_contains: Compiling Dart exe
+  # An `auto` binary needs no `launcher = True` to run: the launcher is implied
+  # when it resolves to a kernel. The program sees its arguments, stdin, runfiles
+  # and exit code the same in both modes.
+  # The same, portable: no shell, so it runs on Windows (manifest-only runfiles)
+  # too. The program finds its `data` through the runfiles library.
+  - name: run auto with arguments and an exit code
+    run: bazel run //:audit_auto -- first --exit=3
+    expect:
+      exit_code: 3
+      output_contains:
+        - "args=first"
+        - "data=marker-data"
+  - name: run auto as an exe with arguments and an exit code
+    run: bazel run --@rules_dart//dart:auto_binary_mode=exe //:audit_auto -- first --exit=3
+    expect:
+      exit_code: 3
+      output_contains:
+        - "args=first"
+        - "data=marker-data"
+  # With a pipe: stdin and a spaced argument. `bash` is not on every host, so
+  # these two skip Windows; `audit_wrap_test` covers the same on Windows.
+  - name: run auto with stdin and a spaced argument
+    os: [linux, macos]
+    run: bash -c 'echo piped | bazel run //:audit_auto -- first "second arg" --exit=3'
+    expect:
+      exit_code: 3
+      output_contains:
+        - "args=first|second arg"
+        - "stdin=piped"
+  - name: run auto as an exe with stdin and a spaced argument
+    os: [linux, macos]
+    run: bash -c 'echo piped | bazel run --@rules_dart//dart:auto_binary_mode=exe //:audit_auto -- first "second arg" --exit=3'
+    expect:
+      exit_code: 3
+      output_contains:
+        - "args=first|second arg"
+        - "stdin=piped"
+  # A genrule runs a shell; its tools build in the exec configuration, where
+  # the setting does not reach, so they stay exes.
+  - name: a genrule runs an auto tool, which stays an exe in the exec configuration
+    os: [linux, macos]
+    run: bazel build //:audit_genrule //:audit_genrule_nolauncher
+  # `dart:mirrors` links as a kernel and is refused for an exe's modules.
+  - name: auto with dart:mirrors builds as a kernel
+    run: bazel run //:mirrors_auto
+    expect:
+      output_contains: mirrors=
+  - name: auto with dart:mirrors is refused as an exe
+    run: bazel build --@rules_dart//dart:auto_binary_mode=exe //:mirrors_auto
+    expect:
+      non_zero: true
+      output_contains: imports dart:mirrors

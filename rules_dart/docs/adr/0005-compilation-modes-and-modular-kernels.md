@@ -42,9 +42,10 @@ False` (default `True`, changed from `False` by DEV-11b, which cut a linked exe 
   as an `if` key or a `bool.fromEnvironment` name, with `path:line`. The
   default stays the source path. Revisit at the next SDK pin.
 - `dart_binary(compile_mode = "auto")` picks the mode from the build: `kernel`
-  when `--@rules_dart//dart:auto_binary_mode=kernel` is set and the Bazel
-  compilation mode is not `opt`, `exe` otherwise. The setting defaults to
-  `exe`, so nothing changes until a developer opts in (see `docs/dev-loop.md`).
+  when `--@rules_dart//dart:auto_binary_mode` is `kernel` and the Bazel
+  compilation mode is not `opt`, `exe` otherwise. The setting defaulted to
+  `exe` until the flip to `kernel` (DEV-41b), so only an `auto` binary changed;
+  a binary that does not say `auto` is untouched (see `docs/dev-loop.md`).
   The kernel path is the same linked per-library kernel as above, so a body
   edit recompiles one module; the native `exe` stays for `-c opt`. The
   resolved mode names the output and decides which refusals apply, and

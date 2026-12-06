@@ -42,13 +42,12 @@ dart_binary(
     main = "hello.dart",
 )
 
-# `auto` takes its mode from `--@rules_dart//dart:auto_binary_mode`: an `exe`
-# by default, a linked kernel behind a native launcher with `kernel` outside `-c opt`.
+# `auto` takes its mode from `--@rules_dart//dart:auto_binary_mode`: a linked kernel
+# behind a native launcher by default outside `-c opt`, an `exe` with `exe`.
 # e2e.yaml builds and runs it both ways and expects the same stdout.
 dart_binary(
     name = "hello_auto",
     compile_mode = "auto",
-    launcher = True,
     main = "hello.dart",
 )
 
@@ -142,5 +141,75 @@ dart_test(
         ":hello_exe_debug",
     ],
     main = "inspect_test.dart",
+    deps = ["@rules_dart//dart/runfiles"],
+)
+
+# What an `auto` binary observes about its run, as an `exe` and as a kernel.
+# `audit.dart` prints one `key=value` line each; e2e.yaml compares the two.
+dart_binary(
+    name = "audit_auto",
+    compile_mode = "auto",
+    data = ["e2e_hello_world_marker.txt"],
+    main = "audit.dart",
+    deps = ["@rules_dart//dart/runfiles"],
+)
+
+dart_binary(
+    name = "audit_auto_launcher",
+    compile_mode = "auto",
+    data = ["e2e_hello_world_marker.txt"],
+    launcher = True,
+    main = "audit.dart",
+    deps = ["@rules_dart//dart/runfiles"],
+)
+
+dart_binary(
+    name = "audit_exe",
+    compile_mode = "exe",
+    data = ["e2e_hello_world_marker.txt"],
+    main = "audit.dart",
+    deps = ["@rules_dart//dart/runfiles"],
+)
+
+dart_binary(
+    name = "mirrors_auto",
+    compile_mode = "auto",
+    main = "mirrors.dart",
+)
+
+# The binary as a build tool: a genrule runs it, in the exec configuration.
+genrule(
+    name = "audit_genrule",
+    outs = ["audit_genrule.txt"],
+    cmd = "echo | $(execpath :audit_auto_launcher) from-genrule > $@ 2>/dev/null",
+    # A shell command: built by name, not by `//...` (Windows has no `echo |`).
+    tags = ["manual"],
+    tools = [":audit_auto_launcher"],
+)
+
+genrule(
+    name = "audit_genrule_nolauncher",
+    outs = ["audit_genrule_nolauncher.txt"],
+    cmd = "echo | $(execpath :audit_auto) from-genrule > $@ 2>/dev/null",
+    tags = ["manual"],
+    tools = [":audit_auto"],
+)
+
+# Runs the `auto` binaries as a child process: arguments, stdin, stderr, an exit
+# code and the runfiles must come through in an `exe` and in a kernel alike.
+dart_test(
+    name = "audit_wrap_test",
+    size = "small",
+    args = [
+        "$(rlocationpath :audit_auto)",
+        "$(rlocationpath :audit_auto_launcher)",
+        "$(rlocationpath :audit_exe)",
+    ],
+    data = [
+        ":audit_auto",
+        ":audit_auto_launcher",
+        ":audit_exe",
+    ],
+    main = "audit_wrap_test.dart",
     deps = ["@rules_dart//dart/runfiles"],
 )
