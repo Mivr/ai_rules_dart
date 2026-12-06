@@ -86,6 +86,28 @@ inert both .github/scripts/*
 inert both .github/workflows/dart-ci.yaml
 inert both .github/workflows/flutter-ci.yaml
 
+# CI plumbing only the CI workflows, the perf-gate workflow and prek read (CI-MAC cut 2, evidence
+# 2026-12-06). `git grep -l <name>` finds each of these files named only in dart-ci.yaml,
+# flutter-ci.yaml, dart-perf-61k.yaml, .pre-commit-config.yaml, their own tests and docs; none is
+# named in dart-full.yaml, flutter-full.yaml or an action their macOS jobs use
+# (rules_flutter/.github/actions/android-ndk).
+# macos_relevance_test.sh re-checks the name claim: it greps the Full workflows, the actions a leg uses, the
+# dedupe scripts (macos_skip.sh, full_legs.sh, the classifier) and .github/scripts for these names, so a leg
+# that starts to call one by name fails the test instead of skipping. It is a name grep, not a Bazel query:
+# that no Bazel label of a leg is under these paths rests on the file list above (CI scripts, workflows
+# and tests, none of them in a Bazel package a leg builds).
+inert both .github/ci_scope.sh
+inert both .github/ci_scope_test.sh
+inert both .github/ci_scope_fixtures/*
+inert both .github/ci_retry_on_fetch_failure_test.sh
+inert both .github/perf_gate_history_test.sh
+inert both .github/perf_gate_issue_test.sh
+inert both .github/workflow_permissions_test.py
+inert both .github/patches/apple-hooks-on.patch
+inert flutter .github/workflows/flutter-perf-*.yaml
+inert flutter rules_flutter/.github/scripts/with_resource_sampler.sh
+inert flutter rules_flutter/.github/scripts/host_memory_report.sh
+
 # --- rules_dart macOS legs ----------------------------------------------------------
 # rules_flutter is not a dependency of anything the legs build.
 inert dart rules_flutter/*
