@@ -84,3 +84,17 @@ java_test(
     main_class = "rules_flutter.android.GradleAarTest",
     use_testrunner = False,
 )
+
+# The installer against a fake `adb`: only changed splits travel, and a changed split always does,
+# however its remembered digest, mtime or inode look; checked on every host with a Unix shell.
+java_test(
+    name = "install_test",
+    size = "small",
+    srcs = [
+        "InstallTest.java",
+        "//flutter/private/android_model/tools:Install.java",
+    ],
+    javacopts = ["-XepDisableAllChecks"],
+    main_class = "rules_flutter.android.InstallTest",
+    use_testrunner = False,
+)
