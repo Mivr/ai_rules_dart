@@ -389,3 +389,75 @@ String pairedTable(List<Row> rows) {
     );
   return b.toString();
 }
+
+List<double> _numbers(Object? v) => [
+  if (v is List)
+    for (final x in v)
+      if (x is num) x.toDouble(),
+];
+
+/// The median over the runs of each key of the per-run maps in [v] (a run
+/// without the key counts as 0).
+Map<String, double> _medianByKey(Object? v) {
+  final runs = [
+    if (v is List)
+      for (final m in v)
+        if (m is Map) m,
+  ];
+  final keys = {for (final m in runs) ...m.keys.cast<String>()};
+  return {
+    for (final k in keys)
+      k: medianOf([for (final m in runs) (m[k] as num? ?? 0).toDouble()]),
+  };
+}
+
+String _split(Map<String, double> m, {int digits = 1}) {
+  final top = m.entries.where((e) => e.value > 0).toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return top.isEmpty
+      ? '-'
+      : top
+            .map((e) => '${e.key} ${e.value.toStringAsFixed(digits)}')
+            .join(', ');
+}
+
+/// The profile attribution of the rows that carry it: the critical path by
+/// mnemonic, the actions that ran, `handleDiffs`, the longest action, the
+/// bytes of the linked output and the peak resident memory of the Bazel
+/// server and its workers; medians over the runs. Empty when no row has a
+/// profile.
+String attributionTable(List<Row> rows) {
+  final shown = byId(rows).values
+      .where((r) => r.status == 'ok' && r.extra['critical_path_s'] != null);
+  if (shown.isEmpty) return '';
+  final b = StringBuffer()
+    ..writeln()
+    ..writeln(
+      '| Flow | Wall (s) | Critical path (s) by mnemonic | Spawns | '
+      'handleDiffs (s) | Largest action | Linked bytes | Peak RSS (MB) |',
+    )
+    ..writeln('|---|---|---|---|---|---|---|---|');
+  for (final r in shown) {
+    final spawns = _medianByKey(r.extra['spawns']);
+    final handle = _numbers(r.extra['handle_diffs_s']);
+    final rss = _numbers(r.extra['peak_rss_mb']);
+    final largest = [
+      if (r.extra['largest_action'] case final List l)
+        for (final a in l)
+          if (a is Map) a,
+    ];
+    final big = largest.isEmpty
+        ? '-'
+        : '${largest.last['mnemonic']} ${_n((largest.last['s'] as num).toDouble())} s';
+    final bytes = _numbers(r.extra['linked_bytes']);
+    b.writeln(
+      '| ${r.id} | ${r.median == null ? '-' : _n(r.median!)}${r.noisy ? ' *' : ''} | '
+      '${_split(_medianByKey(r.extra['critical_path_s']), digits: 2)} | '
+      '${_split(spawns, digits: 0)} | '
+      '${handle.isEmpty ? '-' : _n(medianOf(handle))} | $big | '
+      '${bytes.isEmpty ? '-' : medianOf(bytes).toStringAsFixed(0)} | '
+      '${rss.isEmpty ? '-' : medianOf(rss).toStringAsFixed(0)} |',
+    );
+  }
+  return b.toString();
+}

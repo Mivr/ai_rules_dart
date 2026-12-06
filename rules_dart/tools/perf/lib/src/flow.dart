@@ -117,6 +117,7 @@ final class Ctx {
     this.sdk = 'unknown',
     this.arms = const [],
     this.reuseScratch = false,
+    this.profile = true,
   });
 
   /// The repository root, holding `rules_dart/` and `rules_flutter/`.
@@ -175,6 +176,10 @@ final class Ctx {
   /// left in the scratch by an earlier run is kept, so its clean build is
   /// not paid again; without it the tier is made fresh.
   final bool reuseScratch;
+
+  /// Whether a Bazel flow's timed command also writes a `--profile` and the
+  /// row keeps its attribution (`--profile=off` leaves it out).
+  final bool profile;
 
   /// The log file of [flowId].
   File log(String flowId) {

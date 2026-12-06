@@ -194,3 +194,96 @@ double extensionSeconds(List<Map<String, Object?>> events, String needle) {
   }
   return sum;
 }
+
+/// What a Bazel JSON profile says of one timed command: where the critical
+/// path went, which actions ran, and the cost of noticing changed files.
+typedef ProfileSummary = ({
+  /// Seconds of the critical path by action mnemonic (`?` for a component
+  /// no action event names).
+  Map<String, double> criticalPath,
+
+  /// Actions that ran, by mnemonic.
+  Map<String, int> spawns,
+
+  /// Seconds of `handleDiffs` (Skyframe applying the changed files).
+  double handleDiffs,
+
+  /// The longest action: its mnemonic, description and seconds; null when
+  /// the profile has no action.
+  ({String mnemonic, String description, double seconds})? largest,
+});
+
+String _componentName(String name) {
+  final m = RegExp(r"^action '(.*)'$", dotAll: true).firstMatch(name);
+  return m == null ? name : m.group(1)!;
+}
+
+/// The [ProfileSummary] of [events]. A critical-path component is given the
+/// mnemonic of the action event with the same description.
+ProfileSummary summarizeProfile(List<Map<String, Object?>> events) {
+  final spawns = <String, int>{};
+  final mnemonicOf = <String, String>{};
+  ({String mnemonic, String description, double seconds})? largest;
+  var handleDiffs = 0.0;
+  for (final e in events) {
+    if (e['ph'] != 'X') continue;
+    final dur = ((e['dur'] as num?) ?? 0) / 1e6;
+    if (e['name'] == 'handleDiffs') handleDiffs += dur;
+    if (e['cat'] != 'action processing') continue;
+    final args = e['args'];
+    final mnemonic = args is Map ? args['mnemonic'] : null;
+    if (mnemonic is! String || mnemonic.isEmpty) continue;
+    final name = (e['name'] as String?) ?? '';
+    spawns[mnemonic] = (spawns[mnemonic] ?? 0) + 1;
+    mnemonicOf[name] = mnemonic;
+    if (largest == null || dur > largest.seconds) {
+      largest = (mnemonic: mnemonic, description: name, seconds: dur);
+    }
+  }
+  final critical = <String, double>{};
+  for (final e in events) {
+    if (e['cat'] != 'critical path component' || e['ph'] != 'X') continue;
+    final name = _componentName((e['name'] as String?) ?? '');
+    final key = mnemonicOf[name] ?? '?';
+    critical[key] = (critical[key] ?? 0) + ((e['dur'] as num?) ?? 0) / 1e6;
+  }
+  List<MapEntry<String, T>> sorted<T>(Map<String, T> m) =>
+      m.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+  return (
+    criticalPath: {for (final e in sorted(critical)) e.key: _round3(e.value)},
+    spawns: Map.fromEntries(sorted(spawns)),
+    handleDiffs: _round3(handleDiffs),
+    largest: largest == null
+        ? null
+        : (
+            mnemonic: largest.mnemonic,
+            description: largest.description,
+            seconds: _round3(largest.seconds),
+          ),
+  );
+}
+
+double _round3(double v) => double.parse(v.toStringAsFixed(3));
+
+/// [summarizeProfile] of the profile file at [path], as the figures a row
+/// keeps in `extra`: `critical_path_s`, `spawns`, `handle_diffs_s` and
+/// `largest_action`.
+Map<String, Object?> profileExtra(String path) =>
+    profileExtraOf(summarizeProfile(profileEvents(path)));
+
+/// The figures of [s] as a row keeps them (see [profileExtra]).
+Map<String, Object?> profileExtraOf(ProfileSummary s) {
+  final l = s.largest;
+  return {
+    'critical_path_s': s.criticalPath,
+    'spawns': s.spawns,
+    'handle_diffs_s': s.handleDiffs,
+    'largest_action': l == null
+        ? null
+        : {
+            'mnemonic': l.mnemonic,
+            'description': l.description,
+            's': l.seconds,
+          },
+  };
+}

@@ -91,6 +91,7 @@ Ctx _ctx(
   List<String> bazel = const ['bazel'],
   List<Arm> arms = const [],
   int runs = 5,
+  bool profile = false,
 }) => Ctx(
   repo: '/repo',
   scratch: Directory.systemTemp.createTempSync('scratch').path,
@@ -101,6 +102,7 @@ Ctx _ctx(
   noisyLoad: noisy,
   settle: settle,
   host: Host(procRoot: proc),
+  profile: profile,
 );
 
 void main() {
@@ -535,6 +537,120 @@ packages:
       File('$ws/.bazelrc').readAsStringSync(),
       contains('try-import %workspace%/.bazelrc.user'),
     );
+  });
+
+  group('attribution of a timed Bazel command', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('attrflow'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test(
+      'the row keeps the profile, the peak RSS and the output size',
+      () async {
+        Directory('${dir.path}/ws/bazel-bin/bin').createSync(recursive: true);
+        File('${dir.path}/ws/bazel-bin/bin/exe')
+            .writeAsBytesSync(List.filled(1234, 7));
+        final profile = File('${dir.path}/recorded.json.gz')
+          ..writeAsBytesSync(
+            gzip.encode(
+              utf8.encode(
+                jsonEncode({
+                  'traceEvents': [
+                    {
+                      'cat': 'action processing',
+                      'name': 'Compiling Dart exe',
+                      'ph': 'X',
+                      'ts': 0,
+                      'dur': 2500000,
+                      'args': {'mnemonic': 'DartCompile'},
+                    },
+                    {
+                      'cat': 'critical path component',
+                      'name': "action 'Compiling Dart exe'",
+                      'ph': 'X',
+                      'ts': 0,
+                      'dur': 2400000,
+                    },
+                    {'name': 'handleDiffs', 'ph': 'X', 'ts': 0, 'dur': 150000},
+                  ],
+                }),
+              ),
+            ),
+          );
+        final f = BazelFlow(
+          id: 'x.y.rules',
+          tool: 'rules_dart',
+          corpus: 'c',
+          flow: 'f',
+          state: 's',
+          tags: const {},
+          workspace: (_) async => '${dir.path}/ws',
+          command: const ['build'],
+          targets: const ['//bin:exe'],
+          warmUp: false,
+        );
+        final c = _ctx(
+          proc.path,
+          runs: 1,
+          profile: true,
+          bazel: [
+            'sh',
+            '-c',
+            'for a in "\$@"; do case \$a in --profile=*) cp ${profile.path} '
+                '"\${a#--profile=}";; esac; done; echo /nonexistent; '
+                'echo "Elapsed time: 2.6s" >&2',
+            'bazel',
+          ],
+        );
+        final row = await measureFlow(f, c);
+        expect(row.status, 'ok');
+        expect(row.extra['critical_path_s'], [
+          {'DartCompile': 2.4},
+        ]);
+        expect(row.extra['spawns'], [
+          {'DartCompile': 1},
+        ]);
+        expect(row.extra['handle_diffs_s'], [0.15]);
+        expect(row.extra['linked_bytes'], [1234]);
+        expect(row.extra['peak_rss_mb'], [isA<double>()]);
+        expect(row.extra['largest_action'], [
+          {
+            'mnemonic': 'DartCompile',
+            'description': 'Compiling Dart exe',
+            's': 2.5,
+          },
+        ]);
+      },
+      skip: Platform.isWindows ? 'the fake Bazel is a POSIX sh script' : null,
+    );
+
+    test('a run that wrote no profile fails and names the file', () async {
+      final f = BazelFlow(
+        id: 'x.y.rules',
+        tool: 'rules_dart',
+        corpus: 'c',
+        flow: 'f',
+        state: 's',
+        tags: const {},
+        workspace: (_) async => dir.path,
+        command: const ['build'],
+        targets: const ['//bin:exe'],
+        warmUp: false,
+      );
+      final c = _ctx(
+        proc.path,
+        runs: 1,
+        profile: true,
+        bazel: ['sh', '-c', 'echo "Elapsed time: 1s" >&2', 'bazel'],
+      );
+      final row = await measureFlow(f, c);
+      expect(row.status, 'failed');
+      expect(row.notes, contains('x.y.rules.profile.json.gz'));
+    }, skip: Platform.isWindows ? 'the fake Bazel is a POSIX sh script' : null);
+
+    test('linkedBytes is null for a target with no file', () {
+      expect(linkedBytes(dir.path, ['//bin:exe', 'not-a-label']), isNull);
+    });
   });
 }
 

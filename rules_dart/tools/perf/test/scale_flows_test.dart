@@ -123,6 +123,7 @@ void main() {
       stockEnv: const {},
       runs: 1,
       noisyLoad: 1000,
+      profile: false,
     );
     final f = BazelFlow(
       id: 'fake.cold.rules',
