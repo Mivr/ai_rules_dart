@@ -105,6 +105,30 @@ Check, for the commit `S` to tag (`gh run list --workflow dart-ci.yaml --commit 
   `bazel_test_command`, which writes it to `.macos_proof` in the checkout root before `release_prep.sh` runs.
 - While the gate waits for a run it prints the run's job states (done, running, queued, and the queued job names), so a
   deadline hit (350 minutes) shows whether the run was stuck for a macOS runner; a timeout also writes a job summary line.
+- **Infrastructure failures.** When a required run fails, the gate reads the annotations of each failed job (the
+  fan-in job `Conclusion`/`conclusion`, which fails whenever another job does, is set aside by name) and decides:
+  - "The hosted runner lost communication with the server": the runner was lost, so the gate runs
+    `gh run rerun <id> --failed` and keeps polling, at most twice per workflow (`RELEASE_GATE_MAX_RETRIES`). "The runner
+    has received a shutdown signal" counts the same, except in a run that is `cancelled` as a whole: a person's cancel of
+    a self-hosted run leaves that annotation too, and the gate does not rerun a cancel;
+  - "has exceeded the maximum execution time" (a job's `timeout-minutes`; the run may then end `cancelled`, as run
+    47615025930 did): logged as "timeout, retrying once", rerun at most once per workflow; a second time limit is a real
+    failure;
+  - a job `cancelled` with none of those annotations while the run itself is not cancelled: infrastructure, rerun;
+  - everything else is a real failure and fails the gate at once: a failing test, a step-level "The operation was
+    canceled." without a runner-lost or shutdown annotation, a run a person cancelled, a run whose only failed job is the
+    fan-in.
+  Every failed job must be infrastructure for a rerun. No rerun starts with fewer than 30 minutes
+  (`RELEASE_GATE_RETRY_MIN_MINUTES`) left before the 350-minute deadline. A failed push or nightly run on the tagged
+  commit gets the same treatment before the gate dispatches a second run. Every decision is in the gate's log. To see the
+  decision without acting: `GH_TOKEN=... REPO=Mivr/ai_rules_dart bash rules_<module>/.github/workflows/release_gate.sh
+  --dry-run <tag> <sha>` makes the read calls and says which job ids it would rerun.
+- **Manual recovery** for what the retry does not cover (the retries ran out, the deadline was too close, the gate
+  failed in seconds because the latest run on the commit is red): rerun the failed jobs of the red run
+  (`gh run list --workflow <module>-ci.yaml --commit S --json databaseId,event,conclusion,url`, then
+  `gh run rerun <id> --failed`; do the same for `<module>-full.yaml` if it is red), wait until it is green, then rerun
+  the gate (`gh run rerun <release run id> --failed`, or push no new tag). Read each failed job's annotation first: a real
+  test failure is fixed on `main` and the release is cut from a new commit.
 - The tag job and the gate do not look at macOS or Windows: reading those jobs is a person's step.
 
 ## Rehearse (no tag is created anywhere that matters)
