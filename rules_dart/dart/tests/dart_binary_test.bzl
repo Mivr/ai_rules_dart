@@ -4,7 +4,7 @@ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//dart:defs.bzl", "dart_binary")
 load("//dart:providers.bzl", "DartCompileInfo", "DartTestRunnerSnapshotInfo")
 load("//dart/private:dart_binary.bzl", "binary_output_basename", "is_tool_bin_path")
-load("//dart/private:dart_compile.bzl", "compile_quiet_flags")
+load("//dart/private:dart_compile.bzl", "compile_quiet_flags", "get_compilation_mode_flags")
 load("//dart/private:dart_test.bzl", "dart_test_kernel")
 load("//dart/private:dart_test_runner.bzl", "dart_test_runner_snapshot")
 
@@ -318,6 +318,27 @@ def _auto_mode_tests():
         target_under_test = ":auto_mode_flags_fixture",
     )
 
+def _aot_mode_flags_test_impl(ctx):
+    # Only `fastbuild` skips `gen_snapshot`'s inlining (DEV-12); `-c opt` keeps
+    # its action keys, and the modes that run no `gen_snapshot` get nothing.
+    env = unittest.begin(ctx)
+    skip = ["--extra-gen-snapshot-options=--inlining_depth_threshold=0"]
+    opt = ["--extra-gen-snapshot-options=--optimization_level=2"]
+
+    def flags(bazel_mode, compile_mode):
+        return get_compilation_mode_flags(struct(var = {"COMPILATION_MODE": bazel_mode}), compile_mode)
+
+    for mode in ("exe", "aot-snapshot"):
+        asserts.equals(env, skip, flags("fastbuild", mode))
+        asserts.equals(env, opt, flags("opt", mode))
+        asserts.equals(env, ["--enable-asserts"], flags("dbg", mode))
+    for mode in ("kernel", "jit-snapshot"):
+        asserts.equals(env, [], flags("fastbuild", mode))
+        asserts.equals(env, [], flags("opt", mode))
+    return unittest.end(env)
+
+_aot_mode_flags_test = unittest.make(_aot_mode_flags_test_impl)
+
 def dart_binary_test_suite(name):
     """Registers the dart_binary.bzl helper unit tests.
 
@@ -329,6 +350,7 @@ def dart_binary_test_suite(name):
     _exe_other_test(name = "dart_binary_exe_other_test", size = "small")
     _snapshot_test(name = "dart_binary_snapshot_test", size = "small")
     _quiet_test(name = "dart_binary_quiet_test", size = "small")
+    _aot_mode_flags_test(name = "dart_binary_aot_mode_flags_test", size = "small")
     _exec_bin_path_test(name = "dart_binary_exec_bin_path_test", size = "small")
     _rule_kind_test(
         name = "dart_binary_exe_rule_kind_test",
@@ -473,6 +495,7 @@ def dart_binary_test_suite(name):
             ":dart_binary_exe_other_test",
             ":dart_binary_snapshot_test",
             ":dart_binary_quiet_test",
+            ":dart_binary_aot_mode_flags_test",
             ":dart_binary_exec_bin_path_test",
             ":dart_binary_exe_rule_kind_test",
             ":dart_binary_modular_kernel_rule_kind_test",
