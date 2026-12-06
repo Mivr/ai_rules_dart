@@ -1,0 +1,10 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+# A Flutter-free Dart package: the bottom of the mixed Dart/Flutter chain that
+# `:mixed_closed_outlines_identity_test` builds with closed outlines on and off.
+dart_library(
+    name = "mixed_pure",
+    package_name = "mixed_pure",
+    srcs = ["lib/pure.dart"],
+    visibility = ["//visibility:public"],
+)

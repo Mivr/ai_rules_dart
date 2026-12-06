@@ -25,6 +25,7 @@ load("@rules_flutter//flutter:web.bzl", "flutter_web_app")
 load("@rules_flutter//flutter:windows.bzl", "flutter_windows_app")
 load(":custom_modular_test_kernel.bzl", "custom_modular_app_kernel", "custom_modular_test_kernel")
 load(":custom_test_kernel.bzl", "custom_test_kernel")
+load(":mixed_identity.bzl", "mixed_closed_outlines_identity_test")
 
 exports_files(["pubspec.lock"])
 
@@ -759,6 +760,27 @@ custom_modular_app_kernel(
     ],
 )
 
+# A Flutter module over a `dart_library` over a Flutter-free Dart package, linked
+# into one kernel. The test builds that kernel with closed outlines on and off
+# and compares the bytes (see `mixed_identity.bzl`).
+custom_modular_app_kernel(
+    name = "mixed_app",
+    srcs = ["lib/mixed_main.dart"],
+    main = "lib/mixed_main.dart",
+    deps = ["//mixed_flutter"],
+)
+
+mixed_closed_outlines_identity_test(
+    name = "mixed_closed_outlines_identity_test",
+    closed = ":mixed_app",
+    plain = ":mixed_app",
+    # The check is a POSIX shell script; Windows has no launcher for it.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 # -- build_test targets verify that rules produce outputs without errors -------
 
 build_test(
@@ -1112,7 +1134,10 @@ dart_analysis_config(
 flutter_library(
     name = "app_lib",
     package_name = "hello_world",
-    srcs = glob(["lib/**/*.dart"]),
+    srcs = glob(
+        ["lib/**/*.dart"],
+        exclude = ["lib/mixed_main.dart"],
+    ),
     deps = [
         "@deps//:cupertino_icons",
         "@deps//:flutter",

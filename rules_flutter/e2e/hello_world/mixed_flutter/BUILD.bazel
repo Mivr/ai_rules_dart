@@ -1,0 +1,9 @@
+load("@rules_flutter//flutter:defs.bzl", "flutter_library")
+
+flutter_library(
+    name = "mixed_flutter",
+    package_name = "mixed_flutter",
+    srcs = ["lib/mixed_flutter.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["//mixed_dart"],
+)
