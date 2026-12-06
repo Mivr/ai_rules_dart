@@ -12,7 +12,7 @@
 /// bazel run //perf:bench -- gate --rows=tonight.jsonl --history=nights/ --sha=SHA --out=gate-out
 /// bazel run //perf:bench -- table --rows=rows.jsonl --out=table.md
 /// bazel run //perf:bench -- generate --libraries=2000 --shape=deep --out=DIR [--twin=DIR]
-/// bazel run //perf:bench -- generate --profile=app61k [--seed=N] --out=DIR
+/// bazel run //perf:bench -- generate --profile=app61k [--seed=N] [--names=v1|v2] --out=DIR
 /// ```
 library;
 
@@ -50,7 +50,8 @@ commands:
   generate  write a generated graph workspace (and its stock twin)
             (--libraries=N --shape=deep|wide --lines=N --flutter --package-test
             --binary --out=DIR [--twin=DIR] [--repo=DIR]), or
-            --profile=app61k|app61k-tiny [--seed=N] --out=DIR: the 61k-file
+            --profile=app61k|app61k-tiny [--seed=N] [--names=v1|v2]
+            [--shared-rate=0.05] [--shared-pool=60] --out=DIR: the 61k-file
             Flutter app (see the perf tier doc)
 
 flow selection (--flows=): comma-separated flow ids, id prefixes ("analysis.",
@@ -529,7 +530,17 @@ int _generateProfile(_Opts o, String repo) {
   }
   final seed = int.tryParse(o['seed'] ?? '');
   final base = name == 'app61k' ? const AppProfile() : const AppProfile.tiny();
-  final profile = seed == null ? base : base.withSeed(seed);
+  final seeded = seed == null ? base : base.withSeed(seed);
+  final style = switch (o['names'] ?? 'v2') {
+    'v1' => NameStyle.colliding,
+    'v2' => NameStyle.unique,
+    final other => throw UsageError('unknown --names=$other (v1, v2)'),
+  };
+  final profile = seeded.withNames(
+    style,
+    rate: double.tryParse(o['shared-rate'] ?? ''),
+    pool: int.tryParse(o['shared-pool'] ?? ''),
+  );
   final plan = planApp(profile);
   writeApp(
     plan,

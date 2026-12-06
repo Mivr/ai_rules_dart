@@ -185,7 +185,7 @@ void main() {
       final plan = planApp(const AppProfile.tiny());
       final pkg = plan.pkg(modelsName);
       expect(mainSource(plan, pkg, 9), contains("part 'f9.g.dart';"));
-      expect(generatedSource(9), contains("part of 'f9.dart';"));
+      expect(generatedSource(plan, pkg, 9), contains("part of 'f9.dart';"));
       expect(mainSource(plan, pkg, 8), isNot(contains('part ')));
     });
   });
@@ -196,5 +196,80 @@ void main() {
         expect(j, lessThan(m));
       }
     }
+  });
+
+  group('names', () {
+    final v1 = planApp(const AppProfile().withNames(NameStyle.colliding));
+    final v2 = planApp(const AppProfile());
+
+    /// The top-level classes and functions a package's hand-written files
+    /// declare.
+    Set<String> declared(AppPlan plan, PkgPlan pkg) => {
+      for (var m = 0; m < pkg.split.main; m++) plan.cls(pkg, m),
+      for (var m = 0; m < pkg.split.main; m++) plan.fn(pkg, m),
+    };
+
+    test('v1 is the colliding names of the first profile, and its own dir', () {
+      final pkg = v1.pkg(modelsName);
+      expect(v1.cls(pkg, 5), 'C5');
+      expect(v1.fn(pkg, 5), 'g5');
+      expect(v1.widget(pkg, 7), 'W7');
+      expect(mainSource(v1, pkg, 9), contains('class C9 {'));
+      expect(generatedSource(v1, pkg, 9), contains('C9 _\$C9FromJson('));
+      expect(v1.profile.name, 'app61000-s61');
+      expect(v2.profile.name, 'app61000-s61-n2');
+    });
+
+    test('v2 never repeats a name inside a package', () {
+      for (final pkg in v2.packages) {
+        final names = [
+          for (var m = 0; m < pkg.split.main; m++) v2.cls(pkg, m),
+          for (var m = 0; m < pkg.split.main; m++) v2.fn(pkg, m),
+        ];
+        expect(names.toSet(), hasLength(names.length), reason: pkg.name);
+      }
+    });
+
+    test('v2 shares only pool names, a few per package, between packages', () {
+      final pool = sharedNamePool.take(60).toSet();
+      var shared = 0;
+      for (final pkg in v2.packages) {
+        final s = v2.sharedNames(pkg);
+        expect(pool, containsAll(s.values), reason: pkg.name);
+        expect(s.values.toSet(), hasLength(s.length), reason: pkg.name);
+        shared += s.length;
+      }
+      expect(shared, greaterThan(100));
+      // The models package and an importer share names, and nothing else
+      // they declare (the tags differ), so a lookup of `C5` meets one library.
+      final a = declared(v2, v2.pkg(modelsName));
+      final b = declared(v2, v2.pkg(v2.modelImporters[1].name));
+      final common = a.intersection(b);
+      expect(common, isNotEmpty);
+      expect(
+        common.every((n) => pool.contains(n) || pool.any((p) => n.startsWith(p[0].toLowerCase() + p.substring(1)))),
+        isTrue,
+        reason: '$common',
+      );
+    });
+
+    test('v2 with a rate of 0 shares nothing, and one seed is one answer', () {
+      final none = planApp(const AppProfile().withNames(NameStyle.unique, rate: 0));
+      for (final pkg in none.packages) {
+        expect(none.sharedNames(pkg), isEmpty);
+      }
+      final again = planApp(const AppProfile());
+      for (final pkg in v2.packages) {
+        expect(again.sharedNames(again.pkg(pkg.name)), v2.sharedNames(pkg));
+      }
+    });
+
+    test('an importer calls the function the barrel package declares', () {
+      final importer = v2.modelImporters[1];
+      final src = mainSource(v2, importer, 0);
+      for (final e in callable(v2.pkg(modelsName))) {
+        expect(src, contains('.${v2.fn(v2.pkg(modelsName), e)}(x)'));
+      }
+    });
   });
 }
