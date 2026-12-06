@@ -161,9 +161,27 @@ void main() {
         noisy: true,
         extra: {
           'critical_path_s': [
-            {'DartKernel': 3.4, 'DartCompile': 3.9},
-            {'DartKernel': 3.5, 'DartCompile': 3.8},
-            {'DartKernel': 3.3, 'DartCompile': 3.9},
+            {
+              'DartKernel': 3.4,
+              'DartCompile': 3.9,
+              'A': 0.5,
+              'B': 0.2,
+              'C': 0.1,
+            },
+            {
+              'DartKernel': 3.5,
+              'DartCompile': 3.8,
+              'A': 0.5,
+              'B': 0.2,
+              'C': 0.1,
+            },
+            {
+              'DartKernel': 3.3,
+              'DartCompile': 3.9,
+              'A': 0.5,
+              'B': 0.2,
+              'C': 0.1,
+            },
           ],
           'spawns': [
             {'DartKernel': 2, 'DartCompile': 1},
@@ -188,10 +206,12 @@ void main() {
       expect(
         md,
         contains(
-          '| dart.bin_exe_link.body.rules | 8.10 * | DartCompile 3.90, DartKernel 3.40 | '
+          '| dart.bin_exe_link.body.rules | 8.10 * | DartCompile 3.90, DartKernel 3.40, A 0.50 | '
           'DartKernel 2, DartCompile 1 | 0.170 | DartCompile 3.90 s | 7877072 | 2950 |',
         ),
       );
+      expect(md, isNot(contains('B 0.20')));
+      expect(md, contains('Where the time went'));
       expect(md, isNot(contains('plain.rules')));
       expect(
         attributionTable([

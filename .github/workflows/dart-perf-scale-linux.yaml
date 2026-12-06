@@ -7,6 +7,9 @@ name: Dart Perf Scale Linux
 # edit rebuilding the kernel binary, `dart_binary` in auto mode, one test, and
 # the analyze check after an API and a body edit; then the cheap ones again as
 # a pair with and without `--watchfs`.
+# Every edit row keeps its Bazel profile, so the table (and the step summary)
+# ends with a section that names the three largest critical-path mnemonics of
+# each edit, the spawns, handleDiffs, the largest action and the peak RSS.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -17,7 +20,7 @@ on:
         required: true
         type: string
       edits:
-        description: "Also measure the warm edits of the 2,000-library tier (about 25 to 40 minutes; on for the schedule)"
+        description: "Also measure the warm edits of the 2,000-library tier (about 15 minutes more; 22 minutes in all on a hosted runner; on for the schedule)"
         required: false
         default: true
         type: boolean
