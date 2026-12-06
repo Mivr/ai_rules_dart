@@ -13,11 +13,12 @@
 # The macOS legs run on GitHub-hosted `macos-latest` (about 3 cores and 7 GB,
 # cold, and at most 5 macOS jobs at once for the whole account), so they come
 # in three tiers, listed in the `dedupe` job:
-#   core    6 legs of at most about 30 minutes each (about 128 macOS slot-minutes
-#           in all, measured) cold: every push to main, every tag dispatch (the release
+#   core    5 legs (the longest, ios_pods, about 35 minutes; see below) cold: every push to main, every tag dispatch (the release
 #           proof) and every plain dispatch. Newest Flutter line (3.50.1) for
-#           the Apple model legs, simulator stages only; ios_pods is two legs,
-#           each building two of its four apps.
+#           the Apple model legs, simulator stages only; ios_pods is one leg
+#           building its four apps with one stock build, one Bazel server and one
+#           launch step (two legs built the stock app twice, and each leg compiled
+#           the pods; run 47601709802: 26.7 + 24.7 minutes).
 #   nightly 9 legs: the older line (3.47.7) with every stage (device builds,
 #           edit rounds), the iOS simulator test lane (integration_ios, which
 #           ran 37 minutes in core), and the workspaces whose coverage the core
@@ -179,13 +180,13 @@ jobs:
           # `all` runs //... minus the Android targets, which Linux CI builds); named:
           # workspaces whose own steps run (space padded, the steps test it with
           # `contains`); flutter and stages: see the Apple model legs; shapes: which of
-          # the ios_pods apps the leg builds, launches and compares (empty: all four).
+          # the ios_pods apps the leg builds, launches and compares (empty: all four; every
+          # core and nightly ios_pods leg builds all four).
           # No leg restores or saves a disk cache: the repository's 10 GB cap evicted
           # every entry before the next run read it.
           cat > "$RUNNER_TEMP/legs.json" <<'LEGS_EOF'
           [
-          {"tier":"core","id":"ios_pods_signed","name":"ios_pods, Flutter 3.50.1 (simulator stages, app and app_signed)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app app_signed ","generic":"","timeout":75},
-          {"tier":"core","id":"ios_pods_static","name":"ios_pods, Flutter 3.50.1 (simulator stages, app_stock_registrant and app_static)","flutter":"3.50.1","stages":"core","named":" ios_pods ","shapes":" app_stock_registrant app_static ","generic":"","timeout":75},
+          {"tier":"core","id":"ios_pods","name":"ios_pods, Flutter 3.50.1 (simulator stages, all four apps)","flutter":"3.50.1","stages":"core","named":" ios_pods ","generic":"","timeout":75},
           {"tier":"core","id":"hello_world","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
           {"tier":"core","id":"ios_path_plugin","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
           {"tier":"core","id":"plugin_example","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
@@ -278,14 +279,13 @@ jobs:
     needs: dedupe
     if: needs.dedupe.outputs.count != '0'
     runs-on: macos-latest
-    # The core legs finish in about 30 minutes cold; the nightly legs rebuild
+    # The core legs finish in about 20 to 35 minutes cold; the nightly legs rebuild
     # every workspace from scratch. The ceiling is only a guard.
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       # The 5 macOS slots are shared with rules_dart (one job). A main push run
-      # and a tag dispatch take all 5 (core has 6 legs; the sixth starts when
-      # the first leg ends), the nightly 5, any other dispatch (a branch under
+      # and a tag dispatch take all 5 (core has 5 legs, all at once), the nightly 5, any other dispatch (a branch under
       # test) 3.
       max-parallel: ${{ (github.ref_type == 'tag' || github.event_name == 'push' || github.event_name == 'schedule') && 5 || 3 }}
       # The legs are listed in the `dedupe` job above, longest first.
