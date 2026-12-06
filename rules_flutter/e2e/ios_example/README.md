@@ -29,14 +29,16 @@ files on APFS, and leave a `.app` directory instead of an `.ipa`:
 ```sh
 bazel build :app -c dbg --ios_multi_cpus=sim_arm64 \
   --@rules_apple//apple/build_settings:use_tree_artifacts_outputs=true
-cp -R bazel-bin/app.app /tmp/app.app && chmod -R u+w /tmp/app.app
-xcrun simctl install booted /tmp/app.app
+d=$(mktemp -d) && cp -R bazel-bin/app.app "$d/app.app" && chmod -R u+w "$d"
+xcrun simctl install booted "$d/app.app"
 ```
 
 Measured on a hosted `macos-latest` (3 cores), median of 5: a leaf body edit
 rebuilds in 1.63 s instead of 2.59 s, an edit of `main.dart` in 1.61 s instead of
 2.93 s. The app launches and shows the edit on the simulator. Bazel leaves the
-tree read-only, so copy it and `chmod -R u+w` before `simctl install`. Device and
+tree read-only, so copy it and `chmod -R u+w` before `simctl install`. Copy into
+a fresh directory each time: `cp -R` into an existing `app.app` nests the new
+tree inside the old one, and `simctl install` then installs the old app. Device and
 release builds are unchanged, because the flag is off unless you set it; tools
 that read `app.ipa` need the default.
 
