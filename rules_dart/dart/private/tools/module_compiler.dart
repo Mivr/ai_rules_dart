@@ -118,6 +118,7 @@ import 'lib/worker_protocol.dart';
 import 'lib/worker_serve.dart';
 import 'lib/worker_timing.dart';
 import 'library_names.dart';
+import 'module_closure.dart';
 import 'module_env.dart';
 import 'module_lru.dart';
 import 'module_outline.dart';
@@ -154,6 +155,8 @@ class Request {
           defineFiles.add(value(++i));
         case '--input-kmod':
           inputModules.add(value(++i));
+        case '--write-closure':
+          writeClosure = true;
         case '--source':
           sources.add(Uri.parse(value(++i)));
         case '--input-source':
@@ -324,6 +327,11 @@ class Request {
 
   /// The outline directory of each dependency module.
   final List<String> inputModules = [];
+
+  /// Whether the outline carries the modules it reaches, so a dependant
+  /// declares only the outlines of its direct dependencies (see
+  /// `module_closure.dart`).
+  bool writeClosure = false;
 
   /// The URI each source compiles under. An entry's entry point comes first.
   final List<Uri> sources = [];
@@ -887,14 +895,22 @@ class Compiler {
     final depLeftOut = <String, ({String dir, String reason})>{};
     // Each dependency module's index, as read: a kept module is kept by it.
     final indexes = <String>[];
-    for (final String dir in r.inputModules) {
+    // The declared directories, and the modules their outlines carry.
+    final InputModules depModules = expandInputModules(r.inputModules);
+    final parsedIndexes = <String, Map<String, dynamic>>{};
+    for (final String dir in depModules.dirs) {
       final String text = File('$dir/index.json').readAsStringSync();
       indexes.add(text);
-      final index = jsonDecode(text) as Map<String, dynamic>;
+      final index = parsedIndexes[dir] =
+          jsonDecode(text) as Map<String, dynamic>;
       if (index['outline'] case final String name) {
         final Uri uri = outlineOf[dir] = _fileUri('$dir/$name');
         declared.add(uri);
-        inputDigests[uri] = _digest('$dir/$name', digests);
+        // A carried module is named by its digest: no file to hash.
+        final String? id = depModules.ids[dir];
+        inputDigests[uri] = id != null
+            ? _unhex(id)
+            : _digest('$dir/$name', digests);
       }
       final List<String> staged = (index['excluded'] as List).cast<String>();
       final reasons = (index['reasons'] as Map<String, dynamic>?) ?? const {};
@@ -1352,7 +1368,7 @@ class Compiler {
                 _LibraryUses());
       if (leftOut.isEmpty &&
           (listed.isNotEmpty ||
-              r.inputModules.any((dir) => !needed.contains(outlineOf[dir])))) {
+              depModules.dirs.any((dir) => !needed.contains(outlineOf[dir])))) {
         final _ConstantClasses uses = usesOf == null
             ? _constantClasses(own)
             : _ConstantClasses.union([
@@ -1419,6 +1435,25 @@ class Compiler {
         if (complete) lookedUp = names;
       }
 
+      final dirOfDill = <Uri, String>{
+        for (final MapEntry(key: String dir, value: Uri dill)
+            in outlineOf.entries)
+          dill: dir,
+      };
+      final _ClosureRequest? closure = r.writeClosure && r.outline != null
+          ? _ClosureRequest(
+              depModules,
+              {
+                for (final MapEntry(key: Uri library, value: Uri dill)
+                    in fromDill.entries)
+                  if (dirOfDill[dill] case final String dir) '$library': dir,
+              },
+              {
+                for (final String dir in depModules.dirs)
+                  dir: indexRefs(parsedIndexes[dir]),
+              },
+            )
+          : null;
       _Written? written;
       await compiler.context.runInContext((_) async {
         _makeStable(component, compiled);
@@ -1436,6 +1471,7 @@ class Compiler {
           previous: module?.written,
           reused: reused,
           keep: moduleId != null,
+          closure: closure,
         );
       });
       // What was left out was decided on everything the first attempt read,
@@ -1459,15 +1495,21 @@ class Compiler {
         ),
         null => const {},
       };
+      // A declared directory also stands for the modules it carries and the
+      // compile read: it is used when one of them is, and then what its own
+      // library digests say of its own libraries is not the whole of it.
+      bool carriesNeeded(String dir) => depModules
+          .carriedBy(dir)
+          .any((d) => d != dir && needed.contains(outlineOf[d]));
       _writeUnused(r, [
         for (final String dir in r.inputModules)
           ..._unusedOfModule(
             dir,
             r.inputLibraryDigests[dir],
             listed[dir],
-            needed: needed.contains(outlineOf[dir]),
+            needed: needed.contains(outlineOf[dir]) || carriesNeeded(dir),
             readStaged: (stagedOf[dir] ?? const []).any(files.read.contains),
-            used: used[dir],
+            used: carriesNeeded(dir) ? null : used[dir],
           ),
         if (r.entry)
           for (final String path in r.inputSources.toSet())
@@ -1485,17 +1527,21 @@ class Compiler {
                 ProcessInfo.currentRss - rssBefore,
                 sourceDigests!.length * _moduleBytesPerSource,
               );
-        final dropped = _modules.put(moduleId, _ModuleState(
-          moduleKey!,
-          state,
-          sourceDigests!,
-          Set.identity()..addAll(own),
-          needed,
-          Map.of(component.metadata),
-          written,
-          usesOf ?? const {},
-          EnvReads()..add(_envReads),
-        ), cost);
+        final dropped = _modules.put(
+          moduleId,
+          _ModuleState(
+            moduleKey!,
+            state,
+            sourceDigests!,
+            Set.identity()..addAll(own),
+            needed,
+            Map.of(component.metadata),
+            written,
+            usesOf ?? const {},
+            EnvReads()..add(_envReads),
+          ),
+          cost,
+        );
         for (final String id in dropped) {
           _dropModule(
             id,
@@ -2217,6 +2263,7 @@ class Compiler {
     _Written? previous,
     Set<Library> reused = const {},
     bool keep = false,
+    _ClosureRequest? closure,
   }) async {
     own.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
     final List<Uri> ownFiles = own.expand(_filesOf).toList();
@@ -2384,6 +2431,12 @@ class Compiler {
     // next request on them (see [_ModuleState]). All are stripped before any
     // is serialized, as the digests and the outline expect.
     final List<void Function()> restore = own.map(stripToOutline).toList();
+    // A closed outline names only the modules its declarations reach, so the
+    // imports it keeps would name libraries no module carries: the front end
+    // binds the target of every import of a library it loads. A dependant
+    // reads declarations, never what its dependency imports.
+    if (closure != null) restore.addAll(own.map(_withoutImports));
+    Map<String, Object?> carried = const {};
 
     try {
       final Map<Library, String>? digests = r.libraryDigests == null
@@ -2434,6 +2487,9 @@ class Compiler {
       if (bytes != null) {
         File('$outline/$_outlineDill').writeAsBytesSync(bytes);
       }
+      if (closure != null) {
+        carried = _writeClosure(closure, own, bytes, outline);
+      }
       if (digests != null) {
         await _writeLibraryDigests(r, own, digests, leftOut);
       }
@@ -2448,6 +2504,7 @@ class Compiler {
         'outline': own.isEmpty ? null : _outlineDill,
         'excluded': staged..sort(),
         'reasons': {for (final String key in staged) key: reasons[key]},
+        ...carried,
       })}\n',
     );
     return written;
@@ -2613,6 +2670,11 @@ String _lines(Set<String> lines) =>
 
 String _hex(List<int> bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+List<int> _unhex(String hex) => [
+  for (var i = 0; i < hex.length; i += 2)
+    int.parse(hex.substring(i, i + 2), radix: 16),
+];
 
 /// Collects, over the trees it visits, the library of the class of each
 /// instance constant, nested ones included, and of every class in that
@@ -3614,4 +3676,111 @@ String _moduleKey(
   add('packages');
   add(_hex(packagesDigest));
   return _hex(sha256Of(utf8.encode('$text')));
+}
+
+/// What a compile that writes a closed outline (`--write-closure`) knows of
+/// its dependency modules: where they are, which module defines each
+/// library, and what each names.
+class _ClosureRequest {
+  _ClosureRequest(this.modules, this.moduleOf, this.refsOf);
+
+  final InputModules modules;
+
+  /// The directory of the module that defines each library, by import URI.
+  final Map<String, String> moduleOf;
+
+  /// The libraries each module's outline names, or null when it records none.
+  final Map<String, Set<String>?> refsOf;
+}
+
+/// The library of the node [reference] names, or null when it is bound to
+/// none.
+Library? _libraryOfReference(Reference reference) => switch (reference.node) {
+  final Member node => node.enclosingLibrary,
+  final Class node => node.enclosingLibrary,
+  final Typedef node => node.enclosingLibrary,
+  final Extension node => node.enclosingLibrary,
+  final ExtensionTypeDeclaration node => node.enclosingLibrary,
+  _ => null,
+};
+
+/// The import URI of each library of another module that [own] names, in
+/// declarations, constants and re-exports (not in imports), or null when a
+/// reference is bound to no node. [own] are stripped to their outline.
+Set<String>? _namedOutside(List<Library> own) {
+  final inside = {for (final Library library in own) library.importUri};
+  final named = <Uri>{};
+  for (final Library library in own) {
+    final visitor = _NamedLibraries();
+    try {
+      visitor.collect(library);
+    } on Object {
+      return null;
+    }
+    for (final Library target in visitor.libraries) {
+      named.add(target.importUri);
+    }
+    for (final Reference export in library.additionalExports) {
+      final Library? target = _libraryOfReference(export);
+      if (target == null) return null;
+      named.add(target.importUri);
+    }
+  }
+  return {
+    for (final Uri uri in named)
+      if (!inside.contains(uri) && !uri.isScheme('dart')) '$uri',
+  };
+}
+
+/// Writes the modules [own]'s outline reaches below [outline]`/closure`, and
+/// returns the index entries that say so (see `module_closure.dart`). [own]
+/// are stripped to their outline; [bytes] is the outline written.
+Map<String, Object?> _writeClosure(
+  _ClosureRequest request,
+  List<Library> own,
+  Uint8List? bytes,
+  String outline,
+) {
+  final Set<String>? named = _namedOutside(own);
+  final inside = {for (final Library library in own) '${library.importUri}'};
+  final List<String> dirs = named == null
+      ? request.modules.dirs
+      : reachedModules(
+          named: named,
+          moduleOf: request.moduleOf,
+          refsOf: request.refsOf,
+          all: request.modules.dirs,
+          ignored: (String library) =>
+              inside.contains(library) || library.startsWith('dart:'),
+        );
+  final ids = <String>[];
+  for (final String dir in dirs) {
+    final Map<String, dynamic>? index = readModuleIndex(dir);
+    final Object? name = index?['outline'];
+    if (index == null || name is! String) continue;
+    final Uint8List dill = File('$dir/$name').readAsBytesSync();
+    final String id = _hex(sha256Of(dill));
+    ids.add(id);
+    final target = Directory('$outline/$closureDir/$id')
+      ..createSync(recursive: true);
+    File('${target.path}/$name').writeAsBytesSync(dill);
+    File('${target.path}/index.json').writeAsStringSync(
+      '${const JsonEncoder.withIndent('  ').convert({for (final MapEntry(:String key, :Object? value) in index.entries)
+        if (key != 'closure') key: value, 'id': id})}\n',
+    );
+  }
+  ids.sort();
+  return {
+    if (bytes != null) 'id': _hex(sha256Of(bytes)),
+    'refs': ?(named == null ? null : (named.toList()..sort())),
+    'closure': ids,
+  };
+}
+
+/// Drops [library]'s imports and exports (not what it re-exports), and
+/// returns what puts them back.
+void Function() _withoutImports(Library library) {
+  final List<LibraryDependency> dependencies = List.of(library.dependencies);
+  library.dependencies.clear();
+  return () => library.dependencies.addAll(dependencies);
 }

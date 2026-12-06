@@ -91,11 +91,13 @@ load(
 )
 load(
     "//dart/private:kernel_params.bzl",
+    "CLOSED_OUTLINES_ATTR",
     "VM_PRODUCT_ATTR",
     "kernel_compile_settings",
     "kernel_module_inputs",
     "kernel_module_options",
     "kernel_module_outputs",
+    "library_closed_outlines",
     "library_kernel_options",
     "library_kernel_sources",
 )
@@ -132,7 +134,7 @@ KERNEL_MODULE_ATTRS = {
         executable = True,
         cfg = "exec",
     ),
-} | VM_PRODUCT_ATTR | EXECUTABLE_DEFINES_ATTRS | REFUSED_DART_LIBRARIES_ATTR
+} | VM_PRODUCT_ATTR | CLOSED_OUTLINES_ATTR | EXECUTABLE_DEFINES_ATTRS | REFUSED_DART_LIBRARIES_ATTR
 
 MODULAR_KERNEL_ATTRS = dict(KERNEL_MODULE_ATTRS)
 
@@ -1028,6 +1030,8 @@ def _kmod_args(ctx, args, request):
     args.add("--output", request.output.path)
     if request.koutline != None:
         args.add("--output-outline", request.koutline.path)
+        if request.closed_outline:
+            args.add("--write-closure")
     args.add("--excluded-output", request.excluded)
     if request.unused_inputs_list != None:
         args.add("--unused-inputs-list", request.unused_inputs_list)
@@ -1110,6 +1114,7 @@ def kernel_module_action(ctx, tools, inputs, outputs, options, compile):
         dep_library_digests = getattr(inputs, "dep_library_digests", ()),
         output = outputs.output,
         koutline = outputs.koutline,
+        closed_outline = getattr(outputs, "closed_outline", False),
         library_digests = getattr(outputs, "library_digests", None),
         excluded = excluded,
         unused_inputs_list = unused_inputs_list,
@@ -1962,6 +1967,7 @@ def library_kernel_info(ctx, library, compile, options):
         return lib_kernel_facade(graph, bases, cross_pkg_srcs)
 
     kmod = ctx.actions.declare_directory(ctx.label.name + ".kmod")
+    closed = library_closed_outlines(ctx)
 
     # The compile writes the outline to a private directory and a copy action
     # publishes it as the directory dependants declare: see `publish_outline`.
@@ -1979,7 +1985,7 @@ def library_kernel_info(ctx, library, compile, options):
         kernel_module_inputs(
             sources = sources,
             packages = state.module_packages,
-            dep_kmods = graph.dep_outline_closure,
+            dep_kmods = graph.dep_outline_inputs if closed else graph.dep_outline_closure,
             extra_inputs = dep_cross_pkg_srcs,
             dep_library_digests = dep_library_digests(dep_kernels) if options.unused_inputs else (),
         ),
@@ -1988,6 +1994,7 @@ def library_kernel_info(ctx, library, compile, options):
             koutline = koutline_raw,
             unused_inputs = options.unused_inputs,
             library_digests = library_digests,
+            closed_outline = closed,
         ),
         kernel_module_options(
             defines = env.defines,
@@ -2011,6 +2018,7 @@ def library_kernel_info(ctx, library, compile, options):
         library_digests = library_digests,
         transitive_kmods = depset(order = "postorder", direct = [kmod], transitive = [graph.dep_closure]),
         transitive_koutlines = depset(order = "postorder", direct = [koutline], transitive = [graph.dep_outline_closure]),
+        outline_inputs = depset([koutline]) if closed else None,
         modular = True,
         closure_excluded = depset(direct = [excluded], transitive = [graph.upstream_excluded]),
         cross_pkg_srcs = cross_pkg_srcs,

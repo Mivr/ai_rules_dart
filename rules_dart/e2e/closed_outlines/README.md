@@ -1,0 +1,11 @@
+# closed_outlines
+
+A three-module chain, `//app` over `//mid` over `//base`, built with
+`--@rules_dart//dart:closed_outlines` (see `.bazelrc`). `//app`'s module action
+declares `//mid`'s outline only. `//mid` names `Base` in its outline (a super
+class and a const constructor), so its outline carries `//base`'s, and `//app`
+compiles against both.
+
+`e2e.yaml` holds the cases that must keep working: a body edit, an edit to a
+constant that crosses the chain, an edit nothing uses, and the deletion of a
+symbol `//app` uses through `//mid`.

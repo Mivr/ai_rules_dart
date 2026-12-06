@@ -618,6 +618,133 @@ void main(List<String> args) {
     });
   });
 
+  group('a closed outline', () {
+    const closed = ['--write-closure'];
+
+    Map<String, dynamic> index(String name) =>
+        jsonDecode(_text('out/$name.koutline/index.json'))
+            as Map<String, dynamic>;
+
+    test('carries the modules its declarations name, and no others', () {
+      _compile(_moduleArgs('leaf', extra: closed));
+      _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));
+      _compile(_moduleArgs('top', deps: ['mid'], extra: closed));
+      expect(index('leaf')['closure'], isEmpty);
+      expect(index('leaf')['refs'], isEmpty);
+      // `mid` mixes in `Loud` and keeps a const `Point`: it names `leaf`.
+      expect(index('mid')['closure'], [index('leaf')['id']]);
+      expect(index('mid')['refs'], [
+        'package:leaf/mixins.dart',
+        'package:leaf/src/shapes.dart',
+      ]);
+      // `top` uses `mid` in a body only: its outline names nothing.
+      expect(index('top')['closure'], isEmpty);
+      expect(index('top')['refs'], isEmpty);
+      final id = index('leaf')['id'] as String;
+      expect(
+        _read('out/mid.koutline/closure/$id/outline.dill'),
+        _read('out/leaf.koutline/outline.dill'),
+      );
+    });
+
+    test('a dependant compiles against a module whose imports it does not '
+        'carry', () {
+      // `body` imports `leaf` and uses it in a body only: its outline names
+      // nothing of `leaf`, so a dependant has no `leaf` to bind its import to.
+      _write('body/lib/body.dart', '''
+import 'package:leaf/leaf.dart';
+
+String shout() => greet('body');
+''');
+      _write('user/lib/user.dart', '''
+import 'package:body/body.dart';
+
+String twice() => shout() + shout();
+''');
+      _compile(_moduleArgs('leaf', extra: closed));
+      _compile(_moduleArgs('body', deps: ['leaf'], extra: closed));
+      expect(index('body')['closure'], isEmpty);
+      _compile(_moduleArgs('user', deps: ['body'], extra: closed));
+      _compile(
+        _moduleArgs(
+          'user',
+          deps: ['leaf', 'body'],
+          out: 'full',
+          inputs: {'leaf': 'out/leaf.koutline', 'body': 'out/body.koutline'},
+        ),
+      );
+      for (final String dill in _dills('full/user.kmod')) {
+        expect(_read('out/user.kmod/$dill'), _read('full/user.kmod/$dill'));
+      }
+    });
+
+    test('compiles a dependant to the bytes the whole closure gives', () {
+      _compile(_moduleArgs('leaf', extra: closed));
+      _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));
+      _compile(_moduleArgs('top', deps: ['leaf', 'mid']));
+      _compile(
+        _moduleArgs(
+          'top',
+          deps: ['mid'],
+          out: 'direct',
+          inputs: {'mid': 'out/mid.koutline'},
+        ),
+      );
+      expect(_dills('direct/top.kmod'), _dills('out/top.kmod'));
+      for (final String dill in _dills('out/top.kmod')) {
+        expect(_read('direct/top.kmod/$dill'), _read('out/top.kmod/$dill'));
+      }
+      expect(
+        _read('direct/top.koutline/outline.dill'),
+        _read('out/top.koutline/outline.dill'),
+      );
+    });
+
+    test('a dependant reads a carried module, and its unused list keeps the '
+        'carrier', () {
+      _compile(_moduleArgs('leaf', extra: closed));
+      _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));
+      // `top` builds on `Speaker`, which mixes in a carried `Loud`.
+      _write('top/lib/top.dart', """
+import 'package:mid/mid.dart';
+
+class Loudest extends Speaker {
+  const Loudest();
+}
+""");
+      _compile(_moduleArgs('top', deps: ['mid'], extra: closed));
+      expect(_text('out/top.unused'), '');
+    });
+
+    test(
+      'a dependant of a closed outline that is not read leaves it unused',
+      () {
+        _write('top/lib/top.dart', "String headline() => 'alone';\n");
+        _compile(_moduleArgs('leaf', extra: closed));
+        _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));
+        _compile(_moduleArgs('top', deps: ['mid'], extra: closed));
+        expect(_text('out/top.unused'), 'out/mid.koutline\n');
+      },
+    );
+
+    test(
+      'an outline that records no refs carries every module it was given',
+      () {
+        _write('top/lib/top.dart', '''
+import 'package:mid/mid.dart';
+
+class Loudest extends Speaker {
+  const Loudest();
+}
+''');
+        _compile(_moduleArgs('leaf'));
+        _compile(_moduleArgs('mid', deps: ['leaf']));
+        _compile(_moduleArgs('top', deps: ['leaf', 'mid'], extra: closed));
+        expect(index('top')['closure'], hasLength(2));
+      },
+    );
+  });
+
   test('kernels are byte-identical compiled against outlines and against '
       'full kernels', () {
     _compile(_moduleArgs('leaf'));

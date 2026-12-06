@@ -144,6 +144,18 @@ dart_test(
     ],
 )
 
+# Closed outlines: the modules a request reads, and the ones a compile carries.
+dart_test(
+    name = "module_closure_test",
+    size = "small",
+    srcs = [
+        "lib/worker_protocol.dart",
+        "module_closure.dart",
+    ],
+    main = "module_closure_test.dart",
+    deps = ["@ext_pub_deps//:test"],
+)
+
 # The cache of kept modules: least recently used out first, within a budget.
 dart_test(
     name = "module_lru_test",
@@ -678,6 +690,7 @@ filegroup(
         "lib/worker_serve.dart",
         "lib/worker_timing.dart",
         "library_names.dart",
+        "module_closure.dart",
         "module_compiler.dart",
         "module_env.dart",
         "module_lru.dart",

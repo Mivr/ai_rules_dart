@@ -1,0 +1,16 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library")
+
+dart_library(
+    name = "app_lib",
+    package_name = "app",
+    srcs = ["lib/app.dart"],
+    deps = ["//mid"],
+)
+
+dart_binary(
+    name = "app",
+    compile_mode = "kernel",
+    launcher = True,
+    main = "bin/main.dart",
+    deps = [":app_lib"],
+)

@@ -1,0 +1,30 @@
+load("//dart:defs.bzl", "dart_library")
+
+# A chain top -> mid -> base, for the tests of closed outlines
+# (`//dart:closed_outlines`): top's module compiles against mid's outline, and
+# against base's only when the outline closure is declared whole.
+dart_library(
+    name = "base",
+    package_name = "co_base",
+    srcs = ["lib/base.dart"],
+    tags = ["no-dart-analyze"],
+    visibility = ["//dart/tests:__subpackages__"],
+)
+
+dart_library(
+    name = "mid",
+    package_name = "co_mid",
+    srcs = ["lib/mid.dart"],
+    tags = ["no-dart-analyze"],
+    visibility = ["//dart/tests:__subpackages__"],
+    deps = [":base"],
+)
+
+dart_library(
+    name = "top",
+    package_name = "co_top",
+    srcs = ["lib/top.dart"],
+    tags = ["no-dart-analyze"],
+    visibility = ["//dart/tests:__subpackages__"],
+    deps = [":mid"],
+)

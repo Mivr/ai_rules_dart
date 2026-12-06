@@ -47,6 +47,16 @@ refused_dart_libraries_flag(
     visibility = ["//visibility:public"],
 )
 
+# Whether a library's kernel module carries the outlines it names, so a
+# dependent module declares only its direct dependencies' outlines instead of
+# the whole outline closure (`ai-docs/performance/kernel-closure.md`):
+#   bazel build //app --@rules_dart//dart:closed_outlines
+bool_flag(
+    name = "closed_outlines",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
 # Whether `dart_test` runs under an app-JIT snapshot of the `package:test` runner,
 # which starts each test faster than the runner's kernel does. The snapshot is
 # trained for a baseline CPU rather than the build host's, which is meant to let a
