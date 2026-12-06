@@ -66,7 +66,10 @@ inert_both() {
 # `dart/tests/dev_bazelrc_test.dart` only cites README.md in a comment. docs/BUILD.bazel (the
 # Starlark doc extraction) is NOT inert: only the `.md` files are listed. The perf result JSON
 # under ai-docs/performance/results/ is read by no tool. `tools/closed_outlines_survey.sh`
-# is a manual survey script that nothing runs or loads. The ban-list lint still sees these
+# is a manual survey script that nothing runs or loads. ai-docs/performance/harness/ holds
+# the Python scripts a reviewer ran from a scratch directory (its README says they are not
+# repository tooling): no BUILD file, test, e2e spec or workflow names one, and the 15 .py
+# files already there are not run by CI. The ban-list lint still sees these
 # paths through `ci_scope.sh lint`, which has its own list.
 inert_dart() {
   case "$1" in
@@ -74,6 +77,7 @@ inert_dart() {
     rules_dart/docs/*.md | rules_dart/ai-docs/*.md | rules_dart/ai-docs/performance/results/*.json) return 0 ;;
     rules_dart/README.md | rules_dart/AGENTS.md | rules_dart/CLAUDE.md | rules_dart/CONTRIBUTING.md | rules_dart/SECURITY.md) return 0 ;;
     rules_dart/tools/closed_outlines_survey.sh) return 0 ;;
+    rules_dart/ai-docs/performance/harness/*) return 0 ;;
   esac
   return 1
 }
