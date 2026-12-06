@@ -678,6 +678,68 @@ String twice() => shout() + shout();
       }
     });
 
+    test('a library only another library of its module imports, and one a '
+        'facade re-exports, stay loadable', () {
+      // The shape of `material_color_utilities`: `result.dart` is reached by
+      // the facade's export and by `impl.dart`'s import only, and a dependant
+      // names `Result` in a signature.
+      _write('facade/lib/src/result.dart', '''
+class Result {
+  const Result();
+
+  int get v => 7;
+}
+''');
+      _write('facade/lib/src/impl.dart', """
+import 'result.dart';
+
+Future<Result> runImpl() async => const Result();
+""");
+      _write('facade/lib/facade.dart', """
+export 'src/impl.dart';
+export 'src/result.dart';
+""");
+      _write('client/lib/client.dart', """
+import 'package:facade/facade.dart';
+
+Future<Result> client() async {
+  final Result r = await runImpl();
+  return r;
+}
+""");
+      _compile(_moduleArgs('facade', extra: closed));
+      _compile(_moduleArgs('client', deps: ['facade'], extra: closed));
+      _compile(
+        _moduleArgs(
+          'client',
+          deps: ['facade'],
+          out: 'full',
+          inputs: {'facade': 'out/facade.koutline'},
+        ),
+      );
+      for (final String dill in _dills('full/client.kmod')) {
+        expect(_read('out/client.kmod/$dill'), _read('full/client.kmod/$dill'));
+      }
+    });
+
+    test('an export of a library of another module is carried', () {
+      // `reexport` only re-exports `Point` from `leaf`: a dependant that
+      // names `Point` binds it through `reexport`'s outline.
+      _write('reexport/lib/reexport.dart', """
+export 'package:leaf/src/shapes.dart';
+""");
+      _write('client/lib/client.dart', """
+import 'package:reexport/reexport.dart';
+
+const Point origin = Point(0, 0);
+""");
+      _compile(_moduleArgs('leaf', extra: closed));
+      _compile(_moduleArgs('reexport', deps: ['leaf'], extra: closed));
+      expect(index('reexport')['closure'], [index('leaf')['id']]);
+      expect(index('reexport')['refs'], ['package:leaf/src/shapes.dart']);
+      _compile(_moduleArgs('client', deps: ['reexport'], extra: closed));
+    });
+
     test('compiles a dependant to the bytes the whole closure gives', () {
       _compile(_moduleArgs('leaf', extra: closed));
       _compile(_moduleArgs('mid', deps: ['leaf'], extra: closed));
