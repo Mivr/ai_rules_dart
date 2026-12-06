@@ -236,10 +236,12 @@ compiles the whole program with `gen_kernel` instead; only the rule set's own
 tools need it.
 
 `dart_binary(compile_mode = "auto")` takes its mode from the build. With
-`--@rules_dart//dart:auto_binary_mode=kernel` (default `exe`) it is a linked
-kernel in `fastbuild` and `dbg`, and an `exe` in `opt`; with the default setting
-it is an `exe` everywhere, so a repo can set `auto` in its binary macro and let
-each developer opt in from `.bazelrc.user`. The resolved mode names the output
+`--@rules_dart//dart:auto_binary_mode=kernel` (the default) it is a linked
+kernel behind a native launcher in `fastbuild` and `dbg`, and an `exe` in `opt`;
+with `--@rules_dart//dart:auto_binary_mode=exe` it is an `exe` everywhere. A
+binary that does not say `auto` keeps its own mode (`exe` by default). Moving to
+the default is a breaking change for an `auto` binary: see
+[the dev loop](docs/dev-loop.md#migrating-to-the-kernel-default). The resolved mode names the output
 (`app.dill` or `app`), `DartCompileInfo.compile_mode`, and which refusals apply.
 
 `exe` and `aot-snapshot` binaries link per-library kernel modules by default

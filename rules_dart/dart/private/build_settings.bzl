@@ -176,9 +176,10 @@ def resolve_compile_mode(compile_mode, auto_binary_mode, compilation_mode):
     """Resolves a `dart_binary`'s `compile_mode`, which may be `auto`.
 
     Any mode but `auto` is its own answer. `auto` is `kernel` when the
-    `//dart:auto_binary_mode` setting is `kernel` and the compilation mode is
-    not `opt`, and `exe` otherwise, so a build with the setting at its default
-    compiles an `auto` binary as an `exe` one.
+    `//dart:auto_binary_mode` setting is `kernel` (its default) and the
+    compilation mode is not `opt`, and `exe` otherwise, so a build with the
+    setting at its default compiles an `auto` binary as a kernel one outside
+    `opt`.
 
     Args:
       compile_mode: A `dart_binary`'s attribute value: a mode, or `auto` to resolve.
