@@ -31,6 +31,15 @@ class RecordingDefines extends MapBase<String, String> {
   /// Whether reads are recorded: only while the front end compiles.
   bool armed = false;
 
+  /// Keys whose reads are not recorded, because the reader records them
+  /// itself, only where they matter (see [record] and `_ProductRecording`).
+  final Set<String> exempt = {};
+
+  /// Records that the compile read [key], as a read of it would.
+  void record(String key) {
+    if (armed) read[key] = _defines[key];
+  }
+
   /// Each key read, with the value the compile saw (null: not defined).
   final Map<String, String?> read = {};
 
@@ -40,7 +49,7 @@ class RecordingDefines extends MapBase<String, String> {
   @override
   String? operator [](Object? key) {
     final String? value = _defines[key];
-    if (armed) {
+    if (armed && !exempt.contains(key)) {
       if (key is String) {
         read[key] = value;
       } else {
@@ -52,7 +61,7 @@ class RecordingDefines extends MapBase<String, String> {
 
   @override
   bool containsKey(Object? key) {
-    if (armed) {
+    if (armed && !exempt.contains(key)) {
       if (key is String) {
         read[key] = _defines[key];
       } else {

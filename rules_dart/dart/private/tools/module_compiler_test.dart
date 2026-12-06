@@ -3074,6 +3074,184 @@ void main() => print('$banner ${four()}');
       expect(await worker.close(), 0);
     });
   });
+
+  group('the product build of a module is the test build of every module that '
+      'reads no `dart.vm.product`', () {
+    // `reader` reads `dart.vm.product`; `user` folds it into its own
+    // constant; `bystander` uses a library of `reader` that reads nothing;
+    // `plain` imports none of them and asserts; `awaiter` has an `await for`,
+    // the one construct the VM target lowers by `dart.vm.product`.
+    setUp(() {
+      _write('reader/lib/reader.dart', '''
+const bool isProduct = bool.fromEnvironment('dart.vm.product');
+''');
+      _write('reader/lib/tools.dart', '''
+int twice(int x) => x * 2;
+''');
+      _write('user/lib/user.dart', r"""
+import 'package:reader/reader.dart';
+
+const String banner = 'product=$isProduct';
+""");
+      _write('bystander/lib/bystander.dart', '''
+import 'package:reader/tools.dart';
+
+int four() => twice(2);
+''');
+      _write('plain/lib/plain.dart', '''
+int checked(int x) {
+  assert(x > 0, 'positive');
+  return x;
+}
+''');
+      _write('awaiter/lib/awaiter.dart', '''
+Future<int> sum(Stream<int> values) async {
+  var total = 0;
+  await for (final int value in values) {
+    total += value;
+  }
+  return total;
+}
+''');
+      _write('app/main.dart', r"""
+import 'package:awaiter/awaiter.dart';
+import 'package:bystander/bystander.dart';
+import 'package:plain/plain.dart';
+import 'package:user/user.dart';
+
+Future<void> main() async {
+  final int total = await sum(Stream.fromIterable([1, 2]));
+  print('$banner ${four()} ${checked(1)} $total');
+}
+""");
+    });
+
+    const modules = {
+      'reader': <String>[],
+      'user': ['reader'],
+      'bystander': ['reader'],
+      'plain': <String>[],
+      'awaiter': <String>[],
+    };
+
+    List<String> request(String name, String out, bool product) => [
+      ..._digestArgs(
+        name,
+        deps: modules[name]!,
+        digestDeps: modules[name]!,
+        out: out,
+      ),
+      '-Ddart.vm.product=$product',
+    ];
+
+    /// The binary configuration's modules (product), each with its record.
+    void shared() {
+      for (final String name in modules.keys) {
+        _compile([
+          ...request(name, 'shared', true),
+          '--output-env-record',
+          'shared/$name.env',
+        ]);
+      }
+    }
+
+    /// The test configuration's modules (not product), fixed up from the
+    /// product ones into `flavour` and compiled directly into `direct`:
+    /// each marker, after checking both wrote the same bytes.
+    Map<String, String> fixUp() {
+      final markers = <String, String>{};
+      for (final String name in modules.keys) {
+        _compile([
+          ...request(name, 'flavour', false),
+          '--fixup-of',
+          'shared/$name.kmod',
+          'shared/$name.koutline',
+          'shared/$name.excluded',
+          'shared/$name.unused',
+          'shared/$name.env',
+          'shared/$name.klib',
+          '--fixup-marker',
+          'flavour/$name.fixup',
+          for (final String dep in modules[name]!) ...[
+            '--fixup-dep',
+            'flavour/$dep.koutline',
+            'flavour/$dep.fixup',
+            'shared/$dep.koutline',
+            '--fixup-dep-digests',
+            'flavour/$dep.koutline',
+            'shared/$dep.klib',
+          ],
+        ]);
+        _compile(request(name, 'direct', false));
+        markers[name] = _text('flavour/$name.fixup').trim();
+        for (final tree in ['kmod', 'koutline', 'klib']) {
+          expect(
+            _sameTree('flavour/$name.$tree', 'direct/$name.$tree'),
+            isTrue,
+            reason: '$name.$tree',
+          );
+        }
+        expect(
+          _text('flavour/$name.excluded'),
+          _text('direct/$name.excluded'),
+          reason: name,
+        );
+      }
+      return markers;
+    }
+
+    test('a compile records the `dart.vm.product` it reads, and an `await '
+        'for` as a read of it, and no other module does', () {
+      shared();
+      final reader =
+          jsonDecode(_text('shared/reader.env')) as Map<String, dynamic>;
+      expect(reader['all'], isFalse);
+      expect(reader['read'], containsPair('dart.vm.product', 'true'));
+      final awaiter =
+          jsonDecode(_text('shared/awaiter.env')) as Map<String, dynamic>;
+      expect(awaiter['all'], isFalse);
+      expect(awaiter['read'], containsPair('dart.vm.product', 'true'));
+      for (final name in ['user', 'bystander', 'plain']) {
+        final record =
+            jsonDecode(_text('shared/$name.env')) as Map<String, dynamic>;
+        expect(record['all'], isFalse, reason: name);
+        expect(
+          (record['read'] as Map).keys,
+          isNot(contains('dart.vm.product')),
+          reason: name,
+        );
+      }
+    });
+
+    test('compiles again the module that reads it and the one that folds '
+        'it or lowers an `await for`, and copies the others, byte for byte what a direct compile '
+        'writes', () {
+      shared();
+      expect(fixUp(), {
+        'reader': 'compiled',
+        'user': 'compiled',
+        'bystander': 'copied',
+        'plain': 'copied',
+        'awaiter': 'compiled',
+      });
+      _compile([
+        ..._entryArgs(
+          'app/main.dart',
+          deps: ['reader', 'user', 'bystander', 'plain', 'awaiter'],
+          out: 'flavour',
+        ),
+        '-Ddart.vm.product=false',
+      ]);
+      expect(
+        _lines(
+          _runLinked('flavour/entry.kmod', [
+            for (final String name in modules.keys) 'flavour/$name.kmod',
+          ]),
+        ),
+        'product=false 4 1 3\n',
+      );
+    });
+  });
 }
 
 const _timingEnv = 'RULES_DART_WORKER_TIMING';
