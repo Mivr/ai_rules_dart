@@ -81,4 +81,74 @@ void main() {
       2,
     );
   });
+
+  group('generate --structure', () {
+    late Directory dir;
+    late String repo;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('benchstruct');
+      repo = '${dir.path}/repo';
+      File('$repo/rules_dart/tools/perf/data/app61k.pubspec.lock')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('packages:\n');
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    Future<int> generate(List<String> extra) => bench([
+      'generate',
+      '--profile=app61k-tiny',
+      '--out=${dir.path}/out',
+      '--repo=$repo',
+      ...extra,
+    ]);
+
+    test(
+      'real with its defaults writes a workspace, and knobs change it',
+      () async {
+        expect(await generate(['--structure=real']), 0);
+        expect(File('${dir.path}/out/app/BUILD.bazel').existsSync(), isTrue);
+        expect(
+          await generate(['--structure=real', '--part-every=20', '--layers=4']),
+          0,
+        );
+      },
+    );
+
+    test('rejects a knob that is not a number or is out of range', () async {
+      for (final bad in [
+        '--part-every=abc',
+        '--part-every=0',
+        '--part-every=1',
+        '--part-every=-5',
+        '--part-every=2.5',
+        '--layers=0',
+        '--layers=',
+        '--scc-share-big=1.5',
+        '--scc-share-small=-0.1',
+        '--scc-share-big=nan',
+        '--mean-imports=inf',
+        '--mean-imports=abc',
+        '--hub-share=2',
+        '--back-edges=-1',
+        '--export-share=x',
+        '--small-cycles=0.7',
+      ]) {
+        expect(
+          await generate([
+            '--structure=real',
+            if (bad == '--small-cycles=0.7') '--medium-cycles=0.5',
+            bad,
+          ]),
+          2,
+          reason: bad,
+        );
+      }
+    });
+
+    test('rejects a knob without real, and an unknown structure', () async {
+      expect(await generate(['--part-every=20']), 2);
+      expect(await generate(['--structure=flat', '--layers=4']), 2);
+      expect(await generate(['--structure=tangled']), 2);
+    });
+  });
 }

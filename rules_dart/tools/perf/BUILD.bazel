@@ -27,7 +27,8 @@ dart_binary(
 [
     dart_test(
         name = name + "_test",
-        size = "small",
+        # structure_test writes a 6,100-file tree several times; Windows runners take about 6x the Linux time.
+        size = "medium" if name == "structure" else "small",
         main = "test/" + name + "_test.dart",
         deps = [
             ":perf",
@@ -53,6 +54,7 @@ dart_binary(
         "pub",
         "scale_flows",
         "stats",
+        "structure",
         "table",
     ]
 ]
