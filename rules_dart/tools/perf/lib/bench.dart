@@ -50,8 +50,9 @@ commands:
   generate  write a generated graph workspace (and its stock twin)
             (--libraries=N --shape=deep|wide --lines=N --flutter --package-test
             --binary --out=DIR [--twin=DIR] [--repo=DIR]), or
-            --profile=app61k|app61k-tiny [--seed=N] --out=DIR: the 61k-file
-            Flutter app (see the perf tier doc)
+            --profile=app61k|app61k-tiny [--seed=N]
+            [--rules-archives=dart@0.43.0:sha256-...,flutter@0.48.0:sha256-...]
+            --out=DIR: the 61k-file Flutter app (see the perf tier doc)
             [--structure=flat|real]: flat (default) is the v1 import tree;
             real adds the cycles, fan-out, re-exports and parts of real
             packages (knobs: --scc-share-big --scc-share-small
@@ -685,11 +686,13 @@ int _generateProfile(_Opts o, String repo) {
   final seeded = seed == null ? base : base.withSeed(seed);
   final profile = seeded.withStructure(_structure(o));
   final plan = planApp(profile);
+  final archives = o['rules-archives'];
   writeApp(
     plan,
     o.required('out'),
     repo,
     lock: '$repo/rules_dart/tools/perf/data/app61k.pubspec.lock',
+    archives: archives == null ? const {} : parseRuleArchives(archives),
   );
   stdout.writeln(
     'wrote ${profile.name}: ${plan.totalFiles} files, '

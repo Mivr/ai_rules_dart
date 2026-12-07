@@ -3,7 +3,7 @@
 [default]
 # Hex digests ('<file count>:<fnv hash>' in the generator's golden checksums): the digits spell short words
 # (`ba`) often enough to be reported, and splitting the literal to dodge the check hides the value.
-extend-ignore-re = ['\b\d+:-?[0-9a-f]{16}\b']
+extend-ignore-re = ['\b\d+:-?[0-9a-f]{15,16}\b']
 
 [default.extend-identifiers]
 # The e2e/build_runner package whose builder is json_serializable. typos splits

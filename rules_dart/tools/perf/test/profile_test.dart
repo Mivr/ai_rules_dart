@@ -190,6 +190,102 @@ void main() {
     });
   });
 
+  test(
+    'the full-size workspace has the audit counts on disk',
+    () {
+      final dir = Directory.systemTemp.createTempSync('app61kfull');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final lock = File('${dir.path}/lock')..writeAsStringSync('x');
+      final plan = planApp(const AppProfile());
+      writeApp(plan, '${dir.path}/ws', '/repo', lock: lock.path);
+      int count(String sub, bool Function(String) keep) =>
+          Directory('${dir.path}/ws/$sub')
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((f) => keep(f.path))
+              .length;
+      bool dart(String path) => path.endsWith('.dart');
+      expect(count('', dart), 61000);
+      expect(count('pkgs/core_big', dart), 20000);
+      expect(count('pkgs/api_models', dart), 10082);
+      expect(
+        count('features', dart) + count('app', dart),
+        15000 + 500,
+        reason: 'the 15k-file app, and the 500 test files below it',
+      );
+      expect(count('features', (p) => p.endsWith('_test.dart')), 500);
+    },
+    skip: Platform.environment['RULES_DART_PERF_FULL'] == null
+        ? 'writes 61,000 files; set RULES_DART_PERF_FULL=1'
+        : null,
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  group('the released rule archives', () {
+    const dart =
+        'dart@0.43.0:sha256-1tbs4dP7uPW+xVcAqME/P5NRsZChLMjD96gUEQoGbSo=';
+    const flutter =
+        'flutter@0.48.0:sha256-b9Kb3rgjVt+H98PUxNXh6Ij48Vs8DzwW3FNR3g3FKD0=';
+
+    test('parse, and name the release asset and its prefix', () {
+      final a = parseRuleArchives('$dart,$flutter');
+      expect(a.keys, ['dart', 'flutter']);
+      expect(
+        a['dart']!.url,
+        'https://github.com/Mivr/ai_rules_dart/releases/download/'
+        'rules_dart-v0.43.0/rules_dart-v0.43.0.tar.gz',
+      );
+      expect(
+        a['flutter']!.override,
+        contains('strip_prefix = "rules_flutter-0.48.0"'),
+      );
+      expect(a['flutter']!.module, 'ai_rules_flutter');
+    });
+
+    test('are refused without a pinned integrity', () {
+      expect(() => parseRuleArchives('dart@0.43.0'), throwsArgumentError);
+      expect(
+        () => parseRuleArchives('dart@0.43.0:sha256-'),
+        throwsArgumentError,
+      );
+      expect(
+        () => parseRuleArchives('rust@1.0:sha256-aa'),
+        throwsArgumentError,
+      );
+    });
+
+    test('replace the path overrides in MODULE.bazel', () {
+      final dir = Directory.systemTemp.createTempSync('app61krel');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final lock = File('${dir.path}/lock')..writeAsStringSync('x');
+      final plan = planApp(const AppProfile.tiny());
+      writeApp(
+        plan,
+        '${dir.path}/ws',
+        '/repo',
+        lock: lock.path,
+        archives: parseRuleArchives('$dart,$flutter'),
+      );
+      final module = File('${dir.path}/ws/MODULE.bazel').readAsStringSync();
+      expect(module, contains('archive_override('));
+      expect(
+        module,
+        contains(
+          'integrity = "sha256-1tbs4dP7uPW+xVcAqME/P5NRsZChLMjD96gUEQoGbSo="',
+        ),
+      );
+      expect(module, isNot(contains('local_path_override')));
+    });
+  });
+
+  test('a generated function never runs the functions it imports', () {
+    final plan = planApp(const AppProfile.tiny());
+    final pkg = plan.pkg(modelsName);
+    final src = mainSource(plan, pkg, 12);
+    expect(src, contains('x < 0 ? g6(x) : 0'));
+    expect(src, isNot(contains(' + g6(x)')));
+  });
+
   test('importsOf is a tree: every file imports earlier ones only', () {
     for (var m = 0; m < 5000; m++) {
       for (final j in importsOf(m)) {
