@@ -89,8 +89,8 @@ final class GraphSpec {
 /// The `dart_binary` targets of a `binary` graph, in `bin/BUILD.bazel`, by
 /// name: the `exe` compile from source (`link_modules = False`, since the
 /// default links), the same with
-/// `link_modules`, the kernel only, the JIT snapshot, and `auto` (an `exe`
-/// until `--@rules_dart//dart:auto_binary_mode=kernel` makes it a kernel).
+/// `link_modules`, the kernel only, the JIT snapshot, and `auto` (a kernel
+/// until `--@rules_dart//dart:auto_binary_mode=exe` makes it an `exe`).
 const binaryTargets = {
   'exe_src': '    link_modules = False,\n',
   'exe_link': '    link_modules = True,\n',
