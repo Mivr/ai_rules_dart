@@ -256,9 +256,11 @@ where nothing is kept. Design D helps `core_big`, not those. What would:
 
 ## Open
 
-- The 61k measurement of `models_api` with `--dep-edit-seed`, with and
-  without `--verify-dep-edit`, against 60.7 s (v1) and 64.8 s (v2): when the
-  host is free.
+- The 61k measurement of `models_api` with `--dep-edit-seed` is in
+  `docs/perf-tier-61k.md` ("`--dep-edit-seed` at 61k"): 60.4 s to 48.6 s on the
+  v3 structure (and `models_name` 63.2 s to 47.5 s), but `--verify-dep-edit`
+  fails there: 27 multi-library SCC groups of `core_big` differ from a compile
+  from scratch. Fix that before anything else here.
 - Reuse verbatim outline pieces (the outline is serialized again from the
   libraries; byte-identical in the series, but a cost at 20,000 libraries).
 - |A| and the importer closure on gen v3 (#162): the series' modules reach 17%
