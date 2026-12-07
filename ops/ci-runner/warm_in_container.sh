@@ -55,8 +55,17 @@ android="$(yq -r '.jobs.e2e-linux-android.strategy.matrix.include[].workspaces' 
 [ -n "$android" ] || { echo "warm: flutter-ci.yaml has no e2e-linux-android workspaces" >&2; exit 1; }
 while IFS= read -r w; do
     [ -n "$w" ] || continue
-    ( cd "$ws/e2e/$w" && bazel build --nobuild //... ) > "$report/flutter_android_${w}.log" 2>&1 \
-        || { echo "warm: rules_flutter android fetch of e2e/$w FAILED (see $report/flutter_android_${w}.log)" >&2; fail=1; }
+    # android_model_red has targets that fail in analysis on purpose (its e2e.yaml expects it). For it, --keep_going loads
+    # and fetches what the other targets need, and rc 1 counts as a failure only when the log shows a fetch error.
+    keep=(); [ "$w" = android_model_red ] && keep=(--keep_going)
+    wlog="$report/flutter_android_${w}.log"
+    if ! ( cd "$ws/e2e/$w" && bazel build --nobuild "${keep[@]}" //... ) > "$wlog" 2>&1; then
+        if [ "$w" = android_model_red ] && ! grep -qE 'Error downloading|Checksum|error fetching|repository rule .* failed|no such package .@' "$wlog"; then
+            echo "warm: e2e/$w is red by design (rc 1 and no fetch error in $wlog); its repositories are fetched" >&2
+        else
+            echo "warm: rules_flutter android fetch of e2e/$w FAILED (see $wlog)" >&2; fail=1
+        fi
+    fi
     ( cd "$ws/e2e/$w" && bazel shutdown ) > /dev/null 2>&1 || echo "warm: bazel shutdown failed in e2e/$w" >&2
 done <<< "$android"
 

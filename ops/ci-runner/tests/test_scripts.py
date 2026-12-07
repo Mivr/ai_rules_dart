@@ -38,6 +38,20 @@ def sh(cmd, env=None, **kw):
     return subprocess.run(cmd, env=full, capture_output=True, text=True, **kw)
 
 
+
+def fake_volume_docker(directory):
+    """A docker that knows only volumes: FAKE_VOLUME_OPTS is the `o=` text of the one volume `aird-repos-job`
+    (unset: no volume), FAKE_VOLUME_FAIL makes ls fail."""
+    (directory / "docker").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$1 $2" = "volume ls" ]; then [ -z "${FAKE_VOLUME_FAIL:-}" ] || { echo "daemon down" >&2; exit 1; };'
+        ' [ -z "${FAKE_VOLUME_OPTS:-}" ] || echo aird-repos-job; exit 0; fi\n'
+        'if [ "$1 $2" = "volume inspect" ]; then [ -z "${FAKE_INSPECT_FAIL:-}" ] || { echo "no such volume" >&2; exit 1; };'
+        ' echo "$FAKE_VOLUME_OPTS"; exit 0; fi\n'
+        'exit "${FAKE_RC:-0}"\n')
+    (directory / "docker").chmod(0o755)
+
+
 class CacheScriptTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -508,7 +522,8 @@ class HostFilesTest(unittest.TestCase):
         self.assertIn('"$STATE/overlay"', (OPS / "install.sh").read_text())
         in_container = (OPS / "warm_in_container.sh").read_text()
         self.assertIn(".jobs.e2e-linux-android.strategy.matrix.include[].workspaces", in_container)
-        self.assertIn("bazel build --nobuild //...", in_container)
+        self.assertIn("bazel build --nobuild \"${keep[@]}\" //...", in_container)
+        self.assertIn("--keep_going", in_container)
 
     def test_warm_up_does_not_run_without_the_memory(self):
         state = tempfile.mkdtemp()
@@ -582,7 +597,11 @@ class PublishSeedTest(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self._tmp.name)
+        self.dir = Path(self._tmp.name) / "ro"
+        self.dir.mkdir()
+        self.bin = Path(self._tmp.name) / "bin"
+        self.bin.mkdir()
+        fake_volume_docker(self.bin)
         self.addCleanup(self._tmp.cleanup)
 
     def fill(self, name, files):
@@ -599,6 +618,7 @@ class PublishSeedTest(unittest.TestCase):
         self.addCleanup(lambda: base.chmod(0o755) if base.exists() else None)
 
     def publish(self, name, **env):
+        env.setdefault("PATH", f"{self.bin}:{os.environ['PATH']}")
         return sh([str(self.PUBLISH), str(self.dir), name], env)
 
     def test_publish_points_repos_at_the_new_directory_and_can_drop_contents(self):
@@ -621,6 +641,43 @@ class PublishSeedTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("AIRD_SEED_KEEP_CONTENTS", r.stderr)
 
+    def test_identical_unpacked_files_are_joined_and_distinct_ones_are_not(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        c = self.dir / "repos.100" / "contents"
+        for repo in ("one", "two", "three"):
+            (c / repo).mkdir()
+            (c / repo / "sdk.bin").write_bytes(b"s" * 9000)
+            (c / repo / "own.txt").write_text(repo)
+        (c / "two" / "sdk.bin").chmod(0o755)  # another mode is another file
+        r = self.publish("repos.100")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("duplicate files", r.stdout)
+        ino = lambda *p: os.stat(c.joinpath(*p)).st_ino
+        self.assertEqual(ino("one", "sdk.bin"), ino("three", "sdk.bin"))
+        self.assertNotEqual(ino("one", "sdk.bin"), ino("two", "sdk.bin"))
+        self.assertEqual(len({ino(r, "own.txt") for r in ("one", "two", "three")}), 3)
+        self.assertEqual((c / "three" / "sdk.bin").read_bytes(), b"s" * 9000)
+
+    def test_dedupe_can_be_switched_off_and_a_bad_value_is_refused(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        c = self.dir / "repos.100" / "contents"
+        for repo in ("one", "two"):
+            (c / repo).mkdir()
+            (c / repo / "f").write_bytes(b"s" * 9000)
+        self.assertEqual(self.publish("repos.100", AIRD_SEED_DEDUPE="2").returncode, 2)
+        self.assertEqual(self.publish("repos.100", AIRD_SEED_DEDUPE="0").returncode, 0)
+        self.assertNotEqual(os.stat(c / "one" / "f").st_ino, os.stat(c / "two" / "f").st_ino)
+
+    def test_a_seed_over_the_total_cap_names_its_largest_parts(self):
+        self.fill("repos.100", [("a", 10, 0)])
+        (self.dir / "repos.100" / "contents" / "sdk").mkdir()
+        (self.dir / "repos.100" / "contents" / "sdk" / "big").write_bytes(b"b" * (3 << 20))
+        r = self.publish("repos.100", AIRD_SEED_MAX_TOTAL_MB="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("largest:", r.stderr)
+        self.assertIn("contents/sdk", r.stderr)
+        self.assertFalse((self.dir / "repos.100").exists())
+
     def test_replaced_seed_is_kept_by_age_not_by_count(self):
         for n in (100, 200, 300):
             self.fill(f"repos.{n}", [("a", 10, 0)])
@@ -640,6 +697,30 @@ class PublishSeedTest(unittest.TestCase):
         r = self.publish("repos.300", AIRD_SEED_KEEP_SECONDS="3600")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.200", "repos.300"])
+
+    def test_a_replaced_seed_that_an_overlay_volume_uses_is_kept_however_old(self):
+        for n in (100, 200, 300):
+            self.fill(f"repos.{n}", [("a", 10, 0)])
+        self.publish("repos.100")
+        self.publish("repos.200")
+        old = time.time() - 10 * 86400
+        for n in (100, 200):
+            os.utime(self.dir / f"repos.{n}", (old, old))
+        opts = f"lowerdir={self.dir}/repos.100,upperdir=/x/upper,workdir=/x/work"
+        r = self.publish("repos.300", AIRD_SEED_KEEP_SECONDS="0", FAKE_VOLUME_OPTS=opts)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p.name for p in self.dir.glob("repos*")), ["repos", "repos.100", "repos.300"])
+
+    def test_when_the_volumes_cannot_be_inspected_no_old_seed_is_removed(self):
+        for n in (100, 200):
+            self.fill(f"repos.{n}", [("a", 10, 0)])
+        old = time.time() - 10 * 86400
+        os.utime(self.dir / "repos.100", (old, old))
+        for var in ("FAKE_VOLUME_FAIL", "FAKE_INSPECT_FAIL"):
+            r = self.publish("repos.200", AIRD_SEED_KEEP_SECONDS="3600", FAKE_VOLUME_OPTS="lowerdir=/other/repos.9,x", **{var: "1"})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("cannot tell which seeds are in use", r.stderr)
+            self.assertTrue((self.dir / "repos.100").exists(), var)
 
     def test_total_size_over_the_cap_is_not_published(self):
         self.fill("repos.100", [("a", 10, 0)])
@@ -754,6 +835,8 @@ class WarmPublishTest(unittest.TestCase):
         fake.mkdir()
         (fake / "docker").write_text(
             "#!/usr/bin/env bash\n"
+            'if [ "$1" = volume ]; then [ -z "${FAKE_VOLUME_FAIL:-}" ] || exit 1; [ "$2" = ls ] && { [ -z "${FAKE_VOLUME_OPTS:-}" ] || echo aird-repos-job; exit 0; };'
+            ' echo "${FAKE_VOLUME_OPTS:-}"; exit 0; fi\n'
             '[ -z "${FAKE_LOG:-}" ] || echo "$@" >> "$FAKE_LOG"\n'
             'for a in "$@"; do case "$a" in AIRD_REPO_CACHE_SEED=*) d="${a#*=/opt/aird-cache/}";'
             ' mkdir -p "$STATE_DIR/ro-cache/$d/content_addressable"; echo new > "$STATE_DIR/ro-cache/$d/content_addressable/new";;'
@@ -762,8 +845,8 @@ class WarmPublishTest(unittest.TestCase):
         (fake / "docker").chmod(0o755)
         self.fake = fake
 
-    def warm(self, rc):
-        env = {"PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc),
+    def warm(self, rc, **extra):
+        env = {**extra, "PATH": f"{self.fake}:{os.environ['PATH']}", "STATE_DIR": str(self.state), "FAKE_RC": str(rc),
                "AIRD_CACHE_ENDPOINT": "10.42.0.1:47093"}
         return sh([str(OPS / "warm_cache.sh"), str(self.state)], env)
 
@@ -826,6 +909,34 @@ class WarmPublishTest(unittest.TestCase):
             self.assertNotEqual(self.current(), "repos.1", f"rc {rc}")
             (self.state / "ro-cache" / "repos").unlink()
             (self.state / "ro-cache" / "repos").symlink_to("repos.1")
+
+    def test_unpublished_seed_directories_are_removed_by_age_and_the_live_one_stays(self):
+        ro = self.state / "ro-cache"
+        for name, age in (("repos.2", 100_000), ("repos.3", 10)):
+            (ro / name / "content_addressable").mkdir(parents=True)
+            t = time.time() - age
+            os.utime(ro / name, (t, t))
+        old = time.time() - 200_000
+        os.utime(ro / "repos.1", (old, old))  # the one `repos` points at is never removed, however old
+        self.assertEqual(self.warm(0).returncode, 0)
+        self.assertFalse((ro / "repos.2").exists())
+        self.assertTrue((ro / "repos.3").exists())
+
+    def test_a_stale_seed_that_a_volume_uses_stays_and_an_inspect_failure_keeps_all(self):
+        ro = self.state / "ro-cache"
+        old = time.time() - 200_000
+        for name in ("repos.2", "repos.3"):
+            (ro / name / "content_addressable").mkdir(parents=True)
+            os.utime(ro / name, (old, old))
+        r = self.warm(0, FAKE_VOLUME_OPTS=f"lowerdir={ro}/repos.2,upperdir=/u,workdir=/w")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((ro / "repos.2").exists())
+        self.assertFalse((ro / "repos.3").exists())
+        (ro / "repos.4" / "content_addressable").mkdir(parents=True)
+        os.utime(ro / "repos.4", (old, old))
+        r = self.warm(0, FAKE_VOLUME_FAIL="1")
+        self.assertIn("cannot tell which seeds are in use", r.stderr)
+        self.assertTrue((ro / "repos.4").exists())
 
     def test_timeout_kill_and_docker_errors_keep_the_old_seed(self):
         for rc in (124, 137, 125):

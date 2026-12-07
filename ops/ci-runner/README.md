@@ -17,7 +17,7 @@ repository settings or edits a workflow**: the manager does those steps (below).
 | `install.sh`, `systemd/*` | host installer and units: N slots, firewall, weekly maintenance, nightly warm-up |
 | `cache/` | the dedicated NativeLink cache (`server.json5`, `install_cache.sh`): port 47093, instance `aird`, 40 GB |
 | `maintain.sh` | weekly image rebuild and prune |
-| `warm_cache.sh`, `warm_in_container.sh`, `publish_seed.sh`, `sweep_overlays.sh` | CI-16: run the main workloads with cache upload on; CI-NET: publish the repository-cache seed |
+| `warm_cache.sh`, `warm_in_container.sh`, `publish_seed.sh`, `dedupe_seed.py`, `sweep_overlays.sh` | CI-16: run the main workloads with cache upload on; CI-NET: publish the repository-cache seed |
 | `SECURITY.md` | CI-13: the security model, with the settings the owner must make |
 | `tests/` | offline tests: `python3 -m unittest discover -s ops/ci-runner/tests -p 'test_*.py'` |
 
@@ -118,6 +118,11 @@ things changed, both in `.github/scripts/ci_remote_cache.sh` (Xeon runners only,
   longest job plus an hour, never a younger one (a volume removed between `docker volume create` and `docker run`
   would be replaced by an empty plain volume, and the job would run cold without a word). A volume that cannot be
   removed after 5 tries keeps its directory.
+  Before it measures, `publish_seed.sh` hardlinks identical files (`dedupe_seed.py`; `AIRD_SEED_DEDUPE=0` skips it): the
+  warm-up unpacks the same SDK once per workspace and about half of `contents/` was copies (a 29.5 GB seed on
+  2026-12-07 was refused at 24.5 GB). `warm_cache.sh` also removes seed directories that were never published, once
+  they are older than `AIRD_SEED_KEEP_SECONDS`. Neither script removes a seed that a slot's `aird-repos-*` overlay volume
+  has as its lowerdir (`seed_in_use.sh`; an idle slot holds it for days), and both remove nothing when docker cannot be asked. A refusal names the three largest parts.
   Disk: `publish_seed.sh` refuses a seed over `AIRD_SEED_MAX_TOTAL_MB` (24576, `content_addressable` and `contents/`
   together; the 16 GB cap prunes `content_addressable` only) or with less than `AIRD_SEED_MIN_FREE_MB` (20480) free,
   and prints the total. A replaced seed is deleted by age, `AIRD_SEED_KEEP_SECONDS` (8 h, over the 7 h job limit)
