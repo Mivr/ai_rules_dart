@@ -469,9 +469,13 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
   if (usePub) {
     b
       ..writeln("import 'package:collection/collection.dart';")
-      ..writeln("import 'package:meta/meta.dart';")
       ..writeln("import 'package:path/path.dart' as p;");
-    if (equatable) b.writeln("import 'package:equatable/equatable.dart';");
+    // @immutable needs meta; a class that extends Equatable has none
+    if (equatable) {
+      b.writeln("import 'package:equatable/equatable.dart';");
+    } else {
+      b.writeln("import 'package:meta/meta.dart';");
+    }
   }
   final callDeps = <String>[];
   if (m == 0) {

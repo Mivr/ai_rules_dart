@@ -56,13 +56,14 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   group('v1 (flat)', () {
-    // Checksums taken on the generator before Structure existed (main at 3e861cc3): the default is unchanged.
+    // Checksums taken on the generator before Structure existed (main at 3e861cc3), retaken once for the dropped
+    // unused meta import (166 files lose the line, 113 move it): the default is otherwise unchanged.
     test('writes the same bytes as before for the tiny profile', () {
-      expect(_checksum(const AppProfile.tiny(), dir), '639:77d21583c33c7bc1');
+      expect(_checksum(const AppProfile.tiny(), dir), '639:-51c649bf48123657');
     });
 
     test('writes the same bytes as before for a mid-size profile', () {
-      expect(_checksum(_mid, dir), '6166:-2b' + 'a48e618fd1e13d');
+      expect(_checksum(_mid, dir), '6166:-5cdf23d76c108ba5');
     });
   });
 
