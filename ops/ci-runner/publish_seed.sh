@@ -27,6 +27,17 @@ find "$new/content_addressable" -type f -printf '%T@ %s %p\n' | sort -rn \
     | while IFS= read -r f; do rm -f -- "$f"; done
 size="$(du -sm "$new/content_addressable" | cut -f1)"
 
+# Join identical files by hardlink (dedupe_seed.py): the warm-up unpacks the same SDK once per workspace, so about half
+# of a seed is copies. AIRD_SEED_DEDUPE=0 skips it.
+dedupe="${AIRD_SEED_DEDUPE:-1}"
+[[ "$dedupe" =~ ^[01]$ ]] || { echo "publish_seed.sh: AIRD_SEED_DEDUPE must be 0 or 1, got '$dedupe'" >&2; exit 2; }
+if [ "$dedupe" = 1 ]; then
+    before="$(du -sm "$new" | cut -f1)"
+    python3 -I "$(dirname "${BASH_SOURCE[0]}")/dedupe_seed.py" "$new" \
+        || { rm -rf "${new:?}"; echo "publish_seed.sh: NOT published: deduplicating $name failed; the previous seed stays" >&2; exit 1; }
+    echo "publish_seed.sh: $name was ${before} MB before deduplication"
+fi
+
 # What the seed costs on disk, in total (content_addressable and contents), and whether the disk can take it.
 total="$(du -sm "$new" | cut -f1)"
 max_total="${AIRD_SEED_MAX_TOTAL_MB:-24576}"
@@ -34,8 +45,9 @@ min_free="${AIRD_SEED_MIN_FREE_MB:-20480}"
 free_mb="$(df -Pm "$dir" | awk 'NR==2 { print $4 }')"
 [[ "$max_total" =~ ^[0-9]+$ && "$min_free" =~ ^[0-9]+$ ]] || { echo "publish_seed.sh: AIRD_SEED_MAX_TOTAL_MB and AIRD_SEED_MIN_FREE_MB must be numbers" >&2; exit 2; }
 if (( total > max_total )); then
+    top="$(du -sm "$new"/content_addressable "$new"/contents/*/* 2>/dev/null | sort -rn | head -3 | awk '{ printf "%s MB %s; ", $1, $2 }' || true)"
     rm -rf "${new:?}"
-    echo "publish_seed.sh: NOT published: $name is ${total} MB in total, over AIRD_SEED_MAX_TOTAL_MB=${max_total}; the previous seed stays" >&2
+    echo "publish_seed.sh: NOT published: $name is ${total} MB in total, over AIRD_SEED_MAX_TOTAL_MB=${max_total}; largest: ${top:-none}; the previous seed stays" >&2
     exit 1
 fi
 if (( free_mb < min_free )); then
