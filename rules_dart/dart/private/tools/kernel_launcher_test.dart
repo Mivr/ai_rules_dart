@@ -59,6 +59,9 @@ class _FakeProcess implements Process {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// These tests build a relay that watches POSIX signals, which Windows lacks.
+final String? _posixSignals = Platform.isWindows ? 'POSIX signals' : null;
+
 void main() {
   _windowsLauncherTests();
 
@@ -87,6 +90,7 @@ void main() {
         child.finish(0);
         expect(await status, 0);
       },
+      skip: _posixSignals,
     );
 
     test(
@@ -106,6 +110,7 @@ void main() {
           reason: 'it waits for the child and reports it',
         );
       },
+      skip: _posixSignals,
     );
 
     test(
@@ -125,6 +130,7 @@ void main() {
         expect(exits, [130], reason: 'it stops at once');
         expect(cleaned, isTrue, reason: 'it undoes its staging first');
       },
+      skip: _posixSignals,
     );
 
     test(
@@ -143,6 +149,7 @@ void main() {
         child.finish(7);
         expect(await status, 7);
       },
+      skip: _posixSignals,
     );
 
     test(
