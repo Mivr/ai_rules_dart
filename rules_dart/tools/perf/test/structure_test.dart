@@ -57,13 +57,13 @@ void main() {
 
   group('v1 (flat)', () {
     // Checksums taken on the generator before Structure existed (main at 3e861cc3), retaken once for the dropped
-    // unused meta import (166 files lose the line, 113 move it): the default is otherwise unchanged.
+    // unused meta import (#171) and for the guarded g calls (#172: `x < 0 ? g(x) : 0`): nothing else changed.
     test('writes the same bytes as before for the tiny profile', () {
-      expect(_checksum(const AppProfile.tiny(), dir), '639:-51c649bf48123657');
+      expect(_checksum(const AppProfile.tiny(), dir), '639:-9f0c3f976809309');
     });
 
     test('writes the same bytes as before for a mid-size profile', () {
-      expect(_checksum(_mid, dir), '6166:-5cdf23d76c108ba5');
+      expect(_checksum(_mid, dir), '6166:-4f50e96169e68c97');
     });
   });
 
