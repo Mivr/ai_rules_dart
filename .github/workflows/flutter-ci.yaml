@@ -693,7 +693,7 @@ jobs:
       # min_tests_executed.
       - name: Run e2e/hello_world
         timeout-minutes: 25
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/hello_world --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/hello_world --bazel=bazel
       # Nightly only: 10 runs of every flutter_test target in a random case
       # order. The resolved seed is printed in each log, so a FLAKY or failing
       # order repeats with --test_arg=--test-randomize-ordering-seed=<seed>.
@@ -719,7 +719,7 @@ jobs:
           fi
       - name: Run e2e/codegen
         timeout-minutes: 25
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/codegen --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/codegen --bazel=bazel
       # `bazel run <flutter_test> -- --update-goldens` on a scratch copy of
       # e2e/codegen: a stale PNG fails the test, the update rewrites it, and
       # the test then passes.
@@ -823,7 +823,7 @@ jobs:
       - name: Run e2e/smoke
         timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/smoke --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/smoke --bazel=bazel
       - name: Disk report (after e2e/smoke)
         if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
@@ -832,7 +832,7 @@ jobs:
       - name: Run e2e/dual_hub
         timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/dual_hub --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/dual_hub --bazel=bazel
       - name: Disk report (after e2e/dual_hub)
         if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
@@ -841,7 +841,7 @@ jobs:
       - name: Run e2e/ffi_plugin_example
         timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/ffi_plugin_example --bazel=bazel
       - name: Disk report (after e2e/ffi_plugin_example)
         if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
@@ -850,7 +850,7 @@ jobs:
       - name: Run e2e/web_example
         timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/web_example --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/web_example --bazel=bazel
       - name: Disk report (after e2e/web_example)
         if: always() && matrix.leg == 'tools'
         uses: ./rules_flutter/.github/actions/disk-report
@@ -859,23 +859,23 @@ jobs:
       - name: Run e2e/build_hooks
         timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/build_hooks --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/build_hooks --bazel=bazel
       - name: Run e2e/build_runner
         timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/build_runner --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/build_runner --bazel=bazel
       - name: Run e2e/pub_sources
         timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/pub_sources --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/pub_sources --bazel=bazel
       - name: Run e2e/pubspec_assets
         timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/pubspec_assets --bazel=bazel
       - name: Run e2e/ffi_example
         timeout-minutes: 27
         if: matrix.leg == 'apple'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/ffi_example --bazel=bazel
       - name: Disk report (after e2e/ffi_example)
         if: always() && matrix.leg == 'apple'
         uses: ./rules_flutter/.github/actions/disk-report
@@ -892,7 +892,7 @@ jobs:
         timeout-minutes: 27
         if: matrix.leg == 'apple'
         run: >
-          .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
+          .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_pods --bazel=bazel
           "--command=the app and every pod analyse on Linux"
           "--command=the device apps analyse on Linux, in release"
           "--command=the device apps analyse on Linux, in profile"
@@ -913,7 +913,7 @@ jobs:
         timeout-minutes: 27
         if: matrix.leg == 'apple'
         run: >
-          .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
+          .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_lock_refusals --bazel=bazel
           "--command=the apps without plugins analyse with a macOS execution platform"
           "--command=the tests analyse with a macOS execution platform"
           "--command=the tests pass on this host"
@@ -937,7 +937,7 @@ jobs:
         timeout-minutes: 27
         if: matrix.leg == 'apple'
         run: >
-          .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_path_plugin --bazel=bazel
+          .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/ios_path_plugin --bazel=bazel
           "--command=the app and every pod analyse on Linux"
           "--command=the device app analyses on Linux, in release"
           "--command=the device app analyses on Linux, in profile"
@@ -968,7 +968,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           APPLE_PIN_CACHE_DIR: ${{ runner.temp }}/apple_pin
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/apple_pin --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/apple_pin --bazel=bazel
       # The runner builds in a temp copy, so build in the tree here for the
       # check below to see writes through the dirlinks.
       - name: Build e2e/dual_hub in tree
@@ -992,7 +992,7 @@ jobs:
       - name: Run e2e/pub_hosted_escape
         timeout-minutes: 27
         if: matrix.leg == 'tools'
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/pub_hosted_escape --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/pub_hosted_escape --bazel=bazel
       - name: Report cache sizes
         if: always()
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
@@ -1044,7 +1044,7 @@ jobs:
           label: before first workspace
       - name: Run e2e/integration_web
         timeout-minutes: 25
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/integration_web --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/integration_web --bazel=bazel
       - name: Disk report (after e2e/integration_web)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -1052,7 +1052,7 @@ jobs:
           label: after e2e/integration_web
       - name: Run e2e/integration_linux
         timeout-minutes: 25
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/integration_linux --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/integration_linux --bazel=bazel
       - name: Disk report (after e2e/integration_linux)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -1060,10 +1060,10 @@ jobs:
           label: after e2e/integration_linux
       - name: Run e2e/federated_plugins
         timeout-minutes: 25
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/federated_plugins --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/federated_plugins --bazel=bazel
       - name: Run e2e/min_versions
         timeout-minutes: 25
-        run: .github/scripts/with_resource_sampler.sh bazel run //tools/e2e_runner -- --workspace=e2e/min_versions --bazel=bazel
+        run: .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/min_versions --bazel=bazel
       - name: Disk report (after e2e/min_versions)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -1102,6 +1102,7 @@ jobs:
     # was integration_android 18.9 min, gradle models 1/2/3 18.1/21.7/15.2, aar_host 10.6 (p95
     # 8.3 to 17.1). A runner that is lost keeps its job "running" for 51-56 min; the service ends
     # it at the job limit (run 47615025930: cancelled at 35 min on a 30 min limit) instead.
+    # Each limit is the former one plus 10 min for the stall watchdog's one rerun (android_stall_watchdog.sh).
     timeout-minutes: ${{ matrix.timeout }}
     # One leg per runner: the emulator legs lost their runner ("received a
     # shutdown signal", no log) in 4 of 8 runs at the first emulator test, and
@@ -1116,11 +1117,11 @@ jobs:
             # No leg is routed to the Xeon (xeon_route_test.py); `false` keeps `matrix.xeon` defined.
             xeon: false
             workspaces: integration_android
-            timeout: 30
+            timeout: 40
           - leg: aar_host
             shard: android-aar-host
             workspaces: aar_host
-            timeout: 20
+            timeout: 30
           # The Gradle-model workspaces were one leg of nine workspaces run one
           # after another (1348 s median); three legs, one runner each, balanced
           # by the per-workspace times of run 47515421216 (s: plugins 474, template
@@ -1130,15 +1131,15 @@ jobs:
           - leg: gradle models 1
             shard: android-models-1
             workspaces: android_plugins android_sharedprefs android_agp8 android_model_red
-            timeout: 30
+            timeout: 40
           - leg: gradle models 2
             shard: android-models-2
             workspaces: other_line android_modules stock_dev_loop
-            timeout: 30
+            timeout: 40
           - leg: gradle models 3
             shard: android-models-3
             workspaces: android_template android_gradle_fallback
-            timeout: 25
+            timeout: 35
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}
@@ -1247,13 +1248,20 @@ jobs:
       # under 250 MB for 15 s (with a diagnostic dump: memory pressure, process
       # list, `adb devices`, a logcat tail), so a starved host fails fast with
       # the evidence in the log. The emulator boot itself is already bounded
-      # (120 s) in the launcher, and each test by its Bazel `size`.
+      # (300 s) in the launcher, and each test by its Bazel `size`.
+      # A stalled workspace (no output for 7 min; the survey of docs/ci-flakes.md: 10 of 10 timeouts of this job sat in the step to the 30 min limit,
+      # 5 passed on rerun) is killed and run once more in the same job by .github/scripts/android_stall_watchdog.sh,
+      # which explains the 10 minutes more than the longest healthy leg needs: a stall costs up to 7 min of silence
+      # plus a rerun of the workspace (13 min at most in the 15 healthy legs of 2026-12-06). There is no boot rule: the
+      # launcher fails a slow emulator boot itself at 300 s.
       - name: Run the workspaces (${{ matrix.workspaces }})
-        timeout-minutes: 30
+        timeout-minutes: 40
         env:
           WORKSPACES: ${{ matrix.workspaces }}
           GUARD_MIN_AVAIL_MB: "250"
-          WITH_TIMEOUT: "1500"
+          # Per workspace, the watchdog and its one rerun inside it: about twice the longest healthy workspace
+          # (13 min), not the 25 min it bounded before the watchdog.
+          WITH_TIMEOUT: "2400"
         run: |
           timeout --kill-after=30 900 bazel build //tools/e2e_runner
           runner="$PWD/bazel-bin/tools/e2e_runner/e2e_runner"
@@ -1263,9 +1271,12 @@ jobs:
             echo "| workspace | peak used MB | peak swap MB | min available MB |"
             echo "|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
+          # One repeat per job (the state file is shared by its workspaces); see android_stall_watchdog.sh.
+          export STALL_RETRY_STATE="${RUNNER_TEMP}/android_stall_retry"
+          rm -f "$STALL_RETRY_STATE"
           for ws in $WORKSPACES; do
             echo "::group::e2e/$ws"
-            SUMMARY_LABEL="$ws" .github/scripts/with_resource_sampler.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
+            SUMMARY_LABEL="$ws" .github/scripts/with_resource_sampler.sh .github/scripts/android_stall_watchdog.sh "$runner" --workspace="e2e/$ws" --bazel=bazel
             echo "::endgroup::"
           done
       # What the host holds when the leg ends, failed, cancelled or timed out: the step's own
