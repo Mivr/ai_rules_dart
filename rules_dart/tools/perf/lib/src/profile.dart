@@ -35,6 +35,86 @@ enum PkgKind {
   app,
 }
 
+/// How the top-level names of the generated files are chosen.
+enum NameStyle {
+  /// Every package declares `C0..Cn`, `g0..gn` and `W0..Wn`: the same names in
+  /// all of them. It is the first version of the profile, kept so its
+  /// numbers can be reproduced; a dependant resolves the names it looks up to
+  /// every library that declares one, so every package "uses" the first
+  /// libraries of every other.
+  colliding,
+
+  /// A package's names carry a tag of the package (`Ca3_5`, `ga3_5`), except
+  /// for the share of files that take a common name (`Config`, `Logger`)
+  /// from [sharedNamePool], as real packages do.
+  unique,
+}
+
+/// Common Dart class names a share of the files declare, one file per name
+/// and package. None is a name `package:flutter/widgets.dart` exports.
+const sharedNamePool = [
+  'Config',
+  'Options',
+  'Settings',
+  'Logger',
+  'Item',
+  'Entry',
+  'User',
+  'Account',
+  'Session',
+  'Token',
+  'Profile',
+  'Event',
+  'Handler',
+  'Request',
+  'Response',
+  'Repository',
+  'Service',
+  'Store',
+  'Cache',
+  'Policy',
+  'Rule',
+  'Query',
+  'Payload',
+  'Message',
+  'Channel',
+  'Task',
+  'Job',
+  'Command',
+  'Failure',
+  'Success',
+  'Status',
+  'Level',
+  'Mode',
+  'Kind',
+  'Tag',
+  'Label',
+  'Product',
+  'Cart',
+  'Invoice',
+  'Customer',
+  'Address',
+  'Contact',
+  'Device',
+  'Sensor',
+  'Reading',
+  'Metric',
+  'Report',
+  'Template',
+  'Document',
+  'Folder',
+  'Version',
+  'Release',
+  'Build',
+  'Target',
+  'Source',
+  'Schedule',
+  'Ticket',
+  'Quota',
+  'Inventory',
+  'Shipment',
+];
+
 /// The knobs of the profile. The defaults are the audited app.
 final class AppProfile {
   /// A profile; every count is of `.dart` files unless it says otherwise.
@@ -51,6 +131,9 @@ final class AppProfile {
     this.smallAverage = 100,
     this.filesPerDir = 50,
     this.structure = const Structure.v1(),
+    this.names = NameStyle.unique,
+    this.sharedRate = 0.05,
+    this.sharedPool = 60,
   });
 
   /// A profile 100 times smaller, for tests of the generator.
@@ -66,7 +149,10 @@ final class AppProfile {
       tests = 20,
       smallAverage = 10,
       filesPerDir = 20,
-      structure = const Structure.v1();
+      structure = const Structure.v1(),
+      names = NameStyle.unique,
+      sharedRate = 0.05,
+      sharedPool = 12;
 
   /// This profile with another seed.
   AppProfile withSeed(int seed) => AppProfile(
@@ -82,6 +168,9 @@ final class AppProfile {
     smallAverage: smallAverage,
     filesPerDir: filesPerDir,
     structure: structure,
+    names: names,
+    sharedRate: sharedRate,
+    sharedPool: sharedPool,
   );
 
   /// This profile with another import structure (see [Structure]).
@@ -98,7 +187,30 @@ final class AppProfile {
     smallAverage: smallAverage,
     filesPerDir: filesPerDir,
     structure: structure,
+    names: names,
+    sharedRate: sharedRate,
+    sharedPool: sharedPool,
   );
+
+  /// This profile with other naming knobs.
+  AppProfile withNames(NameStyle names, {double? rate, int? pool}) =>
+      AppProfile(
+        seed: seed,
+        files: files,
+        modelsFiles: modelsFiles,
+        bigFiles: bigFiles,
+        appFiles: appFiles,
+        appMainFiles: appMainFiles,
+        featureModules: featureModules,
+        modelImporters: modelImporters,
+        tests: tests,
+        smallAverage: smallAverage,
+        filesPerDir: filesPerDir,
+        structure: structure,
+        names: names,
+        sharedRate: rate ?? sharedRate,
+        sharedPool: pool ?? sharedPool,
+      );
 
   /// Seeds every random choice: one seed, one workspace, byte for byte.
   final int seed;
@@ -140,12 +252,26 @@ final class AppProfile {
   /// real packages (v3).
   final Structure structure;
 
+  /// How top-level names are chosen (see [NameStyle]).
+  final NameStyle names;
+
+  /// With [NameStyle.unique], the share of a package's files that take a
+  /// common name from [sharedNamePool] instead of a tagged one. A guess: the
+  /// audit does not say how often two packages declare the same name.
+  final double sharedRate;
+
+  /// With [NameStyle.unique], how many names of [sharedNamePool] are used, at
+  /// most one file of a package each: so a package of tens of thousands of
+  /// files shares at most this many names, however high [sharedRate] is.
+  final int sharedPool;
+
   /// Files left for the small packages.
   int get smallFiles => files - modelsFiles - bigFiles - appFiles - tests;
 
   /// The workspace directory name.
   String get name =>
-      'app$files-s$seed${structure.version == 1 ? '' : '-v${structure.version}-${(stableHash(structure.tag) % 0xFFFFFF).toRadixString(16)}'}';
+      'app$files-s$seed${names == NameStyle.colliding ? '' : '-n2'}'
+      '${structure.version == 1 ? '' : '-v${structure.version}-${(stableHash(structure.tag) % 0xFFFFFF).toRadixString(16)}'}';
 }
 
 /// One package of the plan.
@@ -231,6 +357,53 @@ final class AppPlan {
 
   /// The package named [name].
   PkgPlan pkg(String name) => packages.firstWhere((p) => p.name == name);
+
+  final Map<String, Map<int, String>> _shared = {};
+
+  /// The files of [p] that take a common name, by main file index: each
+  /// chosen at random with probability `sharedRate`, from the pool names the
+  /// package has not used yet. One seed gives one answer.
+  Map<int, String> sharedNames(PkgPlan p) => _shared[p.name] ??= () {
+    final out = <int, String>{};
+    if (profile.names == NameStyle.colliding || profile.sharedRate <= 0) {
+      return out;
+    }
+    final pool = sharedNamePool.take(profile.sharedPool).toList();
+    var h = profile.seed;
+    for (final c in p.name.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    final r = Random(h);
+    final used = <String>{};
+    for (var m = 0; m < p.split.main && used.length < pool.length; m++) {
+      if (r.nextDouble() >= profile.sharedRate) continue;
+      final pick = pool[r.nextInt(pool.length)];
+      if (used.add(pick)) out[m] = pick;
+    }
+    return out;
+  }();
+
+  String _tag(PkgPlan p) => packages.indexOf(p).toRadixString(36);
+
+  /// The class of main file [m] of [p].
+  String cls(PkgPlan p, int m) => switch (profile.names) {
+    NameStyle.colliding => 'C$m',
+    NameStyle.unique => sharedNames(p)[m] ?? 'C${_tag(p)}_$m',
+  };
+
+  /// The plain function of main file [m] of [p].
+  String fn(PkgPlan p, int m) {
+    if (profile.names == NameStyle.colliding) return 'g$m';
+    final shared = sharedNames(p)[m];
+    if (shared == null) return 'g${_tag(p)}_$m';
+    return '${shared[0].toLowerCase()}${shared.substring(1)}Of';
+  }
+
+  /// The widget of main file [m] of [p] (never a shared name).
+  String widget(PkgPlan p, int m) => switch (profile.names) {
+    NameStyle.colliding => 'W$m',
+    NameStyle.unique => 'W${_tag(p)}_$m',
+  };
 
   /// All source files, tests included.
   int get totalFiles => packages.fold(0, (a, p) => a + p.files + p.tests);
@@ -461,6 +634,9 @@ PkgShape? shapeOf(AppPlan plan, PkgPlan pkg) {
 String mainSource(AppPlan plan, PkgPlan pkg, int m) {
   final p = plan.profile;
   final b = StringBuffer();
+  final cn = plan.cls(pkg, m);
+  final fnName = plan.fn(pkg, m);
+  final wn = plan.widget(pkg, m);
   final hasGen = pkg.hasPart(m);
   final widget = pkg.flutter && m % 5 == 2;
   final usePub = m % 25 == 0;
@@ -484,7 +660,7 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
       final dp = plan.pkg(d);
       b.writeln("import 'package:$d/$d.dart' as d$k;");
       for (final e in callable(dp)) {
-        callDeps.add('d$k.g$e(x)');
+        callDeps.add('d$k.${plan.fn(dp, e)}(x)');
       }
       k++;
     }
@@ -507,15 +683,15 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
     ..writeln(usePub && !equatable ? '@immutable' : '');
   if (equatable) {
     b
-      ..writeln('class C$m extends Equatable {')
-      ..writeln('  const C$m(this.v);')
+      ..writeln('class $cn extends Equatable {')
+      ..writeln('  const $cn(this.v);')
       ..writeln()
       ..writeln('  @override')
       ..writeln('  List<Object?> get props => [v];');
   } else {
     b
-      ..writeln('class C$m {')
-      ..writeln('  const C$m(this.v);');
+      ..writeln('class $cn {')
+      ..writeln('  const $cn(this.v);');
   }
   b
     ..writeln()
@@ -534,21 +710,21 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
     b
       ..writeln()
       ..writeln('  /// Reads from JSON.')
-      ..writeln('  factory C$m.fromJson(Map<String, Object?> json) =>')
-      ..writeln('      _\$C${m}FromJson(json);')
+      ..writeln('  factory $cn.fromJson(Map<String, Object?> json) =>')
+      ..writeln('      _\$${cn}FromJson(json);')
       ..writeln()
       ..writeln('  /// Writes JSON.')
-      ..writeln('  Map<String, Object?> toJson() => _\$C${m}ToJson(this);');
+      ..writeln('  Map<String, Object?> toJson() => _\$${cn}ToJson(this);');
   }
   b
     ..writeln('}')
     ..writeln()
     ..writeln('/// Function $m.')
-    ..write('int g$m(int x) => const C$m($m).body(x)');
+    ..write('int $fnName(int x) => const $cn($m).body(x)');
   for (final j in imports) {
     // Named, never run: a call here would make every g exponential in the
     // depth of the import tree (a widget test calls g).
-    b.write(' + (x < 0 ? g$j(x) : 0)');
+    b.write(' + (x < 0 ? ${plan.fn(pkg, j)}(x) : 0)');
   }
   for (final c in callDeps) {
     b.write(' + $c');
@@ -564,19 +740,21 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
     b
       ..writeln()
       ..writeln('/// Reads file $j.')
-      ..writeln('int u${m}_$j(C$j o) => o.v;');
+      ..writeln('int u${m}_$j(${plan.cls(pkg, j)} o) => o.v;');
   }
   if (widget) {
     b
       ..writeln()
       ..writeln('/// The widget of file $m.')
-      ..writeln('class W$m extends StatelessWidget {')
+      ..writeln('class $wn extends StatelessWidget {')
       ..writeln('  /// Creates the widget.')
-      ..writeln('  const W$m({super.key});')
+      ..writeln('  const $wn({super.key});')
       ..writeln()
       ..writeln('  @override')
       ..writeln('  Widget build(BuildContext context) =>')
-      ..writeln("      Text('\${g$m(1)}', textDirection: TextDirection.ltr);")
+      ..writeln(
+        "      Text('\${$fnName(1)}', textDirection: TextDirection.ltr);",
+      )
       ..writeln('}');
   }
   return b.toString();
@@ -584,16 +762,17 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
 
 /// The source of the generated companion of main file [m]: a long, regular,
 /// machine-looking file, the way a serializer writes one.
-String generatedSource(int m) {
+String generatedSource(AppPlan plan, PkgPlan pkg, int m) {
+  final cn = plan.cls(pkg, m);
   final b = StringBuffer()
     ..writeln('// GENERATED CODE - DO NOT MODIFY BY HAND')
     ..writeln()
     ..writeln("part of 'f$m.dart';")
     ..writeln()
-    ..writeln('C$m _\$C${m}FromJson(Map<String, Object?> json) =>')
-    ..writeln("    C$m((json['v'] as num).toInt());")
+    ..writeln('$cn _\$${cn}FromJson(Map<String, Object?> json) =>')
+    ..writeln("    $cn((json['v'] as num).toInt());")
     ..writeln()
-    ..writeln('Map<String, Object?> _\$C${m}ToJson(C$m instance) =>')
+    ..writeln('Map<String, Object?> _\$${cn}ToJson($cn instance) =>')
     ..writeln('    <String, Object?>{')
     ..writeln("      'v': instance.v,");
   for (var k = 0; k < 40; k++) {
@@ -624,7 +803,7 @@ List<int> widgets(PkgPlan pkg) => [
 ];
 
 /// The source of test [t] of a feature module.
-String testSource(PkgPlan pkg, int t) {
+String testSource(AppPlan plan, PkgPlan pkg, int t) {
   final w = widgets(pkg);
   final m = w[t % w.length];
   return "import 'package:flutter/widgets.dart';\n"
@@ -632,7 +811,7 @@ String testSource(PkgPlan pkg, int t) {
       "import 'package:${pkg.name}/${pkg.name}.dart' as f;\n\n"
       'void main() {\n'
       "  testWidgets('w$t', (tester) async {\n"
-      '    await tester.pumpWidget(const f.W$m());\n'
+      '    await tester.pumpWidget(const f.${plan.widget(pkg, m)}());\n'
       '    expect(find.byType(Text), findsOneWidget);\n'
       '  });\n'
       '}\n';
@@ -714,7 +893,8 @@ String _appMain(AppPlan plan) {
     ..writeln('      children: [');
   for (final f in features) {
     final w = widgets(f);
-    if (w.isNotEmpty) b.writeln('        ${f.name}.W${w.first}(),');
+    if (w.isNotEmpty)
+      b.writeln('        ${f.name}.${plan.widget(f, w.first)}(),');
   }
   b
     ..writeln('      ],')
@@ -732,7 +912,11 @@ void writePackage(AppPlan plan, PkgPlan pkg, String out) {
   for (var m = 0; m < split.main; m++) {
     _write(out, '$dir/lib/${mainPath(p, m)}', mainSource(plan, pkg, m));
     if (pkg.hasPart(m)) {
-      _write(out, '$dir/lib/${generatedPath(p, m)}', generatedSource(m));
+      _write(
+        out,
+        '$dir/lib/${generatedPath(p, m)}',
+        generatedSource(plan, pkg, m),
+      );
     }
   }
   if (split.extra > 0) {
@@ -742,7 +926,7 @@ void writePackage(AppPlan plan, PkgPlan pkg, String out) {
     _write(out, '$dir/lib/${pkg.name}.dart', barrelSource(p, pkg));
   }
   for (var t = 0; t < pkg.tests; t++) {
-    _write(out, '${testsDir(pkg)}/t${t}_test.dart', testSource(pkg, t));
+    _write(out, '${testsDir(pkg)}/t${t}_test.dart', testSource(plan, pkg, t));
   }
   if (pkg.tests > 0)
     _write(out, '${testsDir(pkg)}/BUILD.bazel', testsBuild(pkg));

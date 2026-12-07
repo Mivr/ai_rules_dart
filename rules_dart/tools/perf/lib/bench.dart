@@ -12,7 +12,7 @@
 /// bazel run //perf:bench -- gate --rows=tonight.jsonl --history=nights/ --sha=SHA --out=gate-out
 /// bazel run //perf:bench -- table --rows=rows.jsonl --out=table.md
 /// bazel run //perf:bench -- generate --libraries=2000 --shape=deep --out=DIR [--twin=DIR]
-/// bazel run //perf:bench -- generate --profile=app61k [--seed=N] --out=DIR
+/// bazel run //perf:bench -- generate --profile=app61k [--seed=N] [--names=v1|v2] --out=DIR
 /// ```
 library;
 
@@ -53,6 +53,9 @@ commands:
             --profile=app61k|app61k-tiny [--seed=N]
             [--rules-archives=dart@0.43.0:sha256-...,flutter@0.48.0:sha256-...]
             --out=DIR: the 61k-file Flutter app (see the perf tier doc)
+            [--names=v2|v1]: v2 (default) gives a package its own names plus a
+            shared pool (--shared-rate 0..1, --shared-pool 1..60, v2 only);
+            v1 is the first version's names, byte for byte
             [--structure=flat|real]: flat (default) is the v1 import tree;
             real adds the cycles, fan-out, re-exports and parts of real
             packages (knobs: --scc-share-big --scc-share-small
@@ -625,10 +628,17 @@ const _knobs = <_Knob>[
   (flag: 'layers', whole: true, min: 1, max: 1000),
 ];
 
+/// The knobs of `--names=v2` and `--seed`, checked the same way (they are not `--structure=real` knobs).
+const _nameKnobs = <_Knob>[
+  (flag: 'shared-rate', whole: false, min: 0, max: 1),
+  (flag: 'shared-pool', whole: true, min: 1, max: 60),
+  (flag: 'seed', whole: true, min: 0, max: 0x7fffffff),
+];
+
 /// The value of knob [flag] in [o], or [fallback] when it is not given; a value that is not a number of the right
 /// kind or is out of range is an error naming the flag.
 num _knob(_Opts o, String flag, num fallback) {
-  final k = _knobs.firstWhere((k) => k.flag == flag);
+  final k = [..._knobs, ..._nameKnobs].firstWhere((k) => k.flag == flag);
   final text = o[flag];
   if (text == null) return fallback;
   final value = k.whole ? int.tryParse(text) : double.tryParse(text);
@@ -676,15 +686,33 @@ Structure _structure(_Opts o) {
   );
 }
 
+/// The names `--names=v1|v2` asks for (v2, a package's own names, by default); the shared-name knobs are v2's.
+NameStyle _names(_Opts o) {
+  final kind = o['names'] ?? 'v2';
+  if (kind == 'v1') {
+    for (final flag in ['shared-rate', 'shared-pool']) {
+      if (o[flag] != null) throw UsageError('--$flag needs --names=v2');
+    }
+    return NameStyle.colliding;
+  }
+  if (kind != 'v2') throw UsageError('unknown --names=$kind (v1, v2)');
+  return NameStyle.unique;
+}
+
 int _generateProfile(_Opts o, String repo) {
   final name = o['profile']!;
   if (name != 'app61k' && name != 'app61k-tiny') {
     throw UsageError('unknown --profile=$name (app61k, app61k-tiny)');
   }
-  final seed = int.tryParse(o['seed'] ?? '');
   final base = name == 'app61k' ? const AppProfile() : const AppProfile.tiny();
-  final seeded = seed == null ? base : base.withSeed(seed);
-  final profile = seeded.withStructure(_structure(o));
+  final seeded = base.withSeed(_knob(o, 'seed', base.seed).toInt());
+  final profile = seeded
+      .withStructure(_structure(o))
+      .withNames(
+        _names(o),
+        rate: _knob(o, 'shared-rate', seeded.sharedRate).toDouble(),
+        pool: _knob(o, 'shared-pool', seeded.sharedPool).toInt(),
+      );
   final plan = planApp(profile);
   final archives = o['rules-archives'];
   writeApp(

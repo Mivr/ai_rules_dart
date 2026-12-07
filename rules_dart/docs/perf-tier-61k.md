@@ -58,6 +58,46 @@ tier is about this shape, not about the owner's app until someone compares them.
 | 25 pub packages named, 49 in the lock                                                                                   | "A realistic pub dependency set": names and count are ours                              |
 | Files are 20 to 60 lines (about 2.5 million lines in all)                                                               | The audit gives no file sizes                                                           |
 
+### Names
+
+The first version of the profile (`--names=v1`, the workspace `app61000-s61`)
+gave every package the same top-level names: `C0..Cn`, `g0..gn`, `W0..Wn`. A
+dependant's compile resolves each name it looks up to every library of a
+dependency that declares it, so every package "used" the first libraries of
+`api_models` by name, and an edit of one of them recompiled all 50 importers
+whether or not they used it. That is an artifact of the generator, not of the
+audit's app. The default (`--names=v2`, the workspace `app61000-s61-n2`) tags a
+package's names (`Cb_10`, `gb_10`, `Wb_12`) and lets a share of files take a
+common name (`Config`, `Logger`, one file per name and package) from a pool of 60.
+
+| Knob (default)       | What it is                                                         |
+| -------------------- | ------------------------------------------------------------------ |
+| `--shared-rate` 0.05 | A guess: the share of a package's files that take a common name    |
+| `--shared-pool` 60   | How many common names exist; a package shares at most this many    |
+| `--names=v1`         | The first version's names, byte for byte, to reproduce its numbers |
+
+The rate is a guess: the audit does not say how often two packages declare the
+same name. With the pool at 60, a package of ten thousand files shares 60 names,
+not 5% of its files. The names compose with `--structure=real`: the directory is
+`app61000-s61-n2-v3-<hash>`. The pool holds no name `package:flutter/widgets.dart`
+exports, and a test pins that.
+
+What the names change, measured at 61k (v2 names, `DartKernel` recompiles of the
+last edit; wall times are the median of 3 on a loaded shared host, so noisy). Measured on the generator of
+the #162 branch (c75bab25), before #171 (no unused meta import) and #172 (guarded g calls) merged, and not re-measured
+since:
+
+| Flow                   | Recompiles, closed outlines off | on  | Median, off | Median, on |
+| ---------------------- | ------------------------------- | --- | ----------- | ---------- |
+| `app61k.models_name`   | 1                               | 1   | 16.9 s      | 15.4 s     |
+| `app61k.models_member` | 1                               | 1   | 15.3 s      | 15.2 s     |
+| `app61k.models_api`    | 50                              | 50  | 64.8 s      | 66.7 s     |
+
+On v1 the name edit recompiled the colliding dependants too (about 60 s). On v2
+a name or a member nobody calls recompiles only `api_models`. `models_api`
+keeps its 50: the 56 importers call through the edited class, so their digests
+really change, with closed outlines on or off. That fan-out is legitimate.
+
 What is not reproduced: plugins and native code, assets, flavours, generated
 code that reads the environment, `part of` chains and conditional imports.
 
