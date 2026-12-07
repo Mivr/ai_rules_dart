@@ -43,6 +43,15 @@ Future<void> main(List<String> args) async {
   final Map<String, dynamic> config = _readConfig(runfiles);
   final String dart = _resolvePath(config, 'dart', 'dart_exec', runfiles);
   final String dill = _resolvePath(config, 'dill', 'dill_exec', runfiles);
+  for (final (String what, String path) in [
+    ('Dart VM', dart),
+    ('kernel', dill),
+  ]) {
+    if (!File(path).existsSync()) {
+      stderr.writeln(missingFileMessage(what, path));
+      exit(1);
+    }
+  }
 
   final Directory cwd = Directory.current;
   if (manifestFile != null && cwd.parent.path.endsWith('.runfiles')) {
@@ -134,6 +143,17 @@ void disarmJob(
     log('$e; processes the program left running may end with the launcher');
   }
 }
+
+const _notRelocatable =
+    'A kernel `dart_binary` is the launcher plus its `.dill`, its '
+    '`.kernel_launcher.json` and the Dart SDK, found beside it or in its '
+    'runfiles, so the launcher alone cannot run. Package a `-c opt` build, '
+    'or a binary with `compile_mode = "exe"`.';
+
+/// The message for a file the launcher needs and cannot find: it names the
+/// file and says why copying the launcher alone does not work.
+String missingFileMessage(String what, String path) =>
+    'kernel_launcher: the $what `$path` does not exist. $_notRelocatable';
 
 /// Whether fd 0 is a terminal. A launcher started with a closed stdin
 /// (`<&-`) has no fd 0 to ask; that is not a terminal.
@@ -386,7 +406,7 @@ Map<String, dynamic> _readConfig(Runfiles? runfiles) {
 
   stderr.writeln(
     'kernel_launcher: could not locate .kernel_launcher.json config for '
-    '${Platform.executable}',
+    '${Platform.executable}. $_notRelocatable',
   );
   exit(1);
 }
@@ -484,6 +504,8 @@ String _resolvePath(
       ? null
       : runfiles.tryRlocation(rloc);
   if (last != null) return last;
+  // A recorded path that is not there: the caller names the missing file.
+  if (execPath != null) return execPath;
   stderr.writeln('kernel_launcher: could not resolve $rlocationKey');
   exit(1);
 }

@@ -15,6 +15,7 @@ import 'kernel_launcher.dart'
         disarmJob,
         exitStatus,
         forwardedSignals,
+        missingFileMessage,
         stdinIsTerminal;
 import 'windows_job.dart' show WindowsJob, WindowsJobException;
 
@@ -283,6 +284,15 @@ void main() {
     });
   });
 
+  group('missing files', () {
+    test('the message names the file and the way out', () {
+      final String message = missingFileMessage('kernel', '/x/app.dill');
+      expect(message, contains('`/x/app.dill`'));
+      expect(message, contains('launcher alone cannot run'));
+      expect(message, contains('compile_mode = "exe"'));
+    });
+  });
+
   group('forwarded signals', () {
     test('SIGTERM, SIGHUP and SIGINT without a terminal', () {
       expect(forwardedSignals(stdinIsTerminal: false), [
@@ -455,6 +465,27 @@ void main() {
           await expectGone(run);
         },
       );
+
+      test('a launcher copied without its kernel names the missing file', () {
+        File('$launcher.kernel_launcher.json').writeAsStringSync(
+          jsonEncode({
+            'dart_exec': Platform.resolvedExecutable,
+            'dill_exec': '${tmp.path}/gone.dill',
+          }),
+        );
+        final ProcessResult result = Process.runSync(launcher, const []);
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains('${tmp.path}/gone.dill'));
+        expect(result.stderr, contains('launcher alone cannot run'));
+      });
+
+      test('a launcher copied without its config says so', () {
+        File('$launcher.kernel_launcher.json').deleteSync();
+        final ProcessResult result = Process.runSync(launcher, const []);
+        expect(result.exitCode, 1);
+        expect(result.stderr, contains('could not locate'));
+        expect(result.stderr, contains('launcher alone cannot run'));
+      });
 
       test('a launcher with a closed stdin starts and forwards', () async {
         final _Run run = await start([

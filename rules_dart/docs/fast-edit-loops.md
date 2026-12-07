@@ -141,9 +141,9 @@ each edit. For the loop, a linked kernel needs no native compile: on T1, a leaf
 body edit built in 0.85 s (0.76-0.94) against 14.5 s for the `exe` (measured
 before linked modules; the linked `exe` is 7.55 s), at a cost of about 0.95 s
 of VM start on each `bazel run`. Declare the binary once with
-`compile_mode = "auto"` and opt in per developer with
-`build --@rules_dart//dart:auto_binary_mode=kernel` in `.bazelrc.user`; the
-release build (`-c opt`) stays an `exe`. See the [dev loop for
+`compile_mode = "auto"`: it is a linked kernel in `fastbuild` and `dbg` by
+default (`--@rules_dart//dart:auto_binary_mode`, default `kernel`) and an `exe`
+in `-c opt`; `--@rules_dart//dart:auto_binary_mode=exe` keeps the `exe` everywhere. See the [dev loop for
 binaries](dev-loop.md).
 
 ## 4. Tests

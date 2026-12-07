@@ -96,17 +96,18 @@ bool_flag(
     visibility = ["//visibility:public"],
 )
 
-# What a `dart_binary(compile_mode = "auto")` compiles to. `exe` (the default)
-# keeps it a native executable, so a build that does not set this flag is as
-# before. `kernel` makes it a linked kernel (`.dill`) in the `fastbuild` and
-# `dbg` compilation modes, so a body edit recompiles one library module and
-# links, in under a second, where an `exe` takes whole-program steps. The
-# `opt` compilation mode keeps `exe` either way. A dev setup puts
-#   build --@rules_dart//dart:auto_binary_mode=kernel
-# in `.bazelrc.user` and sets `compile_mode = "auto"` in its binary macro.
+# What a `dart_binary(compile_mode = "auto")` compiles to. `kernel` (the
+# default) makes it a linked kernel (`.dill`) behind a native launcher in the
+# `fastbuild` and `dbg` compilation modes, so a body edit recompiles one
+# library module and links, in under a second, where an `exe` takes
+# whole-program steps. The `opt` compilation mode keeps `exe` either way, and
+# so does a binary that does not say `auto`. `exe` makes every `auto` binary a
+# native executable again:
+#   build --@rules_dart//dart:auto_binary_mode=exe
+# in `.bazelrc`, or `compile_mode = "exe"` on one target.
 string_flag(
     name = "auto_binary_mode",
-    build_setting_default = "exe",
+    build_setting_default = "kernel",
     values = [
         "exe",
         "kernel",

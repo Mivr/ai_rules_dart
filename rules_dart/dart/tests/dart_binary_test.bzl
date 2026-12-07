@@ -243,6 +243,11 @@ def _auto_mode_test_impl(ctx):
     # A native `exe` takes the platform's `.exe` suffix on Windows.
     names = [ctx.attr.expected_basename] + ([ctx.attr.expected_basename + ".exe"] if ctx.attr.expected_mode == "exe" else [])
     asserts.true(env, info.executable.basename in names, "output %s, want one of %s" % (info.executable.basename, names))
+
+    # What `bazel run` starts must be runnable: a kernel-resolved `auto` binary
+    # carries the native launcher without `launcher = True`, never the `.dill`.
+    run_name = target[DefaultInfo].files_to_run.executable.basename
+    asserts.true(env, run_name in (target.label.name, target.label.name + ".exe"), "DefaultInfo.executable is %s, want the target's own name" % run_name)
     return analysistest.end(env)
 
 _AUTO_MODE_ATTRS = {
@@ -260,6 +265,17 @@ def _auto_mode_rule(setting, compilation_mode):
         },
     )
 
+def _auto_default_rule(compilation_mode):
+    # No `auto_binary_mode` entry: the setting holds its default.
+    return analysistest.make(
+        _auto_mode_test_impl,
+        attrs = _AUTO_MODE_ATTRS,
+        config_settings = {"//command_line_option:compilation_mode": compilation_mode},
+    )
+
+_auto_default_fastbuild_test = _auto_default_rule("fastbuild")
+_auto_default_dbg_test = _auto_default_rule("dbg")
+_auto_default_opt_test = _auto_default_rule("opt")
 _auto_exe_fastbuild_test = _auto_mode_rule("exe", "fastbuild")
 _auto_exe_opt_test = _auto_mode_rule("exe", "opt")
 _auto_kernel_fastbuild_test = _auto_mode_rule("kernel", "fastbuild")
@@ -290,6 +306,17 @@ def _auto_mode_tests():
         main = "//dart/private/tools:noop.dart",
         tags = ["manual"],
     )
+
+    # `launcher = False` is the attribute's default and is not an error: an
+    # `auto` binary that resolves to `kernel` carries the launcher whatever it
+    # says, because without it `bazel run` would execute the `.dill`.
+    dart_binary(
+        name = "auto_mode_no_launcher_fixture",
+        compile_mode = "auto",
+        launcher = False,
+        main = "//dart/private/tools:noop.dart",
+        tags = ["manual"],
+    )
     dart_binary(
         name = "auto_mode_flags_fixture",
         compile_mode = "auto",
@@ -312,6 +339,27 @@ def _auto_mode_tests():
             expected_mode = mode,
             target_under_test = ":auto_mode_fixture",
         )
+
+    # The setting's default is `kernel`: an `auto` binary is a kernel outside `opt`.
+    for compilation_mode, rule, mode, suffix in [
+        ("fastbuild", _auto_default_fastbuild_test, "kernel", ".dill"),
+        ("dbg", _auto_default_dbg_test, "kernel", ".dill"),
+        ("opt", _auto_default_opt_test, "exe", ""),
+    ]:
+        rule(
+            name = "dart_binary_auto_default_%s_test" % compilation_mode,
+            size = "small",
+            expected_basename = "auto_mode_fixture" + suffix,
+            expected_mode = mode,
+            target_under_test = ":auto_mode_fixture",
+        )
+    _auto_default_fastbuild_test(
+        name = "dart_binary_auto_launcher_false_test",
+        size = "small",
+        expected_basename = "auto_mode_no_launcher_fixture.dill",
+        expected_mode = "kernel",
+        target_under_test = ":auto_mode_no_launcher_fixture",
+    )
     _auto_mode_failure_test(
         name = "dart_binary_auto_kernel_refusal_test",
         size = "small",
@@ -486,7 +534,11 @@ def dart_binary_test_suite(name):
     native.test_suite(
         name = name,
         tests = [
+            ":dart_binary_auto_default_dbg_test",
+            ":dart_binary_auto_default_fastbuild_test",
+            ":dart_binary_auto_default_opt_test",
             ":dart_binary_auto_exe_fastbuild_test",
+            ":dart_binary_auto_launcher_false_test",
             ":dart_binary_auto_exe_opt_test",
             ":dart_binary_auto_kernel_fastbuild_test",
             ":dart_binary_auto_kernel_opt_test",
