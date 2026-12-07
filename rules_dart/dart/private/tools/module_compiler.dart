@@ -2072,8 +2072,15 @@ class Compiler {
             byUri[library.importUri]!,
         ];
         if (!now.every(unaffected.contains)) continue;
-        now.sort((a, b) => position[a]!.compareTo(position[b]!));
-        written.groups[now.first] = _Kept(now, const [], bytes: kept.bytes);
+        // Keyed by the first library by file, as [_write] looks a group up:
+        // the order of the component is not the order of the seed's.
+        now.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+        written.groups[now.first] = _Kept(
+          now,
+          const [],
+          bytes: kept.bytes,
+          anyOrder: true,
+        );
       }
       final Set<Uri?> needed = {
         for (final Uri? dill in from.needed)
@@ -3182,7 +3189,7 @@ class Compiler {
           for (final (int i, List<Library> group) in groups.indexed) {
             final List<Library> sorted = group.toList()
               ..sort((a, b) => position[a]!.compareTo(position[b]!));
-            _Kept? kept = keptGroups[sorted.first];
+            _Kept? kept = keptGroups[group.first];
             if (kept == null ||
                 !kept.fits(sorted, reused, component.uriToSource)) {
               final List<_SourceEntry>? seen = written == null ? null : [];
@@ -3193,7 +3200,7 @@ class Compiler {
               );
               serialized++;
             }
-            written?.groups[sorted.first] = kept;
+            written?.groups[group.first] = kept;
             bytesOf.add(kept.bytes!);
           }
         } finally {
@@ -4207,6 +4214,7 @@ class _Kept {
     this.bytes,
     this.digest,
     this.whole = false,
+    this.anyOrder = false,
   }) : problems = digest != null
            ? null
            : [
@@ -4228,17 +4236,33 @@ class _Kept {
   /// Whether the digest is of a library that keeps offsets and sources.
   final bool whole;
 
+  /// Whether [libraries] are the members of a group a seed copied from the
+  /// last kernels, in file order: the bytes keep the order the component of
+  /// the compile that wrote them had, and a component of the seed's state
+  /// orders a cycle's libraries differently, so [fits] takes the members in
+  /// any order.
+  final bool anyOrder;
+
   /// Whether [now], the libraries of a kernel to write, write this one,
   /// with the source table [table].
   bool fits(List<Library> now, Set<Library> reused, Map<Uri, Source> table) {
     final List<_SourceEntry>? sources = this.sources;
     final List<List<String>?>? problems = this.problems;
     if (sources == null || now.length != libraries.length) return false;
+    // Each library of the kernel, with the problems it had.
+    final byNode = Map<Library, int>.identity();
+    if (anyOrder) {
+      for (final (int i, Library library) in libraries.indexed) {
+        byNode[library] = i;
+      }
+    }
     for (final (int i, Library library) in now.indexed) {
-      if (!identical(library, libraries[i]) ||
+      final int? at = anyOrder ? byNode[library] : i;
+      if (at == null ||
+          (!anyOrder && !identical(library, libraries[i])) ||
           !reused.contains(library) ||
           (problems != null &&
-              !_sameObjects(library.problemsAsJson, problems[i]))) {
+              !_sameObjects(library.problemsAsJson, problems[at]))) {
         return false;
       }
     }

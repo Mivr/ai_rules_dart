@@ -27,6 +27,72 @@ void _write(String path, String text) => File('${_ws.path}/$path')
   ..parent.createSync(recursive: true)
   ..writeAsStringSync(text);
 
+/// A class of a ring's library [name], which extends a class of [next] and
+/// refers to both.
+String _ringClass(int k, String name, String next) =>
+    '''
+class M${k}_$name extends A_$next {
+  const M${k}_$name();
+  int m$k(int x) => x + $k + fn_$next(x);
+  A_$name get a$k => const A_$name();
+  B_$next get b$k => const B_$next();
+}
+''';
+
+/// Rings of libraries below [dir] that import each other in a cycle, of 2, 3,
+/// 4, 5 and 10 libraries (a strongly connected group each, written as one
+/// kernel): library `i` of a ring imports `i + 1` (the last imports the
+/// first), extends and calls what it declares, and the first of each ring
+/// uses the dependency `kdep` (`depFn`). [copies] sets how many sets of rings
+/// are written, so a module can hold many.
+void _writeCycleRings(String dir, {int copies = 1}) {
+  for (var copy = 0; copy < copies; copy++) {
+    for (final size in const [2, 3, 4, 5, 10]) {
+      for (var i = 0; i < size; i++) {
+        final name = 'r${copy}_${size}_$i';
+        final next = 'r${copy}_${size}_${(i + 1) % size}';
+        // A part file in the second library of a ring, a re-export in the
+        // third.
+        if (i == 1) {
+          _write('$dir/${name}_p.dart', '''
+part of '$name.dart';
+
+int part_$name() => $i;
+''');
+        }
+        _write('$dir/$name.dart', '''
+import 'package:kdep/kdep.dart';
+import '$next.dart';
+${i == 1 ? "part '${name}_p.dart';" : ''}
+${i == 2 ? "export '$next.dart' show A_$next;" : ''}
+
+class A_$name {
+  const A_$name();
+
+  B_$next? get next => null;
+
+  int run(int x) => ${i == 0 ? 'depFn(x)' : 'x'} + ${i == 0 ? 'depConst' : '$i'};
+}
+
+class B_$name extends A_$name {
+  const B_$name();
+
+  A_$next make() => const A_$next();
+}
+
+const k_$name = A_$next();
+const List<Object> ks_$name = [k_$name, B_$next(), 1, 'a$i'];
+const Map<String, Object> km_$name = {'a': k_$name, 'b': ks_$name};
+
+int fn_$name(int x) => const B_$name().make().run(x) + fn_$next(x - 1);
+
+${[for (var k = 0; k < 30; k++) _ringClass(k, name, next)].join('\n')}
+''');
+      }
+    }
+  }
+}
+
 Uint8List _read(String path) => File('${_ws.path}/$path').readAsBytesSync();
 
 /// A run's standard output with Windows' `\r\n` as `\n`.
@@ -1757,6 +1823,67 @@ int useInferred() => inferred.toInt();
       ]);
     });
 
+    test('a dependency edit compiled from a seed writes the kernels of a '
+        'compile that starts over, for modules of import cycles', () async {
+      final _Worker worker = await _Worker.start(
+        flags: [
+          '--worker-timing',
+          keep,
+          '--dep-edit-seed',
+          '--verify-dep-edit',
+          '--dep-edit-closure-percent=100',
+        ],
+      );
+      _writeCycleRings('kbig/lib/src/cyc');
+      _compile(_digestArgs('kdep'));
+      Future<void> step(String name) async {
+        _compile(_digestArgs('kdep'));
+        _compile(big('cold'));
+        final ({int exitCode, String output}) result = await worker.request(
+          big('kept'),
+        );
+        expect(result.exitCode, 0, reason: '$name: ${result.output}');
+        expect(outputDifferences(), isEmpty, reason: name);
+        expect(
+          _differingKernels('cold/kbig.kmod', 'kept/kbig.kmod'),
+          isEmpty,
+          reason: name,
+        );
+      }
+
+      await step('first');
+      _append('kdep/lib/kdep.dart', 'int depOther() => 2;');
+      await step('a function nothing uses');
+      _edit('kdep/lib/src/shape.dart', "tag = 'shape'", "tag = 'square'");
+      await step('the const a super class gives');
+      _edit(
+        'kdep/lib/kdep.dart',
+        'int depFn(int x) {',
+        'int depFn(int x, [int y = 0]) {',
+      );
+      await step('a signature the cycles call');
+      _edit('kdep/lib/kdep.dart', 'int depOther() => 2;', '');
+      await step('a function removed');
+      expect(await worker.close(), 0);
+      bigLines(worker).forEach(stderr.writeln);
+      expect(bigLines(worker).skip(1), [
+        for (var i = 0; i < 4; i++) contains(' seed=used '),
+      ]);
+      // A kernel of libraries the seed did not compile again is copied from
+      // the last bytes, never written from the libraries a kernel was read
+      // into (a cycle's libraries order differently there): only the groups
+      // of recompiled libraries are serialized.
+      for (final String line in bigLines(worker).skip(1)) {
+        final int serialized = int.parse(
+          RegExp(r' kernels=(\d+)/').firstMatch(line)![1]!,
+        );
+        final int recompiled = int.parse(
+          RegExp(r' seedrecompiled=(\d+) ').firstMatch(line)![1]!,
+        );
+        expect(serialized, lessThanOrEqualTo(recompiled), reason: line);
+      }
+    });
+
     test('a seed of many libraries writes the kernels of a compile that starts '
         'over (RDF_SEED_LIBS sets how many)', () async {
       final int count =
@@ -2070,6 +2197,8 @@ ${part ? "part 'u_infer2_p.dart';" : ''}
 int useInferred() => inferred.toInt();
 ''';
       _write('$own/u_infer2.dart', infer2(part: false));
+      // Import cycles of 2 to 10 libraries, which call the dependency.
+      _writeCycleRings('$own/cyc');
       // The fixture, to start every replay from.
       final snapshot = <String, String>{
         for (final String dir in ['kdep', 'kbig'])
@@ -2097,6 +2226,8 @@ int useInferred() => inferred.toInt();
         'typedefBump',
         'mixShift',
         'ownBody',
+        'ringBody',
+        'ringDep',
         'addLib',
         'addPart',
         'flipFlag',
@@ -2203,6 +2334,20 @@ int useInferred() => inferred.toInt();
             on
                 ? _edit(more, 'typedef Num = int;', 'typedef Num = num;')
                 : _edit(more, 'typedef Num = num;', 'typedef Num = int;');
+          case 'ringBody':
+            _append('$own/cyc/r0_3_1.dart', 'int ringBody$n() => $n;');
+          case 'ringDep':
+            on
+                ? _edit(
+                    'kdep/lib/kdep.dart',
+                    'int depFn(int x) {',
+                    'int depFn(int x, [int y = 0]) {',
+                  )
+                : _edit(
+                    'kdep/lib/kdep.dart',
+                    'int depFn(int x, [int y = 0]) {',
+                    'int depFn(int x) {',
+                  );
           case 'ownBody':
             _append('$own/f1.dart', 'int ownBody$n() => $n;');
           case 'addLib':
