@@ -127,3 +127,82 @@ All are `on_request` and use `//app:app` with `-c dbg` unless said.
 The first build of a fresh scratch is the clean build (`setup_build_s` in the
 first row). Use `--profile` for attribution, `--disk_cache` in a private
 directory, and one output base.
+
+## `--dep-edit-seed` at 61k (generator v3, v2 names)
+
+Measured 2026-12-07 on main f0e214c4 (before #137, which makes `auto` a linked kernel in fastbuild and dbg; not
+re-measured since) with the local rules, on one Xeon (62 GB), in a 16 GB scope
+on CPUs 0-25, `--jobs=12`, `-c dbg`, `consumer_big_module.bazelrc` imported,
+`--worker_extra_flag=DartKernelBig=--worker-timing` in both arms. The workspace is
+`bench generate --profile=app61k --structure=real` (61,000 files, 217 packages; `core_big` is 19,513 libraries
+in 10,665 SCC groups, 442 of them cycles, the largest 8,399 libraries), placed where `bench run` finds its scratch
+(`gen/app61000-s61-n2`; `run` itself writes the flat structure, so the stamp was written by hand). Arm (b) adds
+`--worker_extra_flag=DartKernelBig=--dep-edit-seed` and nothing else.
+
+Pairing: two arms in one Bazel server (`bench run --arm=a: --arm=b:...`) keep two `DartKernelBig` workers, and at 61k
+that did not fit the 16 GB scope: the server was killed on the first `models_api` run. The arms ran as four blocks
+with one server each, **a b b a**, 3 runs per flow per block, `bazel shutdown` between blocks, so n = 6 per flow per
+arm (`models_name`: a in blocks 4 and 5, b in blocks 3 and 6). Seconds are Bazel's "Elapsed time". p90 is the linear
+interpolation over 6 runs, i.e. between the two slowest. Load is the 1-minute load at the start of each run
+(the arms themselves are most of it; the load of other lanes was not separated).
+
+| flow            | (a) median / p90 | (b) median / p90 | delta (medians) | recompiles (a and b)                | load a / b (min-max, median) |
+| --------------- | ---------------- | ---------------- | --------------- | ----------------------------------- | ---------------------------- |
+| `models_api`    | 60.4 / 62.0      | 48.6 / 49.3      | -19.5 %         | 48 `DartKernel` + 2 `DartKernelBig` | 11-16 (16) / 14-15 (15)      |
+| `models_name`   | 63.2 / 63.7      | 47.5 / 48.1      | -24.9 %         | 48 + 2                              | 11-18 (16) / 11-16 (14)      |
+| `models_member` | 60.1 / 61.4      | 49.5 / 50.7      | -17.7 %         | 48 + 2                              | 3-15 (7) / 5-15 (12)         |
+| `big_body`      | 12.2 / 12.8      | 13.1 / 13.9      | +7.7 %          | 1 `DartKernelBig`                   | 3-14 (8) / 5-15 (10)         |
+| `feature_body`  | 3.2 / 3.5        | 3.6 / 3.7        | +11.2 %         | 1 `DartKernel`                      | 2-15 (9) / 7-15 (12)         |
+| `cold_body`     | 51.6 / 52.8      | 53.7 / 54.8      | +4.2 %          | 1 `DartKernelBig`                   | 2-19 (9) / 7-18 (14)         |
+
+The three body flows involve no seed (a body edit keeps the module); the 0.4 to 0.9 s they differ by sits on the
+higher load of the (b) blocks, not on the flag. They are in the table as the control. The model flows differ by
+10 to 15 s, far above the 1-3 s spread between blocks.
+
+Where the 11 to 15 s go (models flows): `core_big` is the only module that gets a seed (it is the only kept module
+beside `api_models`, which keeps its body-edit path). Its largest action is 34-35 s in (a) and 21-23 s in (b), and
+the `DartKernelBig` share of the critical path 53-55 s against 40-41 s. The other 48 `DartKernel` recompiles
+(importers: small modules and features, nothing kept) are the same in both arms; they are the rest of the 48 s.
+
+What the seed did, per `core_big` request (worker timing lines of 15 seeded requests of `models_api`, `models_name`
+and `models_member`, 5 each, one fresh server per flow):
+
+| fallback or counter                                                                                                     | count                                                  |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| requests seeded (`seed=used`)                                                                                           | 15 of 15                                               |
+| `seedskip=` of any reason (`closure`, `mixin-application`, `errors`, `failed`, `own-key`, `no-kernels`, `no-used-sets`) | 0                                                      |
+| libraries affected (A)                                                                                                  | 0 in all 15                                            |
+| importer closure                                                                                                        | 0 of 19,513 in all 15                                  |
+| libraries recompiled (`seedrecompiled`)                                                                                 | 0 in all 15                                            |
+| changed dependency libraries (`seedchanged`)                                                                            | 1 (14 requests), 2 (1 request, the `models_name` edit) |
+
+So the "copied" rule (any change to a mixin's library counts as moved) and the mixin-application skip never
+fired: the edited `api_models` libraries declare no mixin that `core_big` applies, and `core_big` names nothing the
+edits touch. Each seeded request cost 16-20 s (one at 28 s under load) against about 29 s for the compile that
+starts over (the first request of a fresh worker, 28.6-30.8 s): `seedload` 7-10 s (19,513 kernels), `seeddecide`
+4-6 s of that, write 6-7 s (outline again from the libraries), compile 0.4-0.5 s. The cost left is the load and the
+write, not the front end.
+
+### `--verify-dep-edit`: 27 groups differ (stop; not for default-on)
+
+`--worker_extra_flag=DartKernelBig=--dep-edit-seed` with `--worker_extra_flag=DartKernelBig=--verify-dep-edit`, the
+`models_api` and `models_name` flows, 1 run each: **both actions fail at the first seeded `core_big` request**
+(`exit=1`, seed `used`, A = 0, closure 0 of 19,513, `seedchanged` 1 and 2). The report lists `index.json` and
+`k*.bin` of `core_big` as different (seeded 14,441,320 bytes in `k0.bin`, from scratch 14,448,304). The index has
+27 of 10,665 SCC groups of different length (from scratch 56 or 64 bytes longer); the other 10,638 have the same
+length (their bytes were not compared one by one; the verify report lists every differing file). All 27 are among the 442 groups of more than one library (2 to 21 libraries, and the
+8,399-library group); none of the 10,223 single-library groups differs. The 27 groups declare no mixin and no
+named mixin application (classes only; `core_big` has none), so this is not the mixin-application case the design names.
+
+It is the seed's output that differs, not a nondeterminism of the compile: three compiles from scratch of
+`core_big` on an unedited, an `api_models`-edited and an edit-reverted tree (seed off, one server) write 10,665
+identical groups each (0 differences between any two). Not found by the randomized series in
+`module_compiler_test.dart`, whose 36-library modules have few cycles. A reproducer: generate as above, then
+`bench run --flows=app61k.models_api.rules --runs=1` with `--bazelrc-line="common --worker_extra_flag=DartKernelBig=--dep-edit-seed"`
+and a second line with `--verify-dep-edit`; the report names the files.
+
+Until this is understood and the verify run is clean on this tree, the flag stays off and is not recommended even
+as an opt-in on a tree with cycles in a kept module: a wrong kernel byte is a wrong build.
+
+Reproduce the timings: `bench run --flows=app61k.models_api.rules,... --runs=3 --scratch=S --repo=R` once per block,
+with the lines above as `--bazelrc-line` (and the (b) line in the b blocks), `bazel shutdown` between blocks.
