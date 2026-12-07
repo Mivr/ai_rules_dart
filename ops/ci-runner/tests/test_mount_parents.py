@@ -6,6 +6,7 @@ create anything under ~/.cache.
 """
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -35,7 +36,12 @@ def dockerfile_owned_dirs() -> set[Path]:
 
 
 def mount_destinations() -> list[str]:
-    opts = slot.parse(["--slot", "aird-x-1", "--image", "aird-ci-runner:x", "--token-file", "/dev/null"])
+    with tempfile.TemporaryDirectory() as tmp:
+        token = Path(tmp) / "tok"
+        token.write_text("fake\n")
+        token.chmod(0o600)
+        opts = slot.parse(["--slot", "aird-x-1", "--image", "aird-ci-runner:x", "--token-file", str(token),
+                           "--cpus", "1", "--cpuset", "none"])
     args = slot.docker_args("n", opts, overlay="vol")
     dests = []
     for flag, value in zip(args, args[1:]):
