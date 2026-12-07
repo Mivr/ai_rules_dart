@@ -282,8 +282,9 @@ void main() {
     final plan = planApp(const AppProfile.tiny());
     final pkg = plan.pkg(modelsName);
     final src = mainSource(plan, pkg, 12);
-    expect(src, contains('x < 0 ? g6(x) : 0'));
-    expect(src, isNot(contains(' + g6(x)')));
+    final g = plan.fn(pkg, 6);
+    expect(src, contains('x < 0 ? $g(x) : 0'));
+    expect(src, isNot(contains(' + $g(x)')));
   });
 
   test('importsOf is a tree: every file imports earlier ones only', () {
@@ -357,29 +358,66 @@ void main() {
       final common = a.intersection(b);
       expect(common, isNotEmpty);
       expect(
-        common.every((n) => pool.contains(n) || pool.any((p) => n.startsWith(p[0].toLowerCase() + p.substring(1)))),
+        common.every(
+          (n) =>
+              pool.contains(n) ||
+              pool.any(
+                (p) => n.startsWith(p[0].toLowerCase() + p.substring(1)),
+              ),
+        ),
         isTrue,
         reason: '$common',
       );
     });
 
-    test('the shared pool holds no name package:flutter/widgets.dart exports', () {
-      // Checked against the dartdoc index of the widgets library (api.flutter.dev/flutter/widgets/), 1349 names.
-      const widgets = [
-        'Title', 'Table', 'Form', 'Builder', 'Container', 'Text', 'Image',
-        'Icon', 'Overlay', 'Router', 'Actions', 'Intent', 'Banner',
-        'Placeholder', 'Action', 'Route', 'Notification', 'Listener',
-        'Navigator', 'Semantics', 'Theme', 'Align', 'Center', 'Column',
-        'Row', 'Stack', 'Wrap', 'Flex', 'Expanded', 'Padding', 'Opacity',
-        'Visibility',
-      ];
-      expect(sharedNamePool, hasLength(60));
-      expect(sharedNamePool.toSet(), hasLength(60));
-      expect(sharedNamePool.toSet().intersection(widgets.toSet()), isEmpty);
-    });
+    test(
+      'the shared pool holds no name package:flutter/widgets.dart exports',
+      () {
+        // Checked against the dartdoc index of the widgets library (api.flutter.dev/flutter/widgets/), 1349 names.
+        const widgets = [
+          'Title',
+          'Table',
+          'Form',
+          'Builder',
+          'Container',
+          'Text',
+          'Image',
+          'Icon',
+          'Overlay',
+          'Router',
+          'Actions',
+          'Intent',
+          'Banner',
+          'Placeholder',
+          'Action',
+          'Route',
+          'Notification',
+          'Listener',
+          'Navigator',
+          'Semantics',
+          'Theme',
+          'Align',
+          'Center',
+          'Column',
+          'Row',
+          'Stack',
+          'Wrap',
+          'Flex',
+          'Expanded',
+          'Padding',
+          'Opacity',
+          'Visibility',
+        ];
+        expect(sharedNamePool, hasLength(60));
+        expect(sharedNamePool.toSet(), hasLength(60));
+        expect(sharedNamePool.toSet().intersection(widgets.toSet()), isEmpty);
+      },
+    );
 
     test('v2 with a rate of 0 shares nothing, and one seed is one answer', () {
-      final none = planApp(const AppProfile().withNames(NameStyle.unique, rate: 0));
+      final none = planApp(
+        const AppProfile().withNames(NameStyle.unique, rate: 0),
+      );
       for (final pkg in none.packages) {
         expect(none.sharedNames(pkg), isEmpty);
       }
@@ -403,9 +441,10 @@ void main() {
       for (final e in callable(models)) {
         final file = mainPath(plan.profile, e);
         final declaring = File('$lib/$file').readAsStringSync();
-        final fn = RegExp(r'^int (\w+)\(int x\)', multiLine: true)
-            .firstMatch(declaring)!
-            .group(1)!;
+        final fn = RegExp(
+          r'^int (\w+)\(int x\)',
+          multiLine: true,
+        ).firstMatch(declaring)!.group(1)!;
         expect(src, contains('.$fn(x)'));
         expect(barrel, contains("export '$file';"));
       }

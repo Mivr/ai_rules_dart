@@ -61,10 +61,7 @@ void main() {
     // (`--names=v1`) is otherwise unchanged. The default names are v2.
     test('writes the same bytes as before for the tiny profile', () {
       expect(
-        _checksum(
-          const AppProfile.tiny().withNames(NameStyle.colliding),
-          dir,
-        ),
+        _checksum(const AppProfile.tiny().withNames(NameStyle.colliding), dir),
         '639:-9f0c3f976809309',
       );
     });
@@ -77,7 +74,10 @@ void main() {
     });
 
     test('writes other bytes with the default names', () {
-      expect(_checksum(const AppProfile.tiny(), dir), isNot('639:-9f0c3f976809309'));
+      expect(
+        _checksum(const AppProfile.tiny(), dir),
+        isNot('639:-9f0c3f976809309'),
+      );
     });
   });
 
@@ -158,7 +158,10 @@ void main() {
   group('every name a generated file uses is declared', () {
     /// The top-level classes and `int` functions of [text].
     Set<String> declaredIn(String text) => {
-      for (final m in RegExp(r'^(?:class|int) (\w+)', multiLine: true).allMatches(text))
+      for (final m in RegExp(
+        r'^(?:class|int) (\w+)',
+        multiLine: true,
+      ).allMatches(text))
         m.group(1)!,
     };
 
@@ -194,15 +197,27 @@ void main() {
             expect(v1Form.hasMatch(e.value), isFalse, reason: where);
           }
           for (final m in helper.allMatches(e.value)) {
-            expect(own, contains(m.group(1)), reason: '$where takes ${m.group(1)}');
+            expect(
+              own,
+              contains(m.group(1)),
+              reason: '$where takes ${m.group(1)}',
+            );
             checked++;
           }
           for (final m in json.allMatches(e.value)) {
-            expect(own, contains(m.group(1)), reason: '$where reads ${m.group(1)}');
+            expect(
+              own,
+              contains(m.group(1)),
+              reason: '$where reads ${m.group(1)}',
+            );
             checked++;
           }
           for (final m in call.allMatches(e.value)) {
-            expect(everywhere, contains(m.group(1)), reason: '$where calls ${m.group(1)}');
+            expect(
+              everywhere,
+              contains(m.group(1)),
+              reason: '$where calls ${m.group(1)}',
+            );
             checked++;
           }
         }

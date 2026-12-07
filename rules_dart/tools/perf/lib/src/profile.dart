@@ -53,15 +53,66 @@ enum NameStyle {
 /// Common Dart class names a share of the files declare, one file per name
 /// and package. None is a name `package:flutter/widgets.dart` exports.
 const sharedNamePool = [
-  'Config', 'Options', 'Settings', 'Logger', 'Item', 'Entry', 'User',
-  'Account', 'Session', 'Token', 'Profile', 'Event', 'Handler', 'Request',
-  'Response', 'Repository', 'Service', 'Store', 'Cache', 'Policy', 'Rule',
-  'Query', 'Payload', 'Message', 'Channel', 'Task', 'Job', 'Command',
-  'Failure', 'Success', 'Status', 'Level', 'Mode', 'Kind', 'Tag', 'Label',
-  'Product', 'Cart', 'Invoice', 'Customer', 'Address', 'Contact', 'Device',
-  'Sensor', 'Reading', 'Metric', 'Report', 'Template', 'Document', 'Folder',
-  'Version', 'Release', 'Build', 'Target', 'Source', 'Schedule', 'Ticket',
-  'Quota', 'Inventory', 'Shipment',
+  'Config',
+  'Options',
+  'Settings',
+  'Logger',
+  'Item',
+  'Entry',
+  'User',
+  'Account',
+  'Session',
+  'Token',
+  'Profile',
+  'Event',
+  'Handler',
+  'Request',
+  'Response',
+  'Repository',
+  'Service',
+  'Store',
+  'Cache',
+  'Policy',
+  'Rule',
+  'Query',
+  'Payload',
+  'Message',
+  'Channel',
+  'Task',
+  'Job',
+  'Command',
+  'Failure',
+  'Success',
+  'Status',
+  'Level',
+  'Mode',
+  'Kind',
+  'Tag',
+  'Label',
+  'Product',
+  'Cart',
+  'Invoice',
+  'Customer',
+  'Address',
+  'Contact',
+  'Device',
+  'Sensor',
+  'Reading',
+  'Metric',
+  'Report',
+  'Template',
+  'Document',
+  'Folder',
+  'Version',
+  'Release',
+  'Build',
+  'Target',
+  'Source',
+  'Schedule',
+  'Ticket',
+  'Quota',
+  'Inventory',
+  'Shipment',
 ];
 
 /// The knobs of the profile. The defaults are the audited app.
@@ -701,7 +752,9 @@ String mainSource(AppPlan plan, PkgPlan pkg, int m) {
       ..writeln()
       ..writeln('  @override')
       ..writeln('  Widget build(BuildContext context) =>')
-      ..writeln("      Text('\${$fnName(1)}', textDirection: TextDirection.ltr);")
+      ..writeln(
+        "      Text('\${$fnName(1)}', textDirection: TextDirection.ltr);",
+      )
       ..writeln('}');
   }
   return b.toString();
@@ -840,7 +893,8 @@ String _appMain(AppPlan plan) {
     ..writeln('      children: [');
   for (final f in features) {
     final w = widgets(f);
-    if (w.isNotEmpty) b.writeln('        ${f.name}.${plan.widget(f, w.first)}(),');
+    if (w.isNotEmpty)
+      b.writeln('        ${f.name}.${plan.widget(f, w.first)}(),');
   }
   b
     ..writeln('      ],')

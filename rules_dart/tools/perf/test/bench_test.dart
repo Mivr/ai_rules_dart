@@ -151,20 +151,37 @@ void main() {
       expect(await generate(['--structure=tangled']), 2);
     });
 
-    test('--names: v1 and v2 write their own workspaces, bad knobs are errors', () async {
-      expect(await generate(['--names=v1']), 0);
-      expect(Directory('${dir.path}/out').existsSync(), isTrue);
-      expect(await generate(['--names=v2', '--shared-rate=0.2', '--shared-pool=5', '--seed=3']), 0);
-      // The shared knobs are v2's: v1 rejects them, and nothing falls back to a default.
-      expect(await generate(['--names=v1', '--shared-rate=0.2']), 2);
-      expect(await generate(['--names=v1', '--shared-pool=5']), 2);
-      for (final bad in [
-        '--shared-rate=x', '--shared-rate=1.5', '--shared-rate=-0.1',
-        '--shared-pool=0', '--shared-pool=61', '--shared-pool=2.5',
-        '--seed=abc', '--seed=-1', '--names=v3',
-      ]) {
-        expect(await generate([bad]), 2, reason: bad);
-      }
-    });
+    test(
+      '--names: v1 and v2 write their own workspaces, bad knobs are errors',
+      () async {
+        expect(await generate(['--names=v1']), 0);
+        expect(Directory('${dir.path}/out').existsSync(), isTrue);
+        expect(
+          await generate([
+            '--names=v2',
+            '--shared-rate=0.2',
+            '--shared-pool=5',
+            '--seed=3',
+          ]),
+          0,
+        );
+        // The shared knobs are v2's: v1 rejects them, and nothing falls back to a default.
+        expect(await generate(['--names=v1', '--shared-rate=0.2']), 2);
+        expect(await generate(['--names=v1', '--shared-pool=5']), 2);
+        for (final bad in [
+          '--shared-rate=x',
+          '--shared-rate=1.5',
+          '--shared-rate=-0.1',
+          '--shared-pool=0',
+          '--shared-pool=61',
+          '--shared-pool=2.5',
+          '--seed=abc',
+          '--seed=-1',
+          '--names=v3',
+        ]) {
+          expect(await generate([bad]), 2, reason: bad);
+        }
+      },
+    );
   });
 }

@@ -83,7 +83,9 @@ not 5% of its files. The names compose with `--structure=real`: the directory is
 exports, and a test pins that.
 
 What the names change, measured at 61k (v2 names, `DartKernel` recompiles of the
-last edit; wall times are the median of 3 on a loaded shared host, so noisy):
+last edit; wall times are the median of 3 on a loaded shared host, so noisy). Measured on the generator of
+the #162 branch (c75bab25), before #171 (no unused meta import) and #172 (guarded g calls) merged, and not re-measured
+since:
 
 | Flow                   | Recompiles, closed outlines off | on  | Median, off | Median, on |
 | ---------------------- | ------------------------------- | --- | ----------- | ---------- |
