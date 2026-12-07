@@ -102,6 +102,7 @@ inert both .github/ci_scope_fixtures/*
 inert both .github/ci_retry_on_fetch_failure_test.sh
 inert both .github/perf_gate_history_test.sh
 inert both .github/perf_gate_issue_test.sh
+inert both rules_dart/.github/scripts/ci_mem_report_test.sh
 inert both .github/workflow_permissions_test.py
 inert both .github/patches/apple-hooks-on.patch
 inert flutter .github/workflows/flutter-perf-*.yaml

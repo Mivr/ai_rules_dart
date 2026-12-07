@@ -63,9 +63,11 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         build-essential ca-certificates curl file git jq patch pkg-config python3 python3-venv rsync \
-        openssh-client unzip xz-utils zip; \
+        openssh-client unzip xz-utils zip zstd; \
     rm -rf /var/lib/apt/lists/*
 
+# zstd is in the list above on purpose: @actions/cache (setup-bazel's caches) picks the compression from `zstd` on PATH and
+# puts it in the cache version, so an image without it looked up gzip entries and never hit what hosted runners saved.
 # The actions runner: a pristine distribution in /opt/actions-runner. entrypoint.sh copies it to a fresh work
 # directory per container, so nothing a job leaves behind survives it.
 RUN set -eux; \

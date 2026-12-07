@@ -78,6 +78,15 @@ repos:
         language: system
         files: ^\.github/workflows/release_prep(_test)?\.sh$
         pass_filenames: false
+  # The memory report script: a fake cgroup directory, no network, a second.
+  - repo: local
+    hooks:
+      - id: ci-mem-report-test
+        name: ci mem report tests
+        entry: bash rules_dart/.github/scripts/ci_mem_report_test.sh
+        language: system
+        files: ^rules_dart/\.github/scripts/ci_mem_report(_test)?\.sh$
+        pass_filenames: false
   # The floor pull request script: a fake gh and release tool, a real git repository with a
   # local origin, no network, seconds.
   - repo: local
