@@ -32,6 +32,11 @@ String _checksum(AppProfile profile, Directory dir) {
   for (final p in plan.packages) {
     writePackage(plan, p, dir.path);
   }
+  return _checksumOf(dir);
+}
+
+/// The checksum of a tree that is already written.
+String _checksumOf(Directory dir) {
   final files = [
     for (final f in dir.listSync(recursive: true))
       if (f is File)
@@ -63,17 +68,22 @@ void main() {
 
   group('v3 (real)', () {
     final profile = _mid.withStructure(const Structure.v3());
+    // The profile is written once and every structural test reads that tree: writing 6,100 files per test made
+    // this test slow enough to time out on the Windows runners.
+    late Directory shared;
+    late AppPlan plan;
 
-    LibraryGraph graph(String name) {
-      final plan = planApp(profile);
+    setUpAll(() {
+      shared = Directory.systemTemp.createTempSync('structure_v3');
+      plan = planApp(profile);
       for (final p in plan.packages) {
-        writePackage(plan, p, dir.path);
+        writePackage(plan, p, shared.path);
       }
-      return LibraryGraph.scan(
-        '${dir.path}/${pkgDir(plan.pkg(name))}/lib',
-        name,
-      );
-    }
+    });
+    tearDownAll(() => shared.deleteSync(recursive: true));
+
+    LibraryGraph graph(String name) =>
+        LibraryGraph.scan('${shared.path}/${pkgDir(plan.pkg(name))}/lib', name);
 
     test('puts 42 percent of core_big and api_models in one SCC (measured on the files)', () {
       for (final n in [bigName, modelsName]) {
@@ -84,15 +94,11 @@ void main() {
     });
 
     test('puts a quarter of a small package in one SCC', () {
-      final plan = planApp(profile);
-      for (final p in plan.packages) {
-        writePackage(plan, p, dir.path);
-      }
       final small = plan.packages.firstWhere(
         (p) => p.kind == PkgKind.small && p.files >= 100,
       );
       final b = LibraryGraph.scan(
-        '${dir.path}/${pkgDir(small)}/lib',
+        '${shared.path}/${pkgDir(small)}/lib',
         small.name,
       ).biggestScc;
       expect(b.libraryShare, closeTo(0.25, 0.03));
@@ -117,19 +123,15 @@ void main() {
 
     test('is the same tree on every run, and another for another seed', () {
       final a = _checksum(profile, dir);
-      final other = Directory.systemTemp.createTempSync('structure2');
-      addTearDown(() => other.deleteSync(recursive: true));
-      expect(_checksum(profile, other), a);
+      expect(_checksumOf(shared), a);
       final third = Directory.systemTemp.createTempSync('structure3');
       addTearDown(() => third.deleteSync(recursive: true));
       expect(_checksum(profile.withSeed(7), third), isNot(a));
     });
 
     test('keeps the planned file count of every package', () {
-      final plan = planApp(profile);
       for (final p in plan.packages) {
-        writePackage(plan, p, dir.path);
-        final n = Directory('${dir.path}/${pkgDir(p)}/lib')
+        final n = Directory('${shared.path}/${pkgDir(p)}/lib')
             .listSync(recursive: true)
             .where((f) => f is File && f.path.endsWith('.dart'))
             .length;
