@@ -68,14 +68,21 @@ mkdir -p "$report" "$state/ro-cache"
 keep_s="${AIRD_SEED_KEEP_SECONDS:-28800}"
 [[ "$keep_s" =~ ^[0-9]+$ ]] || { echo "warm_cache.sh: AIRD_SEED_KEEP_SECONDS must be a number, got '$keep_s'" >&2; exit 2; }
 live="$(readlink "$state/ro-cache/repos" 2>/dev/null || true)"
-for d in "$state"/ro-cache/repos.[0-9]*; do
-    [ -d "$d" ] || continue
-    [ "$(basename "$d")" = "$live" ] && continue
-    if (( $(date +%s) - $(stat -c %Y "$d") >= keep_s )); then
-        echo "warm_cache.sh: removing the stale seed directory $d" >&2
-        rm -rf "${d:?}"
-    fi
-done
+# A seed that a docker volume of a slot still has as its lower directory stays, whatever its age; when that cannot be
+# found out, nothing is deleted.
+if used="$(./seed_in_use.sh "$state/ro-cache")"; then
+    for d in "$state"/ro-cache/repos.[0-9]*; do
+        [ -d "$d" ] || continue
+        [ "$(basename "$d")" = "$live" ] && continue
+        grep -qxF -- "$(basename "$d")" <<< "$used" && continue
+        if (( $(date +%s) - $(stat -c %Y "$d") >= keep_s )); then
+            echo "warm_cache.sh: removing the stale seed directory $d" >&2
+            rm -rf "${d:?}"
+        fi
+    done
+else
+    echo "warm_cache.sh: cannot tell which seeds are in use; no stale seed directory is removed" >&2
+fi
 # The warm-up fills a new directory; publish_seed.sh swaps it in atomically after the run (a job copying the seed
 # sees a whole one) and prunes it to the size cap.
 seed_name="repos.$(date +%s)"

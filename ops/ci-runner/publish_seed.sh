@@ -67,11 +67,18 @@ ln -sfn "$name" "$dir/repos.link.$$"
 mv -T "$dir/repos.link.$$" "$dir/repos"
 if [ -n "$old" ] && [ -d "$dir/$old" ]; then touch "$dir/$old"; fi
 now="$(date +%s)"
-for d in "$dir"/repos.[0-9]*; do
-    [ -e "$d" ] || continue
-    b="$(basename "$d")"
-    [ "$b" = "$name" ] && continue
-    if (( now - $(stat -c %Y "$d") >= keep_s )); then rm -rf "${d:?}"; fi
-done
+# A seed a slot's overlay volume still has as its lower directory stays too (an idle slot can hold it for days); when
+# the volumes cannot be inspected, nothing is removed.
+if used="$("$(dirname "${BASH_SOURCE[0]}")/seed_in_use.sh" "$dir")"; then
+    for d in "$dir"/repos.[0-9]*; do
+        [ -e "$d" ] || continue
+        b="$(basename "$d")"
+        [ "$b" = "$name" ] && continue
+        grep -qxF -- "$b" <<< "$used" && continue
+        if (( now - $(stat -c %Y "$d") >= keep_s )); then rm -rf "${d:?}"; fi
+    done
+else
+    echo "publish_seed.sh: cannot tell which seeds are in use; no old seed is removed" >&2
+fi
 left="$(du -sm "$dir" | cut -f1)"
 echo "publish_seed.sh: repos -> $name (${total} MB in total, content_addressable ${size} MB of cap ${max_mb} MB), previous ${old:-none} kept for ${keep_s}s, ${left} MB in $dir, ${free_mb} MB free"
