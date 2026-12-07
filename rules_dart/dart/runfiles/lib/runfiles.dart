@@ -79,7 +79,16 @@ class Runfiles {
   /// [rlocation] resolve from that module's perspective.
   ///
   /// Throws [StateError] if no runfiles can be found.
-  factory Runfiles.create({String sourceRepository = ''}) {
+  factory Runfiles.create({String sourceRepository = ''}) =>
+      tryCreate(sourceRepository: sourceRepository) ??
+      (throw StateError(
+        'Could not find runfiles directory or manifest. '
+        'Run via `bazel run` or `bazel test`.',
+      ));
+
+  /// Like [Runfiles.create], and returns null where that throws: no runfiles
+  /// directory or manifest can be found.
+  static Runfiles? tryCreate({String sourceRepository = ''}) {
     final Map<String, String> env = Platform.environment;
     String? directory = _directoryFromEnv(env);
     Map<String, String>? manifest = _manifestFromEnv(env);
@@ -98,12 +107,7 @@ class Runfiles {
       manifest ??= _manifestBesideBases(bases);
     }
 
-    if (directory == null && manifest == null) {
-      throw StateError(
-        'Could not find runfiles directory or manifest. '
-        'Run via `bazel run` or `bazel test`.',
-      );
-    }
+    if (directory == null && manifest == null) return null;
 
     return Runfiles.fromState(
       directory: directory,
@@ -253,7 +257,13 @@ class Runfiles {
   /// If the apparent name has no mapping, the path is used verbatim —
   /// preserves backwards compatibility for already-canonical paths and
   /// for non-bzlmod (WORKSPACE) builds where _repo_mapping is absent.
-  String rlocation(String path, {String? sourceRepo}) {
+  String rlocation(String path, {String? sourceRepo}) =>
+      tryRlocation(path, sourceRepo: sourceRepo) ??
+      (throw StateError('Could not resolve runfile: $path'));
+
+  /// Like [rlocation], and returns null where that throws: the path is not in
+  /// the manifest and there is no runfiles directory to look under.
+  String? tryRlocation(String path, {String? sourceRepo}) {
     final String source = sourceRepo ?? _defaultSourceRepo;
     final String translated = _applyRepoMapping(path, source);
 
@@ -280,7 +290,7 @@ class Runfiles {
 
     if (_directory != null) return '$_directory/$translated';
 
-    throw StateError('Could not resolve runfile: $path');
+    return null;
   }
 
   String _applyRepoMapping(String path, String sourceRepo) {

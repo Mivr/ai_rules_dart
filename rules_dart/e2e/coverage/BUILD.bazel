@@ -51,8 +51,8 @@ dart_binary(
     name = "lcov_check_ruleset",
     args = [
         "--file=dart/runfiles/lib/runfiles.dart",
-        "--executed=82",
-        "--unexecuted=96",
+        "--executed=92",
+        "--unexecuted=105",
         "--uncalled=Runfiles._probeBases",
     ],
     main = "bin/lcov_check.dart",
