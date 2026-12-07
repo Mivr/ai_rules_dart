@@ -62,12 +62,14 @@ dart_library(
 dart_binary(
     name = "main",
     main = "bin/main.dart",
+    tags = ["dart_split_module"],
     deps = [":layered_api"],
 )
 
 dart_test(
     name = "api_test",
     main = "test/api_test.dart",
+    tags = ["dart_split_module"],
     deps = [
         ":layered_models",
         "@test",

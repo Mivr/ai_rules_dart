@@ -36,6 +36,7 @@ go_test(
         "build_runner_test.go",
         "parser_test.go",
         "split_graph_test.go",
+        "split_prop_test.go",
         "split_test.go",
     ],
     embed = [":dart"],

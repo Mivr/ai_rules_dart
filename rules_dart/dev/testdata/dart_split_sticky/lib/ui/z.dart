@@ -1,1 +1,1 @@
-import '../core/b.dart';
+int z() => 1;

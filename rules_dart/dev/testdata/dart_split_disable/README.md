@@ -1,0 +1,1 @@
+Turning the split off: `BUILD.in` is a split run's output with the directive now `off`. The modules, the umbrella, the metadata and the tagged binary are removed, and the per-directory rules of `lib/` and `lib/sub/` replace them: one owner for each file.

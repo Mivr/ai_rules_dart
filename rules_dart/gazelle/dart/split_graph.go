@@ -252,13 +252,18 @@ func planModules(units []splitUnit, prior []int, limit int) (splitPlan, error) {
 	g := newCompGraph(units)
 	order := g.order()
 	df := directoryFiles(units)
-	nPrior := 0
+	nPrior, fresh := 0, 0
 	for _, p := range prior {
 		if p+1 > nPrior {
 			nPrior = p + 1
 		}
+		if p < 0 {
+			fresh++
+		}
 	}
-	if nPrior == 0 {
+	// With a quarter of the libraries new, most of the old cut is gone anyway:
+	// cut afresh (the old modules' names are then not kept).
+	if nPrior == 0 || fresh*4 > len(units) {
 		mod, n := g.fill(order, df, limit)
 		in := make([]int, n)
 		for i := range in {
@@ -309,6 +314,12 @@ type sticky struct {
 	modOf  []int       // module id of each component, -1 until placed
 	files  map[int]int // files per module root
 	dirMod map[int]map[int]int
+	// rank orders the modules so that a module's dependencies rank lower (modules
+	// in one cycle share a rank); it lets placeNew skip the cycle search when an
+	// edge points down the order. rankDirty says an edge or module went in that
+	// the order does not cover.
+	rank      map[int]int
+	rankDirty bool
 }
 
 func newSticky(g *compGraph, units []splitUnit, prior []int, nPrior, limit int) *sticky {
@@ -427,9 +438,13 @@ func onCycle(q map[int]map[int]bool, m int) bool {
 // of its own (repair merges it if that closes a cycle).
 func (s *sticky) placeNew(order []int) {
 	q := s.quotient()
+	s.rankModules(q)
 	for _, c := range order {
 		if s.modOf[c] >= 0 {
 			continue
+		}
+		if s.rankDirty {
+			s.rankModules(q)
 		}
 		var deps, imps []int
 		for _, d := range s.g.deps[c] {
@@ -445,6 +460,16 @@ func (s *sticky) placeNew(order []int) {
 			if s.files[m]+s.g.size[c] > s.limit {
 				continue
 			}
+			if s.rankOK(m, deps, imps) {
+				for _, d := range deps {
+					addEdge(q, m, d)
+				}
+				for _, p := range imps {
+					addEdge(q, p, m)
+				}
+				chosen = m
+				break
+			}
 			var added [][2]int
 			for _, d := range deps {
 				if addEdge(q, m, d) {
@@ -458,6 +483,7 @@ func (s *sticky) placeNew(order []int) {
 			}
 			if !onCycle(q, m) {
 				chosen = m
+				s.rankDirty = true
 				break
 			}
 			for _, e := range added {
@@ -473,10 +499,97 @@ func (s *sticky) placeNew(order []int) {
 			for _, p := range imps {
 				addEdge(q, p, chosen)
 			}
+			s.rankDirty = true
 		}
 		s.modOf[c] = chosen
 		s.note(c)
 	}
+}
+
+// rankModules numbers the modules of q so that dependencies come first.
+func (s *sticky) rankModules(q map[int]map[int]bool) {
+	idx := map[int]int{}
+	var mods []int
+	add := func(m int) {
+		if _, ok := idx[m]; !ok {
+			idx[m] = len(mods)
+			mods = append(mods, m)
+		}
+	}
+	for _, m := range sortedInts(s.files) {
+		add(m)
+	}
+	for _, a := range sortedIntsAdj(q) {
+		add(a)
+		for _, b := range sortedIntsSet(q[a]) {
+			add(b)
+		}
+	}
+	adj := make([][]int, len(mods))
+	for a, bs := range q {
+		for b := range bs {
+			adj[idx[a]] = append(adj[idx[a]], idx[b])
+		}
+	}
+	comp, _ := tarjanSCC(adj)
+	s.rank = make(map[int]int, len(mods))
+	for i, m := range mods {
+		s.rank[m] = comp[i]
+	}
+	s.rankDirty = false
+}
+
+func sortedInts(m map[int]int) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Ints(out)
+	return out
+}
+
+func sortedIntsAdj(m map[int]map[int]bool) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Ints(out)
+	return out
+}
+
+func sortedIntsSet(m map[int]bool) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// rankOK reports whether putting a component with dependencies in deps' modules
+// and importers in imps' modules into m keeps every edge pointing down the
+// rank order, so no cycle can form. A module of the same rank as another (a
+// cycle, or unranked) says no.
+func (s *sticky) rankOK(m int, deps, imps []int) bool {
+	rm, ok := s.rank[m]
+	if !ok {
+		return false
+	}
+	for _, d := range deps {
+		if d != m {
+			if rd, ok := s.rank[d]; !ok || rd >= rm {
+				return false
+			}
+		}
+	}
+	for _, p := range imps {
+		if p != m {
+			if rp, ok := s.rank[p]; !ok || rp <= rm {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // candidates lists the modules to try for a new component, best first.

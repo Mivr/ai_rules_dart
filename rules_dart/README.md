@@ -524,6 +524,15 @@ Add directives as comments in a `BUILD.bazel` file to control generation:
 
 #### Splitting a big package
 
+> **Before you switch it on:** a directory below the package that already has a
+> BUILD file of its own (the per-directory rules Gazelle writes without the
+> split) is left out of the split, and its files stay owned by that BUILD file.
+> Delete those BUILD files (`lib/**/BUILD.bazel`, `bin/`, `test/`) first, then
+> run Gazelle. Gazelle logs each directory it skips. Setting the directive to
+> `off` again removes what the split wrote (the modules, the `<pkg>` target,
+> the metadata, and the binaries and tests, all in the package's BUILD file)
+> and writes the per-directory rules.
+
 A package of tens of thousands of files compiles, and rewrites its kernels, as
 one module, so every edit pays for the whole package. With
 `# gazelle:dart_split_limit N` in the BUILD file of the package's directory
@@ -564,7 +573,8 @@ modules. New files go to a module of their directory or their dependencies
 that has room, else to a new one. A new import that closes a cycle between two
 modules merges them (Gazelle never writes a Bazel cycle), a module that is
 emptied is removed, and one that outgrew `N` is cut again, the first part
-keeping its name. Names come from the module's directory (`<pkg>_models_user`)
+keeping its name. A run where most libraries are new (a quarter or more) cuts afresh, and old
+module names that no library keeps are free to reuse. Names come from the module's directory (`<pkg>_models_user`)
 and never change once written. Run `gazelle -mode=diff` in CI to catch a stale
 split. Directories below the package that have a BUILD file of their own are left
 out (Gazelle says so); delete those BUILD files when you switch on the split.

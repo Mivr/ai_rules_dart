@@ -365,15 +365,6 @@ func splitRules(args language.GenerateArgs, limit int, pkgName string, files []s
 		res.Imports = append(res.Imports, nil)
 	}
 	mains := p.mainRules(args.Config)
-	taken := map[string]bool{pkgName: true, strings.TrimPrefix(meta, ":"): true}
-	for _, m := range mains {
-		taken[m.rule.Name()] = true
-	}
-	if args.File != nil {
-		for _, r := range args.File.Rules {
-			taken[r.Name()] = true
-		}
-	}
 	modFiles := make([][]string, len(plan.Inherits))
 	for i, ms := range p.members {
 		modFiles[plan.Module[i]] = append(modFiles[plan.Module[i]], ms...)
@@ -384,6 +375,24 @@ func splitRules(args language.GenerateArgs, limit int, pkgName string, files []s
 		if in >= 0 {
 			modName[m] = names[in]
 			kept[names[in]] = true
+		}
+	}
+	// A name is taken by any other rule of the file, and by a module that
+	// stays. A module that goes (res.Empty below) frees its name, so a package
+	// cut afresh does not get `_2` names that stick.
+	taken := map[string]bool{pkgName: true, strings.TrimPrefix(meta, ":"): true}
+	for _, m := range mains {
+		taken[m.rule.Name()] = true
+	}
+	if args.File != nil {
+		tagged := map[string]bool{}
+		for _, n := range names {
+			tagged[n] = !kept[n]
+		}
+		for _, r := range args.File.Rules {
+			if !tagged[r.Name()] {
+				taken[r.Name()] = true
+			}
 		}
 	}
 	for m := range modName {
@@ -425,8 +434,12 @@ func splitRules(args language.GenerateArgs, limit int, pkgName string, files []s
 		res.Gen = append(res.Gen, m.rule)
 		res.Imports = append(res.Imports, m.imports)
 	}
+	used := map[string]bool{}
+	for _, n := range modName {
+		used[n] = true
+	}
 	for _, n := range names {
-		if !kept[n] {
+		if !used[n] {
 			res.Empty = append(res.Empty, rule.NewRule("dart_library", n))
 		}
 	}
@@ -517,6 +530,7 @@ func (p *splitPackage) mainRules(c *config.Config) []splitMain {
 		imports.self = p.pkg
 		r := rule.NewRule(kind, name)
 		r.SetAttr("main", f)
+		r.SetAttr("tags", []string{splitTag})
 		if len(srcs) > 0 {
 			r.SetAttr("srcs", srcs)
 		}
@@ -581,4 +595,35 @@ func resolveModules(c *config.Config, ix *resolve.RuleIndex, pkg string, paths m
 		missing = missing || !found
 	}
 	return uniqueSorted(out), missing
+}
+
+// removeSplitRules deletes what an earlier split run wrote in a package's BUILD
+// file, when the split is off now: the modules and the binaries and tests
+// (tagged), the umbrella and the metadata. The per-directory rules Gazelle
+// writes next would otherwise sit beside them, two owners of the same files.
+// It does nothing for a file without a tagged module.
+func removeSplitRules(args language.GenerateArgs) {
+	if args.File == nil || splitLimitOf(args.Config) != 0 {
+		return
+	}
+	var modules []*rule.Rule
+	for _, r := range args.File.Rules {
+		if r.Kind() == "dart_library" && hasTag(r, splitTag) {
+			modules = append(modules, r)
+		}
+	}
+	if len(modules) == 0 {
+		return
+	}
+	pkgName := libraryName(args.Rel, args.Dir, args.Config)
+	for _, r := range args.File.Rules {
+		umbrella := r.Kind() == "dart_library" && r.Name() == pkgName && len(r.AttrStrings("srcs")) == 0
+		meta := r.Kind() == "dart_package_metadata" && r.Name() == pkgName+"_package"
+		if hasTag(r, splitTag) || umbrella || meta {
+			r.Delete()
+		}
+	}
+	log.Printf("dart: %s: dart_split_limit is off, so the %d split modules, their binaries and tests, "+
+		"the %s target and %s_package are removed; the per-directory rules replace them.",
+		rootLabel(args.Rel), len(modules), pkgName, pkgName)
 }

@@ -1,6 +1,6 @@
 load("@rules_dart//dart:defs.bzl", "dart_library", "dart_package_metadata")
 
-# gazelle:dart_split_limit 2
+# gazelle:dart_split_limit 4
 
 dart_package_metadata(
     name = "st_package",
@@ -10,7 +10,12 @@ dart_package_metadata(
 
 dart_library(
     name = "st_core",
-    srcs = ["lib/core/a.dart", "lib/core/b.dart"],
+    srcs = [
+        "lib/core/a.dart",
+        "lib/core/b.dart",
+        "lib/core/d.dart",
+        "lib/core/e.dart",
+    ],
     package = ":st_package",
     tags = ["dart_split_module"],
     visibility = ["//visibility:public"],
@@ -18,11 +23,28 @@ dart_library(
 
 dart_library(
     name = "st_ui",
-    srcs = ["lib/ui/gone.dart", "lib/ui/x.dart"],
+    srcs = [
+        "lib/ui/f.dart",
+        "lib/ui/g.dart",
+        "lib/ui/gone.dart",
+        "lib/ui/x.dart",
+    ],
     package = ":st_package",
     tags = ["dart_split_module"],
     visibility = ["//visibility:public"],
-    deps = [":st_core"],
+)
+
+dart_library(
+    name = "st_misc",
+    srcs = [
+        "lib/misc/m1.dart",
+        "lib/misc/m2.dart",
+        "lib/misc/m3.dart",
+        "lib/misc/m4.dart",
+    ],
+    package = ":st_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
 )
 
 dart_library(
@@ -30,6 +52,7 @@ dart_library(
     visibility = ["//visibility:public"],
     deps = [
         ":st_core",
+        ":st_misc",
         ":st_ui",
     ],
 )

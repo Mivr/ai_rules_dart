@@ -58,5 +58,6 @@ dart_library(
 dart_binary(
     name = "main",
     main = "bin/main.dart",
+    tags = ["dart_split_module"],
     deps = [":split_pkg_service"],
 )

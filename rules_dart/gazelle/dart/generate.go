@@ -28,6 +28,7 @@ func (d *dartLang) GenerateRules(args language.GenerateArgs) language.GenerateRe
 }
 
 func (d *dartLang) generateDartRules(args language.GenerateArgs) language.GenerateResult {
+	removeSplitRules(args)
 	if res, ok := d.generateCodegenPackage(args); ok {
 		warnSplitIgnored(args)
 		return res

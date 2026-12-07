@@ -20,10 +20,14 @@ func (d *dartLang) Imports(c *config.Config, r *rule.Rule, f *rule.File) []resol
 	if r.Kind() != "dart_library" {
 		return nil
 	}
+	// A split module is found by the libraries it owns, not by its own name,
+	// which could be a pub package's.
+	if hasTag(r, splitTag) {
+		return moduleSpecs(r, f)
+	}
 	specs := []resolve.ImportSpec{
 		{Lang: dartName, Imp: r.Name()},
 	}
-	specs = append(specs, moduleSpecs(r, f)...)
 	if pkgName := r.AttrString("package_name"); pkgName != "" && pkgName != r.Name() {
 		specs = append(specs, resolve.ImportSpec{Lang: dartName, Imp: pkgName})
 	}

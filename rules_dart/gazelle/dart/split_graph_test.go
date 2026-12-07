@@ -289,3 +289,72 @@ func TestPlanRejectsBadLimit(t *testing.T) {
 		t.Fatal(fmt.Sprint("limit 0 must fail"))
 	}
 }
+
+func TestPlanNewImportClosesAModuleCycleWithoutALibraryCycle(t *testing.T) {
+	// Libraries 0 and 2 were one module, library 1 another that imports 0. Now 2
+	// imports 1: modules 0 -> 1 -> 0 form a cycle, though no library does.
+	units := []splitUnit{
+		{Dir: 0, Files: 1},
+		{Dir: 1, Files: 1, Deps: []int{0}},
+		{Dir: 0, Files: 1, Deps: []int{1}},
+	}
+	plan, err := planModules(units, []int{0, 1, 0}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPlan(t, units, plan, 10)
+	if len(plan.Inherits) != 1 || plan.Inherits[0] != 0 {
+		t.Errorf("the two modules must merge into the lower one: %+v", plan)
+	}
+}
+
+func TestPlanNewLibraryAvoidsACycle(t *testing.T) {
+	// Library 2 is new, in the directory of module 0, and imports library 1 of
+	// module 1, which imports module 0: joining module 0 would close a cycle.
+	// Libraries 3 to 7 only keep the share of new libraries small.
+	units := []splitUnit{
+		{Dir: 0, Files: 1},
+		{Dir: 1, Files: 1, Deps: []int{0}},
+		{Dir: 0, Files: 1, Deps: []int{1}},
+	}
+	prior := []int{0, 1, -1}
+	for i := 3; i < 8; i++ {
+		units = append(units, splitUnit{Dir: 2, Files: 1})
+		prior = append(prior, 1)
+	}
+	plan, err := planModules(units, prior, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPlan(t, units, plan, 20)
+	if plan.Module[2] == plan.Module[0] || len(plan.Inherits) != 2 {
+		t.Errorf("the new library must not join module 0: %+v", plan)
+	}
+}
+
+// marked returns n libraries and the prior modules of a fresh plan with every
+// k-th library marked new.
+func marked(n, limit, k int) ([]splitUnit, []int) {
+	units := layered(n, 40)
+	first, _ := planModules(units, noPrior(n), limit)
+	prior := priorOfPlan(first)
+	for i := 0; i < n; i += k {
+		prior[i] = -1
+	}
+	return units, prior
+}
+
+func TestPlanManyNewLibrariesIsFast(t *testing.T) {
+	for _, c := range []struct{ k, limit int }{{5, 100}, {2, 100}, {5, 20}, {20, 2000}} {
+		units, prior := marked(60000, c.limit, c.k)
+		start := time.Now()
+		plan, err := planModules(units, prior, c.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("60,000 libraries, every %dth new, limit %d: %v", c.k, c.limit, d)
+		}
+		checkPlan(t, units, plan, c.limit)
+	}
+}
