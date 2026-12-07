@@ -90,6 +90,7 @@ func (d *dartLang) Resolve(c *config.Config, ix *resolve.RuleIndex, rc *repo.Rem
 		deps = append(deps, lbl.String())
 	}
 
+	deps = append(deps, is.local...)
 	if len(deps) > 0 {
 		sort.Strings(deps)
 		r.SetAttr("deps", deps)

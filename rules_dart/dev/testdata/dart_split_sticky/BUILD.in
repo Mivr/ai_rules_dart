@@ -1,0 +1,35 @@
+load("@rules_dart//dart:defs.bzl", "dart_library", "dart_package_metadata")
+
+# gazelle:dart_split_limit 2
+
+dart_package_metadata(
+    name = "st_package",
+    package_name = "st",
+    language_version = "3.4",
+)
+
+dart_library(
+    name = "st_core",
+    srcs = ["lib/core/a.dart", "lib/core/b.dart"],
+    package = ":st_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "st_ui",
+    srcs = ["lib/ui/gone.dart", "lib/ui/x.dart"],
+    package = ":st_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [":st_core"],
+)
+
+dart_library(
+    name = "st",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":st_core",
+        ":st_ui",
+    ],
+)

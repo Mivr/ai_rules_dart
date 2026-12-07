@@ -1,0 +1,1 @@
+A new import closes a cycle between two modules: `lib/a/a.dart` now imports `lib/b/b.dart`, while `lib/b/b.dart` already imported `lib/a/a.dart` (the old module graph had `st_b` -> `st_a`). The two are merged into `st_a` (the lower name) and `st_b` is removed; Gazelle never writes a Bazel cycle.

@@ -1,6 +1,11 @@
 # PERF-61k-G: can the rules split a huge `dart_library` into several modules?
 
-Design note on paper. Nothing is built. Measurements are import-graph counts on real packages and on the generated
+**Status (2026-12-07): built as an opt-in** (`# gazelle:dart_split_limit N`), per section 3: see
+`gazelle/dart/split.go` and `split_graph.go`, the README's "Splitting a big package", the golden cases
+`dev/testdata/dart_split_*` and `e2e/gazelle/split_pkg`. Not yet measured on the 61k tree; the plan is in the PR.
+Below is the design note as it was written, before the build: "nothing is built" is no longer true.
+
+Design note on paper. Measurements are import-graph counts on real packages and on the generated
 `core_big` shape (script: `harness/split/dirgraph.py`); times are the worker numbers of PERF-61k and of
 `restart-persist.md`, and every time derived from them is marked inferred.
 

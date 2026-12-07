@@ -1,0 +1,42 @@
+load("@rules_dart//dart:defs.bzl", "dart_library", "dart_package_metadata")
+
+# gazelle:dart_split_limit 2
+
+dart_package_metadata(
+    name = "cyc_package",
+    package_name = "cyc",
+    language_version = "3.4",
+)
+
+dart_library(
+    name = "cyc_a",
+    srcs = [
+        "lib/a/a.dart",
+        "lib/b/b.dart",
+        "lib/c/c.dart",
+    ],
+    package = ":cyc_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "cyc_d",
+    srcs = [
+        "lib/d/leaf.dart",
+        "lib/e/solo.dart",
+    ],
+    package = ":cyc_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [":cyc_a"],
+)
+
+dart_library(
+    name = "cyc",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":cyc_a",
+        ":cyc_d",
+    ],
+)

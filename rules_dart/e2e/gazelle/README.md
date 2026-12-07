@@ -8,6 +8,13 @@
   would change nothing, then runs its tests and compares its generated files
   with `reference/app/`, what stock `dart run build_runner build` wrote.
 
+- `split_pkg/` is a small package whose BUILD file is what Gazelle writes with
+  `# gazelle:dart_split_limit 3` (the opt-in module split): three modules, one
+  holding a cycle and a part file. `e2e.yaml` checks that Gazelle would change
+  nothing, builds the modules (the layering check runs on the binary's closure)
+  and runs `//split_pkg:main`. After changing its sources,
+  `bazel run //:gazelle -- split_pkg`.
+
 ## Regenerating the references
 
 After changing `app/`'s sources or `pubspec.yaml`, with stock tools only, in a

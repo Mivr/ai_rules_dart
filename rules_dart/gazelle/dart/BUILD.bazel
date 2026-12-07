@@ -11,6 +11,8 @@ go_library(
         "language.go",
         "parser.go",
         "resolve.go",
+        "split.go",
+        "split_graph.go",
     ],
     importpath = "github.com/aran/rules_dart/gazelle/dart",
     visibility = ["//visibility:public"],
@@ -33,6 +35,8 @@ go_test(
         "analysis_options_test.go",
         "build_runner_test.go",
         "parser_test.go",
+        "split_graph_test.go",
+        "split_test.go",
     ],
     embed = [":dart"],
 )

@@ -4,6 +4,19 @@ commands:
   # code generation included: a run changes nothing.
   - name: gazelle_up_to_date
     run: bazel run //:gazelle -- -mode=diff app
+  # split_pkg/BUILD.bazel is what Gazelle writes with `dart_split_limit 3`:
+  # three modules, a cycle and a part file inside one of them. A run changes
+  # nothing, the modules build with the layering check on, and the program
+  # that imports through them runs.
+  - name: gazelle_split_up_to_date
+    run: bazel run //:gazelle -- -mode=diff split_pkg
+  - name: split_modules_build
+    run: bazel build //split_pkg/...
+  - name: split_program_runs
+    run: bazel run //split_pkg:main
+    expect:
+      output_contains:
+        - "split ok: [ada] #1 has 1 order"
   # Gazelle's own tests, app/'s tests and its generated files against stock
   # `dart run build_runner build` (reference/app).
   - name: test

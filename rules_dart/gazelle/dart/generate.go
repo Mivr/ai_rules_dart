@@ -29,6 +29,10 @@ func (d *dartLang) GenerateRules(args language.GenerateArgs) language.GenerateRe
 
 func (d *dartLang) generateDartRules(args language.GenerateArgs) language.GenerateResult {
 	if res, ok := d.generateCodegenPackage(args); ok {
+		warnSplitIgnored(args)
+		return res
+	}
+	if res, ok := generateSplitPackage(args); ok {
 		return res
 	}
 	dartFiles, err := ParseDartDir(args.Dir, args.RegularFiles)
@@ -172,6 +176,9 @@ type importSet struct {
 	// self is the Dart package the rule belongs to and does not depend on
 	// (its library, or its dart_build_runner); "" for a rule that may.
 	self string
+	// local holds labels of the package's own modules that the rule depends
+	// on (split mode, split.go); they are added to the resolved deps as is.
+	local []string
 }
 
 func newImportSet(self string) *importSet {

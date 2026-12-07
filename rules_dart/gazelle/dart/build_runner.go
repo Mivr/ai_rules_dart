@@ -264,6 +264,7 @@ type scannedFile struct {
 	Dart    bool
 	Imports []DartImport
 	Parts   []string
+	PartOf  string // the URI of its `part of '<uri>'`, "" for a library
 }
 
 // scanPackage lists the files of the package's lib/, bin/ and test/ trees,
@@ -294,11 +295,12 @@ func scanPackage(args language.GenerateArgs) ([]scannedFile, map[string]bool) {
 		for _, f := range info.RegularFiles {
 			sf := scannedFile{Path: path.Join(pkgRel, f), Split: split}
 			if strings.HasSuffix(f, ".dart") {
-				imports, parts, err := parseDartSource(filepath.Join(args.Config.RepoRoot, filepath.FromSlash(rel), f))
+				d, err := parseDartDirectives(filepath.Join(args.Config.RepoRoot, filepath.FromSlash(rel), f))
 				if err == nil {
 					sf.Dart = true
-					sf.Imports = imports
-					sf.Parts = parts
+					sf.Imports = d.Imports
+					sf.Parts = d.Parts
+					sf.PartOf = d.PartOf
 				}
 			}
 			files = append(files, sf)
