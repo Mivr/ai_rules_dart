@@ -27,6 +27,30 @@ void _write(String path, String text) => File('${_ws.path}/$path')
   ..parent.createSync(recursive: true)
   ..writeAsStringSync(text);
 
+/// A ring whose libraries' files sort differently from the way they import
+/// each other (the first by file is not the first the front end loads), with
+/// package and relative imports mixed: `c` imports `a`, `a` imports `d`, `d`
+/// imports `b`, `b` imports `c`.
+void _writeMixedRing(String dir) {
+  const next = {'c': 'a', 'a': 'd', 'd': 'b', 'b': 'c'};
+  var i = 0;
+  for (final MapEntry(key: name, value: to) in next.entries) {
+    final target = i.isEven
+        ? 'package:kbig/src/mixed/mx_$to.dart'
+        : 'mx_$to.dart';
+    i++;
+    _write('$dir/mx_$name.dart', '''
+import '$target';
+
+class X_$name {
+  const X_$name();
+
+  X_$to get next => const X_$to();
+}
+''');
+  }
+}
+
 /// A class of a ring's library [name], which extends a class of [next] and
 /// refers to both.
 String _ringClass(int k, String name, String next) =>
@@ -1835,6 +1859,20 @@ int useInferred() => inferred.toInt();
         ],
       );
       _writeCycleRings('kbig/lib/src/cyc');
+      _writeMixedRing('kbig/lib/src/mixed');
+      // No mixin: a library that can be mixed in is always compiled again,
+      // which would count as a kernel written again.
+      _edit('kbig/lib/kbig.dart', "export 'src/mixin.dart';\n", '');
+      _edit('kbig/lib/kbig.dart', "export 'src/uses_mixin.dart';\n", '');
+      File('${_ws.path}/kbig/lib/src/mixin.dart').deleteSync();
+      File('${_ws.path}/kbig/lib/src/uses_mixin.dart').deleteSync();
+      // A library outside every cycle, the only one that uses `depSolo`.
+      _append('kdep/lib/kdep.dart', 'int depSolo() => 1;');
+      _write('kbig/lib/src/solo.dart', '''
+import 'package:kdep/kdep.dart';
+
+num solo() => depSolo();
+''');
       _compile(_digestArgs('kdep'));
       Future<void> step(String name) async {
         _compile(_digestArgs('kdep'));
@@ -1854,6 +1892,12 @@ int useInferred() => inferred.toInt();
       await step('first');
       _append('kdep/lib/kdep.dart', 'int depOther() => 2;');
       await step('a function nothing uses');
+      _edit(
+        'kdep/lib/kdep.dart',
+        'int depSolo() => 1;',
+        'double depSolo() => 1;',
+      );
+      await step('what one library outside the cycles uses');
       _edit('kdep/lib/src/shape.dart', "tag = 'shape'", "tag = 'square'");
       await step('the const a super class gives');
       _edit(
@@ -1867,8 +1911,12 @@ int useInferred() => inferred.toInt();
       expect(await worker.close(), 0);
       bigLines(worker).forEach(stderr.writeln);
       expect(bigLines(worker).skip(1), [
-        for (var i = 0; i < 4; i++) contains(' seed=used '),
+        for (var i = 0; i < 5; i++) contains(' seed=used '),
       ]);
+      // An edit nothing uses writes no kernel, and one of a library outside
+      // the cycles writes that library's alone.
+      expect(bigLines(worker)[1], contains(' kernels=0/'));
+      expect(bigLines(worker)[2], contains(' kernels=1/'));
       // A kernel of libraries the seed did not compile again is copied from
       // the last bytes, never written from the libraries a kernel was read
       // into (a cycle's libraries order differently there): only the groups

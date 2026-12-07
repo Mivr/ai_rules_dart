@@ -2074,7 +2074,7 @@ class Compiler {
         if (!now.every(unaffected.contains)) continue;
         // Keyed by the first library by file, as [_write] looks a group up:
         // the order of the component is not the order of the seed's.
-        now.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+        now.sort(_byFile);
         written.groups[now.first] = _Kept(
           now,
           const [],
@@ -3105,7 +3105,7 @@ class Compiler {
     bool keep = false,
     _ClosureRequest? closure,
   }) async {
-    own.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+    own.sort(_byFile);
     final List<Uri> ownFiles = own.expand(_filesOf).toList();
     final String output = r.output!;
     Directory(output).createSync(recursive: true);
@@ -3200,6 +3200,9 @@ class Compiler {
               );
               serialized++;
             }
+            // A copy of a seed fits in any order for this write only: the
+            // next write needs the order the bytes were written in.
+            if (kept.anyOrder) kept = kept.ordered();
             written?.groups[group.first] = kept;
             bytesOf.add(kept.bytes!);
           }
@@ -3788,6 +3791,12 @@ String posixPath(String path) => path.replaceAll(r'\', '/');
 String _key(Uri file, Request r) =>
     file.isScheme(r.scheme) ? file.path.substring(1) : '$file';
 
+/// Orders libraries by file, and by import URI when two share one.
+int _byFile(Library a, Library b) {
+  final int byFile = '${a.fileUri}'.compareTo('${b.fileUri}');
+  return byFile != 0 ? byFile : '${a.importUri}'.compareTo('${b.importUri}');
+}
+
 /// The strongly connected components of [own]'s import graph, each sorted,
 /// every component after the components it reaches (Tarjan's algorithm).
 /// [own] is sorted, and so are the successors, so the same libraries always
@@ -3799,7 +3808,7 @@ List<List<Library>> _stronglyConnected(List<Library> own) {
   final stack = <Library>[];
   final onStack = <Library>{};
   final out = <List<Library>>[];
-  int byFile(Library a, Library b) => '${a.fileUri}'.compareTo('${b.fileUri}');
+  const byFile = _byFile;
   void visit(Library v) {
     index[v] = low[v] = index.length;
     stack.add(v);
@@ -4242,6 +4251,11 @@ class _Kept {
   /// orders a cycle's libraries differently, so [fits] takes the members in
   /// any order.
   final bool anyOrder;
+
+  /// This kernel as a kept group of a normal write: [fits] then takes
+  /// its libraries in the order [libraries] holds only.
+  _Kept ordered() =>
+      _Kept(libraries, sources, bytes: bytes, digest: digest, whole: whole);
 
   /// Whether [now], the libraries of a kernel to write, write this one,
   /// with the source table [table].

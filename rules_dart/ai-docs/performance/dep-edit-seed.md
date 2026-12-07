@@ -266,7 +266,7 @@ groups of `core_big` at 61k, 56 or 64 bytes shorter; 165 groups were serialized 
 invalidated). Now both sides key a group by its first library by file, and a kept group a seed copied
 (`_Kept.anyOrder`) fits the libraries of the group in any order, so the last bytes are written as they were. The
 regression test ("... for modules of import cycles") fails on the lookup alone: a seeded request may serialize no
-more kernels than it recompiled libraries. The randomized series' fixture has rings of 2 to 10 libraries (a part
+more kernels than it recompiled libraries. The copy relies on every member of the group being unaffected, and on the order of the own libraries in a compile being independent of the dependency outlines (`--verify-dep-edit` compares the result with a compile from scratch). The randomized series' fixture has rings of 2 to 10 libraries (a part
 file and a re-export in some) and the edits `ringBody` and `ringDep`.
 
 ## Open
