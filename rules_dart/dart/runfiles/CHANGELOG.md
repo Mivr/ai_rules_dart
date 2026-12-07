@@ -2,6 +2,8 @@
 
 ## 0.0.0-dev
 
+- Add `Runfiles.tryCreate` and `Runfiles.tryRlocation`: the same lookups, returning null where `create` and
+  `rlocation` throw a `StateError`, for callers that test the condition instead of catching an `Error`.
 - Fix: `rlocation` finds a runfile whose path has a space, a newline or a backslash when
   only a manifest exists (Windows, or `--noenable_runfiles`): the manifest's escaped
   lines (a leading space, `\s`, `\n`, `\b`) were skipped.

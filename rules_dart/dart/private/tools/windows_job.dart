@@ -11,7 +11,24 @@ import 'dart:ffi';
 /// only handle when the launcher dies, for whatever reason, which ends them
 /// all.
 final class WindowsJob {
-  WindowsJob._(this._job, this._info);
+  new _(this._job, this._info);
+
+  /// Puts the running process in a new job that kills its members on close.
+  ///
+  /// Throws a [WindowsJobException] naming the call that failed (for example
+  /// when an older Windows refuses to nest the job in the caller's own job).
+  factory adoptCurrentProcess() {
+    final int job = _createJobObject(0, 0);
+    if (job == 0) throw WindowsJobException('CreateJobObjectW');
+    final int info = _localAlloc(_lptr, _infoSize);
+    if (info == 0) throw WindowsJobException('LocalAlloc');
+    final result = WindowsJob._(job, info);
+    result._setFlags(_killOnClose, 'SetInformationJobObject (kill on close)');
+    if (_assign(job, _currentProcess()) == 0) {
+      throw WindowsJobException('AssignProcessToJobObject');
+    }
+    return result;
+  }
 
   /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
   static const int _killOnClose = 0x2000;
@@ -30,42 +47,37 @@ final class WindowsJob {
 
   static final DynamicLibrary _kernel32 = DynamicLibrary.open('kernel32.dll');
 
+  /// [name] once `kernel32.dll` is known to export it; otherwise a
+  /// [WindowsJobException] naming it, so a missing function is reported like
+  /// any other failed call and not as the argument error a lookup would throw.
+  static String _symbol(String name) {
+    if (!_kernel32.providesSymbol(name)) {
+      throw WindowsJobException('$name (not exported by kernel32.dll)');
+    }
+    return name;
+  }
+
   static final int Function(int, int) _createJobObject = _kernel32
       .lookupFunction<IntPtr Function(IntPtr, IntPtr), int Function(int, int)>(
-        'CreateJobObjectW',
+        _symbol('CreateJobObjectW'),
       );
   static final int Function(int, int, int, int) _setInformation = _kernel32
       .lookupFunction<
         Int32 Function(IntPtr, Int32, IntPtr, Uint32),
         int Function(int, int, int, int)
-      >('SetInformationJobObject');
+      >(_symbol('SetInformationJobObject'));
   static final int Function(int, int) _assign = _kernel32
       .lookupFunction<Int32 Function(IntPtr, IntPtr), int Function(int, int)>(
-        'AssignProcessToJobObject',
+        _symbol('AssignProcessToJobObject'),
       );
   static final int Function() _currentProcess = _kernel32
-      .lookupFunction<IntPtr Function(), int Function()>('GetCurrentProcess');
+      .lookupFunction<IntPtr Function(), int Function()>(
+        _symbol('GetCurrentProcess'),
+      );
   static final int Function(int, int) _localAlloc = _kernel32
       .lookupFunction<IntPtr Function(Uint32, IntPtr), int Function(int, int)>(
-        'LocalAlloc',
+        _symbol('LocalAlloc'),
       );
-
-  /// Puts the running process in a new job that kills its members on close.
-  ///
-  /// Throws a [WindowsJobException] naming the call that failed (for example
-  /// when an older Windows refuses to nest the job in the caller's own job).
-  factory WindowsJob.adoptCurrentProcess() {
-    final int job = _createJobObject(0, 0);
-    if (job == 0) throw WindowsJobException('CreateJobObjectW');
-    final int info = _localAlloc(_lptr, _infoSize);
-    if (info == 0) throw WindowsJobException('LocalAlloc');
-    final result = WindowsJob._(job, info);
-    result._setFlags(_killOnClose, 'SetInformationJobObject (kill on close)');
-    if (_assign(job, _currentProcess()) == 0) {
-      throw WindowsJobException('AssignProcessToJobObject');
-    }
-    return result;
-  }
 
   final int _job;
   final int _info;
@@ -86,7 +98,7 @@ final class WindowsJob {
 /// A Job Object call failed.
 final class WindowsJobException implements Exception {
   /// Names the failed Windows call.
-  WindowsJobException(this.call);
+  new(this.call);
 
   /// The Windows API function (and purpose) that returned failure.
   final String call;

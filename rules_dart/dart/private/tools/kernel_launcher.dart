@@ -38,12 +38,7 @@ Future<void> main(List<String> args) async {
   final Map<String, String> env = Platform.environment;
   final String? runfilesDir = _findRunfilesDir(env);
   final String? manifestFile = _findManifestFile(env, runfilesDir);
-  Runfiles? runfiles;
-  try {
-    runfiles = Runfiles.create();
-  } on StateError {
-    runfiles = null;
-  }
+  final Runfiles? runfiles = Runfiles.tryCreate();
 
   final Map<String, dynamic> config = _readConfig(runfiles);
   final String dart = _resolvePath(config, 'dart', 'dart_exec', runfiles);
@@ -122,11 +117,6 @@ WindowsJob? adoptJob({
     return create();
   } on WindowsJobException catch (e) {
     log('$e; the VM will keep running if the launcher is killed');
-  } on ArgumentError catch (e) {
-    // `kernel32.dll` or one of its functions could not be looked up.
-    log(
-      'Job Object API unavailable ($e); the VM will keep running if the launcher is killed',
-    );
   }
   return null;
 }
@@ -142,10 +132,6 @@ void disarmJob(
     disarm();
   } on WindowsJobException catch (e) {
     log('$e; processes the program left running may end with the launcher');
-  } on ArgumentError catch (e) {
-    log(
-      'Job Object API unavailable ($e); processes the program left running may end with the launcher',
-    );
   }
 }
 
@@ -188,10 +174,10 @@ class SignalRelay {
   }) {
     _windows = windows ?? Platform.isWindows;
     // Dart reports Ctrl-C and Ctrl-Break as SIGINT on Windows, and nothing else.
-    final signals = _windows
+    final List<ProcessSignal> signals = _windows
         ? const <ProcessSignal>[ProcessSignal.sigint]
         : watchedSignals;
-    for (final ProcessSignal signal in signals) {
+    for (final signal in signals) {
       _subscriptions.add(signal.watch().listen(handle));
     }
   }
@@ -379,13 +365,10 @@ Map<String, dynamic> _readConfig(Runfiles? runfiles) {
 
   final String? key = Platform.environment['RULES_DART_KERNEL_CONFIG'];
   if (key != null && key.isNotEmpty && runfiles != null) {
-    try {
-      final file = File(runfiles.rlocation(key));
-      if (file.existsSync()) {
-        return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-      }
-    } on StateError {
-      // Fall through to executable-derived candidates.
+    final String? path = runfiles.tryRlocation(key);
+    final File? file = path == null ? null : File(path);
+    if (file != null && file.existsSync()) {
+      return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
     }
   }
 
@@ -393,13 +376,10 @@ Map<String, dynamic> _readConfig(Runfiles? runfiles) {
     for (final String candidate in _candidateConfigRlocations(
       Platform.executable,
     )) {
-      try {
-        final file = File(runfiles.rlocation(candidate));
-        if (file.existsSync()) {
-          return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-        }
-      } on StateError {
-        // Try next candidate.
+      final String? path = runfiles.tryRlocation(candidate);
+      final File? file = path == null ? null : File(path);
+      if (file != null && file.existsSync()) {
+        return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       }
     }
   }
@@ -491,22 +471,19 @@ String _resolvePath(
 ) {
   final rloc = config[rlocationKey] as String?;
   if (runfiles != null && rloc != null) {
-    try {
-      final String resolved = runfiles.rlocation(rloc);
-      if (File(resolved).existsSync()) {
-        return resolved;
-      }
-    } on StateError {
-      // Fall back to execroot path when outside runfiles.
+    final String? resolved = runfiles.tryRlocation(rloc);
+    if (resolved != null && File(resolved).existsSync()) {
+      return resolved;
     }
   }
   final execPath = config[execKey] as String?;
   if (execPath != null && File(execPath).existsSync()) {
     return execPath;
   }
-  if (runfiles != null && rloc != null) {
-    return runfiles.rlocation(rloc);
-  }
+  final String? last = runfiles == null || rloc == null
+      ? null
+      : runfiles.tryRlocation(rloc);
+  if (last != null) return last;
   stderr.writeln('kernel_launcher: could not resolve $rlocationKey');
   exit(1);
 }

@@ -168,6 +168,17 @@ void main() {
       expect(() => r.rlocation('p'), throwsStateError);
     });
 
+    test('tryRlocation returns null where rlocation throws', () {
+      final r = Runfiles.fromState(manifest: {'other': '/abs/other'});
+      expect(r.tryRlocation('p'), isNull);
+      expect(r.tryRlocation('other'), '/abs/other');
+    });
+
+    test('tryRlocation resolves under the directory', () {
+      final r = Runfiles.fromState(directory: '/dir');
+      expect(r.tryRlocation('p'), '/dir/p');
+    });
+
     test('repo mapping is applied before manifest lookup', () {
       final r = Runfiles.fromState(
         manifest: {'baz+1.0/foo': '/abs/baz/foo'},

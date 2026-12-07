@@ -159,7 +159,6 @@
     "use_raw_strings": 2
   },
   "dart/private/tools/kernel_launcher.dart": {
-    "avoid_catching_errors": 4,
     "no_wall_clock_in_actions": 1,
     "prefer_if_elements_to_conditional_expressions": 1,
     "use_null_aware_elements": 2

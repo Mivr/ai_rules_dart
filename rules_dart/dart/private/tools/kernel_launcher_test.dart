@@ -8,15 +8,15 @@ import 'package:test/test.dart';
 import 'kernel_launcher.dart'
     show
         SignalRelay,
-        adoptJob,
-        disarmJob,
         adjacentConfigFile,
+        adoptJob,
         candidateConfigRlocations,
         deleteScratchQuietly,
+        disarmJob,
         exitStatus,
         forwardedSignals,
         stdinIsTerminal;
-import 'windows_job.dart' show WindowsJobException;
+import 'windows_job.dart' show WindowsJob, WindowsJobException;
 
 /// The program the launcher starts in the signal tests: it binds a port,
 /// prints `<pid> <port>`, and waits until it is killed. On SIGINT it shuts
@@ -252,25 +252,13 @@ void main() {
   group('the Windows job', () {
     test('a job that cannot be created is logged and the launcher runs on', () {
       final log = <String>[];
-      final job = adoptJob(
+      final WindowsJob? job = adoptJob(
         create: () => throw WindowsJobException('CreateJobObjectW'),
         log: log.add,
       );
       expect(job, isNull);
       expect(log.single, contains('CreateJobObjectW'));
       expect(log.single, contains('keep running'));
-    });
-
-    test('an unavailable Job Object API is logged the same way', () {
-      final log = <String>[];
-      expect(
-        adoptJob(
-          create: () => throw ArgumentError('Failed to lookup symbol'),
-          log: log.add,
-        ),
-        isNull,
-      );
-      expect(log.single, contains('unavailable'));
     });
 
     test('a failing disarm is logged and does not throw', () {
@@ -280,7 +268,10 @@ void main() {
         log: log.add,
       );
       expect(log.single, contains('SetInformationJobObject (disarm)'));
-      disarmJob(() => throw ArgumentError('lookup'), log: log.add);
+      disarmJob(
+        () => throw WindowsJobException('GetCurrentProcess (not exported)'),
+        log: log.add,
+      );
       expect(log, hasLength(2));
     });
   });
@@ -514,7 +505,7 @@ void main() {
 /// Windows: the launcher is killed (`TerminateProcess`, as `bazel run` being
 /// stopped does) and the VM it started must go with it, through the job object.
 void _windowsLauncherTests() {
-  final windowsOnly = Platform.isWindows ? null : 'Windows only';
+  final String? windowsOnly = Platform.isWindows ? null : 'Windows only';
   group('the launcher binary on Windows', skip: windowsOnly, () {
     late Directory tmp;
     late String launcher;
@@ -538,7 +529,7 @@ void _windowsLauncherTests() {
           // A just-killed VM may still hold a handle for a moment.
         }
       });
-      final built = Runfiles.create().rlocation(
+      final String built = Runfiles.create().rlocation(
         Platform.environment['KERNEL_LAUNCHER_RLOCATION']!,
       );
       launcher = '${tmp.path}\\launcher.exe';
@@ -547,13 +538,17 @@ void _windowsLauncherTests() {
 
     bool alive(int pid) {
       // The default table lists the image name, then the pid as its own token.
-      final result = Process.runSync('tasklist', ['/FI', 'PID eq $pid', '/NH']);
+      final ProcessResult result = Process.runSync('tasklist', [
+        '/FI',
+        'PID eq $pid',
+        '/NH',
+      ]);
       return (result.stdout as String).split(RegExp(r'\s+')).contains('$pid');
     }
 
-    test('the exit code of the program is the launcher\'s', () async {
-      configure('import \'dart:io\'; void main() => exit(3);');
-      final result = await Process.run(launcher, const []);
+    test("the exit code of the program is the launcher's", () async {
+      configure("import 'dart:io'; void main() => exit(3);");
+      final ProcessResult result = await Process.run(launcher, const []);
       expect(result.exitCode, 3, reason: '${result.stderr}');
     });
 
@@ -561,7 +556,7 @@ void _windowsLauncherTests() {
       File('${tmp.path}\\sleeper.dart').writeAsStringSync(
         "import 'dart:io'; Future<void> main() async { await Future<void>.delayed(const Duration(minutes: 5)); exit(0); }",
       );
-      final sleeper = '${tmp.path}\\sleeper.dart'.replaceAll('\\', '/');
+      final sleeper = '${tmp.path}/sleeper.dart';
       configure(
         "import 'dart:io';\n"
         'Future<void> main() async {\n'
@@ -570,7 +565,7 @@ void _windowsLauncherTests() {
         '  await stdout.flush();\n'
         '}\n',
       );
-      final result = await Process.run(launcher, const []);
+      final ProcessResult result = await Process.run(launcher, const []);
       expect(result.exitCode, 0, reason: '${result.stderr}');
       final int sleeperPid = int.parse((result.stdout as String).trim());
       addTearDown(
@@ -586,7 +581,7 @@ void _windowsLauncherTests() {
 
     test('killing the launcher ends the VM it started', () async {
       configure(_serverSource);
-      final launched = await Process.start(launcher, const []);
+      final Process launched = await Process.start(launcher, const []);
       addTearDown(launched.kill);
       final run = _Run(launched);
       await run.firstLine.timeout(const Duration(seconds: 60));
@@ -596,7 +591,7 @@ void _windowsLauncherTests() {
       launched.kill();
       await launched.exitCode.timeout(const Duration(seconds: 30));
 
-      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      final DateTime deadline = DateTime.now().add(const Duration(seconds: 15));
       while (alive(vmPid) && DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
