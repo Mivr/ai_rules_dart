@@ -169,6 +169,9 @@ void main() {
     /// SDK, and it is what the break of a hard-coded `C$j` under the v2 names needed).
     void check(AppProfile profile) {
       final plan = planApp(profile);
+      // Windows paths use backslashes: compare the forward-slash form.
+      String slash(String path) => path.replaceAll('\\', '/');
+      final root = slash(dir.path);
       final texts = <String, String>{};
       final declared = <String, Set<String>>{};
       for (final p in plan.packages) {
@@ -178,7 +181,7 @@ void main() {
         for (final f in lib.listSync(recursive: true)) {
           if (f is! File || !f.path.endsWith('.dart')) continue;
           final text = f.readAsStringSync();
-          texts[f.path] = text;
+          texts[slash(f.path)] = text;
           declared[p.name]!.addAll(declaredIn(text));
         }
       }
@@ -191,8 +194,8 @@ void main() {
       for (final p in plan.packages) {
         final own = declared[p.name]!;
         for (final e in texts.entries) {
-          if (!e.key.startsWith('${dir.path}/${pkgDir(p)}/lib/')) continue;
-          final where = '${p.name}: ${e.key.substring(dir.path.length)}';
+          if (!e.key.startsWith('$root/${pkgDir(p)}/lib/')) continue;
+          final where = '${p.name}: ${e.key.substring(root.length)}';
           if (profile.names == NameStyle.unique) {
             expect(v1Form.hasMatch(e.value), isFalse, reason: where);
           }
