@@ -23,6 +23,7 @@ func (d *dartLang) Imports(c *config.Config, r *rule.Rule, f *rule.File) []resol
 	specs := []resolve.ImportSpec{
 		{Lang: dartName, Imp: r.Name()},
 	}
+	specs = append(specs, moduleSpecs(r, f)...)
 	if pkgName := r.AttrString("package_name"); pkgName != "" && pkgName != r.Name() {
 		specs = append(specs, resolve.ImportSpec{Lang: dartName, Imp: pkgName})
 	}
@@ -59,6 +60,15 @@ func (d *dartLang) Resolve(c *config.Config, ix *resolve.RuleIndex, rc *repo.Rem
 		spec := resolve.ImportSpec{Lang: dartName, Imp: pkg}
 		if override, ok := resolve.FindRuleWithOverride(c, spec, dartName); ok {
 			deps = append(deps, override.Rel(from.Repo, from.Pkg).String())
+			continue
+		}
+
+		// A split package (split.go): each import to the module that owns
+		// the library; what no module owns falls through to the package's
+		// own target.
+		modules, missing := resolveModules(c, ix, pkg, is.paths[pkg], from)
+		deps = append(deps, modules...)
+		if len(modules) > 0 && !missing {
 			continue
 		}
 

@@ -1,0 +1,1 @@
+The merge of `dart_split_merge`, with a package that imports `package:st/b/b.dart` and depended on `st_b`. In the same run `st_b` is merged into `st_a` and removed, and the importer's `deps` name `//pkgs/st:st_a`.

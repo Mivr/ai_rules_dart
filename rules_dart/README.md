@@ -538,9 +538,18 @@ package's rules in that one BUILD file:
   modules it imports and the external packages, and the tag
   `dart_split_module`, which is how the next run finds it;
 - an empty `dart_library` named after the package that depends on every module,
-  for other packages that import it;
+  for imports Gazelle cannot place in a module;
 - the `dart_binary` and `dart_test` rules of `bin/` and `test/`, with `deps` on
   the modules they import.
+
+Other packages that import the split package depend on the module that owns each
+library they import (`package:core/a.dart` resolves to the module holding
+`lib/a.dart`), not on the whole package, so an edit that changes one module's API
+recompiles only its importers. An import of a barrel file that re-exports
+everything resolves to the barrel's module, and a barrel depends on every module
+it re-exports: that pulls them all in, which is inherent to how Dart exports
+work, so keep barrels narrow. The index follows the committed `srcs`, so after a
+merge or a move the importers' `deps` are corrected by the next run.
 
 A module is a union of whole library cycles (a library with its `part` files is
 one unit; libraries that import each other, directly or through others, stay

@@ -1,0 +1,13 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "app",
+    package_name = "app",
+    srcs = ["app.dart"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkgs/core:core_a",
+        "//pkgs/core:core_c",
+        "//pkgs/plain/lib:plain",
+    ],
+)

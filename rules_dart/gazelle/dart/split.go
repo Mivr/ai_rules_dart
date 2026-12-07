@@ -34,7 +34,9 @@ import (
 	"strings"
 
 	"github.com/bazelbuild/bazel-gazelle/config"
+	"github.com/bazelbuild/bazel-gazelle/label"
 	"github.com/bazelbuild/bazel-gazelle/language"
+	"github.com/bazelbuild/bazel-gazelle/resolve"
 	"github.com/bazelbuild/bazel-gazelle/rule"
 )
 
@@ -521,4 +523,62 @@ func (p *splitPackage) mainRules(c *config.Config) []splitMain {
 		out = append(out, splitMain{rule: r, imports: imports, reached: append([]string{f}, srcs...)})
 	}
 	return out
+}
+
+// moduleSpecs indexes the libraries of a split module: `<pkg>/<path under
+// lib/>` is the import spec of each file, so a `package:` import in another
+// package resolves to the module that owns the file. The package name is the
+// one the module's `dart_package_metadata` states.
+func moduleSpecs(r *rule.Rule, f *rule.File) []resolve.ImportSpec {
+	if f == nil || !hasTag(r, splitTag) {
+		return nil
+	}
+	label := r.AttrString("package")
+	pkg := ""
+	for _, m := range f.Rules {
+		if m.Kind() == "dart_package_metadata" && ":"+m.Name() == label {
+			pkg = m.AttrString("package_name")
+		}
+	}
+	if pkg == "" {
+		return nil
+	}
+	var specs []resolve.ImportSpec
+	for _, s := range r.AttrStrings("srcs") {
+		if strings.HasPrefix(s, "lib/") {
+			specs = append(specs, resolve.ImportSpec{Lang: dartName, Imp: pkg + "/" + strings.TrimPrefix(s, "lib/")})
+		}
+	}
+	return specs
+}
+
+func hasTag(r *rule.Rule, tag string) bool {
+	for _, t := range r.AttrStrings("tags") {
+		if t == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveModules returns the labels of the modules that own the libraries of
+// pkg that paths name, and whether some path has no module (the package is
+// not split, or the file is not in a module).
+func resolveModules(c *config.Config, ix *resolve.RuleIndex, pkg string, paths map[string]bool, from label.Label) ([]string, bool) {
+	var out []string
+	missing := false
+	for _, p := range sortedKeys(paths) {
+		found := false
+		spec := resolve.ImportSpec{Lang: dartName, Imp: pkg + "/" + p}
+		for _, m := range ix.FindRulesByImportWithConfig(c, spec, dartName) {
+			if m.IsSelfImport(from) {
+				continue
+			}
+			out = append(out, m.Label.Rel(from.Repo, from.Pkg).String())
+			found = true
+			break
+		}
+		missing = missing || !found
+	}
+	return uniqueSorted(out), missing
 }

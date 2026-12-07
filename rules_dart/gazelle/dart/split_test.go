@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/bazelbuild/bazel-gazelle/rule"
 )
 
 func sf(p string, imports []string, parts []string, partOf string) scannedFile {
@@ -122,5 +124,28 @@ func TestModuleSlug(t *testing.T) {
 		if got := p.moduleSlug(files); got != want {
 			t.Errorf("slug %v = %q, want %q", files, got, want)
 		}
+	}
+}
+
+func TestModuleSpecsFollowTheModulesSources(t *testing.T) {
+	f := rule.EmptyFile("BUILD.bazel", "")
+	meta := rule.NewRule("dart_package_metadata", "core_package")
+	meta.SetAttr("package_name", "core")
+	meta.Insert(f)
+	m := rule.NewRule("dart_library", "core_a")
+	m.SetAttr("srcs", []string{"lib/a.dart", "lib/src/b.dart"})
+	m.SetAttr("package", ":core_package")
+	m.SetAttr("tags", []string{splitTag})
+	m.Insert(f)
+	var got []string
+	for _, s := range moduleSpecs(m, f) {
+		got = append(got, s.Imp)
+	}
+	if want := []string{"core/a.dart", "core/src/b.dart"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("specs %v, want %v", got, want)
+	}
+	m.SetAttr("tags", []string{"other"})
+	if len(moduleSpecs(m, f)) != 0 {
+		t.Error("a library that is not a split module has no module specs")
 	}
 }

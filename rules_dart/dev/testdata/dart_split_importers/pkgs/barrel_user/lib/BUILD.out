@@ -1,0 +1,9 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "barrel_user",
+    package_name = "barrel_user",
+    srcs = ["u.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["//pkgs/core:core_core"],
+)

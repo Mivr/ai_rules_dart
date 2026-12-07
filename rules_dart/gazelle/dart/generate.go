@@ -176,30 +176,45 @@ type importSet struct {
 	// self is the Dart package the rule belongs to and does not depend on
 	// (its library, or its dart_build_runner); "" for a rule that may.
 	self string
+	// paths holds, per package, the paths its `package:` imports name
+	// (`package:foo/src/a.dart` -> foo: src/a.dart): the resolver sends an
+	// import of a split package to the module that owns the library.
+	paths map[string]map[string]bool
 	// local holds labels of the package's own modules that the rule depends
 	// on (split mode, split.go); they are added to the resolved deps as is.
 	local []string
 }
 
 func newImportSet(self string) *importSet {
-	return &importSet{packages: make(map[string]bool), self: self}
+	return &importSet{packages: make(map[string]bool), paths: make(map[string]map[string]bool), self: self}
 }
 
 func (is *importSet) add(f scannedFile) {
 	for _, imp := range f.Imports {
-		if imp.IsPackage {
-			is.packages[imp.Package] = true
-		}
+		is.note(imp)
 	}
+}
+
+// note records a `package:` import.
+func (is *importSet) note(imp DartImport) {
+	if !imp.IsPackage {
+		return
+	}
+	is.packages[imp.Package] = true
+	if imp.Path == "" {
+		return
+	}
+	if is.paths[imp.Package] == nil {
+		is.paths[imp.Package] = make(map[string]bool)
+	}
+	is.paths[imp.Package][imp.Path] = true
 }
 
 func collectImports(files []DartFileInfo) *importSet {
 	is := newImportSet("")
 	for _, f := range files {
 		for _, imp := range f.Imports {
-			if imp.IsPackage {
-				is.packages[imp.Package] = true
-			}
+			is.note(imp)
 		}
 	}
 	return is

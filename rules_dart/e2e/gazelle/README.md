@@ -12,7 +12,8 @@
   `# gazelle:dart_split_limit 3` (the opt-in module split): three modules, one
   holding a cycle and a part file. `e2e.yaml` checks that Gazelle would change
   nothing, builds the modules (the layering check runs on the binary's closure)
-  and runs `//split_pkg:main`. After changing its sources,
+  and runs `//split_pkg:main`. `split_user/` imports `split_pkg`'s core
+  libraries and depends on `//split_pkg:split_pkg_core` alone. After changing its sources,
   `bazel run //:gazelle -- split_pkg`.
 
 ## Regenerating the references
