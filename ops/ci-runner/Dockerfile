@@ -212,6 +212,9 @@ ARG AIRD_IMAGE_ID
 # and the id changes with each edit, so a top declaration rebuilt the apt layer and the SDK layers every time.
 # TMPDIR is on the container's disk: the job container mounts an 8 GB tmpfs on /tmp (slot.py), too small for the
 # emulator's disk check, which refuses to boot when the e2e runner's output base and AVD sit there.
+# /home/runner/.cache must exist and belong to runner: slot.py mounts the seed overlay volume at
+# /home/runner/.cache/aird-repos, and docker creates a missing parent of a mount point as root:root, which leaves
+# bazelisk, the Bazel disk cache and every other ~/.cache user without write access.
 # The image id, then the files that change most often. /etc/bazel.bazelrc exists and is writable so the android-ndk
 # action's `sudo install ... /etc/bazel.bazelrc` works through the shim.
 RUN set -eux; \
@@ -219,7 +222,7 @@ RUN set -eux; \
     printf '%s\n' "$AIRD_IMAGE_ID" > /etc/aird-image-id; \
     install -m 0666 /dev/null /etc/bazel.bazelrc; \
     chown "${UID}:${GID}" /opt/android-sdk; \
-    install -d -o runner -g runner -m 0755 /home/runner/work /home/runner/tmp
+    install -d -o runner -g runner -m 0755 /home/runner/work /home/runner/tmp /home/runner/.cache
 
 COPY sudo-shim.sh /usr/local/bin/sudo
 COPY entrypoint.sh /usr/local/bin/aird-entrypoint
