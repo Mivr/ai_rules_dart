@@ -484,6 +484,7 @@ bzl_library(
         ":flutter_sky_engine_repo",
         ":local_sdk",
         ":repo_metadata",
+        ":sdk_lines",
     ],
 )
 

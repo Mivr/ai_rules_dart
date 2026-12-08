@@ -23,6 +23,8 @@ flutter/flutter's):
   has no `const_finder` (#190225, #191702, Flutter 3.50).
 - `ddc_dart_sdk_js`: where the web SDK keeps the DDC `dart_sdk.js` the dev
   loop serves; `kernel/ddc/{stable,canary}` since #193193 (Flutter 3.50).
+- `framework_shader_dirs`: the framework directories whose `.frag` shaders
+  the asset tool copies; `widgets/shaders` came in Flutter 3.47.
 - `assets_tool_api`: the directory of `//flutter/private/assets_tool` whose
   `assets_tool_api.dart` holds the asset tool's calls into `flutter_tools`
   whose API differs by line
@@ -56,6 +58,10 @@ FLUTTER_SDK_LINES = {
         ddc_dart_sdk_js = "kernel/ddc/canary/dart_sdk.js",
         assets_tool_api = "api_3_50",
         test_bundle_native_assets_manifest = True,
+        framework_shader_dirs = [
+            "packages/flutter/lib/src/material/shaders",
+            "packages/flutter/lib/src/widgets/shaders",
+        ],
         android_gradle_plugin = ("9.1.1", "9.3.1"),
     ),
     "3.47": struct(
@@ -63,7 +69,24 @@ FLUTTER_SDK_LINES = {
         ddc_dart_sdk_js = "kernel/ddcLibraryBundle-canvaskit/dart_sdk.js",
         assets_tool_api = "api_3_47",
         test_bundle_native_assets_manifest = False,
+        framework_shader_dirs = [
+            "packages/flutter/lib/src/material/shaders",
+            "packages/flutter/lib/src/widgets/shaders",
+        ],
         android_gradle_plugin = ("9.1.0", "9.1.0"),
+    ),
+    # Builds like 3.47 but for the shaders: no `widgets/shaders` yet. Its
+    # `flutter_tools` takes the asset tool's 3.47 calls, and its stock floors
+    # are AGP 8.6.0 and Kotlin 2.0.0.
+    "3.44": struct(
+        icon_tree_shaker = "const_finder",
+        ddc_dart_sdk_js = "kernel/ddcLibraryBundle-canvaskit/dart_sdk.js",
+        assets_tool_api = "api_3_47",
+        test_bundle_native_assets_manifest = False,
+        framework_shader_dirs = [
+            "packages/flutter/lib/src/material/shaders",
+        ],
+        android_gradle_plugin = ("9.0.1", "9.0.1"),
     ),
 }
 

@@ -22,12 +22,17 @@ The latest tag is the current stable release.
 **What a bump touches**: two table files, the default, three README places and
 the apps' own files.
 The rules list the current stable line and the previous one (today 3.50 and
-3.47: customers that have not migrated stay on the previous line). A patch
+3.47: customers that have not migrated stay on the previous line), and on the
+owner's word an older line customers asked for (today 3.44, Dart 3.12.2, from
+issue #64; `e2e/oldest_line` selects it). A patch
 replaces its minor's earlier rows. A new minor does not drop the oldest listed
 line by itself: a line is dropped only on the owner's word, and then its rows,
 its `FLUTTER_SDK_LINES` entry and the `assets_tool/api_<line>` directory it
 alone names go, and `e2e/other_line` is deleted (with one line listed there is
-no other line).
+no other line). When the 3.44 line is dropped, `e2e/oldest_line` and the
+`line_3_44` directory of `e2e/ios_path_plugin` go with its rows, and so can
+rules_dart's Dart 3.12 support (its `front_end_compat/sdk_3_12` and
+`e2e/oldest_sdk`).
 
 **Which release is the default**: the customers' line, not the newest listed
 release, until the owner says otherwise (his choice of 2026-11-29: "Back to

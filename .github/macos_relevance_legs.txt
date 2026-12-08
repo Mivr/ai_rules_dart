@@ -17,7 +17,7 @@
 # Evidence (bazel query run on 2026-12-05 at the commit that added this file, in each workspace
 # of the core tier): `buildfiles(deps(//...)) + kind("source file", deps(//...))` (--keep_going).
 # Across ios_pods, hello_world, ios_path_plugin, plugin_example, ios_plugin_matrix, smoke,
-# other_line, min_versions, pub_scc and apple_pin, no label of any graph is in another
+# other_line, min_versions, pub_scc and apple_pin (and oldest_line, added after), no label of any graph is in another
 # workspace's e2e directory: each reaches its own tree, rules_flutter/flutter/**,
 # rules_dart/dart/** and rules_dart/third_party/dart_linter, and only ios_pods, ios_path_plugin
 # and apple_pin reach rules_flutter/tools/apple_pin. A grep of the workspaces finds no path
@@ -33,6 +33,7 @@ own rules_flutter/e2e/plugin_example/* plugin_example
 own rules_flutter/e2e/ios_plugin_matrix/* plugin_example
 own rules_flutter/e2e/smoke/* toolchains
 own rules_flutter/e2e/other_line/* toolchains
+own rules_flutter/e2e/oldest_line/* toolchains
 own rules_flutter/e2e/min_versions/* toolchains
 own rules_flutter/e2e/pub_scc/* toolchains
 own rules_flutter/e2e/apple_pin/* toolchains

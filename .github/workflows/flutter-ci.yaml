@@ -54,19 +54,20 @@
 #     plus the Android leg against every declared dependency floor; the Apple
 #     legs skip themselves via target_compatible_with), and the run_home
 #     hermeticity gate
-#   e2e-linux-android:   five legs, one runner each: integration_android and
-#     aar_host, which boot the Android emulator (with KVM), and three legs of
+#   e2e-linux-android:   six legs, one runner each: integration_android and
+#     aar_host, which boot the Android emulator (with KVM), and four legs of
 #     the Android workspaces that build from the Gradle model (android_agp8, android_model_red,
 #     android_modules, android_plugins, android_gradle_fallback, android_sharedprefs, android_template,
-#     stock_dev_loop) and other_line, the listed line that is not the default
-#     (the default is the customers' line, Flutter 3.47.7; it selects 3.50.1):
-#     its widget test, web build, debug and release APKs and Linux bundle
+#     stock_dev_loop), other_line, a listed line that is not the default
+#     (the default is the customers' line, Flutter 3.47.7; it selects 3.50.1), and oldest_line, the
+#     oldest listed line (3.44.8): their widget tests, web builds, debug and release APKs and Linux
+#     bundles
 #   quick:               pre-commit, the Dart tool tests, the reproducibility canary and
 #     the repo checks in one job. Repo checks: `bazel mod tidy` leaves the lockfile unchanged and
 #     //tools/repo_contents_cache (repos marked reproducible are shared through
 #     the repo contents cache)
 #   e2e-windows:         (on pull requests only when `changes` finds a Windows-relevant file) hello_world and windows_example (Windows), and other_line's
-#     widget test and web build (its Android targets stay on Linux, as hello_world's)
+#     and oldest_line's widget tests and web builds (its Android targets stay on Linux, as hello_world's)
 # android_example runs in full.yaml (nightly) only: its APK + Kotlin actions
 # would make a push job the longest one.
 # plugin_example runs in full.yaml only: every target it can build under
@@ -1140,6 +1141,12 @@ jobs:
             shard: android-models-3
             workspaces: android_template android_gradle_fallback
             timeout: 35
+          # The oldest listed line (Flutter 3.44.8, Dart 3.12.2), on a runner of its own: about as
+          # long as other_line (377 s), which no other leg has room for.
+          - leg: gradle models 4
+            shard: android-models-4
+            workspaces: oldest_line
+            timeout: 35
     env:
       DISK_CACHE_DIR: ~/.cache/bazel-disk
       DISK_CACHE_SHARD: linux-${{ matrix.shard }}
@@ -1497,8 +1504,8 @@ jobs:
           relevant=false
           while IFS= read -r f; do
             case "$f" in
-              # Shared e2e helpers and the three workspaces the Windows job builds.
-              rules_flutter/e2e/_*|rules_flutter/e2e/hello_world/*|rules_flutter/e2e/windows_example/*|rules_flutter/e2e/other_line/*)
+              # Shared e2e helpers and the four workspaces the Windows job builds.
+              rules_flutter/e2e/_*|rules_flutter/e2e/hello_world/*|rules_flutter/e2e/windows_example/*|rules_flutter/e2e/other_line/*|rules_flutter/e2e/oldest_line/*)
                 echo "windows-relevant: $f"; relevant=true ;;
               # Docs, agent notes, the other module's e2e workspaces and tests that run on
               # no Windows job, the other workflows, and this module's other e2e workspaces.
@@ -1612,6 +1619,11 @@ jobs:
       - name: bazel test //:widget_test //:web (e2e/other_line)
         if: ${{ !cancelled() }}
         working-directory: rules_flutter/e2e/other_line
+        run: bazel --output_user_root=C:/b test //:widget_test //:web --keep_going --test_output=errors
+      # The oldest listed line (Flutter 3.44.8, Dart 3.12.2), the same two targets.
+      - name: bazel test //:widget_test //:web (e2e/oldest_line)
+        if: ${{ !cancelled() }}
+        working-directory: rules_flutter/e2e/oldest_line
         run: bazel --output_user_root=C:/b test //:widget_test //:web --keep_going --test_output=errors
       - name: Report cache sizes
         if: always()

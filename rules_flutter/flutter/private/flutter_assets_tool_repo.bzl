@@ -22,14 +22,9 @@ load("//flutter/private:flutter_assets_tool_versions.bzl", "FLUTTER_ASSETS_TOOL_
 load("//flutter/private:flutter_sky_engine_repo.bzl", "list_local_files")
 load("//flutter/private:local_sdk.bzl", "read_local_sdk_version", "resolve_local_sdk_root")
 load("//flutter/private:repo_metadata.bzl", "download_mode_metadata")
+load("//flutter/private:sdk_lines.bzl", "flutter_sdk_line")
 
 visibility(["//flutter/..."])
-
-# What the tool reads of the Flutter source tree, beside its own `lib/`.
-_FRAMEWORK_SHADER_DIRS = [
-    "packages/flutter/lib/src/material/shaders",
-    "packages/flutter/lib/src/widgets/shaders",
-]
 
 def _copy_tree(repository_ctx, source_root, rel, what):
     """Copies the files under `source_root/rel` to `rel`, as repo-owned files."""
@@ -64,7 +59,10 @@ flutter_assets_tool_sources(
         return download_mode_metadata(repository_ctx)
 
     _copy_tree(repository_ctx, source_root, "packages/flutter_tools/lib", "the flutter_tools sources")
-    for rel in _FRAMEWORK_SHADER_DIRS:
+
+    # What the tool reads of the Flutter source tree, beside its own `lib/`:
+    # the framework's shaders, which differ by line.
+    for rel in flutter_sdk_line(version).framework_shader_dirs:
         _copy_tree(repository_ctx, source_root, rel, "the framework shaders")
     packages = {"flutter_tools": "packages/flutter_tools|" + pin.flutter_tools_language_version}
 

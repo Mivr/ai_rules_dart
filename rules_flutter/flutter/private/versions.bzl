@@ -62,6 +62,13 @@ FLUTTER_VERSIONS = {
         # fetch of the framework source is pinned against it.
         source_sha256 = "3bf237d76744f452aee98fc21962c6fc1481345e474c04e6ebdac8eb436364a8",
     ),
+    "3.44.9": struct(
+        engine_revision = "5a2a6a42cce67f965cf540fcecf616faca624aa1",
+        material_fonts_url = "flutter_infra_release/flutter/fonts/3012db47f3130e62f7cc0beabff968a33cbec8d8/fonts.zip",
+        # sha256 of the GitHub source tarball. Required: every
+        # fetch of the framework source is pinned against it.
+        source_sha256 = "64e50ebef2d0ca7e303165bb276b388146e535eaf1f215749341ca43b3c175a3",
+    ),
 }
 
 def flutter_source_sha256(flutter_version, versions = None):
@@ -391,6 +398,85 @@ ARTIFACT_CHECKSUMS = {
         "android-x64-profile/windows-x64.zip": "d2c5660110ff4b6d42e9c20be219a26a85d20652fc8721f4abf951628643fdcf",
         # C++ client wrapper (Windows — flutter/plugin_registry.h)
         "windows-x64/flutter-cpp-client-wrapper.zip": "e0b05eaad8f85efa3614d06c64447ccedde0828f690593fd3b1919598639829b",
+        # Material design fonts (MaterialIcons-Regular.otf, Roboto family)
+        "material_fonts.zip": "e56fa8e9bb4589fde964be3de451f3e5b251e4a1eafb1dc98d94add034dd5a86",
+    },
+    "3.44.9": {
+        # Patched Dart SDK for Flutter (debug + product)
+        "flutter_patched_sdk.zip": "eab1e51b85e1020c36da9335a2f96907d3e4490a75be9f05f0e6fd262d2eb40a",
+        "flutter_patched_sdk_product.zip": "29fa365a02fe63dcc6874d223f758d6748c385fd3a800d7dc8d5458882b2a5ed",
+        # Dart SDK sources for the analyzer (dart:ui and friends, via lib/_embedder.yaml)
+        "sky_engine.zip": "6a5a68dc5b8c7af36b65dc3583939adf4832913780ee7ab0b372767f820edfd9",
+        # Host Dart SDK (the Flutter-bundled Dart SDK per host platform)
+        "dart-sdk-darwin-arm64.zip": "116e48bf5a4f466c2199a12fe33ec4821e8882cf876807e6915e4739e1ccd477",
+        "dart-sdk-darwin-x64.zip": "f42d333a74573fa31da3a5e2b9da04963284ad2eb86ae8b8485d7577b2cf72ca",
+        "dart-sdk-linux-x64.zip": "40cab2da4b851fb7427c892762c7296d497148a8f815222df4a87f47b2cb1d80",
+        "dart-sdk-linux-arm64.zip": "0782f7db359d879199d5edbf230dd4b72b5289f30ac796785b57e23ba7ed7bcf",
+        "dart-sdk-windows-x64.zip": "901a10044aee56769eb0fcc0c717211503aeb2f770ac09fea76e8bf5e3610b0e",
+        # Host tools (frontend_server, gen_snapshot, icudtl.dat)
+        "darwin-arm64/artifacts.zip": "dcebe5d91d6545f105a2a01f810c807757c5593a50cb0e16d601a14a6211233b",
+        "darwin-x64/artifacts.zip": "f7e0c59842540a51bd6d31427d1378400a1a782d730f9985869d87e6a076738d",
+        "linux-x64/artifacts.zip": "6665f3864f36aa2226675ae5c42b1bba8b29418ca860434d13468a69beb90ec1",
+        "linux-arm64/artifacts.zip": "ba9e657dfde18aeb8206e87fc20ebe2701ad190fa0fc50c95876727884f54806",
+        "windows-x64/artifacts.zip": "9f0f92e10b8544164b0e5a6f6fd222f401cfd30d505d5b73037354853acc8467",
+        # Release host tools (macOS only — product-mode gen_snapshot for AOT builds)
+        "darwin-arm64-release/artifacts.zip": "5f1e176a8a4a6d705501a4c43e2b7f53ef0a38abe4dc388a58bdc314b8e4f911",
+        "darwin-x64-release/artifacts.zip": "fff3643b691fdaadc6d0aaa94064dd937b8b94d54ad9edff3730ec3a2bb1697e",
+        # Profile host tools (macOS only — profile-mode gen_snapshot for AOT builds)
+        "darwin-arm64-profile/artifacts.zip": "de4b47e640d933034dd8b2ee02542d1a9d423c69d902eef12ba5f5eaca0309e6",
+        "darwin-x64-profile/artifacts.zip": "ef22562464002bab6f499f8abe4377253f232c005aefb3d66695bd0dc10fa211",
+        # Font-subset tools (the font-subset binary for icon tree shaking)
+        "darwin-arm64/font-subset.zip": "26a124f56bf059da49c257db940928dd21f5469758e5ffa495423f3c81211ba2",
+        "darwin-x64/font-subset.zip": "2b1ca70658a018a9804c8bb2f563e346865389c69e5f3c262defeda632827a6c",
+        "linux-x64/font-subset.zip": "792ffc7dde405efeec3c9b14ab667cd768aa43ee31405d4b54f04a18385d5a51",
+        "linux-arm64/font-subset.zip": "5b25449bf8c7dcfa41fc03b210e3ed27c68e09f2d127439d189d766714646bc2",
+        "windows-x64/font-subset.zip": "fd0b7631ac2d26f5fb9fabffc3dfbb64093c953895eeba0020cb376181db9beb",
+        # Flutter web SDK
+        "flutter-web-sdk.zip": "e0f7aa42a6108c28ea771f07acdbd383cdac88ff092431d83a3dc3ae0bafecaa",
+        # Desktop engine runtime libraries (release mode)
+        "darwin-x64-release/FlutterMacOS.framework.zip": "b73595c0c8b0ad9679859de5e037f371c86e6f61d51a6d3578d74e6d518bd530",
+        "linux-x64-release/linux-x64-flutter-gtk.zip": "a23aa615e5753659d2985e8ea4c6b8d12acbaa9a2ebc2ade9c2315d53cee6efd",
+        "linux-arm64-release/linux-arm64-flutter-gtk.zip": "6d38a5ddda69aa5d78bc3a3ad5e031ba4dbb93acc5493a40081aa517bf570c23",
+        "windows-x64-release/windows-x64-flutter.zip": "85df6e961ae376551e97a359ec0bdc6711c743b1ae13b34558a3e20047081b34",
+        # Desktop engine runtime libraries (profile mode)
+        "darwin-x64-profile/FlutterMacOS.framework.zip": "ef092477999b74bcfacf53600b03f28bbd66c09992c7cfe6a3b487baa54a8baf",
+        "linux-x64-profile/linux-x64-flutter-gtk.zip": "00bf0bc025709dad6d8a56ff0c80a7fc2aa167f56e324f75ba3540c8db0119ee",
+        "linux-arm64-profile/linux-arm64-flutter-gtk.zip": "a41e01d679c0d4c7e726a0f9bb5d6c35fd02585f6f7bc6f234fccd39bd00f9ec",
+        "windows-x64-profile/windows-x64-flutter.zip": "154ae9fa62d0bbfe46b7327500553fef0e5677582c4e37f9869fd823a049c2bc",
+        # Desktop engine runtime libraries (debug mode — JIT, needed for -c dbg)
+        "darwin-x64/FlutterMacOS.framework.zip": "aa6eaf7befa9c19988e5685e9b27591e8b7a2f03ef6d55ecc8a8742af0564703",
+        "linux-x64-debug/linux-x64-flutter-gtk.zip": "4beaafb807840b2a74a3b30ab0579a657949b6b48d83b55060b3ff1838ea9b17",
+        "linux-arm64-debug/linux-arm64-flutter-gtk.zip": "7605796357c7327f089365fd11337f3e115d8d592871684b07a08e55ce84c027",
+        "windows-x64-debug/windows-x64-flutter.zip": "eeb9a413e39a6cfb04e072d9f2ff8fb3cdcf653beef639be7d1e7499e5e8426c",
+        # iOS engine (Flutter.xcframework — release and profile for device, debug for simulator)
+        "ios-release/artifacts.zip": "606c85681aea5734aa18a5b3582298ceed2dc11d854389042fde76aac71098ab",
+        "ios-profile/artifacts.zip": "02ef82f3adb6ceb7d8aad7e2b1d221614016d81379e2a2177a2c39faad30b5ea",
+        "ios/artifacts.zip": "47b1a4253303b31b78106688c957c7337eec6c47d8f32ad09e5e87b22a5f68a4",
+        # Android engine (the release flutter.jar that `flutter_android_aar` hands out)
+        "android-arm64-release/artifacts.zip": "d85601ed61172d8a935208f38f947b7f7b0155f75da7d24e5203ca9325d081b1",
+        "android-x64-release/artifacts.zip": "2973d6026cc51fab89d0e031663f3055646ab2140920195a422cca8e6ea8da18",
+        # Android cross-compile gen_snapshot (release)
+        "android-arm-release/darwin-x64.zip": "f536fb1831d84300be91c84ea0ad59625ae4866f1f052bb623e8d7f67db60c4b",
+        "android-arm-release/linux-x64.zip": "e1f2fc7ecedabc6b5cb867c363a7a94130eedc743fa076b1da3d56be069b6050",
+        "android-arm-release/windows-x64.zip": "b424a5a19b14cc95db41f581d7534a2196f3b9c76d870d7a976773a693d162ee",
+        "android-arm64-release/darwin-x64.zip": "c58e9bdb1982f14ed4a872e1f16ebda7cb14afd54517bd72d1fa98f5c6b1a302",
+        "android-arm64-release/linux-x64.zip": "5dc8c654c3aa971b1245dae35505a27407c007fb652fd49afd827fffc74c8bd7",
+        "android-arm64-release/windows-x64.zip": "3547d1dfb82fb24aedf6aec5d92ac443b2845a1975c9b3cb14d3550ccbe84c97",
+        "android-x64-release/darwin-x64.zip": "bc3daaa237be2273732d17a50f8a9a593bc09c53a0e9a04eb455acdbdc30e0c3",
+        "android-x64-release/linux-x64.zip": "271b22203d28273ebbe807a384cd25c64142f15f95d80e232c4ee29b565d901f",
+        "android-x64-release/windows-x64.zip": "758e29dbeda567167a7e38b0ebec4b2b61b21bcdf92ba74c2973aa9dcad0971f",
+        # Android cross-compile gen_snapshot (profile)
+        "android-arm-profile/darwin-x64.zip": "7f27392eff353fae8c9332e1fd3c8fea7525eb00a01551ecc7f9b29faf0dab3a",
+        "android-arm-profile/linux-x64.zip": "13ed06f0faff915cd1935965e268c0b5f72caf95230bf11deb0200004b7604ad",
+        "android-arm-profile/windows-x64.zip": "7695507635549dc51463339defb1da55313a46206f68669b30096c14f3b16a47",
+        "android-arm64-profile/darwin-x64.zip": "b8241973ea429095107798ddc8f212f018892f5d86abdc7e6b58337302e2b4e5",
+        "android-arm64-profile/linux-x64.zip": "9cf3cf439cf29bb083ddb584a71ed1854887025d6d0addb10f61b26323bd9c58",
+        "android-arm64-profile/windows-x64.zip": "05cecc76d5e43280dd07fb7d8506ddf3b7564cd5f5948a2297de18097a2ba6d0",
+        "android-x64-profile/darwin-x64.zip": "4d42d11982f7e2b51c227433fe3a9b526015297d78a228b818686c39768c16ae",
+        "android-x64-profile/linux-x64.zip": "0790399e112acb0eea48f064a5eda8011b77b83de85619b87979b9c5d92a391a",
+        "android-x64-profile/windows-x64.zip": "2b16610f777cebf61e3a05789b8f7024e8f1d5ef4f3fe3727792186527540067",
+        # C++ client wrapper (Windows — flutter/plugin_registry.h)
+        "windows-x64/flutter-cpp-client-wrapper.zip": "cf3373e0a0ce3d87726bd81f0a0730bcee3d9d5e8d3771d6fe2f843017aedb4a",
         # Material design fonts (MaterialIcons-Regular.otf, Roboto family)
         "material_fonts.zip": "e56fa8e9bb4589fde964be3de451f3e5b251e4a1eafb1dc98d94add034dd5a86",
     },
