@@ -1,5 +1,5 @@
 class IconData {
-  const new(
+  const IconData(
     this.codePoint, {
     this.fontFamily,
     this.fontPackage,
@@ -17,7 +17,7 @@ class IconData {
 }
 
 class _StaticIconProvider {
-  const new();
+  const _StaticIconProvider();
 }
 
 const Object staticIconProvider = _StaticIconProvider();

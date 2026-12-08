@@ -4,7 +4,7 @@ import 'dart:io';
 /// Options parsed from command-line arguments.
 class _DefinesFilesOptions {
   /// Creates options for the defines_files tool.
-  const new({
+  const _DefinesFilesOptions({
     required this.outputPath,
     required this.excludedKeys,
     required this.inputFiles,
@@ -124,7 +124,7 @@ void _validateValue(String key, String value, String filePath) {
 /// Represents a scanned JSON string value along with its raw source length.
 class _ScannedString {
   /// Creates a scanned JSON string record.
-  const new(this.value, this.lengthInSource);
+  const _ScannedString(this.value, this.lengthInSource);
 
   /// Unescaped string value.
   final String value;

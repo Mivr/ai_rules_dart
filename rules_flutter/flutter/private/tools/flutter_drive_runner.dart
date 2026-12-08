@@ -30,7 +30,7 @@ typedef AndroidRuntimePaths = ({String emulator, String adb});
 /// Everything the run reads from the test environment.
 class DriveConfig {
   /// Creates a drive configuration.
-  const new({
+  const DriveConfig({
     required this.apk,
     required this.package,
     required this.runtime,
@@ -41,7 +41,7 @@ class DriveConfig {
   });
 
   /// Reads the configuration from the test [env] and runfiles [r].
-  factory fromEnv(Map<String, String> env, Runfiles r) {
+  factory DriveConfig.fromEnv(Map<String, String> env, Runfiles r) {
     String requiredValue(String key) => requiredEnv(env, key);
 
     final DriverCommand command = driverCommandFromEnv(env, r);
@@ -87,7 +87,7 @@ class DriveConfig {
 /// One emulator session: boot, install, launch, forward and tear down.
 class DriveSession {
   /// Creates an emulator session for [config].
-  new(this.config);
+  DriveSession(this.config);
 
   /// The run's inputs.
   final DriveConfig config;

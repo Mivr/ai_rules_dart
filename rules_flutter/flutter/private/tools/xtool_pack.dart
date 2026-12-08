@@ -127,7 +127,7 @@ String _substituteLabelGroups(String template, Map<String, String> values) {
 /// label-matching rules, and the output path. Grouped so the resolver entry
 /// point stays small.
 class BundleVersionRequest {
-  const new({
+  const BundleVersionRequest({
     required this.buildVersion,
     this.shortVersionString = '',
     this.buildLabelPattern = '',

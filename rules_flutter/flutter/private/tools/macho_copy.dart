@@ -59,7 +59,7 @@ void copyDirDereferencingSync(Directory src, Directory dst) {
 
 /// Parsed `copy-assets` subcommand flags.
 class _CopyAssetsArgs {
-  new({
+  _CopyAssetsArgs({
     required this.srcPath,
     required this.dstPath,
     required this.kernelBlobPath,
@@ -164,7 +164,7 @@ void createSymlinkReplacingSync(String linkPath, String target) {
 
 /// Parsed `assemble-macos-framework` subcommand flags.
 class _AssembleArgs {
-  new({
+  _AssembleArgs({
     required this.binaryPath,
     required this.infoPlistPath,
     required this.assetsPath,
@@ -301,7 +301,7 @@ void runAssembleMacosFramework(List<String> args) {
 
 /// Parsed `copy-files` subcommand flags.
 class _CopyFilesArgs {
-  new({
+  _CopyFilesArgs({
     required this.outputDirPath,
     required this.platformName,
     required this.minOsStr,

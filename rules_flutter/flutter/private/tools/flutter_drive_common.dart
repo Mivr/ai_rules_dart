@@ -31,7 +31,7 @@ final RegExp _vmServiceLine = RegExp(
 /// Raised when a named launch step exceeds its time budget.
 class StepTimeout implements Exception {
   /// Creates a timeout error for [step] after [limit].
-  const new(this.step, this.limit, {this.detail = ''});
+  const StepTimeout(this.step, this.limit, {this.detail = ''});
 
   /// The step that ran out of time.
   final String step;

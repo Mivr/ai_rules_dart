@@ -127,7 +127,7 @@ class RunnerCompileConfig {
   final List<String> sdkDylibs;
   final String outputPath;
 
-  const new({
+  const RunnerCompileConfig({
     required this.platform,
     this.arch = 'arm64',
     required this.appName,

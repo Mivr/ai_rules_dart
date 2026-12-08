@@ -63,7 +63,7 @@ bool isAllowedNonMacho(
 
 /// Cursor over CLI flag words with take/peek helpers for `--flag value` pairs.
 class FlagCursor {
-  new(this.args);
+  FlagCursor(this.args);
 
   /// The flag words being scanned.
   final List<String> args;

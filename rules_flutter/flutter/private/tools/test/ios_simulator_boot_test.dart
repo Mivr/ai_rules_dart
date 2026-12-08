@@ -28,7 +28,7 @@ class CannedResult {
   final String stderrText;
   final bool hang;
 
-  const new({
+  const CannedResult({
     this.exitCode = 0,
     this.stdoutText = '',
     this.stderrText = '',
@@ -92,7 +92,7 @@ class FakeSpawner implements CommandSpawner {
   final started = <String>[];
   final killed = <String>[];
 
-  new(
+  FakeSpawner(
     this.results, {
     this.hasXcrun = true,
     this.listDevices,
@@ -226,7 +226,7 @@ class SlowFirstCall implements CommandSpawner {
   var calls = 0;
   final killed = <String>[];
 
-  new(this.slowKey, this.inner);
+  SlowFirstCall(this.slowKey, this.inner);
 
   @override
   Future<SpawnedCommand> start(String executable, List<String> args) async {

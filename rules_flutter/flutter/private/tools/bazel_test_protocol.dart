@@ -45,7 +45,7 @@ import 'package:boolean_selector/boolean_selector.dart';
 
 /// Which of a suite's tests this run executes.
 class TestSelection {
-  new({
+  TestSelection({
     this.filter,
     this.totalShards = 1,
     this.shardIndex = 0,
@@ -71,7 +71,7 @@ class TestSelection {
   /// Throws [FormatException] for a filter that is not a regular expression, a
   /// tag entry that is not a boolean selector, or shard numbers that are not
   /// numbers: a run that guessed would report a selection that never happened.
-  factory fromEnvironment(Map<String, String> env) {
+  factory TestSelection.fromEnvironment(Map<String, String> env) {
     final String? pattern = env['TESTBRIDGE_TEST_ONLY'];
     RegExp? filter;
     if (pattern != null && pattern.isNotEmpty) {
@@ -295,7 +295,7 @@ class TestSelection {
 /// One test in a `RemoteListener` tree with the tags it inherits: its own
 /// `metadata` tags plus every enclosing group's, root included.
 class _Candidate {
-  new(this.test, this.tags);
+  _Candidate(this.test, this.tags);
 
   final Map<Object?, Object?> test;
   final Set<String> tags;
@@ -449,13 +449,13 @@ String testerWorkingDirectory(
 
 /// One case's outcome, for the JUnit report.
 class TestCaseResult {
-  new passed(this.name, this.elapsed, this.output)
+  TestCaseResult.passed(this.name, this.elapsed, this.output)
     : skipped = false,
       failureType = null,
       message = null,
       detail = null;
 
-  new skipped(this.name)
+  TestCaseResult.skipped(this.name)
     : skipped = true,
       elapsed = Duration.zero,
       output = '',
@@ -463,7 +463,7 @@ class TestCaseResult {
       message = null,
       detail = null;
 
-  new failed(
+  TestCaseResult.failed(
     this.name,
     this.elapsed,
     this.output, {

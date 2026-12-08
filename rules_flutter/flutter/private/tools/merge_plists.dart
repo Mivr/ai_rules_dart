@@ -74,13 +74,13 @@ class PlistEntry {
   final String key;
   final String rawValue;
 
-  new(this.key, this.rawValue);
+  PlistEntry(this.key, this.rawValue);
 }
 
 class PlistFormatException implements Exception {
   final String message;
 
-  new(this.message);
+  PlistFormatException(this.message);
 
   @override
   String toString() => message;
@@ -106,7 +106,7 @@ class _Scanner {
   final String path;
   int pos = 0;
 
-  new(this.text, this.path);
+  _Scanner(this.text, this.path);
 
   bool get atEnd => pos >= text.length;
 

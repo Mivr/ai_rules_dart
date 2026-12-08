@@ -16,7 +16,7 @@ import '../flutter_drive_runner.dart';
 import '../flutter_integration_test_ios.dart' as sim;
 
 class _StubSpawner implements sim.CommandSpawner {
-  new(this.responder, {this.hangs});
+  _StubSpawner(this.responder, {this.hangs});
 
   final List<List<String>> calls = <List<String>>[];
   final List<List<String>> killed = <List<String>>[];
@@ -578,7 +578,7 @@ exit "$code"
 
 /// Fake SDK tree (`adb`, `emulator`, driver, marker files) under [root].
 class _Fakes {
-  new(this.root) {
+  _Fakes(this.root) {
     final adbDir = Directory('${root.path}/sdk/platform-tools')
       ..createSync(recursive: true);
     Directory('${root.path}/sdk/emulator').createSync(recursive: true);
@@ -664,7 +664,7 @@ class _Fakes {
 
 /// Records what `runDrive` writes to stderr.
 class _Capture implements Stdout {
-  new(this.sink);
+  _Capture(this.sink);
   final StringBuffer sink;
 
   @override

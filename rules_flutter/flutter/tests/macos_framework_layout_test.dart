@@ -13,7 +13,7 @@ class _ZipCentralEntry {
   final int localHeaderOffset;
   final Uint8List rawData;
 
-  new({
+  _ZipCentralEntry({
     required this.name,
     required this.compressionMethod,
     required this.compressedSize,

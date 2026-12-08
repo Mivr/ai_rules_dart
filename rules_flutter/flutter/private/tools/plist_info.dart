@@ -19,7 +19,7 @@ class _PlistMerger {
   final merged = <String, String>{};
   final order = <String>[];
 
-  new(this.variables);
+  _PlistMerger(this.variables);
 
   void setEntry(String key, String rawValue, {bool overwriteNonEmpty = true}) {
     final String substituted = substitutePlistVariables(
@@ -186,7 +186,7 @@ void _addMacosPlistDefaults(
 /// The inputs for merging an `Info.plist`: XML sources, bundle identity,
 /// and platform defaults. Grouped so the plist entry point stays small.
 class InfoPlistRequest {
-  const new({
+  const InfoPlistRequest({
     required this.plistXmls,
     required this.platform,
     required this.appName,

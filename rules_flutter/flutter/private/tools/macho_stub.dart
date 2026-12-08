@@ -24,7 +24,7 @@ import 'macho_parse.dart'
 
 /// Parsed `stub` subcommand flags.
 class _StubArgs {
-  new({
+  _StubArgs({
     required this.outputPath,
     required this.arch,
     required this.platformName,
