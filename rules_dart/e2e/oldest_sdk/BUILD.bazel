@@ -1,0 +1,53 @@
+load(
+    "@rules_dart//dart:defs.bzl",
+    "dart_analysis_config",
+    "dart_analysis_options",
+    "dart_binary",
+    "dart_library",
+    "dart_test",
+)
+
+exports_files(["pubspec.lock"])
+
+dart_library(
+    name = "oldest_sdk",
+    srcs = ["lib/oldest_sdk.dart"],
+    deps = ["@pub_deps//:path"],
+)
+
+# The default compile mode: in fastbuild, kernel modules the SDK's own module
+# compiler writes, linked into one kernel.
+dart_binary(
+    name = "app",
+    main = "bin/main.dart",
+    deps = [":oldest_sdk"],
+)
+
+# The AOT path: the compile wrapper and the SDK's own `gen_snapshot`.
+dart_binary(
+    name = "app_exe",
+    compile_mode = "exe",
+    main = "bin/main.dart",
+    deps = [":oldest_sdk"],
+)
+
+dart_test(
+    name = "oldest_sdk_test",
+    size = "small",
+    main = "test/oldest_sdk_test.dart",
+    deps = [
+        ":oldest_sdk",
+        "@pub_deps//:test",
+    ],
+)
+
+dart_analysis_options(
+    name = "options",
+    src = "analysis_options.yaml",
+    deps = ["@very_good_analysis"],
+)
+
+dart_analysis_config(
+    name = "analysis_config",
+    options = [":options"],
+)

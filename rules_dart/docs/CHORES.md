@@ -9,7 +9,8 @@ file at runtime — keep file lists current as the repo evolves.
 
 **Trigger**: New stable Dart SDK release. The rules list the current stable
 line and the previous one (today 3.14 and 3.13: customers that have not
-migrated stay on the previous line). Keep the latest patch of each minor, so a
+migrated stay on the previous line), and, on the owner's word of 2026-12-08,
+3.12, the Dart of Flutter 3.44 (`e2e/oldest_sdk`). Keep the latest patch of each minor, so a
 new patch replaces the minor's earlier rows. A new minor does not drop the
 oldest listed line by itself: a line is dropped only on the owner's word, with
 `--drop=` for each of its versions.
@@ -37,6 +38,14 @@ version becomes the default.
 - Not touched: `dart/runfiles/pubspec.yaml`'s `environment.sdk` (published to
   pub.dev; keep the lower bound as low as stays compatible rather than tracking
   the newest SDK)
+
+`e2e/oldest_sdk` selects the oldest listed line (today 3.12.2) and is relocked with
+its stock SDK when that line's patch moves. A line whose front end differs from
+the newest's builds the module compiler with its own `front_end_compat` variant
+(`FRONT_END_COMPAT` in `dart/private/module_compiler_versions.bzl`); every
+Dart file the rules compile with the selected SDK (`dart/**`, and
+`rules_flutter/flutter/**` with Flutter's) is written in the oldest listed
+line's language, which `e2e/oldest_sdk` and its Flutter twin prove.
 
 Three workspaces name versions because they exist to test one: `e2e/root_sdk_pin`
 pins a listed version, which proves that the root's pin wins over rules_dart's own

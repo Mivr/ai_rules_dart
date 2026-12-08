@@ -303,6 +303,8 @@ jobs:
             #   not the default (3.14.0).
             # - e2e/other_sdk: the darwin archive of the listed line that is
             #   not the default (Dart 3.14.1), tests, analysis and format check.
+            # - e2e/oldest_sdk: the darwin archive of the oldest listed line
+            #   (Dart 3.12.2), its module compiler, tests and AOT binary.
             folders: |
               e2e/link_hook
               e2e/gazelle
@@ -311,6 +313,7 @@ jobs:
               e2e/sdk_coupling
               e2e/root_sdk_pin
               e2e/other_sdk
+              e2e/oldest_sdk
             # - .: cc fixtures, the webcrypto and sqlite3 code assets, link
             #   modules and cross fixtures, plus the action tools' and
             #   runfiles' own tests (darwin paths and sandbox).

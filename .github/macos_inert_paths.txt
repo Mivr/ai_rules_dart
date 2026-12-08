@@ -20,7 +20,7 @@
 # Evidence (bazel query run on 2026-12-05 at the commit that added this file):
 #  - dart legs: `tests(rdeps(//..., kind("^cc_|dart_code_asset|dart_link_hook|^platform ",
 #    deps(//...))))` in rules_dart, plus `//...` of e2e/{link_hook,gazelle,cross_compile,
-#    hello_world,sdk_coupling,root_sdk_pin,other_sdk,ext_exemplar}. The source files and
+#    hello_world,sdk_coupling,root_sdk_pin,other_sdk,oldest_sdk,ext_exemplar}. The source files and
 #    BUILD/.bzl files of those tests' deps (`buildfiles(deps(...))` and
 #    `kind("source file", deps(...))`) are in rules_dart/dart/**, rules_dart/third_party/
 #    dart_linter and the root files. Nothing in rules_flutter, docs, ai-docs or any
@@ -123,7 +123,8 @@ inert dart rules_dart/tools/refresh_locks/*
 inert dart rules_dart/tools/release/*
 inert dart rules_dart/tool/*
 # e2e workspaces no leg runs (each is its own Bazel module; the legs run link_hook,
-# gazelle, cross_compile, hello_world, sdk_coupling, root_sdk_pin, other_sdk, ext_exemplar).
+# gazelle, cross_compile, hello_world, sdk_coupling, root_sdk_pin, other_sdk, oldest_sdk,
+# ext_exemplar).
 
 inert dart rules_dart/e2e/analysis/*
 inert dart rules_dart/e2e/analysis_failure/*

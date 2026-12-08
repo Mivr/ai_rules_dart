@@ -23,6 +23,7 @@ for each.
 """
 
 load(":build_settings.bzl", "tool_reset")
+load(":module_compiler_versions.bzl", "front_end_compat_dir")
 
 visibility(["//dart/..."])
 
@@ -116,7 +117,26 @@ def _dart_module_compiler_impl(ctx):
             ", ".join([k for k in ("dartaotruntime", "gen_kernel", "gen_snapshot", "platform") if k not in sdk]),
         ))
     sources = ctx.attr.sources[ModuleCompilerSourcesInfo]
-    tool_srcs = ctx.files._srcs
+    compat_dir = front_end_compat_dir(ctx.attr.version)
+    compat_srcs = [
+        f
+        for f in ctx.files._srcs
+        if f.basename == "front_end_compat.dart" and f.dirname.endswith("/front_end_compat/" + compat_dir)
+    ]
+    if len(compat_srcs) != 1:
+        fail("%s: the module compiler's sources have no front_end_compat/%s/front_end_compat.dart for Dart %s." % (
+            ctx.label,
+            compat_dir,
+            ctx.attr.version,
+        ))
+
+    # The front end's calls that differ by SDK line are a package of their own,
+    # `front_end_compat`, whose one file is the variant of this SDK's line,
+    # linked into a directory of this target's own: the variants sit in the
+    # tool's package, and a package root inside another one is refused.
+    compat = ctx.actions.declare_file(ctx.label.name + "_front_end_compat/front_end_compat.dart")
+    ctx.actions.symlink(output = compat, target_file = compat_srcs[0])
+    tool_srcs = [f for f in ctx.files._srcs if f.basename != "front_end_compat.dart"]
     main = [f for f in tool_srcs if f.basename == "module_compiler.dart"][0]
 
     # The tool's own sources are a package too, so the entry is a `package:`
@@ -129,7 +149,10 @@ def _dart_module_compiler_impl(ctx):
             "languageVersion": p.language_version,
         }
         for p in sources.packages
-    ] + [{"name": "rules_dart_tools", "rootUri": "%s:///%s" % (_SCHEME, main.dirname)}]
+    ] + [
+        {"name": "rules_dart_tools", "rootUri": "%s:///%s" % (_SCHEME, main.dirname)},
+        {"name": "front_end_compat", "rootUri": "%s:///%s" % (_SCHEME, compat.dirname), "packageUri": "./"},
+    ]
     package_config = ctx.actions.declare_file(ctx.label.name + ".package_config.json")
     ctx.actions.write(package_config, json.encode_indent({"configVersion": 2, "packages": packages}))
 
@@ -153,7 +176,7 @@ def _dart_module_compiler_impl(ctx):
             "package:rules_dart_tools/module_compiler.dart",
         ],
         inputs = depset(
-            direct = [package_config, sdk["gen_kernel"], sdk["platform"]] + tool_srcs,
+            direct = [package_config, compat, sdk["gen_kernel"], sdk["platform"]] + tool_srcs,
             transitive = [sources.files],
         ),
         outputs = [kernel],
