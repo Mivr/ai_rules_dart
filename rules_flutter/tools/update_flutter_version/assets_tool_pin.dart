@@ -86,8 +86,33 @@ String renderAssetsToolPin({
   return out.toString();
 }
 
+/// [packageConfig] (the text of `flutter_tools`' package config, read from
+/// [configUri]) with every root made absolute, so the config can be written
+/// elsewhere, and the package `flutter_assets_tool_api` added at [apiDir], as
+/// the build adds the API file of the release's line (`flutter_assets_tool.bzl`).
+String withAssetsToolApi(String packageConfig, Uri configUri, String apiDir) {
+  final config = json.decode(packageConfig) as Map<String, Object?>;
+  final packages = <Map<String, Object?>>[];
+  for (final entry in config['packages']! as List<Object?>) {
+    final package = entry! as Map<String, Object?>;
+    if (package['name'] != 'flutter_assets_tool_api') {
+      final root = package['rootUri']! as String;
+      packages.add({...package, 'rootUri': configUri.resolve(root).toString()});
+    }
+  }
+  packages.add({
+    'name': 'flutter_assets_tool_api',
+    'rootUri': Directory(apiDir).absolute.uri.toString(),
+    'packageUri': '',
+    'languageVersion': '3.11',
+  });
+  return json.encode({...config, 'packages': packages});
+}
+
 /// Compiles the asset tool [assetsToolMain] against the `flutter_tools` of the
-/// Flutter SDK at [flutterSdk] and renders its pin row for [version].
+/// Flutter SDK at [flutterSdk], with the line's API file in [assetsToolApiDir]
+/// (`flutter/private/assets_tool/api_<line>`, the `assets_tool_api` of the
+/// release's line in `sdk_lines.bzl`), and renders its pin row for [version].
 ///
 /// Runs the SDK's own Dart (`dart pub get` for `flutter_tools`, then `dart
 /// compile kernel --depfile`), as the pin step of the ecosystem's tool.
@@ -95,7 +120,11 @@ Future<String> readAssetsToolPin({
   required String version,
   required String flutterSdk,
   required String assetsToolMain,
+  required String assetsToolApiDir,
 }) async {
+  if (!File('$assetsToolApiDir/assets_tool_api.dart').existsSync()) {
+    throw StateError('no asset tool API file in $assetsToolApiDir');
+  }
   final dart = '$flutterSdk/bin/cache/dart-sdk/bin/dart';
   final tools = '$flutterSdk/packages/flutter_tools';
   final ProcessResult get = Process.runSync(
@@ -113,12 +142,23 @@ Future<String> readAssetsToolPin({
     ..createSync(recursive: true);
   try {
     final depfile = '${scratch.path}/tool.d';
+    final String toolsConfig = File(
+      '$tools/.dart_tool/package_config.json',
+    ).readAsStringSync();
+    final packages = '${scratch.path}/package_config.json';
+    File(packages).writeAsStringSync(
+      withAssetsToolApi(
+        toolsConfig,
+        File('$tools/.dart_tool/package_config.json').absolute.uri,
+        assetsToolApiDir,
+      ),
+    );
     final ProcessResult compile = Process.runSync(
       dart,
       [
         'compile',
         'kernel',
-        '--packages=$tools/.dart_tool/package_config.json',
+        '--packages=$packages',
         '--depfile=$depfile',
         '-o',
         '${scratch.path}/tool.dill',
@@ -137,9 +177,7 @@ Future<String> readAssetsToolPin({
       version: version,
       depfile: File(depfile).readAsStringSync(),
       lock: File('$tools/pubspec.lock').readAsStringSync(),
-      packageConfig: File(
-        '$tools/.dart_tool/package_config.json',
-      ).readAsStringSync(),
+      packageConfig: toolsConfig,
     );
   } finally {
     scratch.deleteSync(recursive: true);

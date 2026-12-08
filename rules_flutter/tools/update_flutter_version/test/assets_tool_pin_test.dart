@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:test/test.dart';
 
 import '../assets_tool_pin.dart';
@@ -103,5 +105,38 @@ void main() {
       ),
       throwsStateError,
     );
+  });
+  test("withAssetsToolApi makes the roots absolute and adds the line's API "
+      'package once', () {
+    final Uri configUri = Uri.parse(
+      'file:///sdk/packages/flutter_tools/.dart_tool/package_config.json',
+    );
+    const toolsConfig = '''
+{
+  "configVersion": 2,
+  "packages": [
+    {"name": "flutter_tools", "rootUri": "../", "packageUri": "lib/"},
+    {"name": "args", "rootUri": "file:///cache/args-2.7.0", "packageUri": "lib/"}
+  ]
+}
+''';
+    final config = json.decode(
+      withAssetsToolApi(
+        withAssetsToolApi(toolsConfig, configUri, '/rules/api_3_47'),
+        configUri,
+        '/rules/api_3_50',
+      ),
+    ) as Map<String, Object?>;
+    final List<Map<String, Object?>> packages =
+        (config['packages']! as List<Object?>).cast<Map<String, Object?>>();
+    expect(
+      {for (final p in packages) p['name']: p['rootUri']},
+      {
+        'flutter_tools': 'file:///sdk/packages/flutter_tools/',
+        'args': 'file:///cache/args-2.7.0',
+        'flutter_assets_tool_api': 'file:///rules/api_3_50/',
+      },
+    );
+    expect(packages.last['packageUri'], '');
   });
 }

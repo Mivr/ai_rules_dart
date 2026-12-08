@@ -46,7 +46,9 @@ and is locked and pinned again with that line's stock SDK.
 - `flutter/private/flutter_assets_tool_versions.bzl` — the pin of the asset tool's
   source closure (the hosted packages the release's `flutter_tools` reaches, by
   hash, and its path packages). `update_flutter_version` prints the row when
-  `FLUTTER_SDK_DIR` names the release's stock SDK (the archive, extracted)
+  `FLUTTER_SDK_DIR` names the release's stock SDK (the archive, extracted) and
+  `ASSETS_TOOL_API` the API directory of its line (`assets_tool_api` in
+  `sdk_lines.bzl`, such as `api_3_47`)
 - The Dart SDK the release carries: read `dart-sdk/version` in the release's own
   Dart SDK archive (`dart-sdk-linux-x64.zip`), not from a table. That Dart
   version needs rows in `rules_dart`'s `dart/private/versions.bzl` and
@@ -104,8 +106,9 @@ tool, not as a different output: read the failure for the stock change.
 1. Fetch tags and identify the latest stable version (see above)
 2. Download and extract the release's stock archive (`releases_linux.json` has
    its checksum) beside the older one
-3. Run `FLUTTER_REPO=<clone> FLUTTER_SDK_DIR=<extracted archive> bazel run
-   //tools/update_flutter_version -- <new-version>` (requires a Flutter reference
+3. Run `FLUTTER_REPO=<clone> FLUTTER_SDK_DIR=<extracted archive>
+   ASSETS_TOOL_API=api_<line> bazel run //tools/update_flutter_version --
+   <new-version>` (requires a Flutter reference
    repo with the tag; it computes every checksum the release needs in one run)
 4. Copy the printed snippets into `flutter/private/versions.bzl` and
    `flutter/private/flutter_assets_tool_versions.bzl`, replacing the minor's
