@@ -28,7 +28,7 @@ Future<void> main(List<String> args) async {
 
 /// Ends the compile with [code] once `main` has flushed stdout and stderr.
 class _CompileExit implements Exception {
-  const new(this.code);
+  const _CompileExit(this.code);
 
   final int code;
 }
@@ -382,7 +382,7 @@ class _WebCompileRequest {
   final bool noSourceMaps;
   final List<String> extraOptions;
 
-  const new({
+  const _WebCompileRequest({
     required this.dartaotruntime,
     required this.sdkBin,
     required this.packagesPath,
@@ -568,7 +568,7 @@ class _ScrubPrefixes {
   final String? tmpDirUriPrefix;
   final String cwdUriPrefix;
 
-  new({
+  _ScrubPrefixes({
     required this.pkgAppUri,
     required this.rewrittenPkgUri,
     required this.origPkgUri,
@@ -583,7 +583,7 @@ class _ScrubState {
   String content;
   bool changed = false;
 
-  new(this.content);
+  _ScrubState(this.content);
 
   /// Replaces every [from] with [to], recording the change.
   void replace(Pattern from, String to) {
@@ -921,7 +921,7 @@ class _Dart2JsScrubRequest {
   final String? packagesPath;
   final String? rewrittenPkgPath;
 
-  const new({
+  const _Dart2JsScrubRequest({
     required this.outJs,
     required this.cwdPath,
     required this.tmpAbsPath,

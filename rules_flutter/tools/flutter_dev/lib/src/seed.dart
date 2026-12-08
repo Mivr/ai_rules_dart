@@ -22,7 +22,7 @@ const String registrantLookupLibrary =
 /// The debug kernel of an application, as the `flutter_dev_files` aspect describes it.
 class SeedKernel {
   /// A kernel at [path] (absolute).
-  new({required this.path, required this.trackWidgetCreation});
+  SeedKernel({required this.path, required this.trackWidgetCreation});
 
   /// The kernel file.
   final String path;

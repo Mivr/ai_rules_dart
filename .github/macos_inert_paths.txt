@@ -28,7 +28,7 @@
 #    are //e2e_runner/... only.
 #  - flutter legs: `//...`, `buildfiles(deps(//...))` and source files of every core
 #    workspace (ios_pods, hello_world, integration_ios, ios_path_plugin, plugin_example,
-#    ios_plugin_matrix, smoke, other_line, min_versions, pub_scc, apple_pin) reach only
+#    ios_plugin_matrix, smoke, other_line, oldest_line, min_versions, pub_scc, apple_pin) reach only
 #    rules_flutter/flutter/** (INCLUDING flutter/private/android_model: loaded by the
 #    rules, so an Android-only change is NOT inert), rules_flutter/tools/apple_pin,
 #    rules_dart/dart/** and rules_dart/third_party/dart_linter, plus each workspace's own

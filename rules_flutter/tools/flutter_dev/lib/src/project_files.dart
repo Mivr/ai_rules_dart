@@ -176,7 +176,7 @@ bool writeIfChanged(String path, String content) {
 /// What the tool remembers between runs, in `.dart_tool/flutter_dev/state.json`.
 class State {
   /// A state kept in [file].
-  new(
+  State(
     this.file,
     this.generators,
     this.links, [
@@ -184,7 +184,7 @@ class State {
   ]) : devPackages = devPackages ?? <String, Object?>{};
 
   /// Reads the state of the project in [projectDir], or an empty one.
-  factory load(String projectDir) {
+  factory State.load(String projectDir) {
     final file = File('$projectDir/.dart_tool/flutter_dev/state.json');
     var generators = <String, List<String>>{};
     var links = <String>[];

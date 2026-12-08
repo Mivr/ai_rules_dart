@@ -202,9 +202,10 @@ jobs:
           {"tier":"core","id":"hello_world","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
           {"tier":"core","id":"ios_path_plugin","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
           {"tier":"core","id":"plugin_example","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
-          {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
+          {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, oldest_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line oldest_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
+          {"tier":"nightly","name":"ios_path_plugin, Flutter 3.44.9 (all stages)","flutter":"3.44.9","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"drive_ios, ios_example","named":" drive_ios ","generic":"drive_ios:all ios_example:all","timeout":150},
           {"tier":"nightly","name":"ffi_example","named":" ffi_example ","generic":"ffi_example:all","timeout":150},
           {"tier":"nightly","name":"ffi_plugin_example","named":"","generic":"ffi_plugin_example:all","timeout":150},
@@ -395,6 +396,10 @@ jobs:
       - name: bazel test //:widget_test //:web (e2e/other_line)
         if: ${{ !cancelled() && contains(matrix.named, ' other_line ') }}
         working-directory: rules_flutter/e2e/other_line
+        run: bazel test --test_output=errors //:widget_test //:web
+      - name: bazel test //:widget_test //:web (e2e/oldest_line)
+        if: ${{ !cancelled() && contains(matrix.named, ' oldest_line ') }}
+        working-directory: rules_flutter/e2e/oldest_line
         run: bazel test --test_output=errors //:widget_test //:web
       # An Android build on a Mac host runs the darwin NDK, build-tools (aapt2,
       # d8, zipalign) and JDK, which no Linux job exercises. hello_world's
@@ -1731,6 +1736,11 @@ jobs:
             sed -i '' -e "s|flutter_version = \"3.47.7\"|flutter_version = \"$FLUTTER_VERSION\"|" \
               -e "s|lock = \"//:pubspec.lock\"|lock = \"//$line:pubspec.lock\"|" MODULE.bazel
             sed -e 's|path: "../plugins/path_greeter"|path: "plugins/path_greeter"|' "$line/pubspec.lock" > pubspec.lock
+            # A line whose Dart is older than the root pubspec's floor (3.44: Dart 3.12) has its own
+            # pubspec, written for its directory as its lock is.
+            if [ -f "$line/pubspec.yaml" ]; then
+              sed -e 's|path: ../plugins/path_greeter|path: plugins/path_greeter|' "$line/pubspec.yaml" > pubspec.yaml
+            fi
           fi
           grep -n 'flutter_version\|lock = ' MODULE.bazel
           mkdir -p "$RUNNER_TEMP/out"

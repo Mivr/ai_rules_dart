@@ -182,7 +182,7 @@ void _runDebugAssets(List<String> args) {
 
 /// One AOT library of an `aar`: packaged at `jni/[abi]/libapp.so`.
 class AarLibrary {
-  const new({
+  const AarLibrary({
     required this.abi,
     required this.machine,
     required this.path,

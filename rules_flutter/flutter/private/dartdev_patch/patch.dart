@@ -32,7 +32,7 @@ class PatchFailure implements Exception {
   /// Fetch-facing failure detail, naming what to update.
   final String message;
 
-  const new(this.message);
+  const PatchFailure(this.message);
 
   @override
   String toString() => 'dartdev patch failed: $message';

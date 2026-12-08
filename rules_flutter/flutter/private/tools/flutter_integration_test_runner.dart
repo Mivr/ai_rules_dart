@@ -421,7 +421,7 @@ int _indexOfBytes(
 /// Launches the built Flutter web bundle in the pinned `chrome-headless-shell`
 /// and serves the bundle over localhost HTTP.
 class WebPlatformLauncher implements PlatformLauncher {
-  new({
+  WebPlatformLauncher({
     required this.webDir,
     required this.browserBinary,
     required this.baseTempDir,
@@ -526,7 +526,7 @@ class WebPlatformLauncher implements PlatformLauncher {
 /// `Xvfb` virtual display using the pinned GTK3 and Mesa software OpenGL/EGL
 /// runtime libraries.
 class LinuxPlatformLauncher implements PlatformLauncher {
-  new({
+  LinuxPlatformLauncher({
     required this.bundleDir,
     required this.binaryName,
     required this.xvfbBinary,
@@ -770,7 +770,7 @@ class LinuxPlatformLauncher implements PlatformLauncher {
 /// [runIntegrationSuite], so the values that travel together stay in one
 /// object instead of a long parameter list.
 class IntegrationSuiteRun {
-  const new({
+  const IntegrationSuiteRun({
     required this.launcher,
     required this.testPath,
     required this.selection,
@@ -837,7 +837,7 @@ Future<int> runIntegrationSuite(
 }
 
 class _IntegrationHarness {
-  new({
+  _IntegrationHarness({
     required HttpServer server,
     required PlatformLauncher launcher,
     required Duration dialBackBound,
@@ -1319,21 +1319,21 @@ class _IntegrationHarness {
 }
 
 sealed class _DialBack {
-  const new();
+  const _DialBack();
 }
 
 final class _BootstrapConnected extends _DialBack {
-  const new(this.socket);
+  const _BootstrapConnected(this.socket);
   final WebSocket socket;
 }
 
 final class _TargetExited extends _DialBack {
-  const new(this.exitCode);
+  const _TargetExited(this.exitCode);
   final int exitCode;
 }
 
 final class _DialBackTimedOut extends _DialBack {
-  const new();
+  const _DialBackTimedOut();
 }
 
 /// Whether an integration run must be reported as a failure, given its counts.

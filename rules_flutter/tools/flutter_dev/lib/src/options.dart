@@ -5,7 +5,7 @@ library;
 /// Thrown for a command line or a set-up that cannot work. The message is for the user.
 class UsageException implements Exception {
   /// An error with [message].
-  new(this.message);
+  UsageException(this.message);
 
   /// What went wrong, and what to do.
   final String message;
@@ -28,7 +28,7 @@ enum Mode {
 
 /// A parsed command line.
 class Options {
-  new _({
+  Options._({
     required this.command,
     required this.globalArgs,
     required this.commandArgs,
@@ -42,7 +42,7 @@ class Options {
 
   /// Splits [argv]. Every argument that starts with `--bazel` belongs to `flutter_dev`, wherever it
   /// stands, so an IDE can put them among its own arguments; the rest is the stock command line.
-  factory parse(List<String> argv) {
+  factory Options.parse(List<String> argv) {
     String? target;
     String? bazel;
     String? flutter;

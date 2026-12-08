@@ -65,7 +65,7 @@ diff_legs hello_world_own_tree "hello_world" rules_flutter/e2e/hello_world/lib/m
 diff_legs ios_path_plugin_own_tree "ios_path_plugin" rules_flutter/e2e/ios_path_plugin/pubspec.yaml=1
 diff_legs plugin_example_own_tree "plugin_example" rules_flutter/e2e/plugin_example/BUILD.bazel=1
 diff_legs ios_plugin_matrix_is_plugin_example "plugin_example" rules_flutter/e2e/ios_plugin_matrix/BUILD.bazel=1
-for w in smoke other_line min_versions pub_scc apple_pin; do
+for w in smoke other_line oldest_line min_versions pub_scc apple_pin; do
   diff_legs "${w}_is_toolchains" "toolchains" "rules_flutter/e2e/$w/BUILD.bazel=1"
 done
 diff_legs apple_pin_tool "ios_pods ios_path_plugin toolchains" rules_flutter/tools/apple_pin/pin.rb=1

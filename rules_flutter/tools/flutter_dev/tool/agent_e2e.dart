@@ -285,7 +285,7 @@ class _Report {
 }
 
 class _RpcError implements Exception {
-  new(this.message);
+  _RpcError(this.message);
 
   final String message;
 
@@ -295,7 +295,7 @@ class _RpcError implements Exception {
 
 /// The `--machine` session of one app.
 class _App {
-  new _(this._process) {
+  _App._(this._process) {
     _process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())

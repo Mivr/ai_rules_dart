@@ -11,7 +11,7 @@ import 'package:yaml/yaml.dart';
 /// A refusal: what is missing and how to fix it. The tool prints the message and exits 1.
 class PinException implements Exception {
   /// A refusal that says [message].
-  new(this.message);
+  PinException(this.message);
 
   /// What to tell the user.
   final String message;
@@ -23,7 +23,7 @@ class PinException implements Exception {
 /// A Flutter app with an iOS side: the directory of its `pubspec.yaml`.
 class App {
   /// The app at [dir].
-  new(this.dir);
+  App(this.dir);
 
   /// The directory of `pubspec.yaml`.
   final String dir;

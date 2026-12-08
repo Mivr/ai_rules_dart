@@ -298,7 +298,7 @@ _applyZip64ExtraField(
 /// and 64-bit sizes it never needs still read); the raw reader is strict
 /// (it refuses anything below the ZIP32 limits it cannot represent).
 class _CentralParseOptions {
-  const new({
+  const _CentralParseOptions({
     required this.checkBounds,
     required this.flagsOverride,
     required this.strictZip64,
@@ -582,7 +582,7 @@ class ZipRawEntry {
   final Uint8List rawData;
   final bool isDirectory;
 
-  const new({
+  const ZipRawEntry({
     required this.path,
     required this.method,
     required this.crc,

@@ -29,7 +29,7 @@ const int _fieldsAfterLibraries = 2;
 /// A kernel file whose layout the seed writer does not know.
 class KernelFormatException implements Exception {
   /// A layout problem, described by [message].
-  new(this.message);
+  KernelFormatException(this.message);
 
   /// What did not match.
   final String message;
@@ -299,7 +299,7 @@ int _u32(List<int> b, int o) =>
     (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
 
 class _Reader {
-  new(this.bytes, this.offset);
+  _Reader(this.bytes, this.offset);
 
   final Uint8List bytes;
   int offset;

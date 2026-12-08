@@ -28,7 +28,7 @@ const int _lcBuildVersion = 0x32;
 /// The parts of one Mach-O slice the e2e test asserts on.
 class MachOSliceInfo {
   /// Creates one slice record.
-  const new({
+  const MachOSliceInfo({
     required this.cpuType,
     required this.platform,
     required this.is64Bit,

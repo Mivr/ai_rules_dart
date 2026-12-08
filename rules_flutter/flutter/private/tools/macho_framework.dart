@@ -21,7 +21,7 @@ class FrameworkZipEntry {
   final bool isExecutable;
   final bool isSymlink;
 
-  const new({
+  const FrameworkZipEntry({
     required this.path,
     required this.data,
     this.isExecutable = false,
@@ -219,7 +219,7 @@ int _writeStoredEntry(
 
 /// A buffered writer over the archive file that tracks its offset.
 class _ZipFileSink {
-  new(this._file);
+  _ZipFileSink(this._file);
 
   final RandomAccessFile _file;
   final BytesBuilder _pending = BytesBuilder(copy: false);

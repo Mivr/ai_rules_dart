@@ -40,7 +40,7 @@ const List<String> imageFiles = ['Dockerfile', 'Gemfile', 'Gemfile.lock'];
 /// Everything one pin run needs.
 class PinRun {
   /// A run of the pin on [app].
-  new({
+  PinRun({
     required this.app,
     required this.toolDir,
     required this.cacheDir,

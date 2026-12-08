@@ -41,7 +41,7 @@ void _writePatchedOutput(Uint8List bytes, String outputPath) {
 
 /// Parsed `patch` subcommand flags.
 class _PatchArgs {
-  new({
+  _PatchArgs({
     required this.inputPath,
     required this.outputPath,
     required this.platformName,
@@ -231,7 +231,7 @@ String _readLcString(Uint8List bytes, int offset) {
 /// Resolved `patchMachO` options: platform versions, identity, and search
 /// paths applied to the binary. Grouped so the patch entry points stay small.
 class PatchOptions {
-  const new({
+  const PatchOptions({
     this.platform,
     this.minOs,
     this.sdkVersion,
@@ -538,7 +538,7 @@ _idDylibVersions(LoadCommand lc) {
 /// the refusal), and the fat slice label when patching a universal binary.
 /// Grouped so the emit entry point stays small.
 class _PayloadCeiling {
-  const new({
+  const _PayloadCeiling({
     required this.oldSizeofcmds,
     required this.firstPayload,
     this.sliceLabel,

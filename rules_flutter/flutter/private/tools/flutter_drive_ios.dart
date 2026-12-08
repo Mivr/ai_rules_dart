@@ -23,7 +23,7 @@ import 'test_support.dart';
 /// Running `simctl launch --console-pty` child process.
 class ConsoleProcess {
   /// Wraps output streams, [exitCode] and [kill] of a launched console child.
-  const new({
+  const ConsoleProcess({
     required this.stdout,
     required this.stderr,
     required this.exitCode,
@@ -77,7 +77,7 @@ final RegExp _xmlBundleId = RegExp(
 /// Everything the iOS run reads from the test environment.
 class IosDriveConfig {
   /// Creates an iOS drive configuration.
-  const new({
+  const IosDriveConfig({
     required this.app,
     required this.bundleId,
     required this.driver,
@@ -85,12 +85,13 @@ class IosDriveConfig {
   });
 
   /// Reads the configuration from the test [env] and runfiles [r].
-  factory fromEnv(Map<String, String> env, Runfiles r) => IosDriveConfig(
-    app: r.rlocation(requiredEnv(env, 'FLUTTER_DRIVE_IOS_APP')),
-    bundleId: (env['FLUTTER_DRIVE_IOS_BUNDLE_ID'] ?? '').trim(),
-    driver: driverCommandFromEnv(env, r),
-    tmp: env['TEST_TMPDIR'] ?? Directory.systemTemp.path,
-  );
+  factory IosDriveConfig.fromEnv(Map<String, String> env, Runfiles r) =>
+      IosDriveConfig(
+        app: r.rlocation(requiredEnv(env, 'FLUTTER_DRIVE_IOS_APP')),
+        bundleId: (env['FLUTTER_DRIVE_IOS_BUNDLE_ID'] ?? '').trim(),
+        driver: driverCommandFromEnv(env, r),
+        tmp: env['TEST_TMPDIR'] ?? Directory.systemTemp.path,
+      );
 
   /// The simulator `.ipa` (or `.app` directory) under test.
   final String app;
@@ -115,7 +116,7 @@ const String _logPredicate =
 /// One simulator session: boot, install, launch and tear down.
 class IosDriveSession {
   /// Creates a simulator session for [config].
-  new(
+  IosDriveSession(
     this.config, {
     CommandSpawner? spawner,
     this.consoleStarter = ConsoleProcess.start,

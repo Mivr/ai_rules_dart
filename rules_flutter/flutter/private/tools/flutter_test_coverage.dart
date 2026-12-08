@@ -66,7 +66,7 @@ Future<WebSocket> _connectVmServiceWebSocket(Uri httpUri) {
 }
 
 class _VmServiceRpc {
-  new(this._ws) {
+  _VmServiceRpc(this._ws) {
     _sub = _ws.listen(_onMessage);
   }
 

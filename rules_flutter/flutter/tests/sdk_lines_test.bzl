@@ -15,7 +15,9 @@ def _line_name_test_impl(ctx):
     asserts.equals(env, "3.50", flutter_sdk_line_name("3.50.10"), "a custom release of the line")
     asserts.equals(env, "3.47", flutter_sdk_line_name("3.48.0-1.0.pre"), "a version between two lines takes the older")
     asserts.equals(env, "3.50", flutter_sdk_line_name("3.53.0"), "a version above the newest line takes the newest")
-    asserts.equals(env, "3.47", flutter_sdk_line_name("3.41.7"), "a version below the oldest line takes the oldest")
+    asserts.equals(env, "3.44", flutter_sdk_line_name("3.44.9"), "a stock patch")
+    asserts.equals(env, "3.44", flutter_sdk_line_name("3.45.0-1.0.pre"), "a version between two lines takes the older")
+    asserts.equals(env, "3.44", flutter_sdk_line_name("3.41.7"), "a version below the oldest line takes the oldest")
     asserts.equals(env, "3.50", flutter_sdk_line_name("3.100.0"), "minors compare as numbers")
     return unittest.end(env)
 

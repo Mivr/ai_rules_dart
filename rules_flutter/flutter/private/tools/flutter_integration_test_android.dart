@@ -324,7 +324,7 @@ String parseLauncherComponent(String output, String packageName) {
 /// KVM, installs the built integration test APK, forwards the harness WebSocket
 /// port via `adb reverse`, and launches the app's launcher activity.
 class AndroidPlatformLauncher implements PlatformLauncher {
-  new({
+  AndroidPlatformLauncher({
     required this.apkPath,
     required this.packageName,
     required this.emulatorBinary,
