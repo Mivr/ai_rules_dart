@@ -7,13 +7,14 @@ import 'dart:io';
 /// What a build produced, by top-level target and output group.
 class BuildOutputs {
   /// The outputs in [_groups], relative to [execRoot].
-  new(this.execRoot, this._groups);
+  BuildOutputs(this.execRoot, this._groups);
 
   /// Reads [file]. Throws a [FormatException] for a file that is not a build event file.
-  factory read(File file) => BuildOutputs.parse(file.readAsLinesSync());
+  factory BuildOutputs.read(File file) =>
+      BuildOutputs.parse(file.readAsLinesSync());
 
   /// Reads the lines of a build event file.
-  factory parse(Iterable<String> lines) {
+  factory BuildOutputs.parse(Iterable<String> lines) {
     String? execRoot;
     final sets = <String, ({List<String> files, List<String> children})>{};
     final completions =

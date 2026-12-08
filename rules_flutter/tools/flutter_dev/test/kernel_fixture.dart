@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 /// One source table entry.
 class Source {
-  new(
+  Source(
     this.uri, {
     this.text = '',
     this.lines = const <int>[0],
@@ -26,7 +26,7 @@ class Source {
 
 /// One component: [libraries] holds everything before the source table (the magic included).
 class Component {
-  new({
+  Component({
     required this.sources,
     List<int>? libraries,
     this.libraryOffsets = const <int>[8, 20],

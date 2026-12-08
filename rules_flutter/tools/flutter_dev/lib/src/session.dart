@@ -19,7 +19,7 @@ const String restartRequestId = 'flutter_dev.restart';
 /// the code the stock tool compiled; and the response to that restart is dropped.
 class MachineProxy {
   /// A proxy writing to the tool with [toTool] and to the client with [toClient].
-  new({
+  MachineProxy({
     required this.toTool,
     required this.toClient,
     required this.restart,

@@ -17,7 +17,7 @@ const int modelSchema = 1;
 /// What the app is now, read from its files: the inputs of [staleness].
 class AppState {
   /// The state of an app whose `ios/Podfile` has the bytes [podfile].
-  new({
+  AppState({
     required this.podfile,
     required this.plugins,
     required this.pods,

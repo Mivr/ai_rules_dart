@@ -12,11 +12,11 @@ const String shimConfigName = 'flutter_dev_shim.json';
 /// A stock Flutter SDK.
 class StockTool {
   /// The SDK at [root].
-  new(this.root);
+  StockTool(this.root);
 
   /// Finds the SDK: [flag] (the `flutter` executable or the SDK root), then the SDK an IDE shim
   /// next to [self] names, then `FLUTTER_ROOT`, then `flutter` on `PATH`.
-  factory find({
+  factory StockTool.find({
     required String self,
     required Map<String, String> environment,
     String? flag,

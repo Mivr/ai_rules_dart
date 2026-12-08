@@ -25,7 +25,7 @@ const Set<String> stockToolDefines = <String>{
 /// The defines an application compiled with, as the `flutter_dev_files` aspect names them.
 class AppDefines {
   /// [defines] after the lines of [definesFile] (absolute), the last one of a key winning.
-  new({required this.defines, required this.definesFile});
+  AppDefines({required this.defines, required this.definesFile});
 
   /// Its `KEY=VALUE` defines.
   final List<String> defines;
@@ -60,7 +60,7 @@ void putDefine(Map<String, String> env, String define) {
 /// What a stock `run` or `attach` command line says about what the stock tool compiles.
 class StockArgs {
   /// Reads [args], the stock arguments after the command.
-  factory parse(List<String> args) {
+  factory StockArgs.parse(List<String> args) {
     final defines = <String, String>{};
     String? flavor;
     bool? track;
@@ -112,7 +112,7 @@ class StockArgs {
     );
   }
 
-  new _({
+  StockArgs._({
     required this.defines,
     required this.flavor,
     required this.trackWidgetCreation,
