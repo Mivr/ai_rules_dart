@@ -70,7 +70,7 @@ bool isLockFile(String path, {p.Context? context}) =>
 /// user-defines slice, where `package:hooks_runner` looks for them, and keeps
 /// the lock files the runner opens so that [closeLockFiles] can close them.
 class PrecompiledHookFileSystem extends fs.ForwardingFileSystem {
-  new(
+  PrecompiledHookFileSystem(
     super.delegate, {
     required this.kernel,
     required this.kernelHashes,
@@ -135,7 +135,7 @@ class PrecompiledHookFileSystem extends fs.ForwardingFileSystem {
 /// A directory of [PrecompiledHookFileSystem].
 class _Directory extends fs.ForwardingFileSystemEntity<fs.Directory, Directory>
     with fs.ForwardingDirectory<fs.Directory> {
-  new(this.fileSystem, this.delegate);
+  _Directory(this.fileSystem, this.delegate);
 
   @override
   final PrecompiledHookFileSystem fileSystem;
@@ -176,7 +176,7 @@ class _Directory extends fs.ForwardingFileSystemEntity<fs.Directory, Directory>
 /// [PrecompiledHookFileSystem.closeLockFiles].
 class _LockFile extends fs.ForwardingFileSystemEntity<fs.File, File>
     with fs.ForwardingFile {
-  new(this.fileSystem, this.delegate);
+  _LockFile(this.fileSystem, this.delegate);
 
   @override
   final PrecompiledHookFileSystem fileSystem;

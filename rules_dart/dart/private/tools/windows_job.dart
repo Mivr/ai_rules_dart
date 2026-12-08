@@ -11,13 +11,13 @@ import 'dart:ffi';
 /// only handle when the launcher dies, for whatever reason, which ends them
 /// all.
 final class WindowsJob {
-  new _(this._job, this._info);
+  WindowsJob._(this._job, this._info);
 
   /// Puts the running process in a new job that kills its members on close.
   ///
   /// Throws a [WindowsJobException] naming the call that failed (for example
   /// when an older Windows refuses to nest the job in the caller's own job).
-  factory adoptCurrentProcess() {
+  factory WindowsJob.adoptCurrentProcess() {
     final int job = _createJobObject(0, 0);
     if (job == 0) throw WindowsJobException('CreateJobObjectW');
     final int info = _localAlloc(_lptr, _infoSize);
@@ -98,7 +98,7 @@ final class WindowsJob {
 /// A Job Object call failed.
 final class WindowsJobException implements Exception {
   /// Names the failed Windows call.
-  new(this.call);
+  WindowsJobException(this.call);
 
   /// The Windows API function (and purpose) that returned failure.
   final String call;

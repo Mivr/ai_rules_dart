@@ -228,7 +228,7 @@ Expression unparenthesized(Expression expression) {
 final class ProjectLintUnitGate {
   /// Creates a gate; [workerOnly] limits the verdict to persistent-worker
   /// units (see [isPersistentWorkerUnit]).
-  new({required this.workerOnly});
+  ProjectLintUnitGate({required this.workerOnly});
 
   /// Whether only persistent-worker units pass the gate.
   final bool workerOnly;

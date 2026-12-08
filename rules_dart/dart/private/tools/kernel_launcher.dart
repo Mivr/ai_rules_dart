@@ -186,7 +186,7 @@ bool stdinIsTerminal() {
 /// of `windows_job.dart`.
 class SignalRelay {
   /// Starts watching the signals; call before the child starts.
-  new({
+  SignalRelay({
     required this.stdinIsTerminal,
     this.exitProcess = exit,
     bool? windows,

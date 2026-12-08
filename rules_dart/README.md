@@ -41,12 +41,16 @@ A `dart.toolchain(...)` request from the root module takes precedence over
 requests from dependencies (rules_dart's included), even when the root's version
 is older; with no root request, the highest requested version is selected.
 
-The SDKs this release lists are two stable lines: the current one, Dart 3.14.2, 3.14.1 and 3.14.0 (the Dart of
-Flutter 3.50.1), and the previous one, Dart 3.13.5 (the Dart of Flutter 3.47.7), selected with
-`dart.toolchain(dart_version = "3.13.5")`. A workspace that names no version gets 3.14.2: Dart 3.11.0 to 3.13.7
-miscompile an AOT loop that reads through a null test (dart-lang/sdk#63413, fixed in 3.14.0). Every rule works on each of them. On 3.13
+The SDKs this release lists are three stable lines: the current one, Dart 3.14.2, 3.14.1 and 3.14.0 (the Dart of
+Flutter 3.50.1), the previous one, Dart 3.13.5 (the Dart of Flutter 3.47.7), selected with
+`dart.toolchain(dart_version = "3.13.5")`, and Dart 3.12.2 (the Dart of Flutter 3.44.8), selected with
+`dart.toolchain(dart_version = "3.12.2")`. A workspace that names no version gets 3.14.2: Dart 3.11.0 to 3.13.7
+miscompile an AOT loop that reads through a null test (dart-lang/sdk#63413, fixed in 3.14.0). Every rule works on each of them. On 3.12 and 3.13
 `dart_format` runs the SDK's own `dart format`, since the formatter built into
 the rules is 3.14's; on 3.14 it formats in process, as 3.14's `dart format` does.
+On 3.12 `dart_analyze` runs the SDK's own `dart analyze` (see
+[Static analysis and formatting](#static-analysis-and-formatting)): a lint rule that SDK does not know is reported, so
+use a lint set made for 3.12.
 
 ## Usage
 

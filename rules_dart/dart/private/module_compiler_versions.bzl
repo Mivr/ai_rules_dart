@@ -78,7 +78,38 @@ MODULE_COMPILER_SOURCES = {
             "vm": "3.12",
         },
     ),
+    "3.12.2": struct(
+        sha256 = "e84861c0a725990b6efbec1ec3be7cbf38352983871f8e74c3d42bc259a0a0d8",
+        revision = "d684a576a6aa954ae107a03b2b4e1d61c3bebe93",
+        language_versions = {
+            "_fe_analyzer_shared": "3.9",
+            "build_integration": "3.12",
+            "front_end": "3.12",
+            "kernel": "3.12",
+            "vm": "3.12",
+        },
+    ),
 }
+
+# The directory of `//dart/private/tools:front_end_compat` whose
+# `front_end_compat.dart` the module compiler of a Dart SDK line is built
+# with: the calls into the front end whose API differs by line. A line this
+# table does not list takes `current`, the API of Dart 3.13 and later.
+FRONT_END_COMPAT = {
+    "3.12": "sdk_3_12",
+}
+
+def front_end_compat_dir(version):
+    """The `FRONT_END_COMPAT` directory of a Dart SDK version.
+
+    Args:
+      version: A Dart SDK version (`3.12.2`, `3.14.0-1.0.dev`, `3.13.5+corp`).
+
+    Returns:
+      The directory name under `//dart/private/tools:front_end_compat`.
+    """
+    parts = version.split("-")[0].split("+")[0].split(".")
+    return FRONT_END_COMPAT.get(".".join(parts[:2]), "current")
 
 # The hosted packages those SDK packages import. The SDK takes them from its
 # own `DEPS`, so they are not in the tag archive; these are the versions pub

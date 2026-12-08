@@ -88,8 +88,9 @@ dart = use_extension("//dart:extensions.bzl", "dart")
 # The default is the newest listed patch of the current line, Dart 3.14.2.
 # Dart 3.11.0 to 3.13.7 miscompile AOT code that hoists a load above a
 # promoted null test (dart-lang/sdk#63413, fixed in 3.14.0). 3.13.5 (the Dart of
-# Flutter 3.47.7), 3.14.1 and 3.14.0 stay listed and selectable with
-# `dart.toolchain(dart_version = "3.13.5")` in the root module.
+# Flutter 3.47.7), 3.12.2 (the Dart of Flutter 3.44.8), 3.14.1 and 3.14.0 stay
+# listed and selectable with `dart.toolchain(dart_version = "3.13.5")` in the
+# root module.
 dart.toolchain(dart_version = "3.14.2")
 
 # Besides the scanner, the pinned `yaml2json` the pub rules read pubspec files with

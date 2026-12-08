@@ -1,0 +1,35 @@
+module(name = "oldest_sdk_e2e")
+
+bazel_dep(name = "ai_rules_dart", version = "0.0.0", repo_name = "rules_dart")
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../..",
+)
+
+# The oldest listed line, Dart 3.12.2 (the Dart of Flutter 3.44.8): the
+# default is 3.14.2 and `e2e/other_sdk` selects 3.13.5. The module compiler of
+# this line is built with its own front-end calls
+# (`dart/private/tools/front_end_compat/sdk_3_12`), and its analysis is the
+# SDK's own `dart analyze`, below the pinned analyzer's 3.13 floor. Stock Dart
+# 3.12.2 wrote the lock. Delete the workspace when the line is dropped.
+dart = use_extension("@rules_dart//dart:extensions.bzl", "dart")
+dart.toolchain(dart_version = "3.12.2")
+use_repo(dart, "dart_toolchains")
+
+register_toolchains("@dart_toolchains//:all")
+
+pub = use_extension("@rules_dart//dart/pub:extensions.bzl", "pub", dev_dependency = True)
+pub.from_lock(
+    name = "pub_deps",
+    lock = "//:pubspec.lock",
+)
+
+# The lint ruleset, named apart from the lock: it lints the code, it is not
+# one of its dependencies. 10.3.0 is the release for Dart 3.12: the SDK's own
+# `dart analyze` reports a lint rule it does not know, and 11.0.0 names 3.13's.
+pub.package(
+    name = "very_good_analysis",
+    sha256 = "481af67ab5877af20325251dc215a4ebac7666a1c8cf09198ffd457bc612b33d",
+    version = "10.3.0",
+)
+use_repo(pub, "pub_deps", "very_good_analysis")

@@ -37,7 +37,8 @@ const Set<String> _homeVariableNames = {
 /// allowed.
 class NoHomeEnvReads extends AnalysisRule {
   /// Creates the `no_home_env_reads` project lint rule.
-  new() : super(name: 'no_home_env_reads', description: _description);
+  NoHomeEnvReads()
+    : super(name: 'no_home_env_reads', description: _description);
 
   /// The user-facing description of the `no_home_env_reads` rule.
   static const String _description =
@@ -67,7 +68,7 @@ class NoHomeEnvReads extends AnalysisRule {
 /// directory variable reads.
 class _Visitor extends SimpleAstVisitor<void> {
   /// Creates a visitor reporting through [rule] under [context].
-  new(this.rule, this.context);
+  _Visitor(this.rule, this.context);
 
   /// The rule violations are reported through.
   final AnalysisRule rule;

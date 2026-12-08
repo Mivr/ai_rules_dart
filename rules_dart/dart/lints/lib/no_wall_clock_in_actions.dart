@@ -21,7 +21,8 @@ import 'package:rules_dart_project_lints/project_lint_scope.dart';
 /// Seeded `Random(seed)` and `DateTime.utc(...)` stay allowed.
 class NoWallClockInActions extends AnalysisRule {
   /// Creates the `no_wall_clock_in_actions` project lint rule.
-  new() : super(name: 'no_wall_clock_in_actions', description: _description);
+  NoWallClockInActions()
+    : super(name: 'no_wall_clock_in_actions', description: _description);
 
   /// The user-facing description of the `no_wall_clock_in_actions` rule.
   static const String _description =
@@ -54,7 +55,7 @@ class NoWallClockInActions extends AnalysisRule {
 /// reporting wall-clock reads.
 class _Visitor extends SimpleAstVisitor<void> {
   /// Creates a visitor reporting through [rule] under [context].
-  new(this.rule, this.context);
+  _Visitor(this.rule, this.context);
 
   /// The rule violations are reported through.
   final AnalysisRule rule;

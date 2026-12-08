@@ -682,10 +682,14 @@ dart_test(
 # The module compiler's own sources. `dart_toolchain` builds them, with the
 # pinned sources of its SDK's tag, into that SDK's module compiler (see
 # `//dart/private:module_compiler.bzl`); they are a package of their own in
-# that build, so every file sits beside or below `module_compiler.dart`.
+# that build, so every file sits beside or below `module_compiler.dart`. The
+# `front_end_compat` variants are the package of that name, one per SDK line
+# (`FRONT_END_COMPAT` in `//dart/private:module_compiler_versions.bzl`).
 filegroup(
     name = "module_compiler_srcs",
     srcs = [
+        "front_end_compat/current/front_end_compat.dart",
+        "front_end_compat/sdk_3_12/front_end_compat.dart",
         "lib/layering_message.dart",
         "lib/worker_protocol.dart",
         "lib/worker_serve.dart",

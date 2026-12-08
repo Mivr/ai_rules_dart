@@ -103,6 +103,13 @@ TOOL_VERSIONS = {
         "linux-arm64": "19a731647c3ed55058ee46dde00330150e6a8729bb6121b4a31e86084c8a3e6d",
         "windows-x64": "aed8e4a8932ce8fa18ea32f990e43b4a1c9390a4c73777ab6fdf77fc9f4524d1",
     },
+    "3.12.2": {
+        "macos-arm64": "cd8753928e77b6b665bd70dce0e64b4ec6d2e2fde141d6409bb716c8ac1f1c0a",
+        "macos-x64": "38199f56fe22f2235e76799191d5b9516e360369c61b6ba4411398d5d5920bab",
+        "linux-x64": "28e47b44cf075f36771046c068bb0d174201cf9c7608744aed1cc23204299c2d",
+        "linux-arm64": "f82c83ece7d168047550dfd4a664e4071ac7c488bddb72dc43102c22d7e0b518",
+        "windows-x64": "77fd96c823ed09a85e58209a2c5f16b0fc02e5ed4f3e3d46fddf4be763d498d6",
+    },
 }
 
 # SHA256 checksums for cross-compilation gen_snapshot binaries,
@@ -189,6 +196,26 @@ CROSS_GEN_SNAPSHOT_VERSIONS = {
         "windows-x64_linux-riscv64": "ba3dd42aeb8b0f1e3fe64f23116e45e091d739c25047c3a176e2148bc567de58",
         "windows-x64_linux-x64": "38be0d2905f7222811c25c1d3a44929b6e30383e097f4b839c6a8745463dd00c",
     },
+    "3.12.2": {
+        "linux-arm64_linux-arm": "510ce53c7dc6b0950a90fefc3d5f820e0f9649c7fa8f096ab78fb675fd3e573f",
+        "linux-arm64_linux-riscv64": "8c08a6971e3fdba70b12329f89062cb69c9238cc9ae41cf155f739a35ad694ee",
+        "linux-arm64_linux-x64": "1c284ac1a28018a8cfd460a7c483e1059f0e8d4b54f2cb79d3a182d4d423d2af",
+        "linux-x64_linux-arm": "07b6023c99d7a7d8a9a7f8b0f37966c1a0a25d415f9f9c507b52062a7b713a0d",
+        "linux-x64_linux-arm64": "803480376baae5cc5d6ae269cd1b4c87103e7a5976fc9336493ca89ac65668d2",
+        "linux-x64_linux-riscv64": "aa539cb6cb7bc86274470d08447ea3f4014526be1ead60e057f38dcd0ebd879e",
+        "macos-arm64_linux-arm": "c96967e16d6b131079dc63eef2731185de9864dc966978ff9472011035160eb1",
+        "macos-arm64_linux-arm64": "08427d5a0d68a052a527b6a0172726f0aeb1d4b3dfc86e42df9f4f573db67dc9",
+        "macos-arm64_linux-riscv64": "549692c82e0fffdfadb24181f43deef847adc7ac544acb34bc5c56f4469388d8",
+        "macos-arm64_linux-x64": "823b4358cc870badaa415aee7f3334247491bf9d610cb69968e4f9927fbb7091",
+        "macos-x64_linux-arm": "24ea6b59d99d2527ab44b45858c26fbdc27a2c61026be702b9c522ee63406412",
+        "macos-x64_linux-arm64": "cc2a9f4cfc552ec7c1aa012ccfc9540eb158a8ad2426cc6c1df823878625b33e",
+        "macos-x64_linux-riscv64": "3147ef200dc2309985b750a0854346ae0d4b88c5eafb94fb8935a7804340e16e",
+        "macos-x64_linux-x64": "ebed2c1555a4c7d0520fa2da55608bc5421de04aac0ccf71a282af7a4e73e720",
+        "windows-x64_linux-arm": "a6fdd980ed9c84ec8dc8277ed26923b70ce2d04ea4c6601c3a0cc6a1804d46e4",
+        "windows-x64_linux-arm64": "ed4f82541b565e55bde1e3eab991df5da0b74a9f3d76ffb3e8c9351b22ce0ad9",
+        "windows-x64_linux-riscv64": "f010bad4d360f284205d59371073bd224727c9950b8db336c4e806c948504028",
+        "windows-x64_linux-x64": "d6a1fed00b3966488d3fbea1b97685cf8b92d4200565fcf6e8631db6f9fe9c13",
+    },
 }
 
 # SHA256 checksums for cross-compilation target dartaotruntime binaries,
@@ -218,5 +245,11 @@ CROSS_DARTAOTRUNTIME_VERSIONS = {
         "linux-arm64": "f88a85bd246f958f2591fc2c0bdec770d06a0f8eecd9b233f1641b87e5320210",
         "linux-riscv64": "fe571b94cb649f0dcdfe23e9567873b3a6bd7013bf66733b11d871fc0602fe5d",
         "linux-x64": "a123bbc2f6687329b7257fab7f986f20e518b13d2b87761beb2b736c2ef8da7b",
+    },
+    "3.12.2": {
+        "linux-arm": "1a2cfb3b35ee3b310325558394060c8b354734b6af748276ded774b435dea939",
+        "linux-arm64": "1151399ef2277c866016f0cb9369022c899875480ee9a774af2a01a216f6c9bd",
+        "linux-riscv64": "d884dc09413557b25a9279439cd70d22a086c7ecf8ad21590f7d98c11da10491",
+        "linux-x64": "297f6b68adf22140d0bfc92cf974dc0e22bd54be6e15d730b911ad5b661d6a89",
     },
 }

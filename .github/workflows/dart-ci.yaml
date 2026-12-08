@@ -215,6 +215,10 @@ jobs:
   # is the customers' line, Dart 3.13.5; it selects 3.14.1) and runs in Linux
   # shard 3 and Windows shard 3, and in `full.yaml`'s macOS leg: those are the
   # three hosts whose 3.14.1 archives only a run there fetches.
+  # e2e/oldest_sdk selects the oldest listed line, Dart 3.12.2 (the Dart of
+  # Flutter 3.44.8), whose module compiler builds with its own front-end calls
+  # and whose analysis is the SDK's own; it runs beside e2e/other_sdk on the
+  # same three hosts, for the same reason.
   # No e2e workspace is left without a job.
   # Job map after the CI-09 merge: `expected-failure`, `run-home` and `coverage`
   # are steps of `quick-a`; `hermetic-strict`, `dbg-mode` and `reproducibility`
@@ -313,6 +317,7 @@ jobs:
               e2e/codegen
               e2e/root_sdk_pin
               e2e/other_sdk
+              e2e/oldest_sdk
               e2e/kernel_dep_shape
               e2e/closed_outlines
           - os: ubuntu-latest
@@ -972,6 +977,7 @@ jobs:
               e2e/pub_lock_scc
               e2e/pub_lock
               e2e/other_sdk
+              e2e/oldest_sdk
               e2e/root_sdk_pin
               e2e/dart_test_pkg
               e2e/hello_world
@@ -1036,6 +1042,7 @@ jobs:
             xeon: true
             folders: |
               e2e/other_sdk
+              e2e/oldest_sdk
               e2e/root_sdk_pin
               e2e/gazelle
               e2e/link_hook

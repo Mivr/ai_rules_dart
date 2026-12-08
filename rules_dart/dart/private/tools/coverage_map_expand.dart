@@ -25,7 +25,7 @@ const String requestTag = '--coverage-map';
 
 /// A failure to read the request or to map a file. The message is for the log.
 class CoverageMapError implements Exception {
-  new(this.message);
+  CoverageMapError(this.message);
 
   final String message;
 
@@ -35,7 +35,7 @@ class CoverageMapError implements Exception {
 
 /// A directory source and the package whose root it is.
 class SourceDir {
-  const new({
+  const SourceDir({
     required this.path,
     required this.shortPath,
     required this.packageName,
@@ -48,7 +48,7 @@ class SourceDir {
 
 /// One Dart file found inside a [SourceDir], or outside every one.
 class MemberFile {
-  const new({required this.path, required this.shortPath});
+  const MemberFile({required this.path, required this.shortPath});
 
   final String path;
   final String shortPath;
@@ -56,7 +56,7 @@ class MemberFile {
 
 /// A package the compile resolves against.
 class PackageRoot {
-  const new({
+  const PackageRoot({
     required this.name,
     required this.libPrefix,
     required this.libRoot,
@@ -69,7 +69,7 @@ class PackageRoot {
 
 /// A parsed request.
 class CoverageMapRequest {
-  new({
+  CoverageMapRequest({
     required this.out,
     required this.packages,
     required this.originMaps,

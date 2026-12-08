@@ -100,6 +100,7 @@ import 'package:_fe_analyzer_shared/src/parser/top_level_parser.dart'
 import 'package:_fe_analyzer_shared/src/scanner/scanner.dart' show scan;
 import 'package:_fe_analyzer_shared/src/scanner/token.dart' show Token;
 import 'package:build_integration/file_system/multi_root.dart';
+import 'package:front_end_compat/front_end_compat.dart';
 import 'package:front_end/src/api_prototype/file_system.dart';
 import 'package:front_end/src/api_prototype/incremental_kernel_generator.dart'
     show IncrementalCompilerResult;
@@ -1132,7 +1133,7 @@ class Compiler {
       ...stagedRoots,
       ...r.roots,
     ], files);
-    final flags = TargetFlags(trackCreationLocations: r.trackWidgetCreation);
+    final flags = targetFlags(trackWidgetCreation: r.trackWidgetCreation);
     Target newTarget() => switch (r.target) {
       'vm' => _RecordingVmTarget(flags),
       'flutter' => _RecordingFlutterTarget(flags),
@@ -2334,13 +2335,7 @@ class Compiler {
             changed.contains(parent.enclosingLibrary.importUri) &&
             parent.constructors.any(
               (Constructor constructor) =>
-                  [
-                    ...constructor.function.positionalParameters,
-                    ...constructor.function.namedParameters,
-                  ].any(
-                    (FunctionParameter parameter) =>
-                        parameter.initializer != null,
-                  ),
+                  declaresDefaultValue(constructor.function),
             )) {
           return true;
         }
@@ -2418,7 +2413,7 @@ class Compiler {
       ..packagesFileUri = packages
       ..fileSystem = fileSystem;
     state.processedOpts.clearFileSystemCache();
-    state.options.target!.updateModularCompatibilityAs(target);
+    adoptModularCompatibility(state.options.target!, target);
     final fromDill = <Uri, Uri>{};
     for (final Uri dill in outlines) {
       final WorkerInputComponent input =
@@ -3845,7 +3840,7 @@ List<String> _conditionalUris(Uint8List source) {
   return listener.uris;
 }
 
-class _ConditionalUris extends Listener {
+class _ConditionalUris extends Listener with ImportEndListener {
   final List<String> uris = [];
   bool _inDirective = false;
   bool _inCondition = false;
@@ -3895,7 +3890,7 @@ class _ConditionalUris extends Listener {
   }
 
   @override
-  void endImport(Token importKeyword, Token? semicolon) => _end();
+  void importEnded() => _end();
 
   @override
   void endExport(Token exportKeyword, Token semicolon) => _end();

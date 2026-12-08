@@ -23,7 +23,7 @@ const Set<String> _spawnMethods = {'run', 'runSync', 'start'};
 /// `environment:` named argument and `includeParentEnvironment: false`.
 class ProcessRequiresEnvironment extends AnalysisRule {
   /// Creates the `process_requires_environment` project lint rule.
-  new()
+  ProcessRequiresEnvironment()
     : super(name: 'process_requires_environment', description: _description);
 
   /// The user-facing description of the `process_requires_environment` rule.
@@ -53,7 +53,7 @@ class ProcessRequiresEnvironment extends AnalysisRule {
 /// Visits invocations in one library, reporting unpinned `Process` spawns.
 class _Visitor extends SimpleAstVisitor<void> {
   /// Creates a visitor reporting through [rule] under [context].
-  new(this.rule, this.context);
+  _Visitor(this.rule, this.context);
 
   /// The rule violations are reported through.
   final AnalysisRule rule;
