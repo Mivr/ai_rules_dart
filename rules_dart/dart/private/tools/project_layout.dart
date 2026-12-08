@@ -52,7 +52,7 @@ const String layoutFlag = '--layout';
 /// A manifest the runner must refuse, or a tree it cannot lay out. The
 /// message is for the build log.
 final class LayoutException implements Exception {
-  new(this.message);
+  LayoutException(this.message);
 
   final String message;
 
@@ -62,7 +62,7 @@ final class LayoutException implements Exception {
 
 /// One package record of the manifest.
 final class LayoutPackage {
-  new(
+  LayoutPackage(
     this.name,
     this.libRoot,
     this.languageVersion,
@@ -87,7 +87,7 @@ final class LayoutPackage {
 
 /// One file record of the manifest.
 final class LayoutFile {
-  new(this.path, this.shortPath, this.ownerWorkspace, this.isDirectory);
+  LayoutFile(this.path, this.shortPath, this.ownerWorkspace, this.isDirectory);
 
   final String path;
   final String shortPath;
@@ -101,7 +101,7 @@ final class LayoutFile {
 
 /// A parsed layout manifest.
 final class LayoutManifest {
-  new({
+  LayoutManifest({
     required this.name,
     required this.sdkVersion,
     required this.allPackagesNamed,
@@ -113,7 +113,7 @@ final class LayoutManifest {
 
   /// Parses the manifest [text]; throws [FormatException] on a bad record
   /// and [LayoutException] on package records that disagree.
-  factory parse(String text) {
+  factory LayoutManifest.parse(String text) {
     String? name;
     var sdkVersion = '';
     var named = false;
@@ -315,7 +315,7 @@ String mangleLayoutPackageDir(String name) =>
 
 /// `package_index` and `package_for_index` of `source_set.bzl`.
 final class _PackageIndex {
-  new(Iterable<LayoutPackage> packages) {
+  _PackageIndex(Iterable<LayoutPackage> packages) {
     for (final pkg in packages) {
       _byRoot.putIfAbsent(pkg.libRoot, () => pkg.name);
     }

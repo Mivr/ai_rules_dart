@@ -18,7 +18,7 @@ typedef LruEntry<V> = ({V value, int bytes});
 /// [budgetBytes] of 0 or less the cache keeps one module, as the worker did
 /// before it had a budget.
 class ModuleLru<V> {
-  new(this.budgetBytes);
+  ModuleLru(this.budgetBytes);
 
   final int budgetBytes;
   final LinkedHashMap<String, LruEntry<V>> _entries = LinkedHashMap();

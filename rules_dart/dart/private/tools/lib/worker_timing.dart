@@ -48,7 +48,8 @@ bool takeWorkerTiming(List<String> args, {Map<String, String>? environment}) {
 class WorkerTiming {
   /// Starts timing one request of [tool], on [clock] (microseconds since
   /// some fixed point; a running [Stopwatch] by default).
-  new(this.tool, {int Function()? clock}) : _clock = clock ?? _stopwatch() {
+  WorkerTiming(this.tool, {int Function()? clock})
+    : _clock = clock ?? _stopwatch() {
     _start = _mark = _clock();
   }
 

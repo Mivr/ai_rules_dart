@@ -40,7 +40,7 @@ const closureDir = 'closure';
 /// The dependency modules of one request: the directories it declares, then
 /// the modules those carry that no declared directory is.
 class InputModules {
-  new(this.dirs, this.carrier, this.ids);
+  InputModules(this.dirs, this.carrier, this.ids);
 
   /// Every module directory the compile reads, declared ones first.
   final List<String> dirs;

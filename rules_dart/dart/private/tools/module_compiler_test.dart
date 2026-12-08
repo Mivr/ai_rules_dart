@@ -424,7 +424,7 @@ void main() {
 /// [log] is what the worker wrote to stderr, which Bazel keeps as the
 /// worker's log.
 class _Worker {
-  new _(this._process) {
+  _Worker._(this._process) {
     _process.stdout.listen(_bytes.addAll);
     _process.stderr.transform(utf8.decoder).listen(_log.write);
   }

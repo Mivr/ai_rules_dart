@@ -49,7 +49,7 @@ final RegExp _environmentRe = RegExp(
 /// A source with its comments blanked (same length, newlines kept) and the
 /// spans of its string literals.
 class MaskedSource {
-  new(this.code, this.strings);
+  MaskedSource(this.code, this.strings);
 
   final String code;
   final List<(int, int)> strings;
@@ -86,7 +86,7 @@ MaskedSource maskSource(String source) {
 }
 
 class _Lexer {
-  new(this.s);
+  _Lexer(this.s);
 
   final String s;
   final List<(int, int)> comments = [];

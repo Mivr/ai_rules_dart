@@ -33,7 +33,8 @@ const Set<String> _textWriteMethods = {
 /// `ZoneSpecification(print: ...)` interception stay allowed.
 class NoStdoutInWorker extends AnalysisRule {
   /// Creates the `no_stdout_in_worker` project lint rule.
-  new() : super(name: 'no_stdout_in_worker', description: _description);
+  NoStdoutInWorker()
+    : super(name: 'no_stdout_in_worker', description: _description);
 
   /// The user-facing description of the `no_stdout_in_worker` rule.
   static const String _description =
@@ -61,7 +62,7 @@ class NoStdoutInWorker extends AnalysisRule {
 /// writes.
 class _Visitor extends SimpleAstVisitor<void> {
   /// Creates a visitor reporting through [rule] under [context].
-  new(this.rule, this.context);
+  _Visitor(this.rule, this.context);
 
   /// The rule violations are reported through.
   final AnalysisRule rule;

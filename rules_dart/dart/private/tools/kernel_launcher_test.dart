@@ -642,7 +642,7 @@ bool _scriptMissing() => Process.runSync('which', ['script']).exitCode != 0;
 
 /// One launcher run: collects its output and reads the VM's pid and port.
 class _Run {
-  new(this.process) {
+  _Run(this.process) {
     process.stdout.transform(utf8.decoder).listen((String text) {
       _buffer.write(text);
       final String? line = _firstLine(_buffer.toString());
