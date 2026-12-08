@@ -13,6 +13,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io' as io;
 
 import 'package:args/args.dart';
@@ -190,7 +191,7 @@ Future<int> _run(String command, ArgResults args) async {
     fileSystem: fs,
     logger: logger,
     platform: platform,
-    processManager: const LocalProcessManager(),
+    processManager: const _HostMachineProcessManager(),
   );
   final cache = Cache(
     logger: logger,
@@ -1333,6 +1334,55 @@ class _TransformerShim implements ProcessManager {
   bool killPid(int pid, [io.ProcessSignal signal = io.ProcessSignal.sigterm]) =>
       _delegate.killPid(pid, signal);
 }
+
+/// The process manager of the tool's [OperatingSystemUtils]: it answers
+/// `uname -m` from this process's [Abi] instead of running it.
+///
+/// On Linux, flutter_tools before 3.47 (the 3.44 line) asks `uname -m` for the
+/// host platform when it looks up a host artifact; the action has no `PATH` to
+/// find `uname` on, and the lookup fails. 3.47 and later read the [Abi]
+/// themselves and never ask. Every other command runs as it would.
+class _HostMachineProcessManager extends LocalProcessManager {
+  const _HostMachineProcessManager();
+
+  @override
+  io.ProcessResult runSync(
+    List<Object> command, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+    bool runInShell = false,
+    Encoding? stdoutEncoding = io.systemEncoding,
+    Encoding? stderrEncoding = io.systemEncoding,
+  }) {
+    final String? machine =
+        command.length == 2 &&
+            '${command[0]}' == 'uname' &&
+            '${command[1]}' == '-m'
+        ? _unameMachine(Abi.current())
+        : null;
+    if (machine != null) {
+      return io.ProcessResult(0, 0, '$machine\n', '');
+    }
+    return super.runSync(
+      command,
+      workingDirectory: workingDirectory,
+      environment: environment,
+      includeParentEnvironment: includeParentEnvironment,
+      runInShell: runInShell,
+      stdoutEncoding: stdoutEncoding,
+      stderrEncoding: stderrEncoding,
+    );
+  }
+}
+
+/// What `uname -m` prints on a Linux host of [abi]; null for another host.
+String? _unameMachine(Abi abi) => switch (abi) {
+  Abi.linuxX64 => 'x86_64',
+  Abi.linuxArm64 => 'aarch64',
+  Abi.linuxRiscv64 => 'riscv64',
+  _ => null,
+};
 
 /// How long font-subset's input (a line of code points) may take to reach it.
 const Duration _stdinDeadline = Duration(minutes: 2);
