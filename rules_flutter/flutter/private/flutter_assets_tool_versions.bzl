@@ -169,7 +169,7 @@ FLUTTER_ASSETS_TOOL_SOURCES = {
             "yaml_edit": struct(version = "2.2.4", sha256 = "07c9e63ba42519745182b88ca12264a7ba2484d8239958778dfe4d44fe760488", language_version = "3.1"),
         },
     ),
-    "3.44.9": struct(
+    "3.44.8": struct(
         flutter_tools_language_version = "3.10",
         source_packages = {},
         packages = {

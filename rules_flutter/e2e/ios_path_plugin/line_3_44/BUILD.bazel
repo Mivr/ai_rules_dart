@@ -1,4 +1,4 @@
-# The app on the 3.44 line (Flutter 3.44.9, Dart 3.12.2). Its `pubspec.yaml` is the root one with the
+# The app on the 3.44 line (Flutter 3.44.8, Dart 3.12.2). Its `pubspec.yaml` is the root one with the
 # Dart floor a 3.44 project has (`^3.12.2`; the root one is 3.47's `^3.13.5`, which Dart 3.12 cannot
 # take), and its `pubspec.lock` is what stock 3.44's `flutter pub get` wrote for it here: the packages
 # the SDK pins are 3.44's (`meta`, `vector_math`, `web`), and both iOS plugins are the same versions,

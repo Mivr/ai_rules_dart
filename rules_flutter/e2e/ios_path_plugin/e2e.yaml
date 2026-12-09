@@ -7,7 +7,7 @@ schema: mivr-e2e-spec/1
 # them. The commands from "Flutter 3.50.1" on build the same app on that line: the lock `flutter pub get`
 # of 3.50.1 writes (`line_3_50/pubspec.lock`), the same pinned model. A host's first of them switches
 # the line, so each host has one command that edits MODULE.bazel and runs none of the other host's.
-# The "Flutter 3.44.9" commands after them do the same for the oldest line (`line_3_44/pubspec.lock`),
+# The "Flutter 3.44.8" commands after them do the same for the oldest line (`line_3_44/pubspec.lock`),
 # switching from 3.50.1. The
 # refusals come last, each on the committed model with its own edit only (see above them); the pin
 # tool's build after them is Linux's too, as it checks the hub still loads with a file the pin lacks.
@@ -56,29 +56,29 @@ commands:
         from: 'lock = "//:pubspec.lock",'
         to: 'lock = "//line_3_50:pubspec.lock",'
     run: bazel build -c dbg --ios_multi_cpus=sim_arm64 //:app //:app_signed //:app_static
-  # The oldest line, 3.44.9: the 3.50.1 commands before these left MODULE.bazel on 3.50.1.
-  - name: Flutter 3.44.9, the app and every pod analyse on Linux
+  # The oldest line, 3.44.8: the 3.50.1 commands before these left MODULE.bazel on 3.50.1.
+  - name: Flutter 3.44.8, the app and every pod analyse on Linux
     os: [linux]
     replace_in_files:
       - path: MODULE.bazel
         from: 'flutter.toolchain(flutter_version = "3.50.1")'
-        to: 'flutter.toolchain(flutter_version = "3.44.9")'
+        to: 'flutter.toolchain(flutter_version = "3.44.8")'
       - path: MODULE.bazel
         from: 'lock = "//line_3_50:pubspec.lock",'
         to: 'lock = "//line_3_44:pubspec.lock",'
     run: bazel build --nobuild --config=linux_analysis -c dbg //:app //:app_signed //:app_static //:pods
-  - name: Flutter 3.44.9, the device app analyses on Linux, in release
+  - name: Flutter 3.44.8, the device app analyses on Linux, in release
     os: [linux]
     run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt //:app_device
-  - name: Flutter 3.44.9, the device app analyses on Linux, in profile
+  - name: Flutter 3.44.8, the device app analyses on Linux, in profile
     os: [linux]
     run: bazel build --nobuild --config=linux_analysis --ios_multi_cpus=arm64 -c opt --@rules_flutter//flutter:profile //:app_device
-  - name: Flutter 3.44.9, the app builds for the simulator
+  - name: Flutter 3.44.8, the app builds for the simulator
     os: [macos]
     replace_in_files:
       - path: MODULE.bazel
         from: 'flutter.toolchain(flutter_version = "3.50.1")'
-        to: 'flutter.toolchain(flutter_version = "3.44.9")'
+        to: 'flutter.toolchain(flutter_version = "3.44.8")'
       - path: MODULE.bazel
         from: 'lock = "//line_3_50:pubspec.lock",'
         to: 'lock = "//line_3_44:pubspec.lock",'

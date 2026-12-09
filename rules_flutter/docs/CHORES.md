@@ -25,7 +25,9 @@ The rules list the current stable line and the previous one (today 3.50 and
 3.47: customers that have not migrated stay on the previous line), and on the
 owner's word an older line customers asked for (today 3.44, Dart 3.12.2, from
 issue #64; `e2e/oldest_line` selects it). A patch
-replaces its minor's earlier rows. A new minor does not drop the oldest listed
+replaces its minor's earlier rows, except on the 3.44 line, which is held at
+3.44.8, the release its customers run (the owner's word of 2026-12-09; 3.44.9,
+listed in 0.49.0, was replaced by it): a newer 3.44 patch is not listed. A new minor does not drop the oldest listed
 line by itself: a line is dropped only on the owner's word, and then its rows,
 its `FLUTTER_SDK_LINES` entry and the `assets_tool/api_<line>` directory it
 alone names go, and `e2e/other_line` is deleted (with one line listed there is
