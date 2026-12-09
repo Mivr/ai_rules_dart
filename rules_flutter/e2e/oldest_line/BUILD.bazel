@@ -1,4 +1,4 @@
-"""E2e: the project stock Flutter 3.44.8 made, built, tested and shipped on 3.44.9, the oldest line."""
+"""E2e: the project stock Flutter 3.44.8 made, built, tested and shipped on it, the oldest line."""
 
 load("@android_model//:defs.bzl", "flutter_android_apk_test", "flutter_android_app")
 load("@rules_dart//dart:defs.bzl", "dart_analysis_config", "dart_analysis_options", "dart_test")
@@ -129,7 +129,7 @@ flutter_linux_bundle(
 )
 
 # Opens the release web build and the release APK: each MaterialIcons font holds the glyphs the
-# program names, not the 8661 of the full font. On 3.44.9 the shaker is const_finder, as on 3.47:
+# program names, not the 8661 of the full font. On 3.44.8 the shaker is const_finder, as on 3.47:
 # the web build keeps the icons of the whole CFE kernel (the framework's included) and the APK a few.
 dart_test(
     name = "icon_font_test",

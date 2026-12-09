@@ -17,8 +17,9 @@ sha256.
 
 The tables list three stable lines: 3.47.7, the default, 3.50.1, the
 current stable line (`flutter.toolchain(flutter_version = "3.50.1")`), and
-3.44.9, for apps not yet on 3.47 (`flutter.toolchain(flutter_version =
-"3.44.9")`). The
+3.44.8, for apps not yet on 3.47 (`flutter.toolchain(flutter_version =
+"3.44.8")`; the 3.44 line is held at the release its users run, not its newest
+patch). The
 default is the line the rules' users are on, not the newest listed release: a
 workspace that names no version gets 3.47.7. Where stock builds differently from one line to the next, the
 rules follow the line of the SDK they build with, and
@@ -43,8 +44,8 @@ default unless it exists for the other line and says so; `e2e/other_line` is
 the proof of the line that is not the default: a project stock 3.47.7 made,
 locked and pinned again with stock 3.50.1, built and shipped on 3.50.1.
 `e2e/oldest_line` is the proof of the oldest line: a project stock 3.44 made,
-pinned with stock 3.44.9, built and shipped on 3.44.9; `e2e/ios_path_plugin`
-builds its iOS app on 3.44.9 too (`line_3_44/`, with the 3.44 project's own
+pinned with stock 3.44.8, built and shipped on 3.44.8; `e2e/ios_path_plugin`
+builds its iOS app on 3.44.8 too (`line_3_44/`, with the 3.44 project's own
 `pubspec.yaml`, whose Dart floor is 3.12). `rules_dart`'s `e2e/other_sdk` does
 the same for Dart 3.14.1, and its `e2e/oldest_sdk` for Dart 3.12.2.
 

@@ -1,13 +1,13 @@
 schema: mivr-e2e-spec/1
 commands:
-  - name: test all targets on Flutter 3.44.9
+  - name: test all targets on Flutter 3.44.8
     run: bazel test //... --test_output=errors
     min_tests_executed: 4
-  - name: the Linux app builds on Flutter 3.44.9
+  - name: the Linux app builds on Flutter 3.44.8
     os: [linux]
     run: bazel build //:linux
   # A Mac cross-compiles the Linux app with the hermetic LLVM toolchain, in debug mode only:
   # gen_snapshot writes AOT code for the host OS alone, so the release build stays on Linux.
-  - name: the Linux debug app cross-compiles from macOS on Flutter 3.44.9
+  - name: the Linux debug app cross-compiles from macOS on Flutter 3.44.8
     os: [macos]
     run: bazel build -c dbg --platforms=@rules_flutter//flutter/platforms:linux_x64 //:linux

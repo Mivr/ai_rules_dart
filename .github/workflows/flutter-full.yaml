@@ -205,7 +205,7 @@ jobs:
           {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, oldest_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line oldest_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
-          {"tier":"nightly","name":"ios_path_plugin, Flutter 3.44.9 (all stages)","flutter":"3.44.9","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
+          {"tier":"nightly","name":"ios_path_plugin, Flutter 3.44.8 (all stages)","flutter":"3.44.8","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"drive_ios, ios_example","named":" drive_ios ","generic":"drive_ios:all ios_example:all","timeout":150},
           {"tier":"nightly","name":"ffi_example","named":" ffi_example ","generic":"ffi_example:all","timeout":150},
           {"tier":"nightly","name":"ffi_plugin_example","named":"","generic":"ffi_plugin_example:all","timeout":150},

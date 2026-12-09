@@ -1,6 +1,6 @@
 // Opens the release web build and the release APK and counts the glyphs of
 // their MaterialIcons font: the full font has 8661, a shaken one what the
-// program's constants name. On Flutter 3.44.9, which this workspace selects,
+// program's constants name. On Flutter 3.44.8, which this workspace selects,
 // the shaker is const_finder over the whole CFE kernel, framework included, as
 // on 3.47.7 (which kept 67 on the web and 8 in the APK). Reads the APK's ZIP
 // directory and the font's `maxp` table with `dart:io` alone.

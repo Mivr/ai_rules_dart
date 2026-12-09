@@ -1,13 +1,11 @@
-"""E2e test: the oldest listed line, Flutter 3.44.9 (Dart 3.12.2).
+"""E2e test: the oldest listed line, Flutter 3.44.8 (Dart 3.12.2).
 
-The default is the customers' line, 3.47.7; this workspace selects 3.44.9, the oldest line the
-rules list (the newest release of 3.44). The project is what stock 3.44.8 made
-(`flutter create --org dev.rdf --platforms=android,web,linux` and `flutter pub add
-shared_preferences`): 3.44.9 changes no template and no package the SDK pins (`git diff 3.44.8
-3.44.9` touches the engine version and flutter_tools' iOS device code only), so its `pubspec.lock`
-and `android/` are what stock 3.44.9 writes too. Its Android Gradle plugin and Kotlin are the
-template's (9.0.1, 2.3.20), and `android_model.json` is the pin `bazel run //:android_pin` wrote
-with 3.44.9. The builds here take the 3.44 line's behaviour from `//flutter/private:sdk_lines.bzl`
+The default is the customers' line, 3.47.7; this workspace selects 3.44.8, the oldest line the
+rules list (held at 3.44.8, the release its users run, not the newest 3.44 patch). The project is
+what stock 3.44.8 made (`flutter create --org dev.rdf --platforms=android,web,linux` and `flutter
+pub add shared_preferences`), locked by its `pub get`. Its Android Gradle plugin and Kotlin are the
+template's (9.0.1, 2.3.20), and `android_model.json` is the pin `bazel run //:android_pin` checks
+with 3.44.8. The builds here take the 3.44 line's behaviour from `//flutter/private:sdk_lines.bzl`
 (the icon font shaken by const_finder, as on 3.47; the framework's shaders in material alone), and
 the rules' Dart (the module compiler, the workers) is compiled by Dart 3.12.2, whose front end and
 language are older than the other lines'. When the oldest line is dropped, select the line that is
@@ -60,7 +58,7 @@ archive_override(
 )
 
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
-flutter.toolchain(flutter_version = "3.44.9")
+flutter.toolchain(flutter_version = "3.44.8")
 flutter.pub(
     name = "deps",
     lock = "//:pubspec.lock",
