@@ -68,9 +68,13 @@ jobs:
     env:
       ROLE: ${{ inputs.role || 'supervisor' }}
     steps:
+      # No stored GITHUB_TOKEN: checkout v7 keeps it in an includeIf credentials file that git
+      # prefers over the action's Claude App credential helper, and a push made with it starts no
+      # CI (GitHub holds such runs as action_required).
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Enable Linux sandbox user namespaces
         if: runner.os == 'Linux'
         run: rules_dart/.github/scripts/enable_linux_sandbox.sh
