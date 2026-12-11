@@ -1,0 +1,11 @@
+load("//flutter:defs.bzl", "flutter_library")
+
+# A package with no `pubspec.yaml`: nothing is added to `data`.
+package(default_visibility = ["//flutter/tests:__subpackages__"])
+
+flutter_library(
+    name = "none",
+    package_name = "library_pubspec_none",
+    srcs = ["lib.dart"],
+    tags = ["manual"],
+)

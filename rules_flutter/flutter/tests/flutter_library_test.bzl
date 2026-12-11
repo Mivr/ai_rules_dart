@@ -1,6 +1,7 @@
 """Unit tests for flutter_library.bzl pure functions."""
 
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("@rules_dart//dart:providers.bzl", "DartInfo")
 load("@rules_dart//dart:utils.bzl", "derive_lib_root", "derive_package_name")
 load("//flutter/private:flutter_info.bzl", "merge_plugin_entries", "plugin_entry")
 load("//flutter/tests:test_suite.bzl", "small_unittest_suite")
@@ -79,5 +80,36 @@ _t4_test = unittest.make(_lib_root_strips_trailing_lib_test_impl)
 _t5_test = unittest.make(_merge_plugins_removes_duplicates_test_impl)
 _t6_test = unittest.make(_merge_plugins_preserves_order_test_impl)
 
+def _package_pubspec_impl(ctx):
+    env = analysistest.begin(ctx)
+    files = [f.short_path for f in analysistest.target_under_test(env)[DartInfo].transitive_package_files.to_list()]
+    asserts.equals(env, ctx.attr.expected, sorted(files))
+    return analysistest.end(env)
+
+_package_pubspec_test = analysistest.make(
+    _package_pubspec_impl,
+    attrs = {"expected": attr.string_list()},
+)
+
 def flutter_library_test_suite(name):
     small_unittest_suite(name, _t0_test, _t1_test, _t2_test, _t3_test, _t4_test, _t5_test, _t6_test)
+
+    # The package's own `pubspec.yaml` is a package file, listed or not, once.
+    _package_pubspec_test(
+        name = name + "_pubspec_implicit",
+        target_under_test = "//flutter/tests/library_pubspec_fixture:implicit",
+        expected = ["flutter/tests/library_pubspec_fixture/pubspec.yaml"],
+        size = "small",
+    )
+    _package_pubspec_test(
+        name = name + "_pubspec_listed",
+        target_under_test = "//flutter/tests/library_pubspec_fixture:listed",
+        expected = ["flutter/tests/library_pubspec_fixture/pubspec.yaml"],
+        size = "small",
+    )
+    _package_pubspec_test(
+        name = name + "_pubspec_none",
+        target_under_test = "//flutter/tests/library_pubspec_fixture/none",
+        expected = [],
+        size = "small",
+    )

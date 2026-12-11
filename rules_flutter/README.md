@@ -1532,7 +1532,7 @@ flutter_library(
 |---|---|
 | `srcs` | Dart source files. Required. |
 | `deps` | `dart_library` or `flutter_library` targets. |
-| `data` | The package's own files outside `lib/`: its `pubspec.yaml`, its licence, and the files its pubspec names (assets, fonts, shaders). An app whose pubspec depends on the package bundles them at `packages/<package_name>/...`, as `flutter build` does. See [Assets](docs/assets.md). |
+| `data` | The package's own files outside `lib/`: its `pubspec.yaml`, its licence, and the files its pubspec names (assets, fonts, shaders). The `flutter_library` macro adds its Bazel package's `pubspec.yaml`; a rule used directly must list it, or the assets of packages reached only through this one are not bundled. An app whose pubspec depends on the package bundles them at `packages/<package_name>/...`, as `flutter build` does. See [Assets](docs/assets.md). |
 | `package_name` | The Dart package name. Defaults to the last component of the Bazel package path. |
 | `language_version` | The Dart language version. By default, in a project of a `flutter.pub` lock (its directory, a workspace member, a `path:` package), the one `pub get` writes: the lower bound of `environment: sdk:` in `pubspec.yaml`. Otherwise, the one the libraries of the app's own package state; without one, the SDK's. A library and an app of one package that state different ones fail the build. |
 

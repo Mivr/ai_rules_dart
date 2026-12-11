@@ -131,6 +131,12 @@ def flutter_library(name, **kwargs):
     generates it: the files `l10n.yaml` and the `.arb` files say, at the paths
     they say. A copy of those files in the source tree is left out of `srcs`.
 
+    The package's own `pubspec.yaml`, when the Bazel package has one, is added
+    to `data` if it is not listed: the app's asset bundle reads a first-party
+    package's dependencies from it, and without it the assets of packages
+    reached only through this one are left out. A `flutter_library` rule used
+    without this macro must list it itself.
+
     A legacy macro over the `flutter_library` rule (the kind `bazel query`
     reports): its arguments are the rule's attributes, listed in the README
     under `flutter_library`.
@@ -140,6 +146,11 @@ def flutter_library(name, **kwargs):
         **kwargs: The `flutter_library` rule's attributes (`srcs`, `deps`,
             `package_name`, `pubspec`, ...), forwarded to it.
     """
+    pubspec = native.glob(["pubspec.yaml"], allow_empty = True)
+    if pubspec:
+        data = kwargs.get("data") or []
+        if type(data) != "list" or ("pubspec.yaml" not in data and ":pubspec.yaml" not in data):
+            kwargs["data"] = data + pubspec
     project_language_version(kwargs, PROJECTS)
     l10n_attach(name, kwargs, PROJECTS)
     _flutter_library(name = name, **kwargs)
