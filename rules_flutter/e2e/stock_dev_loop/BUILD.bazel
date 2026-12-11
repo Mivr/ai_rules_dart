@@ -71,6 +71,23 @@ flutter_test(
     ],
 )
 
+# `test_data = False` leaves the `test/` fixtures out of `data`: the macro takes
+# the attribute out before the rule sees it, and the test, which reads none, runs.
+flutter_test(
+    name = "no_test_data_test",
+    package_name = "counter",
+    size = "small",
+    srcs = TEST_CONFIG,
+    main = "test/widget_test.dart",
+    target_compatible_with = ["@platforms//os:linux"],
+    test_data = False,
+    deps = [
+        "//packages/counter_lib",
+        "@deps//:flutter",
+        "@deps//:flutter_test",
+    ],
+)
+
 # Android from the stock project in `android/`: `bazel run //:android_pin` has Gradle describe it once
 # (android_model.json), and the app's own Kotlin code, its manifests, resources, version and plugins
 # come from there.

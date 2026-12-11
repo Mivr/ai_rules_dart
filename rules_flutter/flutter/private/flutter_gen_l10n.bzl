@@ -187,7 +187,9 @@ def project_test_data(kwargs, l10n):
 
     The fixtures are rules_dart's default (`project_test_files`): every file
     under `test/` that is not Dart source and not hidden, and is in the
-    project's package, globbed in the package itself. Files outside `test/` that a test reads
+    project's package, globbed in the package itself. `test_data = False`
+    leaves them out (the attribute is removed: the rule has none); the
+    `flutter_test_config.dart` still joins `srcs`. Files outside `test/` that a test reads
     (`lib/l10n/*.arb`, a platform manifest) are named in `data`.
 
     `flutter test` also wraps a test in the `flutter_test_config.dart` nearest
@@ -199,10 +201,9 @@ def project_test_data(kwargs, l10n):
       kwargs: The target's arguments; changed in place.
       l10n: The `PROJECTS` table of `@flutter_projects//:index.bzl`.
     """
-    if native.repo_name():
-        return
-    project = l10n.get(native.package_name())
+    project = None if native.repo_name() else l10n.get(native.package_name())
     if project == None:
+        kwargs.pop("test_data", None)  # the rule has no such attribute
         return
     tree = project_test_tree(_TEST_CONFIG)
     project_test_files(kwargs, project, "flutter_test", tree)

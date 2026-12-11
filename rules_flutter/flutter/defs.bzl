@@ -171,7 +171,9 @@ def flutter_test(name, **kwargs):
     In a project's own package, every file under `test/` that is not Dart
     source is `data` of the test by default (fixtures, goldens), as
     `flutter test` lets a test read the project; other project files a test
-    reads by path go in `data`. The `flutter_test_config.dart` nearest
+    reads by path go in `data`. `test_data = False` leaves those fixtures out
+    (the test's `data` is then what it names); it defaults to True, which
+    makes a fixture edit rerun every test of the package. The `flutter_test_config.dart` nearest
     `main` joins `srcs` when `srcs` names none, and the test runs in the
     project's directory, as under `flutter test`.
 
