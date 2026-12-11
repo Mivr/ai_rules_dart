@@ -71,6 +71,20 @@ const String analysisSessionFilesFlag = '--analysis-session-files';
 /// The default of [analysisSessionFilesFlag].
 const int defaultAnalysisSessionFiles = 30000;
 
+/// The startup flag naming the fewest inputs (analyze) or staged sources
+/// (summarize) a request keeps a session for.
+const String analysisSessionMinFilesFlag = '--analysis-session-min-files';
+
+/// The default of [analysisSessionMinFilesFlag]: a session holds the SDK's
+/// and the dependencies' elements as well as the package's, about 40 MB
+/// for a 300-file package of the 61k bench, and opening one that small
+/// anew costs about 0.1 s more than answering from it.
+const int defaultAnalysisSessionMinFiles = 1024;
+
+/// What one session costs in [AnalysisSessions.maxFiles] beyond its files:
+/// its fixed share of memory, as the files of 25 KB that take as much.
+const int defaultSessionOverheadFiles = 1600;
+
 /// The key suffix of a parsed unit, which depends on its file's bytes alone.
 const String _unlinkedSuffix = '.unlinked2';
 
@@ -396,15 +410,21 @@ abstract interface class AnalysisSession {
 final class AnalysisSessions {
   AnalysisSessions({
     required this.maxFiles,
-    this.minSummarySources = defaultSummarySessionMinSources,
+    this.minFiles = defaultAnalysisSessionMinFiles,
+    this.overheadFiles = defaultSessionOverheadFiles,
   });
 
-  /// The bound on the summed [AnalysisSession.files].
+  /// The bound on the summed [AnalysisSession.files], each with
+  /// [overheadFiles] more.
   final int maxFiles;
 
-  /// The fewest staged sources a summarize request keeps a session for:
-  /// opening a smaller package costs less than keeping it open.
-  final int minSummarySources;
+  /// The fewest files a request keeps a session for (see
+  /// [analysisSessionMinFilesFlag]).
+  final int minFiles;
+
+  /// What a session costs beyond its files (see
+  /// [defaultSessionOverheadFiles]).
+  final int overheadFiles;
 
   // A LinkedHashMap: insertion order is use order.
   final Map<String, AnalysisSession> _byProject = <String, AnalysisSession>{};
@@ -452,12 +472,12 @@ final class AnalysisSessions {
     _byProject[project] = session;
     var files = 0;
     for (final AnalysisSession s in _byProject.values) {
-      files += s.files;
+      files += s.files + overheadFiles;
     }
     while (files > maxFiles && _byProject.isNotEmpty) {
       final String oldest = _byProject.keys.first;
       final AnalysisSession s = _byProject.remove(oldest)!;
-      files -= s.files;
+      files -= s.files + overheadFiles;
       await s.dispose();
     }
   }
@@ -534,24 +554,18 @@ final class SummaryRecords {
   }
 }
 
-/// The default of [AnalysisSessions.minSummarySources].
-const int defaultSummarySessionMinSources = 1024;
-
 /// What a worker keeps between requests, and how it checks itself.
 final class AnalysisCache {
   AnalysisCache({
     required int maxBytes,
     this.verify = false,
     int sessionFiles = defaultAnalysisSessionFiles,
-    int summarySessionMinSources = defaultSummarySessionMinSources,
+    int sessionMinFiles = defaultAnalysisSessionMinFiles,
     DiskTier? disk,
   }) : store = AnalysisByteCache(maxBytes: maxBytes, disk: disk),
        summaryRecords = SummaryRecords(maxBytes: maxBytes ~/ 4),
        sessions = sessionFiles > 0
-           ? AnalysisSessions(
-               maxFiles: sessionFiles,
-               minSummarySources: summarySessionMinSources,
-             )
+           ? AnalysisSessions(maxFiles: sessionFiles, minFiles: sessionMinFiles)
            : null;
 
   /// What summarize requests wrote, for one whose API did not change.
@@ -583,6 +597,7 @@ final class AnalysisCache {
 AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
   int mb = defaultAnalysisCacheMb;
   int sessionFiles = defaultAnalysisSessionFiles;
+  int sessionMinFiles = defaultAnalysisSessionMinFiles;
   int dirMb = defaultAnalysisCacheDirMb;
   String? dir;
   var verify = false;
@@ -606,6 +621,14 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
         throw FormatException('bad $arg: expected a non-negative integer');
       }
       sessionFiles = value;
+    } else if (arg.startsWith('$analysisSessionMinFilesFlag=')) {
+      final int? value = int.tryParse(
+        arg.substring(analysisSessionMinFilesFlag.length + 1),
+      );
+      if (value == null || value < 0) {
+        throw FormatException('bad $arg: expected a non-negative integer');
+      }
+      sessionMinFiles = value;
     } else if (arg.startsWith('$analysisCacheDirFlag=')) {
       dir = arg.substring(analysisCacheDirFlag.length + 1);
       if (!p.isAbsolute(dir)) {
@@ -631,6 +654,7 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
     maxBytes: mb * 1024 * 1024,
     verify: verify,
     sessionFiles: sessionFiles,
+    sessionMinFiles: sessionMinFiles,
     disk: dir == null ? null : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),
   );
 }

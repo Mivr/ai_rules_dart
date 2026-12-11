@@ -777,7 +777,7 @@ Future<int?> _summarizeInSessionDir(
     ...args.all('dep-from'),
   ];
   if (links.length != targets.length) return null;
-  if (links.length < sessions.minSummarySources) return null;
+  if (links.length < sessions.minFiles) return null;
   final key = sha256
       .convert(
         utf8.encode(
@@ -2049,6 +2049,7 @@ Future<int?> _analyzeInSession(
 }) async {
   final Map<String, Uint8List> digests = cache.inputDigests;
   if (digests.isEmpty || digests.values.any((d) => d.isEmpty)) return null;
+  if (digests.length < sessions.minFiles) return null;
   final int layoutAt = args.indexOf(layoutFlag);
   final int projectAt = args.indexOf('--project');
   if (layoutAt < 0 || layoutAt + 1 >= args.length) return null;

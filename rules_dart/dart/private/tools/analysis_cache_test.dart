@@ -517,7 +517,7 @@ void main() {
 
   group('summary sessions', () {
     AnalysisCache sessionCache() =>
-        AnalysisCache(maxBytes: 256 << 20, summarySessionMinSources: 1);
+        AnalysisCache(maxBytes: 256 << 20, sessionMinFiles: 1);
 
     /// Runs [files] of [name] with [cache] and without, expects the two to
     /// agree (outputs included) and the stage directory to be left empty,

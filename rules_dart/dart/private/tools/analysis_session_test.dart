@@ -90,7 +90,8 @@ void main() {
       ].join('\n'),
   };
 
-  AnalysisCache newCache() => AnalysisCache(maxBytes: 256 << 20);
+  AnalysisCache newCache() =>
+      AnalysisCache(maxBytes: 256 << 20, sessionMinFiles: 1);
 
   test('absoluteInputPath is p.normalize(p.absolute(path))', () {
     for (final path in [
@@ -387,7 +388,7 @@ void main() {
     test(
       'closes the least recently used sessions over its file bound',
       () async {
-        final sessions = AnalysisSessions(maxFiles: 10);
+        final sessions = AnalysisSessions(maxFiles: 10, overheadFiles: 0);
         final a = _Fake(4);
         final b = _Fake(4);
         final c = _Fake(4);
@@ -405,11 +406,39 @@ void main() {
       },
     );
 
+    test('counts what each session costs beyond its files', () async {
+      final sessions = AnalysisSessions(maxFiles: 10, overheadFiles: 3);
+      final a = _Fake(2);
+      await sessions.put('a', a);
+      await sessions.put('b', _Fake(2));
+      // 2 + 3 for each: a third does not fit with both.
+      await sessions.put('c', _Fake(2));
+      expect(a.disposed, isTrue);
+      expect(sessions.length, 2);
+      await sessions.close();
+    });
+
+    test('a package under the bound keeps none', () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20);
+      addTearDown(cache.clear);
+      final _Target t = target('small')..files.addAll(chain('s', 3));
+      final _Run first = await runBoth(t, cache);
+      expect(first.timing, isNot(contains('session=')));
+      expect(cache.sessions!.length, 0);
+    });
+
     test('takes its flag', () {
       final args = ['--analysis-session-files=0', '--other'];
       expect(takeAnalysisCacheFlags(args)!.sessions, isNull);
       expect(args, ['--other']);
       expect(takeAnalysisCacheFlags([])!.sessions!.maxFiles, 30000);
+      expect(takeAnalysisCacheFlags([])!.sessions!.minFiles, 1024);
+      expect(
+        takeAnalysisCacheFlags(['--analysis-session-min-files=5'])!
+            .sessions!
+            .minFiles,
+        5,
+      );
       expect(
         () => takeAnalysisCacheFlags(['--analysis-session-files=x']),
         throwsFormatException,

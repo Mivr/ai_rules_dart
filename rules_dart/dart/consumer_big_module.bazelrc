@@ -23,10 +23,11 @@ common --worker_extra_flag=DartKernelBig=--module-kb-per-source=40
 # the libraries it changed, not the package. One worker per pool keeps every
 # request for a big package in the process that has its state, and the bigger
 # budget keeps a 20,000-file and a 10,000-file package together. The analyze
-# worker also keeps each package's analysis open between builds, and the
-# summary worker each package of 1,024 or more sources
-# (`--analysis-session-files`, 30,000 files by default, about 25 KB of memory
-# each); 60,000 keeps the same two packages open.
+# and summary workers also keep each package of 1,024 or more files open
+# between builds (`--analysis-session-min-files`), within
+# `--analysis-session-files` (30,000 by default, each file about 25 KB of
+# memory, each package 1,600 more for what it holds of the SDK and its
+# dependencies); 60,000 keeps the same two packages open.
 common --worker_max_instances=DartAnalyzeBig=1
 common --worker_max_instances=DartAnalyzerSummaryBig=1
 common --worker_extra_flag=DartAnalyzeBig=--analysis-cache-mb=3072
