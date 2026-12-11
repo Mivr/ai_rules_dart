@@ -1016,21 +1016,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Weights from the step timestamps of the 2026-12-05 run (about 57
-          # folder-minutes in all at three folders at a time): the slow
-          # folders are guard_reuse, web_app, smoke, library_deps, dart_test,
-          # sdk_coupling, other_sdk and build_hooks. Slowest first.
+          # Folders run three at a time, longest first, so the long ones never start last.
+          # Weights from the result timestamps of PR #203's run (2026-12-11), in minutes:
+          # gazelle 15, ext_exemplar 10, codegen 6, link_hook 6, analyze_composition 5,
+          # pub_deps 5, other_sdk 5, and 3 to 4 for the rest. Shard 3 held 57 of them and
+          # took 21 min while shard 1 took 11; gazelle started fourth. Shards now hold 35
+          # to 45 and gazelle starts first.
           - shard: 1
-            # ext_exemplar alone takes ~10 min (run 47505343619: finished at 15.9 min
-            # because it started last): listed first so it runs beside the others.
+            # ext_exemplar alone takes ~10 min (run 47505343619).
             folders: |
               e2e/ext_exemplar
+              e2e/codegen
+              e2e/link_hook
               e2e/guard_reuse
               e2e/web_app
               e2e/smoke
               e2e/pub_lock_git
           - shard: 2
             folders: |
+              e2e/analyze_composition
               e2e/library_deps
               e2e/dart_test
               e2e/sdk_coupling
@@ -1041,14 +1045,11 @@ jobs:
           - shard: 3
             xeon: true
             folders: |
-              e2e/other_sdk
-              e2e/oldest_sdk
-              e2e/root_sdk_pin
               e2e/gazelle
-              e2e/link_hook
-              e2e/codegen
-              e2e/analyze_composition
               e2e/pub_deps
+              e2e/other_sdk
+              e2e/root_sdk_pin
+              e2e/oldest_sdk
               e2e/pub_lock_dedup
               e2e/pub_lock_cross_module
           - shard: 4
