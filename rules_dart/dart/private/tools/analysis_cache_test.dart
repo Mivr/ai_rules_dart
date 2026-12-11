@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -46,6 +47,7 @@ void main() {
     List<String> args, {
     AnalysisCache? cache,
     WorkerTiming? timing,
+    Map<String, Uint8List> digests = const {},
   }) async {
     final outputs = <String>[
       for (var i = 0; i + 1 < args.length; i++)
@@ -67,6 +69,7 @@ void main() {
       errSink: printed,
       resourceProvider: PhysicalResourceProvider.INSTANCE,
       analysisCache: cache,
+      inputDigests: digests,
       timing: timing,
     );
     return (
@@ -192,6 +195,62 @@ void main() {
       '--stamp',
       p.join(tmp.path, '$name.analyzed'),
     ];
+  }
+
+  /// The staged `summarize` request of package [name] with [files] below
+  /// `lib/`, as the summary action makes it, and the digests of its inputs.
+  ({List<String> args, Map<String, Uint8List> digests, String stage})
+  stagedSummarize(String name, Map<String, String> files) {
+    final String dir = p.join(tmp.path, name);
+    final String stage = p.join(dir, 'stage');
+    final inputs = <String>[sdkSummary.path];
+    for (final MapEntry(key: String rel, value: String text) in files.entries) {
+      final String path = p.join(dir, 'in', 'lib', rel);
+      File(path)
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(text);
+      inputs.add(path);
+    }
+    return (
+      args: [
+        'summarize',
+        '--sdk',
+        _sdkDir.path,
+        '--stage-dir',
+        stage,
+        '--summary-root',
+        stage,
+        '--packages',
+        p.join(stage, '$name.package_config.json'),
+        '--out',
+        p.join(dir, '$name.sum'),
+        '--digest-out',
+        p.join(dir, '$name.digest'),
+        '--unused-inputs-out',
+        p.join(dir, '$name.unused'),
+        '--sdk-summary',
+        sdkSummary.path,
+        for (final String rel in files.keys) ...[
+          '--source',
+          p.join(stage, 'lib', rel),
+          '--stage-from',
+          p.join(dir, 'in', 'lib', rel),
+          '--uri',
+          'package:$name/$rel',
+        ],
+        '--package-record',
+        '$name\t\t3.0',
+        '--own-root',
+        '$name\t$stage',
+      ],
+      digests: {
+        for (final String path in inputs)
+          p.normalize(path): Uint8List.fromList(
+            sha256.convert(File(path).readAsBytesSync()).bytes,
+          ),
+      },
+      stage: stage,
+    );
   }
 
   /// A package of [n] libraries in a chain, each calling the one before.
@@ -364,5 +423,72 @@ void main() {
     );
     expect(unlinkedOnly.get('k.linked'), isNull);
     expect(unlinkedOnly.get('k.unlinked2'), isNotNull);
+  });
+
+  group('summary replay', () {
+    /// Runs [files] of [name] with [cache] and without, expects the two to
+    /// agree and the stage directory to be left empty, and returns the
+    /// cached run's timing line.
+    Future<String> both(
+      String name,
+      Map<String, String> files,
+      AnalysisCache cache,
+    ) async {
+      final ({List<String> args, Map<String, Uint8List> digests, String stage})
+      r = stagedSummarize(name, files);
+      final timing = WorkerTiming('t');
+      final _Run cached = await run(
+        r.args,
+        cache: cache,
+        timing: timing,
+        digests: r.digests,
+      );
+      expect(Directory(r.stage).listSync(), isEmpty);
+      final _Run fresh = await run(r.args);
+      expectSame(cached, fresh);
+      expect(cached.code, 0, reason: cached.printed);
+      return timing.line();
+    }
+
+    test('a body edit writes the recorded outputs', () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20);
+      final Map<String, String> files = chain('s', 10);
+      expect(await both('replay', files, cache), contains('replay=miss'));
+      files['f4.dart'] = files['f4.dart']!.replaceFirst('+ 1;', '+ 2;');
+      final String line = await both('replay', files, cache);
+      expect(line, contains('replay=hit'));
+      expect(line, contains('changed=1'));
+      // The record follows the edit: the same edit again changes nothing.
+      expect(await both('replay', files, cache), contains('changed=0'));
+    });
+
+    test('an API edit summarizes again', () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20);
+      final Map<String, String> files = chain('a', 10);
+      await both('api', files, cache);
+      files['f4.dart'] = '${files['f4.dart']!}\nint added() => 1;\n';
+      expect(await both('api', files, cache), contains('replay=miss'));
+      // The record is now the edited API's.
+      files['f4.dart'] = files['f4.dart']!.replaceFirst('+ 1;', '+ 3;');
+      expect(await both('api', files, cache), contains('replay=hit'));
+    });
+
+    test('a language version comment summarizes again', () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20);
+      final Map<String, String> files = chain('v', 3);
+      await both('version', files, cache);
+      files['f1.dart'] = '// @dart=2.19\n${files['f1.dart']!}';
+      expect(await both('version', files, cache), contains('replay=miss'));
+    });
+
+    test('a request without input digests is not recorded', () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20);
+      final ({List<String> args, Map<String, Uint8List> digests, String stage})
+      r = stagedSummarize('nodigest', chain('n', 3));
+      final timing = WorkerTiming('t');
+      expect((await run(r.args, cache: cache, timing: timing)).code, 0);
+      expect(timing.line(), isNot(contains('replay=')));
+      expect(cache.summaryRecords.length, 0);
+    });
   });
 }

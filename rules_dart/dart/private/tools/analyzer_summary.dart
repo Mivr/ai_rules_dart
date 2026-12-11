@@ -19,6 +19,7 @@ import 'dart:typed_data';
 import 'package:analyzer/dart/analysis/analysis_context.dart';
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/analysis_options.dart';
+import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
@@ -42,10 +43,14 @@ import 'package:analyzer/src/dart/analysis/byte_store.dart' show ByteStore;
 import 'package:analyzer/src/dart/analysis/driver.dart';
 // ignore: implementation_imports
 import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
+import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart'
+    show computeUnlinkedApiSignature;
+import 'package:analyzer/src/dart/ast/ast.dart' show CompilationUnitImpl;
 import 'package:analyzer/src/dart/element/element.dart' show LibraryElementImpl;
 // ignore: implementation_imports
 import 'package:analyzer/src/generated/source.dart'
     show SourceFactory, UriResolver;
+import 'package:analyzer/src/summary/api_signature.dart' show ApiSignature;
 // ignore: implementation_imports
 import 'package:analyzer/src/summary/package_bundle_reader.dart'
     show InSummaryUriResolver;
@@ -55,6 +60,7 @@ import 'package:analyzer/src/summary2/package_bundle_format.dart'
     show PackageBundleReader;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart' show Version;
 
 import 'package:rules_dart_guard/directive_guard.dart';
 import 'package:rules_dart_worker/worker_protocol.dart';
@@ -429,6 +435,7 @@ Future<int> _runMode(
       'sdk' => await _sdk(parsed, resourceProvider: resourceProvider),
       'summarize' => await _summarize(
         parsed,
+        rawArgs: args,
         errSink: errSink,
         resourceProvider: resourceProvider,
         cache: cache,
@@ -568,6 +575,7 @@ String? _reanchorThroughSymlink(String rootDir, String targetPath) {
 /// is rooted at `_deps/<name>` under the `--summary-root`.
 Future<int> _summarize(
   AnalyzerArgs args, {
+  required List<String> rawArgs,
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
   required _RequestCache cache,
@@ -581,6 +589,16 @@ Future<int> _summarize(
       cache: cache,
     );
   }
+  final ({String key, Set<String> sources})? identity = _summaryIdentity(
+    args,
+    rawArgs,
+    cache,
+  );
+  if (identity != null) {
+    final bool replayed = _replaySummary(args, identity.key, stageDir, cache);
+    cache.timing?.fact('replay', replayed ? 'hit' : 'miss');
+    if (replayed) return 0;
+  }
   try {
     final String? error = _layOutSummary(args, stageDir);
     if (error != null) return _usageError(errSink, error);
@@ -590,10 +608,186 @@ Future<int> _summarize(
       errSink: errSink,
       resourceProvider: resourceProvider,
       cache: cache,
+      onApiSignatures: identity == null
+          ? null
+          : (Map<String, Uint8List> byStaged) =>
+                _recordSummary(args, identity.key, byStaged, cache),
     );
   } finally {
     _emptyDirectory(stageDir);
   }
+}
+
+/// A summarize request's identity apart from the text of its sources: the
+/// working directory, its arguments and the digest of every other input.
+/// Null when the request cannot be recorded or replayed: no cache, an input
+/// without a digest, or a dependency directory (whose files have no
+/// digests of their own here).
+({String key, Set<String> sources})? _summaryIdentity(
+  AnalyzerArgs args,
+  List<String> rawArgs,
+  _RequestCache cache,
+) {
+  final Map<String, Uint8List> digests = cache.inputDigests;
+  if (cache.cache == null || digests.isEmpty) return null;
+  if (digests.values.any((d) => d.isEmpty)) return null;
+  if (args.all('dep-dir').isNotEmpty) return null;
+  final sources = <String>{
+    for (final String f in args.all('stage-from')) _absNorm(f),
+    for (final String f in args.all('dep-from')) _absNorm(f),
+  };
+  if (!sources.every(digests.containsKey)) return null;
+  final List<String> others = [
+    for (final MapEntry<String, Uint8List> e in digests.entries)
+      if (!sources.contains(e.key)) '${e.key}\t${_hexBytes(e.value)}',
+  ]..sort();
+  final key = sha256
+      .convert(
+        utf8.encode(
+          [Directory.current.path, ...rawArgs, '', ...others].join('\u0000'),
+        ),
+      )
+      .toString();
+  return (key: key, sources: sources);
+}
+
+String _hexBytes(Uint8List bytes) {
+  final buffer = StringBuffer();
+  for (final b in bytes) {
+    buffer.write(b.toRadixString(16).padLeft(2, '0'));
+  }
+  return buffer.toString();
+}
+
+/// Writes what the recorded request of the same identity wrote, when every
+/// source whose digest changed since is one of the package's own and has the
+/// API signature recorded for it. Leaves [stageDir] existing and empty, as
+/// a request that stages does.
+bool _replaySummary(
+  AnalyzerArgs args,
+  String key,
+  String stageDir,
+  _RequestCache cache,
+) {
+  final AnalysisCache analysisCache = cache.cache!;
+  final SummaryRecord? record = analysisCache.summaryRecords.get(key);
+  if (record == null) return false;
+  final Map<String, Uint8List> digests = cache.inputDigests;
+  final List<String> inputs = args.all('stage-from');
+  final List<String> uris = args.all('uri');
+  final allInputs = <String>[
+    for (final String f in inputs) _absNorm(f),
+    for (final String f in args.all('dep-from')) _absNorm(f),
+  ];
+  if (allInputs.length != record.sources.length) return false;
+  final updated = <String, ({Uint8List digest, Uint8List api})>{};
+  for (var i = 0; i < allInputs.length; i++) {
+    final String from = allInputs[i];
+    final ({Uint8List digest, Uint8List api})? was = record.sources[from];
+    if (was == null) return false;
+    final Uint8List now = digests[from]!;
+    if (_sameDigest(was.digest, now)) continue;
+    // A dependency source has no `--uri` to place it in its package.
+    if (i >= inputs.length || i >= uris.length) return false;
+    final Uint8List? api = _fileApiSignature(from, uris[i], args);
+    if (api == null || !_sameDigest(api, was.api)) return false;
+    updated[from] = (digest: now, api: api);
+  }
+  final String? digestOut = args.optional('digest-out');
+  final String? unusedOut = args.optional('unused-inputs-out');
+  if ((digestOut != null && record.digest == null) ||
+      (unusedOut != null && record.unused == null)) {
+    return false;
+  }
+  Directory(stageDir).createSync(recursive: true);
+  _emptyDirectory(stageDir);
+  File(args.single('out')).writeAsBytesSync(record.out);
+  if (digestOut != null) File(digestOut).writeAsStringSync(record.digest!);
+  if (unusedOut != null) File(unusedOut).writeAsStringSync(record.unused!);
+  record.sources.addAll(updated);
+  cache.timing?.fact('changed', updated.length);
+  return true;
+}
+
+/// Records what the summarize request just wrote, with the analyzer's API
+/// signature of each source ([byStaged], by staged path).
+void _recordSummary(
+  AnalyzerArgs args,
+  String key,
+  Map<String, Uint8List> byStaged,
+  _RequestCache cache,
+) {
+  final String packagesDir = p.dirname(
+    p.normalize(p.absolute(args.single('packages'))),
+  );
+  final List<String> staged = [
+    ...args.all('source'),
+    ...args.all('dep-source'),
+  ];
+  final List<String> inputs = [
+    ...args.all('stage-from'),
+    ...args.all('dep-from'),
+  ];
+  if (staged.length != inputs.length) return;
+  final sources = <String, ({Uint8List digest, Uint8List api})>{};
+  for (var i = 0; i < staged.length; i++) {
+    final Uint8List? api =
+        byStaged[_normalizeSummarizeSource(staged[i], packagesDir)];
+    final Uint8List? digest = cache.inputDigests[_absNorm(inputs[i])];
+    if (api == null || digest == null) return;
+    sources[_absNorm(inputs[i])] = (digest: digest, api: api);
+  }
+  String? read(String? path) => path != null && File(path).existsSync()
+      ? File(path).readAsStringSync()
+      : null;
+  cache.cache!.summaryRecords.put(
+    key,
+    SummaryRecord(
+      sources: sources,
+      out: File(args.single('out')).readAsBytesSync(),
+      digest: read(args.optional('digest-out')),
+      unused: read(args.optional('unused-inputs-out')),
+    ),
+  );
+}
+
+/// The API signature of the source at [path], whose library URI is [uri],
+/// computed as the analyzer computes a file's: the unlinked API of the unit
+/// parsed with its package's feature set, and that the file exists. Null
+/// when it cannot be read. A feature set other than the analyzer's makes a
+/// different signature (it is part of the hash), so a wrong one only stops a
+/// replay.
+Uint8List? _fileApiSignature(String path, String uri, AnalyzerArgs args) {
+  final String content;
+  try {
+    content = File(path).readAsStringSync();
+  } on FileSystemException {
+    return null;
+  }
+  var featureSet = FeatureSet.latestLanguageVersion();
+  if (uri.startsWith('package:') && uri.contains('/')) {
+    final String name = uri.substring('package:'.length, uri.indexOf('/'));
+    for (final String record in args.all('package-record')) {
+      final List<String> f = record.split('\t');
+      if (f.length != 3 || f[0] != name || f[2].isEmpty) continue;
+      try {
+        featureSet = featureSet.restrictToVersion(Version.parse('${f[2]}.0'));
+      } on FormatException {
+        return null;
+      }
+    }
+  }
+  final ParseStringResult parsed = parseString(
+    content: content,
+    featureSet: featureSet,
+    throwIfDiagnostics: false,
+  );
+  return (ApiSignature()
+        ..addBytes(
+          computeUnlinkedApiSignature(parsed.unit as CompilationUnitImpl),
+        )
+        ..addBool(true))
+      .toByteList();
 }
 
 /// Deletes everything inside [dir], keeping [dir].
@@ -704,6 +898,7 @@ Future<int> _summarizeStaged(
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
   required _RequestCache cache,
+  void Function(Map<String, Uint8List> byStaged)? onApiSignatures,
 }) async {
   final List<String> sources = args.all('source');
   final List<String> uris = args.all('uri');
@@ -797,17 +992,19 @@ Future<int> _summarizeStaged(
   cache.timing?.lap('open');
   String? memoKey;
   String? memoUnused;
+  Map<String, Uint8List>? apiSignatures;
   if (store != null && analysisCache != null) {
     if (unusedOut == null) {
       store.reads = CacheReads.all;
     } else {
       final AnalysisDriver driver = collection.contexts.single.driver;
+      apiSignatures = {
+        for (final String path in {...normSources, ...normDepSources})
+          path: driver.fsState.getFileForPath(path).apiSignature,
+      };
       memoKey = summarizeMemoKey(
         salt: store.salt,
-        apiSignatures: {
-          for (final String path in {...normSources, ...normDepSources})
-            path: driver.fsState.getFileForPath(path).apiSignature,
-        },
+        apiSignatures: apiSignatures,
         libraryUris: libUris,
         summaryArgs: args.all('summary'),
       );
@@ -831,6 +1028,7 @@ Future<int> _summarizeStaged(
     timing: cache.timing,
   );
   File(args.single('out')).writeAsBytesSync(bytes);
+  if (apiSignatures != null) onApiSignatures?.call(apiSignatures);
   if (store != null) {
     cache.timing
       ?..fact('mode', 'summarize')

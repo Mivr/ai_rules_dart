@@ -21,6 +21,12 @@
 // API signature of every source linked from source and recorded its list
 // ([SummarizeMemo]); otherwise it links from source and records it.
 //
+// A summarize request whose sources differ from an earlier request of the
+// same target only in text that leaves every API signature alone writes what
+// that request wrote ([SummaryRecords]): a summary is a function of the API
+// signatures of its sources and of everything else the request reads, which
+// is what the analyzer's own linked-bundle keys assume.
+//
 // An analyze request may also be answered from a session ([AnalysisSessions]):
 // the project an earlier request of the same target laid out, with its
 // analysis context left open. A session answers only a request whose
@@ -275,6 +281,64 @@ final class AnalysisSessions {
   }
 }
 
+/// What one summarize request wrote, and the input digest and analyzer API
+/// signature of each of its sources, by normalized input path.
+final class SummaryRecord {
+  SummaryRecord({
+    required this.sources,
+    required this.out,
+    required this.digest,
+    required this.unused,
+  });
+
+  /// Updated as later requests with equal API signatures are answered.
+  final Map<String, ({Uint8List digest, Uint8List api})> sources;
+  final Uint8List out;
+  final String? digest;
+  final String? unused;
+
+  int get bytes =>
+      out.length +
+      (digest?.length ?? 0) +
+      (unused?.length ?? 0) +
+      sources.length * 128;
+}
+
+/// The latest [SummaryRecord] of each summarize request identity (its
+/// arguments, working directory and the digests of its inputs other than its
+/// sources), least recently used dropped first beyond [maxBytes].
+final class SummaryRecords {
+  SummaryRecords({required this.maxBytes});
+
+  final int maxBytes;
+  final Map<String, SummaryRecord> _records = <String, SummaryRecord>{};
+  int _bytes = 0;
+
+  int get length => _records.length;
+
+  SummaryRecord? get(String key) {
+    final SummaryRecord? r = _records.remove(key);
+    if (r != null) _records[key] = r;
+    return r;
+  }
+
+  void put(String key, SummaryRecord record) {
+    final SummaryRecord? old = _records.remove(key);
+    if (old != null) _bytes -= old.bytes;
+    if (record.bytes > maxBytes) return;
+    _records[key] = record;
+    _bytes += record.bytes;
+    while (_bytes > maxBytes && _records.isNotEmpty) {
+      _bytes -= _records.remove(_records.keys.first)!.bytes;
+    }
+  }
+
+  void clear() {
+    _records.clear();
+    _bytes = 0;
+  }
+}
+
 /// What a worker keeps between requests, and how it checks itself.
 final class AnalysisCache {
   AnalysisCache({
@@ -282,9 +346,13 @@ final class AnalysisCache {
     this.verify = false,
     int sessionFiles = defaultAnalysisSessionFiles,
   }) : store = AnalysisByteCache(maxBytes: maxBytes),
+       summaryRecords = SummaryRecords(maxBytes: maxBytes ~/ 4),
        sessions = sessionFiles > 0
            ? AnalysisSessions(maxFiles: sessionFiles)
            : null;
+
+  /// What summarize requests wrote, for one whose API did not change.
+  final SummaryRecords summaryRecords;
 
   /// The open analyze sessions, or null when they are off.
   final AnalysisSessions? sessions;
@@ -302,6 +370,7 @@ final class AnalysisCache {
   Future<void> clear() async {
     store.clear();
     summarizeMemo.clear();
+    summaryRecords.clear();
     await sessions?.close();
   }
 }

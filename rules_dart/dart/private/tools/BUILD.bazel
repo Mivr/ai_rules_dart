@@ -322,6 +322,7 @@ dart_binary(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
     ],
 )
 
@@ -352,6 +353,7 @@ dart_binary(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
     ],
 )
 
@@ -909,6 +911,7 @@ dart_test(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
         "@ext_pub_deps//:test",
     ],
 )
@@ -936,6 +939,7 @@ dart_test(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
         "@ext_pub_deps//:test",
     ],
 )
@@ -965,6 +969,7 @@ dart_test(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
         "@ext_pub_deps//:test",
     ],
 )
