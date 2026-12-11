@@ -84,14 +84,6 @@ jobs:
           bazelisk-cache: true
           repository-cache: true
           cache-save: false
-      # prek runs the hooks CI's `pre-commit` job runs (buildifier, formatters, lints), so the
-      # agent finds those failures before a push instead of a CI round later.
-      - name: Install prek
-        if: env.ROLE == 'implement' || env.ROLE == 'fix'
-        run: |
-          # Keep in step with prek in multitool.lock.json and dart-ci.yaml's pre-commit job.
-          python3 -m pip install --quiet --user prek==0.5.5
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - id: claude
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:

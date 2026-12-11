@@ -49,9 +49,11 @@ Your runner has 4 CPUs, 16 GB and no display. CI runs everything else.
 - Always: build and test what you changed with `bazel test` in the workspaces it affects, the
   analysis or unit tests that prove the fix (add one that fails before it), and
   `cd rules_dart/tools && bazel run //changelog:check -- --range origin/main..HEAD`.
-- Before every push: `prek run --from-ref origin/main --to-ref HEAD` (the hooks of CI's
-  `pre-commit` job, formatting included) and commit what it fixes. A formatting failure found
-  by CI costs a whole CI round, about 30 minutes.
+- Before every push, the hooks of CI's `pre-commit` job (formatting included) over your
+  commits, with the prek that `multitool.lock.json` pins (sha256-checked, no install):
+  `cd rules_dart/tools && bazel run @multitool//tools/prek -- -C "$(git rev-parse --show-toplevel)" run --from-ref origin/main --to-ref HEAD`.
+  Commit what it fixes. A formatting failure found by CI costs a whole CI round, about 30
+  minutes.
 - Never: `bazel clean`; ignoring a failure that was there before you (fix it or file an issue
   with the evidence).
 - The checks in `rules_flutter/CLAUDE.md` that need a person or a desktop (seeing the UI render,
