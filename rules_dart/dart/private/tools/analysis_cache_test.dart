@@ -200,10 +200,14 @@ void main() {
   /// The staged `summarize` request of package [name] with [files] below
   /// `lib/`, as the summary action makes it, and the digests of its inputs.
   ({List<String> args, Map<String, Uint8List> digests, String stage})
-  stagedSummarize(String name, Map<String, String> files) {
+  stagedSummarize(
+    String name,
+    Map<String, String> files, {
+    Map<String, String> summaries = const {},
+  }) {
     final String dir = p.join(tmp.path, name);
     final String stage = p.join(dir, 'stage');
-    final inputs = <String>[sdkSummary.path];
+    final inputs = <String>[sdkSummary.path, ...summaries.values];
     for (final MapEntry(key: String rel, value: String text) in files.entries) {
       final String path = p.join(dir, 'in', 'lib', rel);
       File(path)
@@ -242,6 +246,13 @@ void main() {
         '$name\t\t3.0',
         '--own-root',
         '$name\t$stage',
+        for (final MapEntry(key: String dep, value: String sum)
+            in summaries.entries) ...[
+          '--summary',
+          sum,
+          '--package-record',
+          '$dep\tlib\t3.0',
+        ],
       ],
       digests: {
         for (final String path in inputs)
@@ -573,6 +584,62 @@ void main() {
       expect(await both('sess', files, cache), contains('session=hit'));
       expect(cache.sessions!.length, 1);
       await cache.clear();
+    });
+
+    test('lists as used a summary its package stopped using', () async {
+      final String depSum = p.join(tmp.path, 'sdep', 'sdep.sum');
+      expect(
+        (await run(summarizeArgs('sdep', {'a.dart': 'int a() => 1;\n'}))).code,
+        0,
+      );
+      final AnalysisCache cache = sessionCache();
+      final Map<String, String> files = chain('u', 3);
+      files['f0.dart'] = "import 'package:sdep/a.dart';\nint uF0() => a();\n";
+      ({List<String> args, Map<String, Uint8List> digests, String stage})
+      request() => stagedSummarize('user', files, summaries: {'sdep': depSum});
+      final String unusedOut = p.join(tmp.path, 'user', 'user.unused');
+      ({List<String> args, Map<String, Uint8List> digests, String stage}) r =
+          request();
+      expect((await run(r.args, cache: cache, digests: r.digests)).code, 0);
+      expect(File(unusedOut).readAsStringSync(), isEmpty);
+
+      // The import goes: a new collection lists the summary as unused, the
+      // session as used, and the verifying worker takes that as the same.
+      files['f0.dart'] = 'int uF0() => 1;\n';
+      r = request();
+      final timing = WorkerTiming('t');
+      expect(
+        (await run(
+          r.args,
+          cache: cache,
+          digests: r.digests,
+          timing: timing,
+        )).code,
+        0,
+      );
+      expect(timing.line(), contains('session=hit'));
+      expect(File(unusedOut).readAsStringSync(), isEmpty);
+      expect((await run(r.args)).code, 0);
+      expect(File(unusedOut).readAsStringSync(), '$depSum\n');
+      await cache.clear();
+
+      final verifying = AnalysisCache(
+        maxBytes: 256 << 20,
+        sessionMinFiles: 1,
+        verify: true,
+      );
+      files['f0.dart'] = "import 'package:sdep/a.dart';\nint uF0() => a();\n";
+      r = request();
+      expect((await run(r.args, cache: verifying, digests: r.digests)).code, 0);
+      files['f0.dart'] = 'int uF0() => 1;\n';
+      r = request();
+      final _Run checked = await run(
+        r.args,
+        cache: verifying,
+        digests: r.digests,
+      );
+      expect(checked.code, 0, reason: checked.printed);
+      await verifying.clear();
     });
 
     test('a directive that reads off the tree fails and drops it', () async {

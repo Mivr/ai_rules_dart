@@ -322,11 +322,15 @@ Future<int> runCachedRequest(
   );
   timing?.lap('verify');
   final Map<String, Uint8List?> freshFiles = written();
+  final String? unused = _unusedInputsOut(args);
   final differences = <String>[
     if (cachedCode != freshCode) 'exit code $cachedCode, uncached $freshCode',
     if (cachedText.toString() != freshText.toString()) 'printed output',
     for (final String path in outputs)
-      if (!_sameBytes(cachedFiles[path], freshFiles[path])) path,
+      if (path == unused
+          ? !_listsNoMoreUnused(cachedFiles[path], freshFiles[path])
+          : !_sameBytes(cachedFiles[path], freshFiles[path]))
+        path,
   ];
   outSink.write(freshText);
   if (differences.isEmpty) {
@@ -342,6 +346,22 @@ Future<int> runCachedRequest(
     ..writeln('--- cached run printed:')
     ..write(cachedText);
   return _failed;
+}
+
+/// The `--unused-inputs-out` [args] name, if any.
+String? _unusedInputsOut(List<String> args) {
+  final int at = args.indexOf('--unused-inputs-out');
+  return at >= 0 && at + 1 < args.length ? args[at + 1] : null;
+}
+
+/// Whether the unused-inputs list [cached] names none that [fresh] does
+/// not: a summary session may list as used an input a link from nothing
+/// would not, which only makes Bazel run the action more often.
+bool _listsNoMoreUnused(Uint8List? cached, Uint8List? fresh) {
+  if (cached == null || fresh == null) return cached == fresh;
+  Set<String> lines(Uint8List bytes) =>
+      utf8.decode(bytes).split('\n').where((l) => l.isNotEmpty).toSet();
+  return lines(fresh).containsAll(lines(cached));
 }
 
 /// The files [args] name as outputs.
@@ -889,10 +909,13 @@ Future<int> _summarizeFromSession(
       return _failed;
     }
     files.forEach(driver.changeFile);
+    // The analyzer unloads the libraries that depend on the changed files;
+    // they are linked again, not read from the store, and the rest stay as
+    // linked. The libraries of dependency summaries it loaded stay loaded
+    // too, so the unused-inputs list read from them names no input this
+    // link used, and may name fewer than a new collection's would: an input
+    // only listed as used makes Bazel run the action when it changes.
     await driver.applyPendingFileChanges();
-    // Link from nothing, as a new collection does: the unused-inputs list is
-    // read from the libraries this link loads.
-    driver.clearLibraryContext();
     session.opened.store?.reads = CacheReads.unlinkedOnly;
     cache.timing
       ?..lap('session')
@@ -912,6 +935,7 @@ Future<int> _summarizeFromSession(
       onApiSignatures: (Map<String, Uint8List> byStaged) =>
           _recordSummary(session.args, identity, byStaged, cache),
       dispose: false,
+      exactUnused: false,
     );
     if (code == 0) {
       session.digests = cache.inputDigests;
@@ -1375,6 +1399,7 @@ Future<int> _finishStagedSummary(
   required _RequestCache cache,
   void Function(Map<String, Uint8List> byStaged)? onApiSignatures,
   bool dispose = true,
+  bool exactUnused = true,
 }) async {
   final (
     :collection,
@@ -1417,7 +1442,9 @@ Future<int> _finishStagedSummary(
     digestOut: args.optional('digest-out'),
     unusedOut: unusedOut,
     knownUnused: memoUnused,
-    onUnused: memoKey == null
+    // Only a list read from a link from nothing is the list for these API
+    // signatures; one from a session may name fewer unused inputs.
+    onUnused: memoKey == null || !exactUnused
         ? null
         : (String unused) => analysisCache!.summarizeMemo.put(memoKey!, unused),
     summaryArgs: args.all('summary'),
