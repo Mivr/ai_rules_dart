@@ -2,7 +2,8 @@
 
 Design note, 2026-12-11, read from the code on `main` (5a89d29d). Phase 1 (with sessions, beyond the plan) and the
 format item of Phase 4 are built on `perf/analysis-byte-store`; [Measured](#measured) has the numbers so far. The
-Xeon A/B of the four lint flows is queued for the perf61k night window.
+Xeon A/B of the four lint flows (run 48830517491) waits for the perf61k slot, which registers only in its 02:00-06:30
+EET window (`ops/ci-runner/README.md`); no runner carries `perf61k` before then.
 
 ## Summary
 
@@ -31,7 +32,7 @@ night run lands.
 | Body edit in `core_big` (20,000 files)                | 11.1-12.2 s            | 5.1-5.3 s  | **0.19-0.20 s** (Bazel no-op: 0.10 s)                 |
 | Body edit in a feature (338 files)                    | not measured           | -          | **0.28-0.33 s** (0.12-0.15 s with a session, below)   |
 | Body edit in `core_big`, lint a feature               | 5.6 s                  | 5.6 s      | **0.26-0.29 s** (summary replayed)                    |
-| API edit in the file 18,000 of `core_big` depend on   | not measured           | -          | **4.1 s** (load first)                                |
+| API edit in the file 18,000 of `core_big` depend on   | not measured           | -          | **3.9-4.0 s** (load first)                            |
 | The same API edit, lint a feature                     | not measured           | -          | **2.6 s** (summary session)                           |
 | API edit in a leaf file of `core_big`, lint a feature | not measured           | -          | **0.89 s** (summary session, relinks dependents only) |
 | API edit in `api_models`, lint `core_big`             | 14-15 s                | 14-15 s    | **6.3 s** (summary session, load first)               |
@@ -45,6 +46,12 @@ session (below) keeps all of it, so the request is: tell the analyzer about the 
 guard and the digest comparison over 20k inputs) and collect the findings (0.14 s). Findings reuse (below) and
 comparing the session's arguments and layout manifest instead of hashing them brought the request to 43-49 ms; the
 build is 0.19-0.20 s against 0.10 s for a Bazel build with nothing to do.
+
+The API edit in the file 18,000 of `core_big`'s files depend on is bounded the same way: the worker takes 3.8 s, of
+which relinking the 18,179 affected libraries is 1.2 s and resolving and linting their files 2.35 s (0.13 ms a
+file). Skipping a dependent needs to know that the edit cannot change it, which is what fine-grained dependencies
+record; an added declaration can still shadow an import or conflict with one, so an additive edit is not safe to skip
+on its own.
 
 The API edit in `api_models` is bounded by the analyzer: the new summary changes every key of `core_big`, so all
 20,000 files are resolved again (8 s); `api_models` is summarized again in 3.2 s before that. See Phase 3.
