@@ -36,7 +36,7 @@ die() {
 # macOS classifiers (read by the Full workflows only), the floor pull request, the runner
 # image sources (ops/ci-runner: no job of dart or flutter reads it; its own tests run in the `ops-tests`
 # job of dart-ci.yaml, selected by the `ops` step of `changes`, not by this file), the Bazel Central
-# Registry metadata, and repository-level notes.
+# Registry metadata, repository-level notes, and the agent pipeline.
 inert_both() {
   case "$1" in
     .bcr/* | LICENSE | renovate.json | README.md | RELEASING.md) return 0 ;;
@@ -48,6 +48,12 @@ inert_both() {
     .github/workflows/release_prep.sh | .github/workflows/release_prep_test.sh) return 0 ;;
     .github/workflows/macos_skip.sh | .github/workflows/macos_skip_test.sh) return 0 ;;
     .github/workflows/xeon_route_test.py) return 0 ;;
+    # The agent pipeline (.github/agents/README.md): the dispatcher, the agent run, the reviewer,
+    # the Mac mini route they and the Full workflows call, and the instructions they hand to a
+    # model at run time. No job of dart-ci.yaml or flutter-ci.yaml reads or calls one of them
+    # (their `conclusion` jobs only cite agents/README.md in a comment), and actionlint and the
+    # workflow-permission hook still check the YAML in dart-ci's unconditional `pre-commit` job.
+    .github/agents/* | .github/workflows/agent-*.yaml | .github/workflows/runner-route.yaml) return 0 ;;
     .github/workflows/full_legs.sh | .github/workflows/full_legs_test.sh | .github/workflows/flake_sweep_scope_test.sh | .github/workflows/disk_cache_save_test.sh) return 0 ;;
     .github/macos_relevance.sh | .github/macos_relevance_test.sh | .github/macos_inert_paths.txt) return 0 ;;
     .github/macos_relevance_legs.sh | .github/macos_relevance_legs_test.sh | .github/macos_relevance_legs.txt) return 0 ;;

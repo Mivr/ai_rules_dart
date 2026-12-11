@@ -302,7 +302,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       # plugin_example, min_versions and pub_scc pin an Android model, whose
       # fetch needs the platforms of the pins in the SDK: the macOS image has
       # fewer than the Linux one (platforms;android-34 is missing).
@@ -375,7 +375,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       # The e2e/smoke spec runs `bazel test //...` and the cross-module
       # undeclared-import compile negative (`//:consumer_negative` must fail on
       # the guard refusal); //tools/e2e_runner enforces both.
@@ -421,7 +421,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       # Default strategy selection must pick linux-sandbox: Bazel falls back to
       # processwrapper-sandbox when the runner blocks user namespaces. Uncached
       # on a scratch output base so at least one spawn really runs.
@@ -625,7 +625,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       - name: bazel test //... 5x flake sweep (root unit tests)
         run: |
           set -o pipefail
@@ -682,7 +682,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       - name: Disk report (before first workspace)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -797,7 +797,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       # Offline hermeticity proof: with MODULE.bazel.lock removed, an empty
       # repository cache, and pub.dev + storage.googleapis.com blocked, fetching
       # local_toolchains and local_linux-x64's dart_sdk_files (fake_sdk omits
@@ -1037,7 +1037,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       - name: Disk report (before first workspace)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -1198,14 +1198,14 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
           # Each emulator boot appends its time to this file (the launcher's report); the summary
           # step below prints it. The e2e workspaces' Bazel runs read ~/.bazelrc.
-          echo "test --test_env=FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_REPORT=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
+          printf '\n%s\n' "test --test_env=FLUTTER_INTEGRATION_TEST_ANDROID_BOOT_REPORT=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
           # The tests run in a sandbox that writes only to its own directory: open this one file,
           # not RUNNER_TEMP (which holds the files behind GITHUB_ENV, GITHUB_PATH and the summary).
           touch "${RUNNER_TEMP}/android_boot.txt"
-          echo "test --sandbox_writable_path=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
+          printf '\n%s\n' "test --sandbox_writable_path=${RUNNER_TEMP}/android_boot.txt" >> ~/.bazelrc
       # Xeon runners only: the slot lays a writable overlay over the host's repository seed, which this makes the
       # repository cache, so the leg does not download and unpack the workspaces' repositories cold (33 min
       # cold, 2.3 min with the seed). The script also switches on the remote-cache flags of the leg (ro on a PR,
@@ -1357,7 +1357,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       - name: Disk report (before first workspace)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -1417,7 +1417,7 @@ jobs:
           dir="${{ env.DISK_CACHE_DIR }}"
           case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
           mkdir -p "$dir"
-          echo "build --disk_cache=$dir" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
       - name: Disk report (before first workspace)
         if: always()
         uses: ./rules_flutter/.github/actions/disk-report
@@ -1512,7 +1512,8 @@ jobs:
               *.md|docs/*|*/docs/*|.claude/*|*/.claude/*|LICENSE*|rules_dart/e2e/*|rules_flutter/e2e/*/*|\
               .github/workflows/dart-*.yaml|.github/workflows/flutter-full.yaml|.github/workflows/*release*.yaml|.github/workflows/*tag.yaml|.github/workflows/*publish.yaml|.github/workflows/*commit-messages.yaml|\
               .github/workflows/macos_skip*.sh|.github/workflows/full_legs*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt|\
-              .github/macos_relevance_legs.txt|.github/workflows/floor_pr*.sh|ops/*)
+              .github/macos_relevance_legs.txt|.github/workflows/floor_pr*.sh|ops/*|\
+              .github/agents/*|.github/workflows/agent-*.yaml|.github/workflows/runner-route.yaml)
                 ;;
               *) echo "windows-relevant: $f"; relevant=true ;;
             esac
@@ -1559,7 +1560,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force "${{ env.DISK_CACHE_DIR }}" | Out-Null
-          Add-Content ~/.bazelrc "build --disk_cache=${{ env.DISK_CACHE_DIR }}"
+          Add-Content ~/.bazelrc "`nbuild --disk_cache=${{ env.DISK_CACHE_DIR }}"
       # GitHub's windows-latest image exports ANDROID_NDK_HOME with backslashes
       # (C:\Android\...), but rules_android_ndk's _create_symlinks() strips the
       # NDK prefix with a forward-slash string match against ctx.path() output,

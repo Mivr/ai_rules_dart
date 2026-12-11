@@ -453,7 +453,7 @@ jobs:
         if: github.event_name != 'schedule' && !inputs.uncached && matrix.os == 'ubuntu-latest'
         run: |
           mkdir -p /home/runner/.cache/bazel-disk
-          echo "build --disk_cache=/home/runner/.cache/bazel-disk" >> ~/.bazelrc
+          printf '\n%s\n' "build --disk_cache=/home/runner/.cache/bazel-disk" >> ~/.bazelrc
       # PowerShell, so ~/.bazelrc is the same file setup-bazel wrote (Git
       # Bash's home can differ).
       - name: Point Bazel at the disk cache (Windows)
@@ -461,7 +461,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force "D:/_bazel-disk" | Out-Null
-          Add-Content ~/.bazelrc "build --disk_cache=D:/_bazel-disk"
+          Add-Content ~/.bazelrc "`nbuild --disk_cache=D:/_bazel-disk"
       # CI-WIN1: repository fetches survive a network blip: Bazel's own
       # downloads are retried, and gazelle's Go modules (`fetch_repo`, which
       # does not go through Bazel's downloader) fall back from
@@ -1344,7 +1344,7 @@ jobs:
       - name: Enable and verify Linux user namespaces
         run: .github/scripts/enable_linux_sandbox.sh
       - name: Let idle Bazel servers exit after a minute
-        run: echo "startup --max_idle_secs=60" >> ~/.bazelrc
+        run: printf '\n%s\n' "startup --max_idle_secs=60" >> ~/.bazelrc
       - name: analysis and the analysis_failure canary under every execution strategy
         env:
           RUNFILES_FLAGS: ${{ matrix.flags }}
@@ -1404,7 +1404,7 @@ jobs:
       # Several workspaces share this runner one after another: idle Bazel
       # servers exit after a minute instead of holding the 16 GB until the job ends.
       - name: Let idle Bazel servers exit after a minute
-        run: echo "startup --max_idle_secs=60" >> ~/.bazelrc
+        run: printf '\n%s\n' "startup --max_idle_secs=60" >> ~/.bazelrc
       - name: expected-failure / pub_lock_conflict — expect version conflict error
         if: ${{ !cancelled() }}
         run: cd tools && bazel run //e2e_runner:e2e_runner -- --workspace=../e2e/pub_lock_conflict
@@ -2208,7 +2208,7 @@ jobs:
       # Several workspaces share this runner one after another: idle Bazel
       # servers exit after a minute instead of holding the 16 GB until the job ends.
       - name: Let idle Bazel servers exit after a minute
-        run: echo "startup --max_idle_secs=60" >> ~/.bazelrc
+        run: printf '\n%s\n' "startup --max_idle_secs=60" >> ~/.bazelrc
       # Default strategy selection in the root workspace must pick
       # `linux-sandbox`: an uncached sandboxed test run records no
       # `processwrapper-sandbox` spawn and at least one `linux-sandbox` spawn.
