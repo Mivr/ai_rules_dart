@@ -372,6 +372,7 @@ Future<int> runSingleRequest(
   WorkerTiming? timing,
 }) async {
   _ensureLintRulesRegistered();
+  _requestCwd = null;
   if (args.isEmpty) {
     return _usageError(errSink, 'a mode is required: `summarize` or `analyze`');
   }
@@ -960,12 +961,15 @@ Future<int> _summarizeFromSession(
 }
 
 String _hexBytes(Uint8List bytes) {
-  final buffer = StringBuffer();
-  for (final b in bytes) {
-    buffer.write(b.toRadixString(16).padLeft(2, '0'));
+  final codes = Uint8List(bytes.length * 2);
+  for (var i = 0; i < bytes.length; i++) {
+    codes[2 * i] = _hexDigits[bytes[i] >> 4];
+    codes[2 * i + 1] = _hexDigits[bytes[i] & 15];
   }
-  return buffer.toString();
+  return String.fromCharCodes(codes);
 }
+
+final Uint8List _hexDigits = ascii.encode('0123456789abcdef');
 
 /// Writes what the recorded request of the same identity wrote, when every
 /// source whose digest changed since is one of the package's own and has the
@@ -2487,7 +2491,6 @@ typedef _Prepared = ({
 String absoluteInputPath(String path, String cwd) {
   if (p.style != p.Style.posix ||
       path.isEmpty ||
-      path.startsWith('/') ||
       path.startsWith('./') ||
       path.startsWith('../') ||
       path == '.' ||
@@ -2498,13 +2501,20 @@ String absoluteInputPath(String path, String cwd) {
       path.contains('//') ||
       path.contains('/./') ||
       path.contains('/../')) {
-    return p.normalize(p.absolute(path));
+    final ctx = p.Context(current: cwd);
+    return ctx.normalize(ctx.absolute(path));
   }
+  if (path.startsWith('/')) return path;
   return cwd == '/' ? '/$path' : '$cwd/$path';
 }
 
 /// A path made absolute and normalized.
-String _absNorm(String path) => p.normalize(p.absolute(path));
+String _absNorm(String path) => absoluteInputPath(path, _cwd);
+
+/// `p.current`, read once per request: reading it costs a `getcwd` and a
+/// URI parse, and a 20,000-file request makes 20,000 paths absolute.
+String get _cwd => _requestCwd ??= p.current;
+String? _requestCwd;
 
 /// The staged project an analyze request checks, after pruning and guarding.
 ///

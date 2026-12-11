@@ -92,6 +92,42 @@ void main() {
 
   AnalysisCache newCache() => AnalysisCache(maxBytes: 256 << 20);
 
+  test('absoluteInputPath is p.normalize(p.absolute(path))', () {
+    for (final path in [
+      'a',
+      'a/b.dart',
+      'bazel-out/k8-fastbuild/bin/x.sum',
+      '/abs/x.dart',
+      '/',
+      '//x',
+      'a//b',
+      'a/./b',
+      './a',
+      '../a',
+      'a/../b',
+      'a/',
+      'a/.',
+      'a/..',
+      '.',
+      '..',
+      '/a/../b',
+      '/a/',
+      '.hidden/x',
+      'a/.b/c',
+      'a/..b',
+      'a...',
+    ]) {
+      for (final cwd in ['/', '/work/root']) {
+        final ctx = p.Context(style: p.Style.posix, current: cwd);
+        expect(
+          absoluteInputPath(path, cwd),
+          ctx.normalize(ctx.absolute(path)),
+          reason: '$path in $cwd',
+        );
+      }
+    }
+  });
+
   test('a session answers a body edit, re-resolving only that file', () async {
     final AnalysisCache cache = newCache();
     addTearDown(cache.clear);
