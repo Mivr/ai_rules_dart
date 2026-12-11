@@ -5,21 +5,26 @@
 # same-repository branch, an agent's included, runs its own copy of each workflow at
 # `pull_request` time, before any review, and could name this runner's labels; a dispatch
 # on a branch runs that branch's copy too. GITHUB_WORKFLOW_REF names the workflow file
-# and the ref it was read from (the caller's, for a reusable workflow). To try a branch
-# here, put a pattern for its ref in allow-refs beside this hook (one per line, bash glob,
-# e.g. `*@refs/heads/ci/my-branch`), and take it out after.
+# and the ref it was read from (the caller's, for a reusable workflow), split at its FIRST `@`:
+# a workflow file path holds no `@`, a branch name may (`x@refs/heads/main`), so the ref must
+# equal refs/heads/main as a whole, never match a pattern. To try a branch here, put its exact
+# ref in allow-refs beside this hook (one per line, `#` comments, e.g. `refs/heads/ci/my-branch`),
+# and take it out after.
 wf="${GITHUB_WORKFLOW_REF:-}"
+file="${wf%%@*}"
+ref="${wf#*@}"
 trusted=false
-case "$wf" in
-  "$GITHUB_REPOSITORY"/.github/workflows/*@refs/heads/main) trusted=true ;;
-esac
-allow="$(dirname "$0")/allow-refs"
-if [ "$trusted" = false ] && [ -n "$wf" ] && [ -f "$allow" ]; then
-  while IFS= read -r pat; do
-    [ -n "$pat" ] && [ "${pat#\#}" = "$pat" ] || continue
-    # shellcheck disable=SC2053 # the pattern is a glob on purpose
-    [[ "$wf" == $pat ]] && { trusted=true; echo "job_started: $wf allowed by allow-refs ($pat)"; break; }
-  done < "$allow"
+if [ -n "$wf" ] && [ "$file" != "$wf" ]; then
+  case "$file" in
+    "$GITHUB_REPOSITORY"/.github/workflows/*) [ "$ref" = refs/heads/main ] && trusted=true ;;
+  esac
+  allow="$(dirname "$0")/allow-refs"
+  if [ "$trusted" = false ] && [ -f "$allow" ]; then
+    case "$file" in
+      "$GITHUB_REPOSITORY"/.github/workflows/*)
+        grep -qxF -- "$ref" <(grep -v '^#' "$allow") && { trusted=true; echo "job_started: $wf allowed by allow-refs"; } ;;
+    esac
+  fi
 fi
 [ "$trusted" = true ] || { echo "job_started: refusing ${wf:-a job with no GITHUB_WORKFLOW_REF} (event ${GITHUB_EVENT_NAME:-?}): only main's workflows run on this runner"; exit 1; }
 # Everything a job writes lives on the SSD; without it mounted, run no job.

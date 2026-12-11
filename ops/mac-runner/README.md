@@ -55,10 +55,12 @@ green pull requests). Tags are not trusted, since no ruleset protects them: rele
 runs on a tag stay on hosted macOS. A refused job fails; it does not fall back to hosted,
 so a route must send only main's runs here (`runner-route.yaml`'s `self_hosted` input).
 
-To try a branch on the Mac mini, add a glob for its workflow ref to `allow-refs` in the
-state folder's `hooks/` (one per line, `#` comments), for example
-`*@refs/heads/ci/my-branch`, and remove it when done.
+The ref is compared whole, after the workflow ref's first `@` (a branch may be named
+`x@refs/heads/main`). To try a branch on the Mac mini, add its exact ref to `allow-refs` in the
+state folder's `hooks/` (one per line, `#` comments), for example `refs/heads/ci/my-branch`,
+and remove it when done.
 
+### Job hooks
 
 `hooks/job_started.sh` refuses jobs while the SSD is missing and clears state a previous job
 leaves behind (`~/.bazelrc`, Xcode's module cache). `hooks/job_completed.sh` stops the job's
