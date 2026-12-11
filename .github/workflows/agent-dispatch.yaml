@@ -1,7 +1,10 @@
 # The dispatcher of the agent pipeline (.github/agents/README.md). It runs no model: it turns
 # GitHub events into agent runs (agent-run.yaml, agent-review.yaml) by workflow_dispatch, which
-# GITHUB_TOKEN may start, and caps the heavy roles at AGENT_MAX_PARALLEL. Every 15 minutes a sweep
-# starts what an event missed or a full slot deferred, so a lost event only delays work.
+# GITHUB_TOKEN may start, and caps the heavy roles at AGENT_MAX_PARALLEL. A sweep starts what an
+# event missed or a full slot deferred: each time an agent run or review ends (which is when a
+# slot frees), and every 15 minutes. The schedule alone is not enough: GitHub delivered none of
+# it in the pipeline's first five hours, so issues waiting for a slot sat until an unrelated
+# event came by.
 #
 # Starts nothing unless AGENTS_ENABLED is `true`. Never acts on a pull request from a fork.
 name: Agent dispatch
@@ -13,7 +16,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_run:
-    workflows: ["Dart CI", "Flutter CI", "PR commit messages"]
+    workflows: ["Dart CI", "Flutter CI", "PR commit messages", "Agent run", "Agent review"]
     types: [completed]
   schedule:
     - cron: "*/15 * * * *"
@@ -246,6 +249,10 @@ jobs:
                 break;
               case 'workflow_run': {
                 const run = p.workflow_run;
+                if (run.name === 'Agent run' || run.name === 'Agent review') {
+                  await sweep();
+                  break;
+                }
                 if (run.conclusion !== 'failure' && run.conclusion !== 'timed_out') break;
                 const branch = run.head_branch || '';
                 if (!branch.startsWith('claude/')) break;
