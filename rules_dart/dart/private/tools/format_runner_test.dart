@@ -340,6 +340,67 @@ void main(List<String> args) {
     (String d) => resolveFormatMode(_sdkVersionOf(d), 'latest').inProcess,
   );
   test(
+    'a repeated check still sees a file that stopped being formatted',
+    skip: anyInProcess ? null : 'no listed SDK is formatted in process',
+    () async {
+      // The worker remembers files it found formatted; an edit to one, or a
+      // different page width, must be checked again.
+      final String dartBin = _sdkDartPaths.firstWhere(
+        (String d) => resolveFormatMode(_sdkVersionOf(d), 'latest').inProcess,
+      );
+      final String sdkVersion = _sdkVersionOf(dartBin);
+      final projDir = Directory('${_tmp.path}/repeat/proj')
+        ..createSync(recursive: true);
+      Directory('${projDir.path}/src/pkg/lib').createSync(recursive: true);
+      final a = File('${projDir.path}/src/pkg/lib/a.dart')
+        ..writeAsStringSync("void main() {\n  print('a');\n}\n");
+      File('${projDir.path}/src/pkg/lib/b.dart')
+          .writeAsStringSync("void b() {\n  print('b');\n}\n");
+      final manifest = File('${_tmp.path}/repeat/manifest.txt')
+        ..writeAsStringSync('src/pkg/lib/a.dart\nsrc/pkg/lib/b.dart\n');
+      final stamp = File('${_tmp.path}/repeat/stamp');
+      Future<(int, String)> check() async {
+        final out = StringBuffer();
+        final int code = await runFormatRequest(
+          [
+            '--dart',
+            dartBin,
+            '--sdk-version',
+            sdkVersion,
+            '--project',
+            projDir.path,
+            '--manifest',
+            manifest.path,
+            '--stamp',
+            stamp.path,
+            '--language-version',
+            'latest',
+          ],
+          outSink: out,
+          errSink: out,
+        );
+        return (code, out.toString());
+      }
+
+      expect((await check()).$1, 0);
+      expect((await check()).$1, 0);
+      a.writeAsStringSync("void main() {print('a');}\n");
+      final (int code, String printed) = await check();
+      expect(code, 1, reason: printed);
+      expect(printed, contains('a.dart'));
+      expect(printed, isNot(contains('b.dart')));
+      a.writeAsStringSync("void main() {\n  print('a');\n}\n");
+      expect((await check()).$1, 0);
+      // A page width the earlier checks did not use: b.dart is checked again.
+      File('${projDir.path}/src/pkg/analysis_options.yaml')
+          .writeAsStringSync('formatter:\n  page_width: 10\n');
+      final (int narrow, String narrowPrinted) = await check();
+      expect(narrow, 1, reason: narrowPrinted);
+      expect(narrowPrinted, contains('b.dart'));
+    },
+  );
+
+  test(
     'an unreadable package config falls back to stock formatter options',
     skip: anyInProcess ? null : 'no listed SDK is formatted in process',
     () async {

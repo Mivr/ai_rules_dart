@@ -423,6 +423,16 @@ List<String>? _readFormatManifest({
   return files;
 }
 
+/// The files this process found already formatted, by path: the options key
+/// and the text it checked. A file whose text and options match its entry is
+/// formatted, as it was then; the formatter is the same for the life of the
+/// process. A worker checks the files of a target again on every edit of one,
+/// and this skips the others. Holds at most [_maxKnownClean] entries.
+final Map<String, String> _knownClean = <String, String>{};
+
+/// The most entries [_knownClean] holds; past it, it starts over.
+const int _maxKnownClean = 400000;
+
 /// Per-file formatter options resolved against the staged project.
 typedef _FormatOptions = ({
   int? pageWidth,
@@ -468,8 +478,16 @@ class _FormatSession {
         trailingCommas: opts.trailingCommas,
         experimentFlags: opts.experimentFlags,
       );
+      final String known = [
+        parsedVersion,
+        sdkLanguageVersion,
+        opts.pageWidth,
+        opts.trailingCommas,
+        ...opts.experimentFlags,
+      ].join('\t');
       try {
         final String text = file.readAsStringSync();
+        if (_knownClean[file.path] == '$known\n$text') continue;
         final String? probe = _probeForSdkOverride(text, sdkLanguageVersion);
         if (probe != null) {
           formatter.formatSource(SourceCode(probe, uri: file.path));
@@ -480,6 +498,10 @@ class _FormatSession {
         if (changed) {
           outBuf.writeln('Changed ${file.path}');
           changedCount++;
+          _knownClean.remove(file.path);
+        } else {
+          if (_knownClean.length >= _maxKnownClean) _knownClean.clear();
+          _knownClean[file.path] = '$known\n$text';
         }
       } on FormatterException catch (err) {
         errBuf.writeln(err.message(color: false));
