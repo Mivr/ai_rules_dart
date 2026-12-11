@@ -1704,6 +1704,7 @@ int _snapshotElfAndLink({
   final int gsExitCode = runGenSnapshotElf(
     genSnapshot: plan.genSnapshot,
     elfPath: elfPath,
+    macho: linkSnapshotAsMachO(mode: plan.mode, targetOs: plan.targetOs),
     enableAsserts: plan.args.enableAsserts,
     extraGenSnapshotOptions: plan.args.extraGenSnapshotOptions,
     activeDill: activeDill,

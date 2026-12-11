@@ -162,9 +162,33 @@ void checkAotCrossRequirements(
   }
 }
 
-/// Runs `gen_snapshot` over [activeDill] into [elfPath], returning its exit
-/// code (echoing a failed run's output, as the caller fails the action with
-/// that code).
+/// Whether an AOT snapshot of [mode] for [targetOs] (null: the host's) is
+/// linked as a Mach-O dylib.
+///
+/// A macOS `dartaotruntime` of Dart 3.14 is killed (SIGKILL) on loading an
+/// `app-aot-elf` snapshot, and loads the Mach-O one `dart compile
+/// aot-snapshot` writes. An `exe` is the ELF appended to the runtime, so it
+/// stays ELF.
+bool linkSnapshotAsMachO({
+  required String mode,
+  String? targetOs,
+  bool? hostIsMacOS,
+}) {
+  if (mode != 'aot-snapshot') return false;
+  if (targetOs != null && targetOs.isNotEmpty) return targetOs == 'macos';
+  return hostIsMacOS ?? Platform.isMacOS;
+}
+
+/// The `gen_snapshot` flags that link a snapshot to [outputPath]: Mach-O when
+/// [macho], ELF otherwise.
+List<String> snapshotLinkFlags(String outputPath, {required bool macho}) =>
+    macho
+    ? ['--snapshot_kind=app-aot-macho-dylib', '--macho=$outputPath']
+    : ['--snapshot_kind=app-aot-elf', '--elf=$outputPath'];
+
+/// Runs `gen_snapshot` over [activeDill] into [elfPath] (a Mach-O dylib when
+/// [macho]), returning its exit code (echoing a failed run's output, as the
+/// caller fails the action with that code).
 int runGenSnapshotElf({
   required String genSnapshot,
   required String elfPath,
@@ -172,13 +196,13 @@ int runGenSnapshotElf({
   required List<String> extraGenSnapshotOptions,
   required String activeDill,
   required Map<String, String> homeEnv,
+  bool macho = false,
 }) {
   final ProcessResult gsRes = Process.runSync(
     genSnapshot,
     [
       '--deterministic',
-      '--snapshot_kind=app-aot-elf',
-      '--elf=$elfPath',
+      ...snapshotLinkFlags(elfPath, macho: macho),
       if (enableAsserts) '--enable_asserts',
       ...extraGenSnapshotOptions,
       activeDill,

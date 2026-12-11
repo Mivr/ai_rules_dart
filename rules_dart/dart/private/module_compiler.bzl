@@ -24,6 +24,7 @@ for each.
 
 load(":build_settings.bzl", "tool_reset")
 load(":module_compiler_versions.bzl", "front_end_compat_dir")
+load(":snapshot_link.bzl", "snapshot_link_flags")
 
 visibility(["//dart/..."])
 
@@ -190,8 +191,7 @@ def _dart_module_compiler_impl(ctx):
         executable = sdk["gen_snapshot"],
         arguments = [
             "--deterministic",
-            "--snapshot_kind=app-aot-elf",
-            "--elf=" + snapshot.path,
+        ] + snapshot_link_flags(snapshot.path, ctx.attr.macho) + [
             kernel.path,
         ],
         inputs = [kernel],
@@ -227,6 +227,10 @@ dart_module_compiler = rule(
         "version": attr.string(
             doc = "The SDK version, for messages.",
             mandatory = True,
+        ),
+        "macho": attr.bool(
+            doc = "Whether the SDK is a macOS one, whose `dartaotruntime` loads a Mach-O snapshot and not an ELF one. `declare_dart_sdk_toolchains` selects it by the exec platform.",
+            default = False,
         ),
         "_srcs": attr.label(
             doc = "The module compiler's own sources.",
