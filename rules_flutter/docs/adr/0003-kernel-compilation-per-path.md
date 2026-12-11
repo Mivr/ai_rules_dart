@@ -104,3 +104,28 @@ a module, a Flutter toolchain whose Dart SDK has no module compiler) fails at
 analysis, naming the target and the reason. A program whose closure holds no
 `flutter` package stages no debug agent, which imports `flutter`. AOT,
 profile and release keep the whole-program compile.
+
+## Amendment: app and test modules stay apart
+
+A debug `flutter_application` and a `flutter_test` compile separate kernel
+modules for the same library. That is by design (decided in #198). The
+application names its outputs with the `.app_debug` stem
+(`name + ".app_debug"`, plus `.tracked` when widget-creation tracking is on);
+the test aspect uses `name + ".flutter"`. The modules cannot be shared, for
+three reasons:
+
+- With `track_widget_creation = True`, the default, the application passes
+  `--track-widget-creation` and the test aspect does not, so the compiler flags
+  differ.
+- Under default flags the tests build in `fastbuild` and the application in
+  `dbg`. The configurations differ, so every output path differs. Running the
+  tests with `-c dbg` removes this difference only; the other two remain.
+- The application compiles with `record_env = True`, which adds
+  `--output-env-record` and the `.env` and `.unused_inputs` outputs. The test
+  aspect records nothing.
+
+Rejected: share the stem when `track_widget_creation = False`. Every
+`flutter_test` compile would gain the env outputs and the flag, all test action
+keys would change, and the action-conflict guard that the distinct stems
+provide would be weaker. The cost of the isolation is that a library compiles
+once for the application and once for the tests.
