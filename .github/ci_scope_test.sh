@@ -26,6 +26,9 @@ expect "dart: flutter-only PR" dart 0 inert $'rules_flutter/flutter/defs.bzl\nru
 expect "dart: release workflows" dart 0 inert $'.github/workflows/dart-release.yaml\n.github/workflows/dart-floor-pr.yaml\n.github/workflows/floor_pr.sh\n.github/workflows/floor_pr_test.sh'
 expect "dart: macos classifiers incl. legs" dart 0 inert $'.github/macos_relevance_legs.sh\n.github/macos_relevance_legs.txt\n.github/macos_relevance_legs_test.sh\n.github/macos_inert_paths.txt'
 expect "dart: ops and root notes" dart 0 inert $'ops/ci-runner/Dockerfile\nRELEASING.md\nREADME.md\n.bcr/metadata.json'
+expect "dart: the agent pipeline" dart 0 inert $'.github/agents/policy.md\n.github/agents/review.md\n.github/workflows/agent-dispatch.yaml\n.github/workflows/agent-run.yaml\n.github/workflows/agent-review.yaml\n.github/workflows/runner-route.yaml'
+expect "flutter: the agent pipeline" flutter 0 inert $'.github/agents/implement.md\n.github/workflows/agent-dispatch.yaml\n.github/workflows/runner-route.yaml'
+expect "dart: another .github/agents neighbour stays relevant" dart 1 "relevant .github/agentsx/a.sh" ".github/agentsx/a.sh"
 expect "dart: rules_dart source" dart 1 "relevant rules_dart/dart/defs.bzl" $'rules_flutter/flutter/defs.bzl\nrules_dart/dart/defs.bzl'
 expect "dart: rules_dart docs BUILD.bazel is not inert" dart 1 "relevant rules_dart/docs/BUILD.bazel" $'rules_dart/docs/ARCHITECTURE.md\nrules_dart/docs/BUILD.bazel'
 expect "dart: rules_dart docs, ai-docs and notes are inert" dart 0 inert $'rules_dart/docs/ARCHITECTURE.md\nrules_dart/docs/adr/0001.md\nrules_dart/ai-docs/performance/kernel-closure.md\nrules_dart/ai-docs/performance/results/main_6d99c78.json\nrules_dart/README.md\nrules_dart/CONTRIBUTING.md\nrules_dart/tools/closed_outlines_survey.sh'

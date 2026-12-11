@@ -12,9 +12,9 @@ fails=0
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }
 # Jobs that restore a disk cache and do not save it: flake-sweep (pull requests only, uncached by design), unit-tests,
 # e2e-linux-small and e2e-linux-android (one compressed entry of 0.5 to 1.5 GB per leg would not fit the 10 GB cap beside
-# the repository entries: see the PR), the macOS jobs (hosted macOS minutes are another card), and the two small Linux jobs examples and pub-scc (a few
-# minutes each, so not worth a share of the 10 GB cache cap); the Windows job has its own cache.
-exempt=" flake-sweep e2e-linux-small e2e-linux-android unit-tests e2e-macos-apple e2e-macos-toolchain e2e-linux-examples e2e-linux-pub-scc e2e-windows "
+# the repository entries: see the PR), the macOS jobs (hosted macOS minutes are another card), and the small Linux job examples (a few
+# minutes, so not worth a share of the 10 GB cache cap); the Windows job has its own cache.
+exempt=" flake-sweep e2e-linux-small e2e-linux-android unit-tests e2e-macos-apple e2e-macos-toolchain e2e-linux-examples e2e-windows "
 for job in $(awk '/^  [a-z0-9-]+:$/ {gsub(/[ :]/, ""); j=$0} /key: \$\{\{ env.DISK_CACHE_KEY \}\}$/ {print j}' "$wf" | sort -u); do
   block="$(awk -v n="  $job:" '$0 == n {f=1; print; next} f && /^  [A-Za-z0-9_-]+:$/ {exit} f {print}' "$wf")"
   if grep -q 'rules_flutter/.github/actions/disk-cache-save' <<<"$block"; then
@@ -28,7 +28,8 @@ for job in e2e-linux-app e2e-linux-integration; do
 done
 # Pull requests must not SAVE prek environments (about 30 entries of 91 MB held 2.7 GB of the 10 GB cap) but may restore
 # the newest main entry: the action's own cache is off on pull requests, an actions/cache/restore (never a save) stands in.
-for f in dart-ci flutter-ci; do
+# flutter-ci.yaml runs no prek (dart-ci.yaml's pre-commit job covers both modules).
+for f in dart-ci; do
   block="$(grep -B12 -A3 'j178/prek-action' "$here/$f.yaml")"
   grep -q "cache: \${{ github.event_name != 'pull_request' }}" <<<"$block" || bad "$f.yaml: the prek step saves its cache on pull requests"
   grep -q 'actions/cache/restore@v4' <<<"$block" || bad "$f.yaml: pull requests do not restore the prek environment"
