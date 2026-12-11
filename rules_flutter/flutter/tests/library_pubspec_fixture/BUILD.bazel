@@ -1,0 +1,20 @@
+load("//flutter:defs.bzl", "flutter_library")
+
+# A package with a `pubspec.yaml`: the macro lists it in `data`, whether or not
+# the caller did.
+package(default_visibility = ["//flutter/tests:__subpackages__"])
+
+flutter_library(
+    name = "implicit",
+    package_name = "library_pubspec_implicit",
+    srcs = ["lib.dart"],
+    tags = ["manual"],
+)
+
+flutter_library(
+    name = "listed",
+    package_name = "library_pubspec_listed",
+    srcs = ["lib.dart"],
+    data = ["pubspec.yaml"],
+    tags = ["manual"],
+)

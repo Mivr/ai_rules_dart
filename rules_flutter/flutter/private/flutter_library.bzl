@@ -127,7 +127,10 @@ flutter_library = rule(
         ),
         "data": attr.label_list(
             doc = "The package's own files outside `lib/`: its `pubspec.yaml`, its licence, and " +
-                  "the files its pubspec names (assets, fonts, shaders). An app that depends on " +
+                  "the files its pubspec names (assets, fonts, shaders). The `flutter_library` macro " +
+                  "adds the `pubspec.yaml` of its Bazel package; a rule used directly must list " +
+                  "it, or the assets of packages reached only through this one are not bundled. " +
+                  "An app that depends on " +
                   "the package bundles what the pubspec names from these, as `flutter build` " +
                   "does. Runtime-only: they reach no compile action.",
             allow_files = True,
