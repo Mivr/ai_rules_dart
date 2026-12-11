@@ -80,7 +80,8 @@ jobs:
           bazelisk-cache: true
           repository-cache: true
           cache-save: false
-      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+      - id: claude
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Runs are dispatched by github-actions[bot] (the dispatcher's GITHUB_TOKEN).
@@ -106,3 +107,12 @@ jobs:
           claude_args: >-
             --max-turns ${{ fromJSON('{"triage":120,"design":120,"design-review":80,"implement":400,"fix":250,"supervisor":150}')[env.ROLE] }}
             --allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,WebFetch
+      # The action hides the model's output; on a failure, print only the final result message
+      # (an auth, usage-limit or API error says why there), never the conversation.
+      - name: Why the agent run failed
+        if: failure()
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+        run: >-
+          jq -r '(if type == "array" then .[] else . end) | select(.type == "result")
+          | "subtype=\(.subtype) is_error=\(.is_error) turns=\(.num_turns)\n\(.result // "" | tostring | .[0:2000])"' "${FILE:-$RUNNER_TEMP/claude-execution-output.json}" || true

@@ -95,6 +95,16 @@ jobs:
             Do not post comments or push; return the structured verdict only.
             PR=${{ inputs.pr }} SHA=${{ inputs.sha }} PASS=security UNTRUSTED=${{ steps.scope.outputs.untrusted }}
           claude_args: *review_args
+      # The action hides the model's output; on a failure, print only the final result messages.
+      - name: Why a review pass failed
+        if: failure()
+        env:
+          FILES: ${{ steps.correctness.outputs.execution_file }} ${{ steps.security.outputs.execution_file }}
+        run: |
+          for f in ${FILES:-$RUNNER_TEMP/claude-execution-output.json}; do
+            jq -r '(if type == "array" then .[] else . end) | select(.type == "result")
+              | "subtype=\(.subtype) is_error=\(.is_error) turns=\(.num_turns)\n\(.result // "" | tostring | .[0:2000])"' "$f" || true
+          done
       - name: Verdict, comment and auto-merge
         env:
           GH_TOKEN: ${{ steps.correctness.outputs.github_token }}
