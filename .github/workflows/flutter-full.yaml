@@ -296,14 +296,22 @@ jobs:
             echo "matrix=$matrix"
             echo "count=$count"
           } | tee -a "$GITHUB_OUTPUT" >/dev/null
+  # macOS jobs run on the Mac mini while it is online (a fresh heartbeat), else on hosted macOS:
+  # runner-route.yaml. Pull requests never take it.
+  route:
+    uses: ./.github/workflows/runner-route.yaml
+    with:
+      macos: true
+      hosted: macos-latest
+      self_hosted: ${{ github.event_name != 'pull_request' }}
   e2e-macos:
     defaults:
       run:
         working-directory: rules_flutter
     name: macOS ${{ matrix.tier }} (${{ matrix.name }})
-    needs: dedupe
+    needs: [dedupe, route]
     if: needs.dedupe.outputs.count != '0'
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(needs.route.outputs.runs_on) }}
     # The core legs finish in about 20 to 35 minutes cold; the nightly legs rebuild
     # every workspace from scratch. The ceiling is only a guard.
     timeout-minutes: ${{ matrix.timeout }}
@@ -328,8 +336,21 @@ jobs:
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
         with:
           module-root: rules_flutter
-          repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
+          repository-cache: ${{ runner.environment != 'self-hosted' && env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
           cache-save: false
+      # On the Mac mini (ops/mac-runner/) the caches live on its SSD between jobs, so it restores
+      # none from the Actions cache. The sandbox must be able to write the SSD's .TemporaryItems,
+      # where macOS puts the temporary files of a volume that is not the boot volume.
+      - name: Use the Mac mini's own caches
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+          volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
+          case "$volume" in
+            / | /System/Volumes/Data) ;;
+            *) echo "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
+          esac
+          cat ~/.bazelrc
       # --test_output=errors so a failure's assertion reaches this log. Without
       # it the output stays in a test.log on the runner and is discarded with
       # the machine.

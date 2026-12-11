@@ -19,6 +19,10 @@ on:
         description: The job may run on the Mac mini (never for untrusted input)
         type: boolean
         default: true
+      hosted:
+        description: The hosted macOS label to use when the Mac mini is offline
+        type: string
+        default: macos-26
       max_age:
         description: Seconds after which the heartbeat counts as stale
         type: number
@@ -40,6 +44,7 @@ jobs:
           MACOS: ${{ inputs.macos }}
           SELF_HOSTED: ${{ inputs.self_hosted }}
           MAX_AGE: ${{ inputs.max_age }}
+          HOSTED: ${{ inputs.hosted }}
           HEARTBEAT: ${{ vars.MAC_RUNNER_HEARTBEAT }}
         run: |
           now=$(date +%s)
@@ -49,7 +54,7 @@ jobs:
           elif [ "$SELF_HOSTED" = true ] && [ "$age" -lt "$MAX_AGE" ]; then
             runs_on='["self-hosted","macOS","ARM64","ai-rules-mac"]'
           else
-            runs_on='"macos-26"'
+            runs_on="\"$HOSTED\""
           fi
           echo "heartbeat age ${age}s -> $runs_on"
           echo "runs_on=$runs_on" >> "$GITHUB_OUTPUT"
