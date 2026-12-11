@@ -242,6 +242,21 @@ def language_version_default(kwargs, project):
         return None
     return getattr(project, "language_version", "") or None
 
+def l10n_wanted(name, kwargs):
+    """Takes `gen_l10n` out of a target's arguments and says whether to generate.
+
+    Args:
+      name: The calling target's name, for messages.
+      kwargs: The calling target's arguments; `gen_l10n` is removed.
+
+    Returns:
+      False when the target sets `gen_l10n = False`, else True.
+    """
+    gen_l10n = kwargs.pop("gen_l10n", True)
+    if type(gen_l10n) != "bool":
+        fail("//%s:%s: `gen_l10n` must be a bool, got %r" % (native.package_name(), name, gen_l10n))
+    return gen_l10n
+
 def l10n_attach(name, kwargs, l10n, always = False):
     """Gives a target in a project with an `l10n.yaml` what gen-l10n writes.
 
@@ -253,6 +268,8 @@ def l10n_attach(name, kwargs, l10n, always = False):
     whose `srcs` is a `select()` (which cannot be read here), and of every
     target when `always`. Copies of the generated files in the source tree,
     which the stock tool writes there, are left out of a list `srcs`.
+    `gen_l10n = False` in `kwargs` (removed here, so the rule never sees it)
+    skips all of this: the target compiles the files it lists.
 
     A package the extension did not read is left alone without reading the
     package: no `glob`, no `existing_rule`, so a target of such a package can
@@ -267,6 +284,8 @@ def l10n_attach(name, kwargs, l10n, always = False):
       l10n: The `PROJECTS` table of `@flutter_projects//:index.bzl`.
       always: Whether to add the library whatever `srcs` and `main` are.
     """
+    if not l10n_wanted(name, kwargs):
+        return
     if native.repo_name():
         return
     package = native.package_name()

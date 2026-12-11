@@ -104,6 +104,8 @@ def flutter_web_app(
         static_assets_url: `--static-assets-url` (default "/"). Must end with "/".
         web_sdk: Optional web SDK repo name (e.g. "@my_flutter_web_sdk").
         **kwargs: Additional arguments forwarded to flutter_web_bundle
+            (`gen_l10n = False` is taken here: it keeps the committed
+            gen-l10n files instead of generating them in the build)
             (e.g. pubspec_srcs, pub_packages, defines, pwa, web_defines,
             tags, visibility). The compiler settings live there too:
             `profile`, `optimization_level_js`, `optimization_level_wasm`,
@@ -126,6 +128,8 @@ def flutter_web_app(
             srcs.append(f)
     project_language_version(kwargs, PROJECTS)
     l10n = {"deps": deps, "main": main}
+    if "gen_l10n" in kwargs:
+        l10n["gen_l10n"] = kwargs.pop("gen_l10n")
     if "srcs" in kwargs:
         l10n["srcs"] = kwargs["srcs"]
     if "language_version" in kwargs:
