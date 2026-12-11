@@ -29,7 +29,7 @@ night run lands.
 | Edit, then lint                                     | Before (no store)      | Byte store | Now (store, sessions, replay)                        |
 | --------------------------------------------------- | ---------------------- | ---------- | ---------------------------------------------------- |
 | Body edit in `core_big` (20,000 files)              | 11.1-12.2 s            | 5.1-5.3 s  | **0.21-0.22 s**                                      |
-| Body edit in a feature (338 files)                  | not measured           | -          | **0.12-0.15 s**                                      |
+| Body edit in a feature (338 files)                  | not measured           | -          | **0.28-0.33 s** (0.12-0.15 s with a session, below)  |
 | Body edit in `core_big`, lint a feature             | 5.6 s                  | 5.6 s      | **0.26-0.29 s** (summary replayed)                   |
 | API edit in the file 18,000 of `core_big` depend on | not measured           | -          | **4.1 s** (load first)                               |
 | The same API edit, lint a feature                   | not measured           | -          | **2.6 s** (summary session)                          |
@@ -99,6 +99,16 @@ content, not by its library's other files, so after a body edit of a part a late
 file's diagnostics of the earlier part (an unused private declaration). Diagnostics keys of a library of several
 files are now salted with the content hashes of all of them; `analysis_cache_test` and `analysis_session_test` fail
 without it.
+
+### Session memory
+
+A session holds the SDK's and its dependencies' elements besides its own files: about 40 MB for a 300-file feature
+of the bench. Linking the whole app with a session for every package left each of the four small-package analyze
+workers at 6-8 GB (about 190 sessions each) on a 16 GB machine. A worker now keeps a session only for a package of
+1,024 or more inputs (`--analysis-session-min-files`; summary sessions count staged sources), and each session
+counts 1,600 files beyond its own against `--analysis-session-files`. After the same whole-app lint and an API edit
+that re-lints 1,125 targets, no worker is above 1.2 GB. A small package pays for it: a feature body edit is
+0.28-0.33 s instead of 0.12-0.15 s (`--analysis-session-min-files=256` gets the latter where memory allows).
 
 ### Summary sessions
 
