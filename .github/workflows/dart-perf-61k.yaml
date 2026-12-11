@@ -22,6 +22,16 @@ on:
         required: false
         default: "5"
         type: string
+      bazelrc_lines:
+        description: "Lines for the measured workspace's .bazelrc.user, separated by `;` (a measurement of a branch, report off)"
+        required: false
+        default: ""
+        type: string
+      arms:
+        description: "Paired arms, `NAME:FLAGS` separated by `;` (bench run --arm; FLAGS are Bazel flags split on spaces; report off)"
+        required: false
+        default: ""
+        type: string
       report:
         description: "Judge the rows against the earlier nights and open or update the issue (off: only measure and print)"
         required: false
@@ -53,10 +63,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PERF_FLOWS: ${{ inputs.flows }}
       PERF_RUNS: ${{ inputs.runs }}
+      PERF_BAZELRC_LINES: ${{ inputs.bazelrc_lines }}
+      PERF_ARMS: ${{ inputs.arms }}
       # The warm workspace (the generated app, its output base, its disk cache) stays on the host's volume
       # between nights; see "Cost" in the design.
       PERF_SCRATCH: /var/lib/aird-perf61k
     steps:
+      - name: Refuse a report with extra bazelrc lines or arms
+        # A night measures the rules as a consumer gets them; extra lines make it another setup.
+        if: ${{ inputs.report && (inputs.bazelrc_lines != '' || inputs.arms != '') }}
+        run: |
+          echo "::error title=report needs plain flags::report=true takes no bazelrc_lines and no arms" >&2
+          exit 1
       - name: Refuse a report of anything but main
         # A night that judges or records a branch would become a baseline night. Measuring a branch (report off)
         # is fine: it writes no night file.
@@ -79,10 +97,30 @@ jobs:
       - name: Measure the flows
         run: |
           mkdir -p gate-out
+          lines=()
+          IFS=';' read -ra parts <<< "$PERF_BAZELRC_LINES"
+          for line in "${parts[@]}"; do
+            [ -n "${line// }" ] && lines+=(--bazelrc-line="$line")
+          done
+          IFS=';' read -ra parts <<< "$PERF_ARMS"
+          for arm in "${parts[@]}"; do
+            [ -n "${arm// }" ] && lines+=(--arm="$arm")
+          done
           (cd rules_dart/tools && bazel run //perf:bench -- run \
             --flows="$PERF_FLOWS" --runs="$PERF_RUNS" \
-            --settle=300 --scratch="$PERF_SCRATCH" \
+            --settle=300 --scratch="$PERF_SCRATCH" "${lines[@]}" \
             --out="$GITHUB_WORKSPACE/gate-out/rows.jsonl")
+      - name: Keep the analyzer and kernel worker logs
+        # With `--worker_extra_flag=<mnemonic>=--worker-timing` in bazelrc_lines, these hold one timing line per request.
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p gate-out/worker-logs
+          for ws in "$PERF_SCRATCH"/gen/*/; do
+            [ -f "$ws/MODULE.bazel" ] || continue
+            base=$(cd "$ws" && bazel info output_base 2>/dev/null) || continue
+            cp "$base"/bazel-workers/worker-*-Dart*.log gate-out/worker-logs/ 2>/dev/null || true
+          done
+          ls -la gate-out/worker-logs
       - name: Fetch the earlier nights
         if: ${{ inputs.report }}
         run: .github/scripts/perf_gate_history.sh history
