@@ -81,8 +81,8 @@ project_defaults_test(
 # attribute never reaches the rule.
 dart_test(
     name = "no_fixtures_test",
-    main = "test/a_test.dart",
     data = ["test/fixtures/data.json"],
+    main = "test/a_test.dart",
     tags = ["manual"],
     test_data = False,
 )
