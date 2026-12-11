@@ -1201,8 +1201,10 @@ Future<int> _analyze(
   required _RequestCache cache,
   Set<String>? requestInputPaths,
   void Function(_Opened opened)? keep,
+  _Prepared? known,
+  List<String>? knownAnalyzed,
 }) async {
-  final _Prepared? prepared = _prepareProject(args, errSink: errSink);
+  final _Prepared? prepared = known ?? _prepareProject(args, errSink: errSink);
   cache.timing?.lap('prepare');
   if (prepared == null) return _failed;
   final String project = prepared.project;
@@ -1255,19 +1257,18 @@ Future<int> _analyze(
   var kept = false;
   try {
     final DriverBasedAnalysisContext context = collection.contexts.single;
-    final List<String> analyzed = _analyzedPaths(
-      project,
-      context,
-      allowedSrcPaths: allowedSrcPaths,
-    );
-    if (!_checkExpectedSources((
-      project: project,
-      context: context,
-      analyzed: analyzed,
-      explicitSources: explicitSources,
-      allowedSrcPaths: allowedSrcPaths,
-      srcRoot: srcRoot,
-    ), errSink: errSink)) {
+    final List<String> analyzed =
+        knownAnalyzed ??
+        _analyzedPaths(project, context, allowedSrcPaths: allowedSrcPaths);
+    if (knownAnalyzed == null &&
+        !_checkExpectedSources((
+          project: project,
+          context: context,
+          analyzed: analyzed,
+          explicitSources: explicitSources,
+          allowedSrcPaths: allowedSrcPaths,
+          srcRoot: srcRoot,
+        ), errSink: errSink)) {
       return _failed;
     }
     final List<AnalysisFinding>? findings = await _collectAnalyzeFindings(
@@ -1295,6 +1296,7 @@ Future<int> _analyze(
         store: store,
         analyzed: analyzed,
         roots: projectStagedRoots(project),
+        prepared: prepared,
       ));
       kept = true;
     }
@@ -1321,6 +1323,7 @@ typedef _Opened = ({
   SaltedByteStore store,
   List<String> analyzed,
   List<String> roots,
+  _Prepared prepared,
 });
 
 /// An analyze request's laid-out project with its context left open, for
@@ -1332,6 +1335,7 @@ final class _AnalyzeSession implements AnalysisSession {
     required this.opened,
     required this.digests,
     required this.staged,
+    required this.linked,
   });
 
   /// The digest of the arguments (but the stamp), the layout manifest and
@@ -1349,6 +1353,9 @@ final class _AnalyzeSession implements AnalysisSession {
   /// The staged Dart files linked to each input, by normalized input path.
   final Map<String, List<String>> staged;
 
+  /// Every input the laid-out tree links to, by normalized path.
+  final Set<String> linked;
+
   /// The guard's findings, by staged file, for the files that have any.
   final Map<String, List<String>> violations = {};
 
@@ -1361,27 +1368,41 @@ final class _AnalyzeSession implements AnalysisSession {
     removeLayout(project);
   }
 
-  /// The inputs whose digest differs from [now], when every one of them is a
-  /// staged Dart file or [baseline]; else why the session cannot answer.
-  ({List<String>? changed, String? why}) changedInputs(
+  /// The staged Dart inputs whose digest differs from [now], and whether an
+  /// input the tree does not link changed too (a summary: the tree, its
+  /// guard findings and its file list still hold, the context does not);
+  /// else why the session cannot answer at all.
+  ({List<String>? changed, bool relink, String? why}) changedInputs(
     Map<String, Uint8List> now,
     String? baseline,
   ) {
     if (now.length != digests.length) {
-      return (changed: null, why: 'inputs');
+      return (changed: null, relink: false, why: 'inputs');
     }
     final changed = <String>[];
+    String? relinkBy;
     for (final MapEntry<String, Uint8List> e in now.entries) {
       final Uint8List? was = digests[e.key];
-      if (was == null) return (changed: null, why: 'inputs');
+      if (was == null) return (changed: null, relink: false, why: 'inputs');
       if (_sameDigest(was, e.value)) continue;
       if (e.key == baseline) continue;
-      if (!e.key.endsWith('.dart') || !staged.containsKey(e.key)) {
-        return (changed: null, why: 'changed:${p.basename(e.key)}');
+      if (e.key.endsWith('.dart') && staged.containsKey(e.key)) {
+        changed.add(e.key);
+      } else if (linked.contains(e.key)) {
+        return (
+          changed: null,
+          relink: false,
+          why: 'changed:${p.basename(e.key)}',
+        );
+      } else {
+        relinkBy ??= p.basename(e.key);
       }
-      changed.add(e.key);
     }
-    return (changed: changed, why: null);
+    return (
+      changed: changed,
+      relink: relinkBy != null,
+      why: relinkBy == null ? null : 'changed:$relinkBy',
+    );
   }
 }
 
@@ -1463,11 +1484,26 @@ Future<int?> _analyzeInSession(
   try {
     final session = sessions.take(project) as _AnalyzeSession?;
     if (session != null) {
-      final ({List<String>? changed, String? why}) check = session.key == key
+      final ({List<String>? changed, bool relink, String? why}) check =
+          session.key == key
           ? session.changedInputs(digests, baseline)
-          : (changed: null, why: 'key');
+          : (changed: null, relink: false, why: 'key');
       final List<String>? changed = check.changed;
       if (changed == null) cache.timing?.fact('reopen', check.why!);
+      if (changed != null && check.relink) {
+        cache.timing?.fact('relink', check.why!);
+        return await _relinkSession(
+          session,
+          changed,
+          parsed,
+          sessions: sessions,
+          requestProject: project,
+          outSink: out,
+          errSink: err,
+          resourceProvider: resourceProvider,
+          cache: cache,
+        );
+      }
       if (changed != null) {
         return await _answerFromSession(
           session,
@@ -1541,6 +1577,7 @@ Future<int> _openSession(
   final kept = opened;
   if (kept == null) return code;
   final staged = <String, List<String>>{};
+  final linked = <String>{};
   for (final String root in kept.roots) {
     final dir = Directory(root);
     if (!dir.existsSync()) continue;
@@ -1548,9 +1585,10 @@ Future<int> _openSession(
       recursive: true,
       followLinks: false,
     )) {
-      if (e is! Link || !e.path.endsWith('.dart')) continue;
+      if (e is! Link) continue;
       final String target = _absNorm(e.targetSync());
-      (staged[target] ??= []).add(e.path);
+      linked.add(target);
+      if (e.path.endsWith('.dart')) (staged[target] ??= []).add(e.path);
     }
   }
   await sessions.put(
@@ -1561,10 +1599,102 @@ Future<int> _openSession(
       opened: kept,
       digests: cache.inputDigests,
       staged: staged,
+      linked: linked,
     ),
   );
   cache.timing?.fact('session', 'new');
   return code;
+}
+
+/// Answers a request whose dependency summaries changed from [session]'s
+/// laid-out tree, guard findings and file list, in a new analysis context:
+/// the summaries are read when a context opens.
+Future<int> _relinkSession(
+  _AnalyzeSession session,
+  List<String> changed,
+  AnalyzerArgs parsed, {
+  required AnalysisSessions sessions,
+  required String requestProject,
+  required StringSink outSink,
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
+}) async {
+  await disposeContextCollection(session.opened.collection);
+  _Opened? opened;
+  try {
+    _recheckGuard(session, changed);
+    if (session.violations.isNotEmpty) {
+      _writeViolations(session, errSink);
+      return _failed;
+    }
+    final _BaselineRead baseline = _readBaseline(parsed, errSink: errSink);
+    if (baseline.failed) return _failed;
+    final _Prepared was = session.opened.prepared;
+    cache.timing?.lap('session');
+    final int code = await _analyze(
+      parsed,
+      outSink: outSink,
+      errSink: errSink,
+      resourceProvider: resourceProvider,
+      cache: cache,
+      known: (
+        project: was.project,
+        stamp: parsed.single('stamp'),
+        fatalInfos: parsed.flag('fatal-infos'),
+        explicitSources: was.explicitSources,
+        allowedSrcPaths: was.allowedSrcPaths,
+        baseline: baseline.value,
+      ),
+      knownAnalyzed: session.opened.analyzed,
+      keep: (o) => opened = o,
+    );
+    final kept = opened;
+    if (kept != null) {
+      await sessions.put(
+        requestProject,
+        _AnalyzeSession(
+          key: session.key,
+          project: session.project,
+          opened: kept,
+          digests: cache.inputDigests,
+          staged: session.staged,
+          linked: session.linked,
+        ),
+      );
+      cache.timing?.fact('session', 'relinked');
+    }
+    return code;
+  } finally {
+    if (opened == null) removeLayout(session.project);
+  }
+}
+
+/// Tells [session]'s guard findings about the staged files of the [changed]
+/// inputs.
+void _recheckGuard(_AnalyzeSession session, List<String> changed) {
+  for (final input in changed) {
+    for (final String path in session.staged[input]!) {
+      final List<String> found = stagedDirectiveViolationsIn(
+        {path: utf8.decode(File(path).readAsBytesSync(), allowMalformed: true)},
+        session.opened.roots,
+        tool: 'analyzer_summary',
+        requireTargetsExist: false,
+      );
+      if (found.isEmpty) {
+        session.violations.remove(path);
+      } else {
+        session.violations[path] = found;
+      }
+    }
+  }
+}
+
+/// Prints [session]'s guard findings in path order, as the guard does.
+void _writeViolations(_AnalyzeSession session, StringSink errSink) {
+  for (final String path in session.violations.keys.toList()..sort()) {
+    session.violations[path]!.forEach(errSink.writeln);
+  }
 }
 
 /// Answers a request from [session], after telling its analyzer that the
@@ -1585,26 +1715,9 @@ Future<int> _answerFromSession(
     final _Opened o = session.opened;
     final AnalysisDriver driver = o.context.driver;
     for (final input in changed) {
-      for (final String path in session.staged[input]!) {
-        driver.changeFile(p.normalize(path));
-        final List<String> found = stagedDirectiveViolationsIn(
-          {
-            path: utf8.decode(
-              File(path).readAsBytesSync(),
-              allowMalformed: true,
-            ),
-          },
-          o.roots,
-          tool: 'analyzer_summary',
-          requireTargetsExist: false,
-        );
-        if (found.isEmpty) {
-          session.violations.remove(path);
-        } else {
-          session.violations[path] = found;
-        }
-      }
+      session.staged[input]!.map(p.normalize).forEach(driver.changeFile);
     }
+    _recheckGuard(session, changed);
     await driver.applyPendingFileChanges();
     session.digests = digests;
     timing
@@ -1613,9 +1726,7 @@ Future<int> _answerFromSession(
       ..fact('changed', changed.length);
     keep = true;
     if (session.violations.isNotEmpty) {
-      for (final String path in session.violations.keys.toList()..sort()) {
-        session.violations[path]!.forEach(errSink.writeln);
-      }
+      _writeViolations(session, errSink);
       return _failed;
     }
     final _BaselineRead baseline = _readBaseline(parsed, errSink: errSink);

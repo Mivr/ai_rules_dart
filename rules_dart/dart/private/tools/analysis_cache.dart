@@ -51,7 +51,7 @@ const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
 const String analysisSessionFilesFlag = '--analysis-session-files';
 
 /// The default of [analysisSessionFilesFlag].
-const int defaultAnalysisSessionFiles = 100000;
+const int defaultAnalysisSessionFiles = 30000;
 
 /// The key suffix of a parsed unit, which depends on its file's bytes alone.
 const String _unlinkedSuffix = '.unlinked2';

@@ -179,64 +179,90 @@ void main() {
     },
   );
 
-  test('a changed dependency summary opens a new session', () async {
-    final AnalysisCache cache = newCache();
-    addTearDown(cache.clear);
-    final dep = Directory(p.join(tmp.path, 'dep'))..createSync(recursive: true);
-    Future<void> summarize(String text) async {
-      File(p.join(dep.path, 'lib', 'd.dart'))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(text);
-      File(p.join(dep.path, 'package_config.json')).writeAsStringSync(
-        jsonEncode({
-          'configVersion': 2,
-          'packages': [
-            {
-              'name': 'dep',
-              'rootUri': p.toUri(dep.path).toString(),
-              'packageUri': 'lib/',
-              'languageVersion': '3.0',
-            },
+  test(
+    'a changed dependency summary opens a new context on the same tree',
+    () async {
+      final AnalysisCache cache = newCache();
+      addTearDown(cache.clear);
+      final dep = Directory(p.join(tmp.path, 'dep'))
+        ..createSync(recursive: true);
+      Future<void> summarize(String text) async {
+        File(p.join(dep.path, 'lib', 'd.dart'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(text);
+        File(p.join(dep.path, 'package_config.json')).writeAsStringSync(
+          jsonEncode({
+            'configVersion': 2,
+            'packages': [
+              {
+                'name': 'dep',
+                'rootUri': p.toUri(dep.path).toString(),
+                'packageUri': 'lib/',
+                'languageVersion': '3.0',
+              },
+            ],
+          }),
+        );
+        final out = StringBuffer();
+        final int code = await runSingleRequest(
+          [
+            'summarize',
+            '--sdk',
+            _sdkDir.path,
+            '--sdk-summary',
+            sdkSummary.path,
+            '--packages',
+            p.join(dep.path, 'package_config.json'),
+            '--source',
+            p.join(dep.path, 'lib', 'd.dart'),
+            '--uri',
+            'package:dep/d.dart',
+            '--out',
+            p.join(dep.path, 'dep.sum'),
           ],
-        }),
-      );
-      final out = StringBuffer();
-      final int code = await runSingleRequest(
-        [
-          'summarize',
-          '--sdk',
-          _sdkDir.path,
-          '--sdk-summary',
-          sdkSummary.path,
-          '--packages',
-          p.join(dep.path, 'package_config.json'),
-          '--source',
-          p.join(dep.path, 'lib', 'd.dart'),
-          '--uri',
-          'package:dep/d.dart',
-          '--out',
-          p.join(dep.path, 'dep.sum'),
-        ],
-        outSink: out,
-        errSink: out,
-        resourceProvider: PhysicalResourceProvider.INSTANCE,
-      );
-      expect(code, 0, reason: '$out');
-    }
+          outSink: out,
+          errSink: out,
+          resourceProvider: PhysicalResourceProvider.INSTANCE,
+        );
+        expect(code, 0, reason: '$out');
+      }
 
-    await summarize('int answer() => 42;\n');
-    final _Target t = target('user')
-      ..files['u.dart'] =
-          "import 'package:dep/d.dart';\nint use() => answer();\n"
-      ..summaries.add(p.join(dep.path, 'dep.sum'));
-    expect((await runBoth(t, cache)).code, 0);
+      await summarize('int answer() => 42;\n');
+      final _Target t = target('user')
+        ..files['u.dart'] =
+            "import 'package:dep/d.dart';\nint use() => answer();\n"
+        ..summaries.add(p.join(dep.path, 'dep.sum'));
+      expect((await runBoth(t, cache)).code, 0);
 
-    await summarize('int question() => 42;\n');
-    final _Run after = await runBoth(t, cache);
-    expect(after.code, isNot(0));
-    expect(after.printed, contains('undefined_function'));
-    expect(after.timing, contains('reopen=changed:dep.sum'));
-  });
+      await summarize('int question() => 42;\n');
+      final _Run after = await runBoth(t, cache);
+      expect(after.code, isNot(0));
+      expect(after.printed, contains('undefined_function'));
+      expect(after.timing, contains('relink=changed:dep.sum'));
+      expect(after.timing, contains('session=relinked'));
+
+      // The relinked session answers the next edit.
+      t.files['u.dart'] =
+          "import 'package:dep/d.dart';\nint use() => question();\n";
+      final _Run fixed = await runBoth(t, cache);
+      expect(fixed.code, 0, reason: fixed.printed);
+      expect(fixed.timing, contains('session=hit'));
+
+      // A summary and an own file change together; the own file is refused.
+      await summarize('int answer() => 42;\n');
+      t.files['u.dart'] =
+          "import '../../../../../../host.dart';\n"
+          "import 'package:dep/d.dart';\nint use() => answer();\n";
+      final _Run refused = await runBoth(t, cache);
+      expect(refused.code, isNot(0));
+      expect(refused.printed, contains('is not a declared input'));
+      expect(cache.sessions!.length, 0);
+
+      t.files['u.dart'] =
+          "import 'package:dep/d.dart';\nint use() => answer();\n";
+      expect((await runBoth(t, cache)).code, 0);
+    },
+  );
 
   test('a request without input digests uses no session', () async {
     final AnalysisCache cache = newCache();
@@ -283,7 +309,7 @@ void main() {
       final args = ['--analysis-session-files=0', '--other'];
       expect(takeAnalysisCacheFlags(args)!.sessions, isNull);
       expect(args, ['--other']);
-      expect(takeAnalysisCacheFlags([])!.sessions!.maxFiles, 100000);
+      expect(takeAnalysisCacheFlags([])!.sessions!.maxFiles, 30000);
       expect(
         () => takeAnalysisCacheFlags(['--analysis-session-files=x']),
         throwsFormatException,
