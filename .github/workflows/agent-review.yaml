@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      issues: read
+      issues: write
       pull-requests: write
       actions: write
       checks: read
@@ -126,9 +126,12 @@ jobs:
             jq -r '(if type == "array" then .[] else . end) | select(.type == "result")
               | "subtype=\(.subtype) is_error=\(.is_error) turns=\(.num_turns)\n\(.result // "" | tostring | .[0:2000])"' "$f" || true
           done
-      - name: Verdict, comment and auto-merge
+      # The comment and the status use GITHUB_TOKEN. Only the auto-merge needs the Claude App
+      # (a merge by GITHUB_TOKEN starts no push workflow, so no release would follow), and the
+      # action revokes its App token when its step ends, so a step of its own merges below.
+      - name: Verdict and comment
+        id: verdict
         env:
-          APP_TOKEN: ${{ steps.correctness.outputs.github_token }}
           CORRECTNESS: ${{ steps.correctness.outputs.structured_output }}
           SECURITY: ${{ steps.security.outputs.structured_output || '{"verdict":"approve","summary":"not needed","findings":[]}' }}
         run: |
@@ -138,21 +141,42 @@ jobs:
           }
           c=$(verdict "$CORRECTNESS"); s=$(verdict "$SECURITY")
           body=$(printf '<!-- agent-review -->\nReview of %s\n\n%s\n\n%s\n\n%s\n' "$SHA" "$(render "$CORRECTNESS" correctness)" "$(render "$SECURITY" security)" "$RUN_URL")
-          GH_TOKEN="$APP_TOKEN" gh pr comment "$PR" --body "$body"
+          gh pr comment "$PR" --body "$body"
           if [ "$c" != approve ] || [ "$s" != approve ]; then
             echo "::error::changes requested (correctness: $c, security: $s)"
             exit 1
           fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context="Agent review" \
-            -f target_url="$RUN_URL" -f description="approved" >/dev/null
           # Auto-merge only behind the main ruleset's required checks; without them GitHub would
           # merge at once, before CI.
           rules=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")] | length')
           if [ "$rules" -eq 0 ]; then
             echo "::warning::main has no required status checks yet; approved, not merging"
-            exit 0
+            echo "merge=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "merge=true" >> "$GITHUB_OUTPUT"
           fi
-          GH_TOKEN="$APP_TOKEN" gh pr merge "$PR" --auto --merge --match-head-commit "$SHA"
+      - name: Auto-merge as the Claude App
+        if: steps.verdict.outputs.merge == 'true'
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: |
+            Run exactly this one command, report its output, and do nothing else:
+            gh pr merge ${{ inputs.pr }} --repo ${{ github.repository }} --auto --merge --match-head-commit ${{ inputs.sha }}
+          claude_args: >-
+            --max-turns 4
+            --allowedTools "Bash(gh pr merge:*)"
+      - name: Status approved
+        env:
+          MERGE: ${{ steps.verdict.outputs.merge }}
+        run: |
+          if [ "$MERGE" = true ]; then
+            state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.auto_merge != null) \(.merged)"')
+            [ "$state" != "false false" ] || { echo "::error::auto-merge was not turned on"; exit 1; }
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context="Agent review" \
+            -f target_url="$RUN_URL" -f description="approved" >/dev/null
       # Any failure (changes requested, a pass that errored, a stale head) leaves the status failed
       # and asks the dispatcher to sweep, which starts the fix role.
       - name: Status failed
