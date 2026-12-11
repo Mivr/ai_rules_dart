@@ -492,6 +492,29 @@ void main() {
     });
   });
 
+  test('a part edit is seen in its library across requests', () async {
+    final cache = AnalysisCache(maxBytes: 256 << 20, sessionFiles: 0);
+    final files = <String, String>{
+      'lib.dart':
+          "part 'part.dart';\n\nint _helper() => 1;\n\nint pub() => 2;\n",
+      'part.dart': "part of 'lib.dart';\n\nint usePart() => _helper();\n",
+    };
+    expectSame(
+      await run(analyzeArgs('parts', files), cache: cache),
+      await run(analyzeArgs('parts', files)),
+    );
+    files['part.dart'] = "part of 'lib.dart';\n\nint usePart() => 3;\n";
+    final _Run fresh = await run(analyzeArgs('parts', files));
+    expect(fresh.printed, contains('unused_element'));
+    expectSame(await run(analyzeArgs('parts', files), cache: cache), fresh);
+    // Back: the library file's diagnostics of the first version again.
+    files['part.dart'] = "part of 'lib.dart';\n\nint usePart() => _helper();\n";
+    expectSame(
+      await run(analyzeArgs('parts', files), cache: cache),
+      await run(analyzeArgs('parts', files)),
+    );
+  });
+
   group('summary sessions', () {
     AnalysisCache sessionCache() =>
         AnalysisCache(maxBytes: 256 << 20, summarySessionMinSources: 1);

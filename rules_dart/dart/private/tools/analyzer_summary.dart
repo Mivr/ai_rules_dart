@@ -43,6 +43,8 @@ import 'package:analyzer/src/dart/analysis/byte_store.dart' show ByteStore;
 import 'package:analyzer/src/dart/analysis/driver.dart';
 // ignore: implementation_imports
 import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
+import 'package:analyzer/src/dart/analysis/file_state.dart'
+    show LibraryFileKind;
 import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart'
     show computeUnlinkedApiSignature;
 import 'package:analyzer/src/dart/ast/ast.dart' show CompilationUnitImpl;
@@ -214,9 +216,10 @@ Future<void> _runPersistentWorker(List<String> startupArgs) async {
           summaryCache,
         );
       }
+      final String cwd = p.current;
       final inputDigests = <String, Uint8List>{
         for (final MapEntry<String, Uint8List> e in request.inputs.entries)
-          p.normalize(p.absolute(e.key)): e.value,
+          absoluteInputPath(e.key, cwd): e.value,
       };
       exitCode = await runCachedRequest(
         expandedArgs,
@@ -1872,12 +1875,15 @@ Future<int> _analyze(
       if (path.endsWith('.dart')) await context.driver.getUnitElement(path);
     }
     cache.timing?.lap('load');
+    final byFile = <String, List<AnalysisFinding>>{};
     final List<AnalysisFinding>? findings = await _collectAnalyzeFindings(
       project: project,
       context: context,
       analyzed: analyzed,
       boundedProvider: boundedProvider,
       errSink: errSink,
+      byFile: byFile,
+      store: store,
     );
     cache.timing?.lap('analyze');
     if (store != null) {
@@ -1898,6 +1904,7 @@ Future<int> _analyze(
         analyzed: analyzed,
         roots: projectStagedRoots(project),
         prepared: prepared,
+        byFile: byFile,
       ));
       kept = true;
     }
@@ -1925,6 +1932,7 @@ typedef _Opened = ({
   List<String> analyzed,
   List<String> roots,
   _Prepared prepared,
+  Map<String, List<AnalysisFinding>> byFile,
 });
 
 /// An analyze request's laid-out project with its context left open, for
@@ -1959,6 +1967,10 @@ final class _AnalyzeSession implements AnalysisSession {
 
   /// The guard's findings, by staged file, for the files that have any.
   final Map<String, List<String>> violations = {};
+
+  /// The files an edit since the findings were last collected may have
+  /// changed the findings of: until they are, the analyzer is asked again.
+  final Set<String> dirty = {};
 
   @override
   int get files => opened.analyzed.length;
@@ -2341,6 +2353,24 @@ Future<int> _answerFromSession(
             driver.fsState.getFileForPath(path).apiSignature,
           );
     });
+    // The analyzer keys a file's diagnostics by its content and the API
+    // signatures of its library cycle and their dependencies: an edit that
+    // changed no API signature changes the findings of its own libraries'
+    // files only.
+    if (apiChanged) {
+      session.dirty.addAll(affected);
+    } else {
+      for (final path in changedFiles) {
+        session.dirty.add(path);
+        final LibraryFileKind? library = driver.fsState
+            .getExistingFromPath(path)
+            ?.kind
+            .library;
+        if (library != null) {
+          session.dirty.addAll([for (final file in library.files) file.path]);
+        }
+      }
+    }
     if (apiChanged) {
       final Set<String> analyzed = o.analyzed.toSet();
       for (final path in affected) {
@@ -2363,17 +2393,36 @@ Future<int> _answerFromSession(
       ..hits = 0
       ..misses = 0
       ..puts = 0;
+    // A library no edit reached has the findings it had: the analyzer would
+    // read the same ones back under the same keys. A part is asked again
+    // always, as its findings follow its library's.
+    var reused = 0;
     final List<AnalysisFinding>? findings = await _collectAnalyzeFindings(
       project: session.project,
       context: o.context,
       analyzed: o.analyzed,
       boundedProvider: o.provider,
       errSink: errSink,
+      byFile: o.byFile,
+      store: o.store,
+      reuse: (String path) {
+        if (session.dirty.contains(path) ||
+            !path.endsWith('.dart') ||
+            !o.byFile.containsKey(path)) {
+          return false;
+        }
+        final library =
+            driver.fsState.getExistingFromPath(path)?.kind is LibraryFileKind;
+        if (library) reused++;
+        return library;
+      },
     );
+    if (findings != null) session.dirty.clear();
     timing
       ?..lap('analyze')
       ..fact('mode', 'analyze')
       ..fact('files', o.analyzed.length)
+      ..fact('reused', reused)
       ..fact('hits', o.store.hits)
       ..fact('misses', o.store.misses)
       ..fact('puts', o.store.puts);
@@ -2430,6 +2479,29 @@ typedef _Prepared = ({
   Set<String>? allowedSrcPaths,
   AnalysisBaseline? baseline,
 });
+
+/// `p.normalize(p.absolute(path))` with [cwd] as `p.current`, without the
+/// cost of either for what Bazel sends: a relative path of plain segments.
+/// A worker turns every input path of every request into one, and a
+/// 20,000-file package has 20,000 of them.
+String absoluteInputPath(String path, String cwd) {
+  if (p.style != p.Style.posix ||
+      path.isEmpty ||
+      path.startsWith('/') ||
+      path.startsWith('./') ||
+      path.startsWith('../') ||
+      path == '.' ||
+      path == '..' ||
+      path.endsWith('/') ||
+      path.endsWith('/.') ||
+      path.endsWith('/..') ||
+      path.contains('//') ||
+      path.contains('/./') ||
+      path.contains('/../')) {
+    return p.normalize(p.absolute(path));
+  }
+  return cwd == '/' ? '/$path' : '$cwd/$path';
+}
 
 /// A path made absolute and normalized.
 String _absNorm(String path) => p.normalize(p.absolute(path));
@@ -2565,10 +2637,21 @@ Future<List<AnalysisFinding>?> _collectAnalyzeFindings({
   required List<String> analyzed,
   required BoundedResourceProvider boundedProvider,
   required StringSink errSink,
+  Map<String, List<AnalysisFinding>>? byFile,
+  bool Function(String path)? reuse,
+  SaltedByteStore? store,
 }) async {
   final AnalysisDriver driver = context.driver;
   final findings = <AnalysisFinding>[];
   for (final path in analyzed) {
+    if (reuse != null && reuse(path)) {
+      final List<AnalysisFinding>? kept = byFile?[path];
+      if (kept != null) {
+        findings.addAll(kept);
+        continue;
+      }
+    }
+    final int from = findings.length;
     final AnalysisOptions options = context.getAnalysisOptionsForFile(
       boundedProvider.getFile(path),
     );
@@ -2576,7 +2659,19 @@ Future<List<AnalysisFinding>?> _collectAnalyzeFindings({
       findings.addAll(
         _optionsFindings(project, driver, path, options, boundedProvider),
       );
+      byFile?[path] = findings.sublist(from);
       continue;
+    }
+    if (store != null) {
+      final LibraryFileKind? library = driver.fsState
+          .getFileForPath(path)
+          .kind
+          .library;
+      store.library = library == null
+          ? ''
+          : librarySalt([
+              for (final file in library.files) (file.path, file.contentHash),
+            ]);
     }
     final SomeErrorsResult result = await driver.getErrors(path);
     if (result is! ErrorsResult) {
@@ -2588,7 +2683,9 @@ Future<List<AnalysisFinding>?> _collectAnalyzeFindings({
     for (final Diagnostic d in result.diagnostics) {
       findings.add(_finding(project, path, result.lineInfo, options, d));
     }
+    byFile?[path] = findings.sublist(from);
   }
+  store?.library = '';
   // Printed as `dart analyze` prints them: most severe first, then by file
   // and position.
   findings.sort();

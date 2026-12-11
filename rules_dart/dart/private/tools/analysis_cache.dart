@@ -296,8 +296,18 @@ final class SaltedByteStore implements ByteStore {
   /// Entries [putGet] stored.
   int puts = 0;
 
-  String _key(String key) =>
-      key.endsWith(_unlinkedSuffix) ? key : '$_prefix$key';
+  /// The contents of every file of the library whose diagnostics the
+  /// request is reading or writing, when it has more than one; see
+  /// [librarySalt].
+  String library = '';
+
+  String _key(String key) {
+    if (key.endsWith(_unlinkedSuffix)) return key;
+    if (library.isNotEmpty && key.endsWith(_resolvedSuffix)) {
+      return '$_prefix$key/$library';
+    }
+    return '$_prefix$key';
+  }
 
   @override
   Uint8List? get(String key) {
@@ -323,6 +333,28 @@ final class SaltedByteStore implements ByteStore {
 
   @override
   void release(Iterable<String> keys) {}
+}
+
+const String _resolvedSuffix = '.resolved';
+
+/// The salt of the diagnostics of a library of [files], each a path and a
+/// content hash: empty for a library of one file.
+///
+/// The analyzer keys the diagnostics of each file of a library by that
+/// file's content and the API signatures it depends on, not by the content
+/// of the library's other files, though they are found by analyzing the
+/// library as a whole: an unused private declaration of the library file is
+/// used, or not, in the body of one of its parts. Within one analysis that
+/// holds, as it reads a file's diagnostics again only after analyzing the
+/// file that changed; a store kept across requests could return the
+/// diagnostics of a library file found with an earlier version of its part.
+String librarySalt(Iterable<(String, String)> files) {
+  final List<String> lines = [
+    for (final (String path, String hash) in files) '$path\t$hash',
+  ];
+  if (lines.length < 2) return '';
+  lines.sort();
+  return sha256.convert(utf8.encode(lines.join('\n'))).toString();
 }
 
 /// The unused-inputs lists of summary requests that linked from source, by

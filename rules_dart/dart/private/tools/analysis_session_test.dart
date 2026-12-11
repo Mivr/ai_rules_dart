@@ -136,6 +136,70 @@ void main() {
     expect(fixed.timing, contains('session=hit'));
   });
 
+  test('a session reuses the findings of libraries an edit did not reach, '
+      'and only those', () async {
+    final AnalysisCache cache = newCache();
+    addTearDown(cache.clear);
+    final _Target t = target('reuse')..files.addAll(chain('r', 6));
+    expect((await runBoth(t, cache)).code, 0);
+
+    // A body edit of the last library: the others are reused.
+    t.files['f5.dart'] = t.files['f5.dart']!.replaceFirst('+ 1;', '+ 2;');
+    final _Run body = await runBoth(t, cache);
+    expect(body.timing, contains('reused=5'));
+
+    // An API edit of the first breaks the second, which is asked again.
+    final String first = t.files['f0.dart']!;
+    t.files['f0.dart'] = first.replaceFirst('rF0()', 'rG0()');
+    final _Run broken = await runBoth(t, cache);
+    expect(broken.code, isNot(0));
+    expect(broken.printed, contains('f1.dart'));
+
+    // A body edit of the first, the second still broken.
+    t.files['f0.dart'] = t.files['f0.dart']!.replaceFirst('=> 1;', '=> 2;');
+    expect((await runBoth(t, cache)).code, isNot(0));
+
+    t.files['f0.dart'] = first;
+    expect((await runBoth(t, cache)).code, 0);
+  });
+
+  test('a session asks again for what an edit refused by the guard '
+      'reached', () async {
+    final AnalysisCache cache = newCache();
+    addTearDown(cache.clear);
+    final _Target t = target('refused')..files.addAll(chain('q', 4));
+    expect((await runBoth(t, cache)).code, 0);
+
+    final String third = t.files['f3.dart']!;
+    t.files['f0.dart'] = t.files['f0.dart']!.replaceFirst('qF0()', 'qG0()');
+    t.files['f3.dart'] = "import 'file:///etc/hosts';\n$third";
+    expect((await runBoth(t, cache)).code, isNot(0));
+
+    // Only the refused file changes back: the first's API edit still breaks
+    // the second.
+    t.files['f3.dart'] = third;
+    final _Run broken = await runBoth(t, cache);
+    expect(broken.code, isNot(0));
+    expect(broken.printed, contains('f1.dart'));
+  });
+
+  test("a body edit of a part asks again for its library's files", () async {
+    final AnalysisCache cache = newCache();
+    addTearDown(cache.clear);
+    final _Target t = target('part')
+      ..files.addAll({
+        'lib.dart':
+            "part 'part.dart';\n\nint _helper() => 1;\n\nint pub() => 2;\n",
+        'part.dart': "part of 'lib.dart';\n\nint usePart() => _helper();\n",
+      });
+    expect((await runBoth(t, cache)).code, 0);
+
+    t.files['part.dart'] = "part of 'lib.dart';\n\nint usePart() => 3;\n";
+    final _Run unused = await runBoth(t, cache);
+    expect(unused.printed, contains('unused_element'));
+    expect(unused.timing, contains('session=hit'));
+  });
+
   test('a session checks a changed file against the guard again, and keeps '
       'failing until it is fixed', () async {
     final AnalysisCache cache = newCache();
