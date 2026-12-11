@@ -305,7 +305,10 @@ jobs:
     with:
       macos: true
       hosted: macos-latest
-      self_hosted: ${{ github.event_name != 'pull_request' }}
+      # Pushes to main only: the Mac mini runs only main's workflows (ops/mac-runner/README.md),
+      # and the nightly, dispatch and release-gate runs stay cold on hosted (its output bases
+      # persist between jobs, so they would replay test results).
+      self_hosted: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
   e2e-macos:
     defaults:
       run:
