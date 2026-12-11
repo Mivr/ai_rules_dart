@@ -1470,6 +1470,15 @@ Future<int> _analyze(
         ), errSink: errSink)) {
       return _failed;
     }
+    // Load every library's elements before resolving any: on a new context
+    // over 20,000 files that took the relink after a dependency's API edit
+    // from 6.9-8.2 s to 4.7-6.0 s; linking interleaved with resolution costs
+    // more than the two apart. A session's later requests skip it, as all is
+    // loaded but what an edit unloaded.
+    for (final path in analyzed) {
+      if (path.endsWith('.dart')) await context.driver.getUnitElement(path);
+    }
+    cache.timing?.lap('load');
     final List<AnalysisFinding>? findings = await _collectAnalyzeFindings(
       project: project,
       context: context,
@@ -1913,16 +1922,43 @@ Future<int> _answerFromSession(
   try {
     final _Opened o = session.opened;
     final AnalysisDriver driver = o.context.driver;
-    for (final input in changed) {
-      session.staged[input]!.map(p.normalize).forEach(driver.changeFile);
-    }
+    final List<String> changedFiles = [
+      for (final input in changed) ...session.staged[input]!.map(p.normalize),
+    ];
+    final Map<String, Uint8List?> apiBefore = {
+      for (final path in changedFiles)
+        path: driver.fsState.getExistingFromPath(path)?.apiSignature,
+    };
+    changedFiles.forEach(driver.changeFile);
     _recheckGuard(session, changed);
-    await driver.applyPendingFileChanges();
+    final List<String> affected = await driver.applyPendingFileChanges();
     session.digests = digests;
     timing
       ?..lap('session')
       ..fact('session', 'hit')
       ..fact('changed', changed.length);
+    // An API edit unloads every library that depends on it, and they are all
+    // linked again: as on a new context, faster before resolving than during.
+    // A body edit relinks nothing, so it loads nothing ahead.
+    final bool apiChanged = changedFiles.any((path) {
+      final Uint8List? before = apiBefore[path];
+      return before == null ||
+          !_sameDigest(
+            before,
+            driver.fsState.getFileForPath(path).apiSignature,
+          );
+    });
+    if (apiChanged) {
+      final Set<String> analyzed = o.analyzed.toSet();
+      for (final path in affected) {
+        if (path.endsWith('.dart') && analyzed.contains(path)) {
+          await driver.getUnitElement(path);
+        }
+      }
+      timing
+        ?..lap('load')
+        ..fact('affected', affected.length);
+    }
     keep = true;
     if (session.violations.isNotEmpty) {
       _writeViolations(session, errSink);
