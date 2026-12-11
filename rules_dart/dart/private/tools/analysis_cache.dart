@@ -56,7 +56,11 @@ const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
 /// The startup flag that turns on the analyzer's fine-grained dependencies
 /// in analyze requests: a library whose files did not change keeps its
 /// diagnostics, and a cycle its link, while the API it uses did not change,
-/// not only while its dependencies' API did not.
+/// not only while its dependencies' API did not. It turns
+/// [analysisCacheDirFlag] off: at 61k a new worker found most of an earlier
+/// worker's entries for the libraries an edit reached missing, and those it
+/// found failing their requirements, and took 55 s against 27 s for a new
+/// worker with an empty store.
 const String analysisFineDependenciesFlag = '--analysis-fine-dependencies';
 
 /// The startup flag naming an absolute directory the store also keeps its
@@ -670,7 +674,12 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
     fineDependencies: fineDependencies,
     sessionFiles: sessionFiles,
     sessionMinFiles: sessionMinFiles,
-    disk: dir == null ? null : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),
+    // A new worker's fine-grained requirements do not meet an earlier
+    // worker's entries (see analysisFineDependenciesFlag): read back, they
+    // cost more than they spare.
+    disk: dir == null || fineDependencies
+        ? null
+        : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),
   );
 }
 
