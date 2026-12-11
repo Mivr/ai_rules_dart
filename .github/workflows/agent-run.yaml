@@ -38,6 +38,10 @@ on:
         description: The issue's author is in AGENT_TRUSTED_AUTHORS
         type: boolean
         default: false
+      runs_on:
+        description: The dispatcher's runner choice; only "mac-agent" is accepted (see the route job)
+        type: string
+        default: ""
   schedule:
     - cron: "17 */6 * * *" # supervisor
 permissions:
@@ -48,15 +52,25 @@ concurrency:
   group: agent-run-${{ inputs.role || 'supervisor' }}-${{ inputs.issue || inputs.pr || 'all' }}
   cancel-in-progress: false
 jobs:
+  # The dispatcher may send a light role (triage, design, design-review) of a trusted issue
+  # straight to the Mac mini's agent runners (runs_on: mac-agent), skipping the route job, a
+  # hosted job that queued 13 min in front of a 3 min triage while the hosted runners were full.
+  # The gate is here, not only in the dispatcher: `mac-agent` takes effect only for those roles
+  # with trusted=true, and the runner labels are fixed below; any other value routes as usual.
   route:
-    if: vars.AGENTS_ENABLED == 'true'
+    if: >-
+      vars.AGENTS_ENABLED == 'true' && !(inputs.runs_on == 'mac-agent' && inputs.trusted == true
+      && contains(fromJSON('["triage","design","design-review"]'), inputs.role))
     uses: ./.github/workflows/runner-route.yaml
     with:
       macos: ${{ inputs.macos == true }}
       self_hosted: ${{ inputs.trusted == true }}
   run:
     needs: route
-    runs-on: ${{ fromJSON(needs.route.outputs.runs_on) }}
+    if: always() && vars.AGENTS_ENABLED == 'true' && (needs.route.result == 'success' || needs.route.result == 'skipped')
+    runs-on: >-
+      ${{ needs.route.result == 'skipped' && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]')
+      || fromJSON(needs.route.outputs.runs_on) }}
     timeout-minutes: ${{ fromJSON('{"triage":60,"design":60,"design-review":45,"implement":330,"fix":180,"supervisor":60}')[inputs.role || 'supervisor'] }}
     permissions:
       contents: write

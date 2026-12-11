@@ -50,6 +50,16 @@ changed, since a rebuild changes its signature and macOS then drops the grant.
 leaves behind (`~/.bazelrc`, Xcode's module cache). `hooks/job_completed.sh` stops the job's
 Bazel servers and, only while the SSD has under 100 GB free, deletes caches oldest-layer first.
 
+## Runner labels
+
+- `ai-rules-mac`: the first instance only. Jobs that need the Mac itself (Full's macOS legs,
+  `agent:macos` agent runs) through `.github/workflows/runner-route.yaml`.
+- `ai-rules-agent`: both instances. The light agent roles (triage, design, design-review) of
+  trusted issues, which `agent-run.yaml` accepts only for those roles with `trusted=true`.
+
+Add a label with `gh api -X POST repos/Mivr/ai_rules_dart/actions/runners/<id>/labels -f 'labels[]=<label>'`
+or at registration (`config.sh --labels`).
+
 ## Capacity
 
 12 cores and 16 GB fit two runner instances (`--name Mihails-Mac-mini-2`, same label

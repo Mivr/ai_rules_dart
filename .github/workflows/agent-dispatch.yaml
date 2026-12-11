@@ -49,6 +49,7 @@ jobs:
           MAX_PARALLEL: ${{ vars.AGENT_MAX_PARALLEL || '2' }}
           MAX_FIXES: ${{ vars.AGENT_MAX_FIXES || '5' }}
           TRIAGE_BACKLOG: ${{ inputs.triage_backlog == true || vars.AGENT_TRIAGE_BACKLOG == 'true' }}
+          MAC_HEARTBEAT: ${{ vars.MAC_RUNNER_HEARTBEAT }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -82,7 +83,16 @@ jobs:
             async function running(title) {
               return (await activeRuns()).some((r) => r.display_title === title);
             }
+            // The light roles of trusted issues go straight to the Mac mini's runners (label
+            // ai-rules-agent, two instances) while its heartbeat is fresh: they need no Linux, and
+            // the hosted runners are often full with CI (a triage queued 13 min there). Everything
+            // else is routed by agent-run.yaml's route job.
+            const LIGHT = new Set(['triage', 'design', 'design-review']);
+            const macOnline = () => Date.now() / 1000 - Number(env.MAC_HEARTBEAT || 0) < 300;
             async function dispatch(workflow, inputs, ref = 'main') {
+              if (workflow === 'agent-run.yaml' && LIGHT.has(inputs.role) && inputs.trusted === true && !inputs.macos && macOnline()) {
+                inputs = { ...inputs, runs_on: 'mac-agent' };
+              }
               core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: workflow, ref, inputs });
               if (workflow === 'agent-run.yaml') {
