@@ -639,12 +639,19 @@ bzl_library(
 )
 
 bzl_library(
+    name = "snapshot_link",
+    srcs = ["snapshot_link.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
     name = "module_compiler",
     srcs = ["module_compiler.bzl"],
     visibility = ["//visibility:public"],
     deps = [
         ":build_settings",
         ":module_compiler_versions",
+        ":snapshot_link",
     ],
 )
 

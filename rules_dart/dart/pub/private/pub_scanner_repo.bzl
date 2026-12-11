@@ -12,7 +12,7 @@ the `dart` module extension selected: the front end (`dartaotruntime`
 running `gen_kernel_aot.dart.snapshot` against the product platform)
 compiles the source with stable `org-dartlang-root` URIs rooted at this
 repository, so no absolute host path lands in the kernel, and `gen_snapshot`
-then links the kernel straight to an `app-aot-elf` snapshot — skipping the
+then links the kernel straight to a snapshot (`app-aot-elf`, and a Mach-O dylib on macOS, whose `dartaotruntime` is killed by an ELF one) — skipping the
 `dart compile exe` wrapper, which would boot the whole `dartdev` JIT just to
 invoke the same `gen_snapshot` and link a self-contained executable around
 the snapshot. The snapshot holds no absolute host path either, so snapshots
@@ -34,6 +34,7 @@ host tool beyond the SDK itself is consulted.
 """
 
 load("//dart/private:prebuilt_tools.bzl", "download_prebuilt_archive")
+load("//dart/private:snapshot_link.bzl", "snapshot_link_flags")
 load("//dart/pub/private:pub_scanner_sdk.bzl", _platform_key = "scanner_platform_key", _sdk_file = "scanner_sdk_file")
 
 visibility(["//dart/..."])
@@ -106,7 +107,6 @@ def pub_scanner_repo_impl(ctx):
     sdk_dart = str(ctx.path(_sdk_file(platform, "bin/dart" + exe_suffix)))
     repo_dir = str(ctx.path("pub_scan.dart").dirname)
     dill_path = repo_dir + "/scan.dill"
-    exe_path = repo_dir + "/" + exe_name
     env = _home_env(sdk_dart)
 
     # Front end first, from sources named by stable URIs: the kernel records
@@ -151,11 +151,13 @@ def pub_scanner_repo_impl(ctx):
     link = ctx.execute(
         [
             str(ctx.path(_sdk_file(platform, "bin/utils/gen_snapshot" + exe_suffix))),
-            "--snapshot_kind=app-aot-elf",
             "--deterministic",
-            "--elf=" + exe_path,
+        ] + snapshot_link_flags(exe_name, ctx.os.name.lower().startswith("mac")) + [
             dill_path,
         ],
+        # A Mach-O snapshot records its output path: a relative one keeps the
+        # snapshot byte-identical across output bases.
+        working_directory = repo_dir,
         environment = env,
         quiet = True,
         timeout = 600,

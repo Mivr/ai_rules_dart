@@ -522,6 +522,14 @@ dart_binary(
 )
 
 dart_test(
+    name = "app_jit_aot_args_test",
+    size = "small",
+    srcs = ["app_jit_aot_args.dart"],
+    main = "app_jit_aot_args_test.dart",
+    deps = ["@ext_pub_deps//:test"],
+)
+
+dart_test(
     name = "copy_tree_test",
     size = "small",
     srcs = [

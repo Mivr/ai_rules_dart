@@ -204,6 +204,7 @@ bzl_library(
     deps = [
         ":pub_scanner_sdk",
         "//dart/private:prebuilt_tools",
+        "//dart/private:snapshot_link",
     ],
 )
 

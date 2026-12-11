@@ -555,6 +555,10 @@ def declare_dart_sdk_toolchains(
             name = "module_compiler",
             compile_files = ":compile_files",
             dart = dart,
+            macho = select({
+                "@platforms//os:macos": True,
+                "//conditions:default": False,
+            }),
             sources = sources,
             version = version,
             visibility = ["//visibility:public"],

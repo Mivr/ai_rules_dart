@@ -63,6 +63,7 @@ load(":pinned_sources_test.bzl", "pinned_sources_test_suite")
 load(":project_staging_test.bzl", "project_staging_test_suite")
 load(":provider_shape_test.bzl", "provider_shape_probe")
 load(":ruleset_api_reexports_test.bzl", "ruleset_api_reexports_test_suite")
+load(":snapshot_link_test.bzl", "snapshot_link_test_suite")
 load(":snapshot_patch_test.bzl", "snapshot_patch_test_suite")
 load(":source_set_test.bzl", "source_set_test_suite")
 load(":toolchain_selection_test.bzl", "toolchain_selection_test_suite")
@@ -148,6 +149,8 @@ link_hook_test_suite(name = "link_hook_test")
 semver_test_suite(name = "semver_test")
 
 ruleset_api_reexports_test_suite(name = "ruleset_api_reexports_test")
+
+snapshot_link_test_suite(name = "snapshot_link_test")
 
 snapshot_patch_test_suite(name = "snapshot_patch_test")
 
