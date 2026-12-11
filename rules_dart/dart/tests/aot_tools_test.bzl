@@ -1,8 +1,9 @@
 """Tests that `kernel_link` and `analyzer_summary` are AOT executables.
 
 Both tools are `aot-snapshot` binaries run by `dartaotruntime`. No action of
-the `DartKernelLink`, `DartAnalyzerSummary`, `DartAnalyzerSdkSummary` or
-`DartAnalyze` mnemonics may run a `.dill` under `dart`.
+the `DartKernelLink`, `DartAnalyzerSummary`, `DartAnalyzerSummaryBig`,
+`DartAnalyzerSdkSummary`, `DartAnalyze` or `DartAnalyzeBig` mnemonics may run a
+`.dill` under `dart`.
 """
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
@@ -15,7 +16,14 @@ visibility(["//dart/..."])
 
 _TESTING_ASPECT = util.make_testing_aspect([dart_analyze, dart_analyzer_summary])
 
-_MNEMONICS = ["DartKernelLink", "DartAnalyzerSummary", "DartAnalyzerSdkSummary", "DartAnalyze"]
+_MNEMONICS = [
+    "DartKernelLink",
+    "DartAnalyzerSummary",
+    "DartAnalyzerSummaryBig",
+    "DartAnalyzerSdkSummary",
+    "DartAnalyze",
+    "DartAnalyzeBig",
+]
 
 def _tool_is_aot_test_impl(env, target):
     """Asserts that the tool target is compiled as an AOT snapshot."""

@@ -36,6 +36,7 @@ import 'package:analyzer/src/analysis_options/analysis_options_parser.dart';
 import 'package:analyzer/src/context/source.dart' show SourceFactoryImpl;
 // ignore: implementation_imports
 import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart';
+import 'package:analyzer/src/dart/analysis/byte_store.dart' show ByteStore;
 // ignore: implementation_imports
 import 'package:analyzer/src/dart/analysis/driver.dart';
 // ignore: implementation_imports
@@ -59,8 +60,10 @@ import 'package:rules_dart_worker/worker_protocol.dart';
 import 'package:rules_dart_worker/worker_tool_fs.dart';
 
 import 'analysis_baseline.dart';
+import 'analysis_cache.dart';
 import 'analysis_model.dart';
 import 'analyzer_summary_lints.dart';
+import 'lib/worker_timing.dart';
 import 'project_layout.dart';
 
 const _optionsBasename = 'analysis_options.yaml';
@@ -116,7 +119,7 @@ Future<void> main(List<String> rawArgs) async {
     keepMissingArg: true,
   );
   if (args.contains('--persistent_worker')) {
-    await _runPersistentWorker();
+    await _runPersistentWorker(args);
     exit(0);
   }
   final int code = await runSingleRequest(
@@ -129,9 +132,16 @@ Future<void> main(List<String> rawArgs) async {
 }
 
 /// Runs the Bazel persistent worker loop reading `WorkRequest` protobuf frames
-/// from `stdin` and writing `WorkResponse` protobuf frames to `stdout`.
-Future<void> _runPersistentWorker() async {
+/// from stdin and writing `WorkResponse` frames to stdout.
+///
+/// [startupArgs] are the worker's own command line: `--persistent_worker`,
+/// then any `--worker_extra_flag`s, which are [workerTimingFlag],
+/// [analysisCacheMbFlag] and [verifyAnalysisCacheFlag].
+Future<void> _runPersistentWorker(List<String> startupArgs) async {
   _ensureLintRulesRegistered();
+  final flags = [...startupArgs]..remove('--persistent_worker');
+  final bool timing = takeWorkerTiming(flags);
+  final AnalysisCache? analysisCache = takeAnalysisCacheFlags(flags);
   final disableCache = Platform.environment['ANALYZER_SUMMARY_NO_CACHE'] == '1';
   final int? envTotalMb = int.tryParse(
     Platform.environment['ANALYZER_SUMMARY_CACHE_MB'] ?? '',
@@ -155,6 +165,9 @@ Future<void> _runPersistentWorker() async {
     }
     final output = StringBuffer();
     int exitCode = _failed;
+    final WorkerTiming? requestTiming = timing
+        ? WorkerTiming('analyzer_summary')
+        : null;
     try {
       final List<String> expandedArgs = expandParamFiles(
         request.arguments,
@@ -171,21 +184,33 @@ Future<void> _runPersistentWorker() async {
           summaryCache,
         );
       }
-      final requestInputPaths = <String>{
-        for (final key in request.inputs.keys) p.normalize(p.absolute(key)),
+      final inputDigests = <String, Uint8List>{
+        for (final MapEntry<String, Uint8List> e in request.inputs.entries)
+          p.normalize(p.absolute(e.key)): e.value,
       };
-      exitCode = await runSingleRequest(
+      exitCode = await runCachedRequest(
         expandedArgs,
         outSink: output,
         errSink: output,
         resourceProvider: provider,
-        requestInputPaths: requestInputPaths,
+        requestInputPaths: inputDigests.keys.toSet(),
+        analysisCache: disableCache ? null : analysisCache,
+        inputDigests: inputDigests,
+        timing: requestTiming,
       );
     } on Object catch (e, st) {
       output
         ..writeln('analyzer_summary: unhandled exception: $e')
         ..writeln(st);
       exitCode = _failed;
+    }
+    if (requestTiming != null) {
+      if (analysisCache != null) {
+        requestTiming
+          ..fact('storeMb', analysisCache.store.bytes ~/ (1024 * 1024))
+          ..fact('storeEntries', analysisCache.store.length);
+      }
+      stderr.writeln(requestTiming.line());
     }
     stdout.add(
       WorkerResponse(
@@ -198,6 +223,108 @@ Future<void> _runPersistentWorker() async {
   }
 }
 
+/// The flags naming files a request writes, compared by
+/// [verifyAnalysisCacheFlag].
+const _outputFlags = ['stamp', 'out', 'digest-out', 'unused-inputs-out'];
+
+/// Runs one request with [analysisCache]. With the cache's `verify` on, runs
+/// it a second time without the cache and fails it, naming what differs,
+/// unless both runs exit the same, print the same and write the same bytes.
+Future<int> runCachedRequest(
+  List<String> args, {
+  required StringSink outSink,
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  Set<String>? requestInputPaths,
+  AnalysisCache? analysisCache,
+  Map<String, Uint8List> inputDigests = const {},
+  WorkerTiming? timing,
+}) async {
+  if (analysisCache == null || !analysisCache.verify) {
+    return await runSingleRequest(
+      args,
+      outSink: outSink,
+      errSink: errSink,
+      resourceProvider: resourceProvider,
+      requestInputPaths: requestInputPaths,
+      analysisCache: analysisCache,
+      inputDigests: inputDigests,
+      timing: timing,
+    );
+  }
+  final List<String> outputs = _requestOutputs(args);
+  Map<String, Uint8List?> written() => {
+    for (final String path in outputs)
+      path: File(path).existsSync() ? File(path).readAsBytesSync() : null,
+  };
+  void clear() {
+    for (final path in outputs) {
+      if (File(path).existsSync()) File(path).deleteSync();
+    }
+  }
+
+  clear();
+  final cachedText = StringBuffer();
+  final int cachedCode = await runSingleRequest(
+    args,
+    outSink: cachedText,
+    errSink: cachedText,
+    resourceProvider: resourceProvider,
+    requestInputPaths: requestInputPaths,
+    analysisCache: analysisCache,
+    inputDigests: inputDigests,
+    timing: timing,
+  );
+  final Map<String, Uint8List?> cachedFiles = written();
+  clear();
+  final freshText = StringBuffer();
+  final int freshCode = await runSingleRequest(
+    args,
+    outSink: freshText,
+    errSink: freshText,
+    resourceProvider: resourceProvider,
+    requestInputPaths: requestInputPaths,
+  );
+  timing?.lap('verify');
+  final Map<String, Uint8List?> freshFiles = written();
+  final differences = <String>[
+    if (cachedCode != freshCode) 'exit code $cachedCode, uncached $freshCode',
+    if (cachedText.toString() != freshText.toString()) 'printed output',
+    for (final String path in outputs)
+      if (!_sameBytes(cachedFiles[path], freshFiles[path])) path,
+  ];
+  outSink.write(freshText);
+  if (differences.isEmpty) {
+    timing?.fact('verify', 'same');
+    return freshCode;
+  }
+  timing?.fact('verify', 'differs');
+  errSink
+    ..writeln(
+      'analyzer_summary: $verifyAnalysisCacheFlag: the cached run differs '
+      'from the uncached one in: ${differences.join(', ')}',
+    )
+    ..writeln('--- cached run printed:')
+    ..write(cachedText);
+  return _failed;
+}
+
+/// The files [args] name as outputs.
+List<String> _requestOutputs(List<String> args) => [
+  for (var i = 0; i + 1 < args.length; i++)
+    if (args[i].startsWith('--') && _outputFlags.contains(args[i].substring(2)))
+      args[i + 1],
+];
+
+bool _sameBytes(Uint8List? a, Uint8List? b) {
+  if (a == null || b == null) return a == b;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 /// Executes a single `sdk`, `summarize`, or `analyze` invocation.
 Future<int> runSingleRequest(
   List<String> args, {
@@ -205,6 +332,9 @@ Future<int> runSingleRequest(
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
   Set<String>? requestInputPaths,
+  AnalysisCache? analysisCache,
+  Map<String, Uint8List> inputDigests = const {},
+  WorkerTiming? timing,
 }) async {
   _ensureLintRulesRegistered();
   if (args.isEmpty) {
@@ -222,23 +352,33 @@ Future<int> runSingleRequest(
     return _failed;
   }
   try {
+    timing?.lap('layout');
     return await _runMode(
       laidOut.args,
       outSink: outSink,
       errSink: errSink,
       resourceProvider: resourceProvider,
       requestInputPaths: requestInputPaths,
+      cache: (cache: analysisCache, inputDigests: inputDigests, timing: timing),
     );
   } finally {
     if (laidOut.project case final String project) removeLayout(project);
   }
 }
 
+/// What a request keeps and measures across requests.
+typedef _RequestCache = ({
+  AnalysisCache? cache,
+  Map<String, Uint8List> inputDigests,
+  WorkerTiming? timing,
+});
+
 Future<int> _runMode(
   List<String> args, {
   required StringSink outSink,
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
   Set<String>? requestInputPaths,
 }) async {
   final AnalyzerArgs parsed;
@@ -254,6 +394,7 @@ Future<int> _runMode(
         parsed,
         errSink: errSink,
         resourceProvider: resourceProvider,
+        cache: cache,
       ),
       'analyze' => await _analyze(
         parsed,
@@ -261,6 +402,7 @@ Future<int> _runMode(
         errSink: errSink,
         resourceProvider: resourceProvider,
         requestInputPaths: requestInputPaths,
+        cache: cache,
       ),
       _ => _usageError(errSink, 'unknown mode `${args.first}`'),
     };
@@ -391,6 +533,7 @@ Future<int> _summarize(
   AnalyzerArgs args, {
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
 }) async {
   final String? stageDir = args.optional('stage-dir');
   if (stageDir == null) {
@@ -398,15 +541,18 @@ Future<int> _summarize(
       args,
       errSink: errSink,
       resourceProvider: resourceProvider,
+      cache: cache,
     );
   }
   try {
     final String? error = _layOutSummary(args, stageDir);
     if (error != null) return _usageError(errSink, error);
+    cache.timing?.lap('layout');
     return await _summarizeStaged(
       args,
       errSink: errSink,
       resourceProvider: resourceProvider,
+      cache: cache,
     );
   } finally {
     _emptyDirectory(stageDir);
@@ -520,6 +666,7 @@ Future<int> _summarizeStaged(
   AnalyzerArgs args, {
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
 }) async {
   final List<String> sources = args.all('source');
   final List<String> uris = args.all('uri');
@@ -582,6 +729,24 @@ Future<int> _summarizeStaged(
     libRoot: libRoot,
     depLibRoots: depLibRoots,
   ));
+  final String? unusedOut = args.optional('unused-inputs-out');
+  final AnalysisCache? analysisCache = cache.cache;
+  // Linked bundles are read from the store only once the request knows its
+  // unused-inputs list does not depend on what linking loads (see
+  // `analysis_cache.dart`); parsed units always are.
+  final SaltedByteStore? store = analysisCache == null
+      ? null
+      : SaltedByteStore(
+          analysisCache.store,
+          requestSalt(
+            sdkPath: sdkPath,
+            sdkSummaryPath: sdkSummaryPath,
+            summaryPaths: summaryPaths,
+            packageConfigPath: packagesPath,
+            inputDigests: cache.inputDigests,
+          ),
+          reads: CacheReads.unlinkedOnly,
+        );
   final collection = AnalysisContextCollectionImpl(
     resourceProvider: boundedProvider,
     includedPaths: [normSources.first],
@@ -589,17 +754,53 @@ Future<int> _summarizeStaged(
     sdkSummaryPath: sdkSummaryPath,
     packageConfigFile: packagesPath,
     librarySummaryPaths: summaryPaths,
+    byteStore: store,
   );
   _installFileAwareSummaryResolver(collection, boundedProvider.pathContext);
+  cache.timing?.lap('open');
+  String? memoKey;
+  String? memoUnused;
+  if (store != null && analysisCache != null) {
+    if (unusedOut == null) {
+      store.reads = CacheReads.all;
+    } else {
+      final AnalysisDriver driver = collection.contexts.single.driver;
+      memoKey = summarizeMemoKey(
+        salt: store.salt,
+        apiSignatures: {
+          for (final String path in {...normSources, ...normDepSources})
+            path: driver.fsState.getFileForPath(path).apiSignature,
+        },
+        libraryUris: libUris,
+        summaryArgs: args.all('summary'),
+      );
+      memoUnused = analysisCache.summarizeMemo.get(memoKey);
+      if (memoUnused != null) store.reads = CacheReads.all;
+      cache.timing?.lap('apiSignatures');
+    }
+    cache.timing?.fact('memo', memoUnused != null ? 'hit' : 'miss');
+  }
   final Uint8List bytes = await _buildBundle(
     collection,
     libraryUris: libUris,
     digestOut: args.optional('digest-out'),
-    unusedOut: args.optional('unused-inputs-out'),
+    unusedOut: unusedOut,
+    knownUnused: memoUnused,
+    onUnused: memoKey == null
+        ? null
+        : (String unused) => analysisCache!.summarizeMemo.put(memoKey!, unused),
     summaryArgs: args.all('summary'),
     summaryProvider: boundedProvider,
+    timing: cache.timing,
   );
   File(args.single('out')).writeAsBytesSync(bytes);
+  if (store != null) {
+    cache.timing
+      ?..fact('mode', 'summarize')
+      ..fact('hits', store.hits)
+      ..fact('misses', store.misses)
+      ..fact('puts', store.puts);
+  }
   return 0;
 }
 
@@ -709,36 +910,49 @@ BoundedResourceProvider _summarizeResourceProvider(_SummarizeRoots roots) =>
 ///
 /// With [unusedOut], also writes the unused-inputs list (see
 /// [unusedSummaryInputs]) for the `--summary` arguments [summaryArgs].
+///
+/// [knownUnused], when given, is the list an earlier request with the same
+/// salt and API signatures computed, written instead of computing it;
+/// [onUnused] receives a list this request computed.
 Future<Uint8List> _buildBundle(
   AnalysisContextCollectionImpl collection, {
   required List<String> libraryUris,
   String? digestOut,
   String? unusedOut,
+  String? knownUnused,
+  void Function(String unused)? onUnused,
   List<String> summaryArgs = const [],
   fs.ResourceProvider? summaryProvider,
+  WorkerTiming? timing,
 }) async {
   try {
     final AnalysisDriver driver = collection.contexts.single.driver;
     final Uint8List bytes = await driver.buildPackageBundle(
       uriList: [for (final u in libraryUris) Uri.parse(u)],
     );
+    timing?.lap('link');
     if (digestOut != null) {
       File(digestOut)
           .writeAsStringSync(await libraryDigests(driver, libraryUris));
+      timing?.lap('digests');
     }
     if (unusedOut != null) {
-      File(unusedOut).writeAsStringSync(
-        await unusedSummaryInputs(
-          driver,
-          libraryUris,
-          summaryArgs,
-          summaryProvider!,
-        ),
-      );
+      final String unused =
+          knownUnused ??
+          await unusedSummaryInputs(
+            driver,
+            libraryUris,
+            summaryArgs,
+            summaryProvider!,
+          );
+      if (knownUnused == null) onUnused?.call(unused);
+      File(unusedOut).writeAsStringSync(unused);
+      timing?.lap('unused');
     }
     return bytes;
   } finally {
     await disposeContextCollection(collection);
+    timing?.lap('dispose');
   }
 }
 
@@ -947,9 +1161,11 @@ Future<int> _analyze(
   required StringSink outSink,
   required StringSink errSink,
   required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
   Set<String>? requestInputPaths,
 }) async {
   final _Prepared? prepared = _prepareProject(args, errSink: errSink);
+  cache.timing?.lap('prepare');
   if (prepared == null) return _failed;
   final String project = prepared.project;
   final String stamp = prepared.stamp;
@@ -976,6 +1192,18 @@ Future<int> _analyze(
     restrictedRoot: allowedSrcPaths != null ? srcRoot : null,
     allowedUnderRestrictedRoot: summaryPaths.isEmpty ? null : allowedSrcPaths,
   );
+  final SaltedByteStore? store = cache.cache == null
+      ? null
+      : SaltedByteStore(
+          cache.cache!.store,
+          requestSalt(
+            sdkPath: sdkPath,
+            sdkSummaryPath: sdkSummaryPath,
+            summaryPaths: summaryPaths,
+            packageConfigPath: packagesPath,
+            inputDigests: cache.inputDigests,
+          ),
+        );
   final AnalysisContextCollectionImpl collection = _openAnalyzeCollection(
     boundedProvider: boundedProvider,
     project: project,
@@ -983,7 +1211,9 @@ Future<int> _analyze(
     sdkSummaryPath: sdkSummaryPath,
     packagesPath: packagesPath,
     summaryPaths: summaryPaths,
+    byteStore: store,
   );
+  cache.timing?.lap('open');
   try {
     final DriverBasedAnalysisContext context = collection.contexts.single;
     final List<String> analyzed = _analyzedPaths(
@@ -1008,6 +1238,15 @@ Future<int> _analyze(
       boundedProvider: boundedProvider,
       errSink: errSink,
     );
+    cache.timing?.lap('analyze');
+    if (store != null) {
+      cache.timing
+        ?..fact('mode', 'analyze')
+        ..fact('files', analyzed.length)
+        ..fact('hits', store.hits)
+        ..fact('misses', store.misses)
+        ..fact('puts', store.puts);
+    }
     if (findings == null) return _failed;
     return reportAnalyzeFindings(
       stamp: stamp,
@@ -1018,6 +1257,7 @@ Future<int> _analyze(
     );
   } finally {
     await disposeContextCollection(collection);
+    cache.timing?.lap('dispose');
   }
 }
 
@@ -1030,8 +1270,10 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
   required String sdkSummaryPath,
   required String packagesPath,
   required List<String> summaryPaths,
+  ByteStore? byteStore,
 }) {
   final collection = AnalysisContextCollectionImpl(
+    byteStore: byteStore,
     resourceProvider: boundedProvider,
     includedPaths: [project],
     sdkPath: sdkPath,

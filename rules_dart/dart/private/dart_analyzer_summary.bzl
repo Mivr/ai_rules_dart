@@ -79,6 +79,26 @@ ANALYZER_MIN_LANGUAGE_VERSION = "3.13"
 # README says. Lowering the value turns summary mode off for the SDKs above it.
 ANALYZER_MAX_LANGUAGE_VERSION = "3.14"
 
+# A target of at least `BIG_ANALYSIS_MIN_SOURCES` own sources is summarized and
+# analyzed under the mnemonics `DartAnalyzerSummaryBig` and `DartAnalyzeBig`:
+# pools of their own, so with one worker each (`consumer_big_module.bazelrc`)
+# every request for such a package reaches the worker that keeps its parsed
+# units, linked bundles and diagnostics. The value is `BIG_MODULE_MIN_SOURCES`
+# of the kernel side, for the same packages.
+BIG_ANALYSIS_MIN_SOURCES = 2048
+
+def analysis_mnemonic(base, source_count):
+    """The mnemonic of an analysis action over `source_count` own sources.
+
+    Args:
+      base: `"DartAnalyze"` or `"DartAnalyzerSummary"`.
+      source_count: How many sources of the target's own the action reads.
+
+    Returns:
+      `base + "Big"` for `BIG_ANALYSIS_MIN_SOURCES` or more, else `base`.
+    """
+    return base + "Big" if source_count >= BIG_ANALYSIS_MIN_SOURCES else base
+
 def _major_minor(version):
     """Returns `(major, minor)` of an SDK version such as `3.13.5`, or None.
 
@@ -1025,7 +1045,7 @@ def _summary_run_action(ctx, info, own_records, action, closure):
         ),
         outputs = [summary, digest, unused_inputs, action.stage],
         unused_inputs_list = unused_inputs,
-        mnemonic = "DartAnalyzerSummary",
+        mnemonic = analysis_mnemonic("DartAnalyzerSummary", len(action.srcs)),
         progress_message = "Summarizing Dart library %{label}",
         env = writable_home_env(dart_sdk_info.dart, summary),
         # Singleplex: the analyzer worker serves one request at a time, keeps process-wide

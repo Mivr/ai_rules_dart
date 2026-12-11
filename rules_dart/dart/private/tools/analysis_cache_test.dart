@@ -1,0 +1,368 @@
+// The `analyzer_summary` worker's cache between requests (`analysis_cache.dart`):
+// a request served from it prints, exits and writes exactly what one without
+// it does, and reads from the store what it did not change.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import 'analysis_cache.dart';
+import 'analyzer_summary.dart';
+import 'lib/worker_timing.dart';
+
+final Directory _sdkDir = File(Platform.resolvedExecutable).parent.parent;
+
+/// One request's result.
+typedef _Run = ({int code, String printed, Map<String, Uint8List?> files});
+
+void main() {
+  late Directory tmp;
+  late File sdkSummary;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('analysis_cache_test');
+    sdkSummary = File(p.join(tmp.path, 'sdk.sum'));
+    final err = StringBuffer();
+    expect(
+      await runSingleRequest(
+        ['sdk', '--sdk', _sdkDir.path, '--out', sdkSummary.path],
+        outSink: err,
+        errSink: err,
+        resourceProvider: PhysicalResourceProvider.INSTANCE,
+      ),
+      0,
+      reason: '$err',
+    );
+  });
+
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  /// Runs [args], with [cache] when given, and reads the files it names as
+  /// outputs.
+  Future<_Run> run(
+    List<String> args, {
+    AnalysisCache? cache,
+    WorkerTiming? timing,
+  }) async {
+    final outputs = <String>[
+      for (var i = 0; i + 1 < args.length; i++)
+        if (const [
+          '--stamp',
+          '--out',
+          '--digest-out',
+          '--unused-inputs-out',
+        ].contains(args[i]))
+          args[i + 1],
+    ];
+    for (final o in outputs) {
+      if (File(o).existsSync()) File(o).deleteSync();
+    }
+    final printed = StringBuffer();
+    final int code = await runCachedRequest(
+      args,
+      outSink: printed,
+      errSink: printed,
+      resourceProvider: PhysicalResourceProvider.INSTANCE,
+      analysisCache: cache,
+      timing: timing,
+    );
+    return (
+      code: code,
+      printed: printed.toString(),
+      files: {
+        for (final String o in outputs)
+          o: File(o).existsSync() ? File(o).readAsBytesSync() : null,
+      },
+    );
+  }
+
+  void expectSame(_Run cached, _Run fresh) {
+    expect(cached.code, fresh.code, reason: cached.printed);
+    expect(cached.printed, fresh.printed);
+    for (final String o in fresh.files.keys) {
+      expect(cached.files[o], fresh.files[o], reason: o);
+    }
+  }
+
+  /// Writes package [name]'s package config naming itself (rooted at [root])
+  /// and [deps] (rooted beside it), at [configPath].
+  void writeConfig(
+    String configPath,
+    String name,
+    String root, {
+    List<String> deps = const [],
+  }) {
+    File(configPath)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'configVersion': 2,
+          'packages': [
+            for (final (n, r) in [
+              (name, root),
+              for (final d in deps) (d, p.join(tmp.path, d)),
+            ])
+              {
+                'name': n,
+                'rootUri': p.toUri(r).toString(),
+                'packageUri': 'lib/',
+                'languageVersion': '3.0',
+              },
+          ],
+        }),
+      );
+  }
+
+  /// The `summarize` arguments of package [name] with [files] below `lib/`.
+  List<String> summarizeArgs(
+    String name,
+    Map<String, String> files, {
+    List<String> summaries = const [],
+    List<String> deps = const [],
+  }) {
+    final dir = Directory(p.join(tmp.path, name))..createSync(recursive: true);
+    for (final MapEntry(key: String rel, value: String text) in files.entries) {
+      File(p.join(dir.path, 'lib', rel))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(text);
+    }
+    final String config = p.join(dir.path, 'package_config.json');
+    writeConfig(config, name, dir.path, deps: deps);
+    return [
+      'summarize',
+      '--sdk',
+      _sdkDir.path,
+      '--sdk-summary',
+      sdkSummary.path,
+      '--packages',
+      config,
+      for (final String rel in files.keys) ...[
+        '--source',
+        p.join(dir.path, 'lib', rel),
+      ],
+      for (final String rel in files.keys) ...['--uri', 'package:$name/$rel'],
+      for (final String s in summaries) ...['--summary', s],
+      '--out',
+      p.join(dir.path, '$name.sum'),
+      '--digest-out',
+      p.join(dir.path, '$name.digest'),
+      '--unused-inputs-out',
+      p.join(dir.path, '$name.unused'),
+    ];
+  }
+
+  /// The `analyze` arguments of project [name] with [files] below `lib/`,
+  /// checked against [summaries] of the packages [deps].
+  List<String> analyzeArgs(
+    String name,
+    Map<String, String> files, {
+    List<String> summaries = const [],
+    List<String> deps = const [],
+  }) {
+    final dir = Directory(p.join(tmp.path, name))..createSync(recursive: true);
+    for (final MapEntry(key: String rel, value: String text) in files.entries) {
+      File(p.join(dir.path, 'lib', rel))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(text);
+    }
+    File(p.join(dir.path, 'analysis_options.yaml'))
+        .writeAsStringSync('linter:\n  rules:\n    - avoid_print\n');
+    writeConfig(
+      p.join(dir.path, '.dart_tool', 'package_config.json'),
+      name,
+      dir.path,
+      deps: deps,
+    );
+    return [
+      'analyze',
+      '--sdk',
+      _sdkDir.path,
+      '--sdk-summary',
+      sdkSummary.path,
+      for (final String s in summaries) ...['--summary', s],
+      '--project',
+      dir.path,
+      for (final String rel in files.keys) ...[
+        '--source',
+        p.join(dir.path, 'lib', rel),
+      ],
+      '--stamp',
+      p.join(tmp.path, '$name.analyzed'),
+    ];
+  }
+
+  /// A package of [n] libraries in a chain, each calling the one before.
+  Map<String, String> chain(String prefix, int n, {String body = '1'}) => {
+    for (var i = 0; i < n; i++)
+      'f$i.dart': [
+        if (i > 0) "import 'f${i - 1}.dart';",
+        'int ${prefix}F$i() => ${i > 0 ? '${prefix}F${i - 1}() + ' : ''}$body;',
+        if (i == n - 1) "void ${prefix}Log() { print('x'); }",
+      ].join('\n'),
+  };
+
+  test('a repeated analysis reads everything from the store', () async {
+    final cache = AnalysisCache(maxBytes: 256 << 20);
+    final List<String> args = analyzeArgs('repeat', chain('r', 20));
+    final _Run fresh = await run(args);
+    expect(fresh.printed, contains('avoid_print'));
+    final first = WorkerTiming('t');
+    expectSame(await run(args, cache: cache, timing: first), fresh);
+    final second = WorkerTiming('t');
+    expectSame(await run(args, cache: cache, timing: second), fresh);
+    expect(second.line(), contains('puts=0'));
+    expect(second.line(), isNot(contains('hits=0')));
+  });
+
+  test('a body edit re-resolves only the edited library', () async {
+    final cache = AnalysisCache(maxBytes: 256 << 20);
+    final Map<String, String> files = chain('b', 20);
+    await run(analyzeArgs('body', files), cache: cache);
+    files['f3.dart'] = files['f3.dart']!.replaceFirst('+ 1;', '+ 2;');
+    final List<String> edited = analyzeArgs('body', files);
+    final timing = WorkerTiming('t');
+    expectSame(
+      await run(edited, cache: cache, timing: timing),
+      await run(edited),
+    );
+    // The edited file's resolved unit, and nothing else's, is written again.
+    final int puts = int.parse(
+      RegExp(r'puts=(\d+)').firstMatch(timing.line())!.group(1)!,
+    );
+    expect(puts, lessThanOrEqualTo(3), reason: timing.line());
+  });
+
+  test('an analysis sees a changed dependency summary, which the analyzer keys do not', () async {
+    final cache = AnalysisCache(maxBytes: 256 << 20);
+    final List<String> depArgs = summarizeArgs('dep', {
+      'd.dart': 'int answer() => 42;\n',
+    });
+    expect((await run(depArgs)).code, 0);
+    final String depSum = p.join(tmp.path, 'dep', 'dep.sum');
+    final List<String> userArgs = analyzeArgs(
+      'user',
+      {'u.dart': "import 'package:dep/d.dart';\nint use() => answer();\n"},
+      summaries: [depSum],
+      deps: ['dep'],
+    );
+    final _Run clean = await run(userArgs, cache: cache);
+    expect(clean.code, 0, reason: clean.printed);
+
+    // The dependency's API changes; the user's own files do not.
+    final List<String> renamed = summarizeArgs('dep', {
+      'd.dart': 'int question() => 42;\n',
+    });
+    expect((await run(renamed)).code, 0);
+    final _Run cached = await run(userArgs, cache: cache);
+    expectSame(cached, await run(userArgs));
+    expect(cached.printed, contains('undefined_function'));
+  });
+
+  test(
+    'a summary after a body edit reuses the linked bundles and the unused list',
+    () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20);
+      expect(
+        (await run(summarizeArgs('lib0', {'a.dart': 'int a() => 1;\n'}))).code,
+        0,
+      );
+      expect(
+        (await run(summarizeArgs('lib1', {'b.dart': 'int b() => 1;\n'}))).code,
+        0,
+      );
+      final List<String> sums = [
+        p.join(tmp.path, 'lib0', 'lib0.sum'),
+        p.join(tmp.path, 'lib1', 'lib1.sum'),
+      ];
+      final Map<String, String> files = chain('s', 20)
+        ..['f0.dart'] = "import 'package:lib0/a.dart';\nint sF0() => a();\n";
+      List<String> args() =>
+          summarizeArgs('big', files, summaries: sums, deps: ['lib0', 'lib1']);
+
+      final first = WorkerTiming('t');
+      final _Run cold = await run(args(), cache: cache, timing: first);
+      expect(first.line(), contains('memo=miss'));
+      expect(cold.files.values.last, isNotNull);
+      expect(utf8.decode(cold.files.values.last!), contains('lib1.sum'));
+
+      files['f7.dart'] = files['f7.dart']!.replaceFirst('+ 1;', '+ 5;');
+      final warm = WorkerTiming('t');
+      final _Run cached = await run(args(), cache: cache, timing: warm);
+      expect(warm.line(), contains('memo=hit'));
+      expectSame(cached, await run(args()));
+
+      // An API edit links from source again.
+      files['f7.dart'] = '${files['f7.dart']!}\nint extra() => 0;';
+      final api = WorkerTiming('t');
+      final _Run apiRun = await run(args(), cache: cache, timing: api);
+      expect(api.line(), contains('memo=miss'));
+      expectSame(apiRun, await run(args()));
+    },
+  );
+
+  test(
+    '--verify-analysis-cache passes a request the cache serves right',
+    () async {
+      final cache = AnalysisCache(maxBytes: 256 << 20, verify: true);
+      final List<String> args = analyzeArgs('verified', chain('v', 5));
+      final timing = WorkerTiming('t');
+      final _Run r = await run(args, cache: cache, timing: timing);
+      expect(r.code, 0, reason: r.printed);
+      expect(timing.line(), contains('verify=same'));
+    },
+  );
+
+  test(
+    'the worker flags set the budget, verification, or turn the store off',
+    () {
+      final args = ['--analysis-cache-mb=12', '--verify-analysis-cache', '--x'];
+      final AnalysisCache? cache = takeAnalysisCacheFlags(args);
+      expect(args, ['--x']);
+      expect(cache!.store.maxBytes, 12 << 20);
+      expect(cache.verify, isTrue);
+      expect(takeAnalysisCacheFlags(['--analysis-cache-mb=0']), isNull);
+      expect(
+        takeAnalysisCacheFlags([])!.store.maxBytes,
+        defaultAnalysisCacheMb << 20,
+      );
+      expect(
+        () => takeAnalysisCacheFlags(['--analysis-cache-mb=x']),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('the store evicts least recently used entries past its budget', () {
+    final store = AnalysisByteCache(maxBytes: 10);
+    store.put('a', Uint8List(4));
+    store.put('b', Uint8List(4));
+    expect(store.get('a'), isNotNull);
+    store.put('c', Uint8List(4));
+    expect(store.get('b'), isNull);
+    expect(store.get('a'), isNotNull);
+    expect(store.bytes, 8);
+    store.put('huge', Uint8List(11));
+    expect(store.get('huge'), isNull);
+  });
+
+  test('parsed units are shared across salts, nothing else is', () {
+    final store = AnalysisByteCache(maxBytes: 1 << 20);
+    final one = SaltedByteStore(store, 'one');
+    final two = SaltedByteStore(store, 'two');
+    one.putGet('k.unlinked2', Uint8List(1));
+    one.putGet('k.linked', Uint8List(1));
+    expect(two.get('k.unlinked2'), isNotNull);
+    expect(two.get('k.linked'), isNull);
+    expect(one.get('k.linked'), isNotNull);
+    final unlinkedOnly = SaltedByteStore(
+      store,
+      'one',
+      reads: CacheReads.unlinkedOnly,
+    );
+    expect(unlinkedOnly.get('k.linked'), isNull);
+    expect(unlinkedOnly.get('k.unlinked2'), isNotNull);
+  });
+}

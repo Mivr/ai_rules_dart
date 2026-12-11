@@ -17,6 +17,7 @@ load("//dart/private:aot_tool.bzl", "aot_tool_launch")
 load("//dart/private:common.bzl", "writable_home_env")
 load(
     "//dart/private:dart_analyzer_summary.bzl",
+    "analysis_mnemonic",
     "analyzer_summaries_supported",
     "sdk_root_path",
     "unbacked_embedder_in_closure",
@@ -80,7 +81,7 @@ def analyze_summaries(ctx, name, layout, summaries, sdk_summary, sdk_inputs, own
             transitive = [dart_sdk_info.runtime_files],
         ),
         outputs = [stamp, staged.dir],
-        mnemonic = "DartAnalyze",
+        mnemonic = analysis_mnemonic("DartAnalyze", len(own_paths)),
         progress_message = "Analyzing Dart sources of %{label} against summaries",
         env = writable_home_env(dart_sdk_info.dart, stamp),
         execution_requirements = {
