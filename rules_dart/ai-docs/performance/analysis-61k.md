@@ -138,6 +138,10 @@ analyzer linking (0.17 s); an API edit to the file 18,000 files depend on still 
 
 Fine-grained dependencies (`withFineDependencies`) would spare most of the remaining work on an API edit that no
 file uses, but in analyzer 14.5 linking crashes when an interface comes from a summary bundle (no manifest).
+`LibraryManifestBuilder` takes the `LibraryFileKind`s of a cycle being linked, so only libraries linked from source
+get a manifest; a library read from a bundle, the SDK's `dart:core` included, keeps none, and the requirement checks
+read it with `manifest!`. Every package reads the SDK summary, so this needs an analyzer change (manifests built for
+bundle libraries when they are loaded), not a change in the worker.
 
 ### Summary replay
 
