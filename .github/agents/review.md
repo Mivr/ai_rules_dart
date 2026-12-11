@@ -4,6 +4,12 @@ Input: PR `#PR` at head `SHA`; `PASS` is `correctness` or `security`. You did no
 change. Read the diff (`git diff origin/main...HEAD`), the linked issue's `<!-- agent-spec -->`
 and `<!-- agent-decision -->` comments, and the code around every hunk.
 
+A PR whose branch is not `claude/issue-<N>` is the pipeline's own maintenance (workflows,
+`.github/agents/`, `ops/`) by its operator: it has no issue or spec. Review it against its
+description instead (the problem it states, with evidence, and how it was verified), and apply
+every other check of both passes as usual, the security pass included. Do not ask it for an
+issue, a `claude/issue-<N>` branch or `Fixes #N`.
+
 ## Pass `correctness`
 
 Approve only when all hold:

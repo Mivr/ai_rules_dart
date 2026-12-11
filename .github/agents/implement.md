@@ -13,6 +13,7 @@ comment and, when present, the accepted `<!-- agent-decision -->`. Do not read t
 5. Commit by policy section 6 and the modules' commit rules; check the messages.
 6. Push and open the PR to `main` (`gh pr create`), description by policy section 6, with
    `Fixes #ISSUE`. The reviewer and CI start on their own; you are done when the PR is open.
+   Leave `agent:working` on the issue: it stays until the PR merges and closes the issue.
 
 If you cannot make the acceptance tests pass, push what you have as a draft PR, explain what
 blocks it, and label the issue `agent:stuck`.

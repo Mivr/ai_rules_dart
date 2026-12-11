@@ -103,14 +103,26 @@ jobs:
             // Labels the issue for triage and starts it when a slot is free; the sweep starts it later
             // otherwise, and gives up after MAX_RETRIES runs that did not move the issue on.
             async function startTriage(issue) {
+              if (await openAgentPr(issue)) return false;
               const labels = names(issue.labels);
               const add = labels.includes('agent:triage') ? [] : ['agent:triage'];
               if (!isTrusted(issue.user.login) && !labels.includes('agent:untrusted')) add.push('agent:untrusted');
               await relabel(issue.number, add);
               await startRole(issue, 'triage', { issue: String(issue.number), trusted: isTrusted(issue.user.login) });
             }
+            // An issue with an open agent PR belongs to that PR (fix and review): no issue role starts
+            // for it, whatever its labels say. (#192 lost agent:working when its PR opened, and the
+            // backlog sweep triaged it again with the PR open.)
+            async function openAgentPr(issue) {
+              const { data } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:claude/issue-${issue.number}` });
+              return data.length > 0;
+            }
             async function startRole(issue, role, inputs) {
               const title = `agent ${role} #${issue.number}`;
+              if (await openAgentPr(issue)) {
+                core.info(`${title}: issue has an open agent PR; nothing to start`);
+                return false;
+              }
               if (await running(title)) return false;
               if ((await pastRuns(title)) >= MAX_RETRIES) {
                 core.warning(`${title}: ${MAX_RETRIES} runs did not move it on; agent:stuck`);
