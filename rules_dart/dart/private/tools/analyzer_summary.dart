@@ -34,6 +34,8 @@ import 'package:analyzer/source/line_info.dart';
 import 'package:analyzer/source/source.dart';
 // ignore: implementation_imports
 import 'package:analyzer/src/analysis_options/analysis_options_parser.dart';
+import 'package:analyzer/src/binary/binary_reader.dart' show BinaryReader;
+import 'package:analyzer/src/binary/binary_writer.dart' show BinaryWriter;
 // ignore: implementation_imports
 import 'package:analyzer/src/context/source.dart' show SourceFactoryImpl;
 // ignore: implementation_imports
@@ -50,7 +52,7 @@ import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart'
 import 'package:analyzer/src/dart/ast/ast.dart' show CompilationUnitImpl;
 import 'package:analyzer/src/dart/element/element.dart' show LibraryElementImpl;
 import 'package:analyzer/src/fine/library_manifest.dart'
-    show LibraryManifestBuilder;
+    show LibraryManifest, LibraryManifestBuilder, LibraryManifestHandle;
 // ignore: implementation_imports
 import 'package:analyzer/src/generated/source.dart'
     show SourceFactory, UriResolver;
@@ -2555,7 +2557,7 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
           Uri.parse(library.uriStr),
     ];
     for (final DriverBasedAnalysisContext context in collection.contexts) {
-      _bundleUrisOf[context.driver] = bundleUris;
+      _bundleUrisOf[context.driver] = (uris: bundleUris, store: byteStore);
       _ensureBundleManifests(context.driver);
     }
   }
@@ -2573,7 +2575,9 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
 void _ensureBundleManifests(AnalysisDriver driver) {
   final LinkedElementFactory factory = driver.libraryContext.elementFactory;
   if (factory.libraryManifests.containsKey(_dartCoreUri)) return;
-  final List<Uri> uris = _bundleUrisOf[driver] ?? const [];
+  final ({List<Uri> uris, ByteStore? store})? bundles = _bundleUrisOf[driver];
+  final List<Uri> uris = bundles?.uris ?? const [];
+  final ByteStore? store = bundles?.store;
   factory.createTypeProviders(
     factory.dartCoreElement,
     factory.dartAsyncElement,
@@ -2581,25 +2585,77 @@ void _ensureBundleManifests(AnalysisDriver driver) {
   final List<LibraryElementImpl> libraries = [
     for (final Uri uri in uris) factory.libraryOfUri2(uri),
   ];
-  factory.libraryManifests.addAll(
-    _BundleManifestBuilder(
-      factory,
-      libraries,
-    ).computeManifests(performance: OperationPerformanceImpl('manifests')),
-  );
+  final Map<Uri, LibraryManifestHandle> manifests = _BundleManifestBuilder(
+    factory,
+    libraries,
+    store == null ? {} : _readBundleManifests(store),
+  ).computeManifests(performance: OperationPerformanceImpl('manifests'));
+  factory.libraryManifests.addAll(manifests);
+  if (store != null) _writeBundleManifests(store, manifests);
+}
+
+/// The store key of the bundle libraries' manifests. The store's salt
+/// names the summaries, so the key need not.
+const String _bundleManifestsKey = 'rules_dart.bundle_manifests.1';
+
+/// The bundle manifests an earlier session of the same summaries built,
+/// given to the builder so the declarations it finds unchanged keep their
+/// IDs: the stored entries an earlier session wrote check requirements
+/// against those IDs.
+Map<Uri, LibraryManifest> _readBundleManifests(ByteStore store) {
+  final Uint8List? bytes = store.get(_bundleManifestsKey);
+  if (bytes == null) return {};
+  try {
+    final reader = BinaryReader(bytes)..initFromTableTrailer();
+    final Map<Uri, LibraryManifestHandle> handles = reader.readMap(
+      readKey: reader.readUri,
+      readValue: () => LibraryManifestHandle.read(reader),
+    );
+    return {
+      for (final MapEntry(:key, :value) in handles.entries) key: value.instance,
+    };
+  } on Object {
+    // Unreadable: the manifests are built anew, with new IDs.
+    return {};
+  } finally {
+    store.release([_bundleManifestsKey]);
+  }
+}
+
+void _writeBundleManifests(
+  ByteStore store,
+  Map<Uri, LibraryManifestHandle> manifests,
+) {
+  final writer = BinaryWriter();
+  writer
+    ..writeMap(
+      manifests,
+      writeKey: writer.writeUri,
+      writeValue: (LibraryManifestHandle handle) => handle.write(writer),
+    )
+    ..writeTableTrailer();
+  store.putGet(_bundleManifestsKey, writer.takeBytes());
 }
 
 final Uri _dartCoreUri = Uri.parse('dart:core');
 
 /// The libraries of the SDK summary and the dependency summaries a driver
 /// was opened with, for [_ensureBundleManifests].
-final Expando<List<Uri>> _bundleUrisOf = Expando<List<Uri>>('bundle uris');
+final Expando<({List<Uri> uris, ByteStore? store})> _bundleUrisOf =
+    Expando<({List<Uri> uris, ByteStore? store})>('bundle uris');
 
 /// Builds the manifests of libraries read from summary bundles, which the
 /// analyzer builds only for libraries it links from source.
 final class _BundleManifestBuilder extends LibraryManifestBuilder {
-  _BundleManifestBuilder(LinkedElementFactory factory, this._libraries)
-    : super(elementFactory: factory, inputLibraries: [], inputManifests: {});
+  _BundleManifestBuilder(
+    LinkedElementFactory factory,
+    this._libraries,
+    Map<Uri, LibraryManifest> inputManifests,
+  ) : super(
+        elementFactory: factory,
+        inputLibraries: [],
+        inputManifests: inputManifests,
+      );
 
   final List<LibraryElementImpl> _libraries;
 

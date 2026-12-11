@@ -161,13 +161,20 @@ checks they are still there, since a library context the driver makes anew has n
 
 `--verify-analysis-cache` (the uncached run without fine-grained dependencies) came back the same at 61k for all of
 these and for an added declaration that makes another library's import ambiguous. It stays opt-in: the cold open is
-the analyzer linking 20,000 libraries while building their manifests and recording requirements, and a new session
-builds the bundle manifests with new IDs, so a stored entry of an earlier worker is checked against requirements it
-cannot meet. With `--analysis-cache-dir`, a new worker after `bazel shutdown` (the disk queue drained first) found
-the `.linked` and `.resolved2` entries of the 18,182 libraries the edit reached missing, and the others failing their
-requirements, and took 55 s against 27 s with an empty store; keeping the bundle manifests in the store and passing
-them back as the builder's input manifests (which keeps their IDs) did not change that. So the flag turns the disk
-tier off. Why the fine-grained keys of an earlier worker are not found is open.
+the analyzer linking 20,000 libraries while building their manifests and recording requirements (27 s, 38 s while
+also writing the disk tier), and the first lint after a restart checks every cycle's requirements (14.4 s against
+9.5 s).
+
+A new worker reuses an earlier one's entries through the disk tier only if two things hold. The analyzer's keys for
+fine-grained dependencies name file paths (`LibraryCycle.manifestSignature`, the diagnostics key), where the
+default's name URIs, and sessions laid projects out under `rules_dart_analyze.<pid>.<n>`: a new worker found none of
+them (55 s after `bazel shutdown`, the disk queue drained first, against 27 s with an empty store). A project's
+session directory is now `rules_dart_analyze/<hash of workspace and project>.<slot>`, the first slot whose lock file
+the worker can lock (the lock goes with the process; this also ends the directories killed workers left behind,
+495 of them on the bench machine). And the bundle manifests' IDs must match the requirements the entries recorded:
+they are kept in the store and given back to the builder as input manifests, which keeps the IDs of unchanged
+declarations. With both, the first lint after `bazel shutdown` is 14.4 s (96,362 hits, 3 misses) against 9.5 s for
+the default, and a hub API edit after it 1.6 s; verified the same.
 
 ### Summary replay
 

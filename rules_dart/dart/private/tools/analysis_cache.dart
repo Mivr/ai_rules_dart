@@ -56,11 +56,7 @@ const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
 /// The startup flag that turns on the analyzer's fine-grained dependencies
 /// in analyze requests: a library whose files did not change keeps its
 /// diagnostics, and a cycle its link, while the API it uses did not change,
-/// not only while its dependencies' API did not. It turns
-/// [analysisCacheDirFlag] off: at 61k a new worker found most of an earlier
-/// worker's entries for the libraries an edit reached missing, and those it
-/// found failing their requirements, and took 55 s against 27 s for a new
-/// worker with an empty store.
+/// not only while its dependencies' API did not.
 const String analysisFineDependenciesFlag = '--analysis-fine-dependencies';
 
 /// The startup flag naming an absolute directory the store also keeps its
@@ -438,33 +434,53 @@ final class AnalysisSessions {
 
   // A LinkedHashMap: insertion order is use order.
   final Map<String, AnalysisSession> _byProject = <String, AnalysisSession>{};
-  String? _root;
 
-  /// The directory sessions lay their projects out in, one per worker
-  /// process, made empty on first use.
-  String get root => _root ??= () {
-    final dir = Directory(
+  /// The directory a session of request project [project] lays it out in.
+  ///
+  /// The same for the next worker: the analyzer's keys for fine-grained
+  /// dependencies name file paths, so a project laid out at a new path
+  /// would find none of an earlier worker's entries. A project takes the
+  /// first slot of its own whose lock file this worker can lock; the lock
+  /// goes with the process, so two live workers never share one, and a
+  /// dead worker's slot is taken again, not left behind.
+  String projectDir(String project) => _dirs[project] ??= () {
+    final String base = p.join(
       // Worker state, not action output: no output names this directory,
       // and printed paths are mapped back to the request's project.
       // ignore: no_wall_clock_in_actions
-      p.join(Directory.systemTemp.path, 'rules_dart_analyze.$pid.$_instance'),
+      Directory.systemTemp.path,
+      'rules_dart_analyze',
+      sha256
+          .convert(utf8.encode('${Directory.current.path}\u0000$project'))
+          .toString()
+          .substring(0, 16),
     );
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
-    dir.createSync(recursive: true);
-    return dir.resolveSymbolicLinksSync();
+    for (var slot = 0; ; slot++) {
+      // Registries of one process (tests make several) share its locks.
+      final dir = Directory('$base.$slot${_instance == 0 ? '' : '.$_instance'}')
+        ..createSync(recursive: true);
+      final RandomAccessFile lock = File(p.join(dir.path, '.lock'))
+          .openSync(mode: FileMode.append);
+      try {
+        lock.lockSync();
+      } on FileSystemException {
+        lock.closeSync();
+        continue;
+      }
+      _locks.add(lock);
+      for (final FileSystemEntity e in dir.listSync()) {
+        if (p.basename(e.path) != '.lock') e.deleteSync(recursive: true);
+      }
+      return p.join(dir.resolveSymbolicLinksSync(), p.basename(project));
+    }
   }();
+
+  final Map<String, String> _dirs = {};
+  final List<RandomAccessFile> _locks = [];
 
   // Tells apart the registries of one process (tests make several).
   static int _instances = 0;
   final int _instance = _instances++;
-
-  /// Where the session of the request project [project] lays it out: a
-  /// directory of its own, under the same base name.
-  String projectDir(String project) => p.join(
-    root,
-    sha256.convert(utf8.encode(project)).toString().substring(0, 16),
-    p.basename(project),
-  );
 
   /// The number of open sessions.
   int get length => _byProject.length;
@@ -492,17 +508,22 @@ final class AnalysisSessions {
     }
   }
 
-  /// Closes every session and removes [root].
+  /// Closes every session, removes the projects they laid out, and gives
+  /// up their slots.
   Future<void> close() async {
     for (final AnalysisSession s in _byProject.values) {
       await s.dispose();
     }
     _byProject.clear();
-    final String? root = _root;
-    _root = null;
-    if (root != null && Directory(root).existsSync()) {
-      Directory(root).deleteSync(recursive: true);
+    for (final String dir in _dirs.values) {
+      final laid = Directory(dir);
+      if (laid.existsSync()) laid.deleteSync(recursive: true);
     }
+    _dirs.clear();
+    for (final RandomAccessFile lock in _locks) {
+      lock.closeSync();
+    }
+    _locks.clear();
   }
 }
 
@@ -674,12 +695,7 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
     fineDependencies: fineDependencies,
     sessionFiles: sessionFiles,
     sessionMinFiles: sessionMinFiles,
-    // A new worker's fine-grained requirements do not meet an earlier
-    // worker's entries (see analysisFineDependenciesFlag): read back, they
-    // cost more than they spare.
-    disk: dir == null || fineDependencies
-        ? null
-        : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),
+    disk: dir == null ? null : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),
   );
 }
 
