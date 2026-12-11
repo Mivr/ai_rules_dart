@@ -7,8 +7,9 @@ import 'package:runfiles/runfiles.dart';
 ///
 /// The symbols file must be a real DWARF container, not an empty placeholder:
 /// it has to be ELF or Mach-O and carry a `.debug_info` / `__debug_info`
-/// section. The snapshot file must still be the raw `.aot` bytes in the
-/// `snapshot` output group, not the run launcher.
+/// section. The snapshot file must still be the raw AOT snapshot in the
+/// `snapshot` output group, not the run launcher: an ELF file, or a Mach-O
+/// dylib where a macOS host links the snapshot as one.
 void main(List<String> args) {
   if (args.length != 3) {
     stderr.writeln(
@@ -25,9 +26,10 @@ void main(List<String> args) {
     }
   }
   final snapshot = File(runfiles.rlocation(args[2])).readAsBytesSync();
-  if (!_isElf(snapshot)) {
+  if (!_isElf(snapshot) && !_isMachO(snapshot)) {
     stderr.writeln(
-      'FAIL: the snapshot output group did not expose the raw AOT ELF',
+      'FAIL: the snapshot output group did not expose the raw AOT snapshot '
+      '(expected ELF or Mach-O)',
     );
     exit(1);
   }
