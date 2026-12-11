@@ -17,7 +17,7 @@ this directory plus [`policy.md`](policy.md), which every role reads first.
 | `design-review` | label `agent:design-review`                                     | checks the decision with fresh context; accepts it (`agent:ready`) or sends it back         | `agent-run.yaml`   |
 | `implement`     | label `agent:ready`, when a slot is free                        | fixes the issue from the spec on `claude/issue-N`, opens the PR                             | `agent-run.yaml`   |
 | `fix`           | CI or the review fails on an agent PR                           | reads the failure, pushes a fix (at most `AGENT_MAX_FIXES` times, then `agent:stuck`)       | `agent-run.yaml`   |
-| `review`        | every push to a PR from this repository, and the sweep          | reviews the diff with fresh context; approval is the required check `Agent review`, then it turns on auto-merge | `agent-review.yaml` |
+| `review`        | every push to a PR from this repository, and the sweep          | reviews the diff with fresh context, always with main's workflow and instructions; approval sets the required status `Agent review` on the head commit, then it turns on auto-merge | `agent-review.yaml` |
 | `supervisor`    | every 6 hours                                                   | unsticks, files issues for flaky legs and regressions, updates the status issue            | `agent-run.yaml`   |
 
 Merging is GitHub auto-merge: the reviewer turns it on, and GitHub merges once the required
