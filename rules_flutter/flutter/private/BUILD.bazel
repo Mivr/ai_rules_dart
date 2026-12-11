@@ -1316,6 +1316,24 @@ bzl_library(
     ],
 )
 
+# The default of `//flutter:test_assets`: no shared tree, so each test bundles its own.
+filegroup(
+    name = "no_test_assets",
+    srcs = [],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "flutter_test_assets",
+    srcs = ["flutter_test_assets.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":common",
+        ":flutter_bundle",
+        "@rules_dart//dart:providers",
+    ],
+)
+
 bzl_library(
     name = "flutter_test",
     srcs = ["flutter_test.bzl"],

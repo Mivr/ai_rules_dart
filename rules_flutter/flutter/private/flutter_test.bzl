@@ -224,7 +224,25 @@ def _flutter_test_kernel(ctx, flutter_sdk_info, sources, native_assets):
         base_dill = base_dill,
     )
 
+def _shared_test_assets(ctx, native_assets):
+    # The tree `//flutter:test_assets` names, for a test with nothing of its
+    # own to bundle; None when the flag is unset or the test has something.
+    # lint-allow: depset-flatten the flag names one flutter_test_assets target whose DefaultInfo is a single tree artifact
+    files = ctx.attr._test_assets[DefaultInfo].files.to_list()
+    if not files:
+        return None
+    if (ctx.file.pubspec or ctx.files.pubspec_srcs or ctx.attr.asset_transformers or
+        ctx.attr.build_name or ctx.attr.build_number or native_assets.any):
+        return None
+    if len(files) != 1:
+        fail("%s: //flutter:test_assets must name one `flutter_test_assets` target." % ctx.label)
+    return files[0]
+
 def _flutter_test_assets(ctx, flutter_sdk_info, native_assets):
+    shared = _shared_test_assets(ctx, native_assets)
+    if shared:
+        return shared
+
     # The test's `flutter_assets/`, as `flutter test` builds it: what the
     # pubspec names, for flutter_tester (its shaders compiled for it, SkSL for
     # Skia and Vulkan for Impeller). A debug bundle never reads the kernel. The
@@ -300,7 +318,8 @@ def _flutter_test_run(ctx, artifacts, native_assets):
         # The code assets' bundle directory ships here, at the
         # runfiles-relative path the manifest names; the `pubspec` makes the
         # project directory the tester runs in exist in runfiles.
-        extra_files = native_assets.bundled + ([ctx.file.pubspec] if ctx.file.pubspec else []),
+        extra_files = native_assets.bundled + ([ctx.file.pubspec] if ctx.file.pubspec else []) +
+                      ([artifacts.flutter_assets] if _shared_test_assets(ctx, native_assets) else []),
     )
     return struct(
         executable = runner.executable,
@@ -474,6 +493,12 @@ _TEST_ATTRS["data"] = attr.label_list(
 # silently honoured or silently dropped. Tag selection is the exception with
 # its own channel: a `--test_env=FLUTTER_TEST_TAGS=...` (or
 # `FLUTTER_TEST_EXCLUDE_TAGS`) value at run time overrides the attribute.
+_TEST_ATTRS["_test_assets"] = attr.label(
+    doc = "The shared `flutter_assets/` tree (`//flutter:test_assets`), used by a test " +
+          "with nothing of its own to bundle.",
+    default = Label("//flutter:test_assets"),
+)
+
 _TEST_ATTRS["enable_impeller"] = attr.bool(
     doc = "Render with Impeller in flutter_tester, as `flutter test " +
           "--enable-impeller` does, instead of software Skia. A test that " +

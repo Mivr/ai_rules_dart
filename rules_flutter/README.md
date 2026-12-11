@@ -1752,6 +1752,21 @@ Each library in a `flutter_test` closure is compiled once into its own outline k
 
 A test action re-runs only when its cache key changes. The key is the test kernel plus the `flutter_assets/` tree plus the runner binary plus the test env: editing a library that no test links, touching an asset no test bundles, or changing an unrelated target leaves a passing test cached.
 
+#### flutter_test_assets
+
+Every `flutter_test` with no `pubspec` writes the same debug `flutter_assets/` tree (the compiled framework shaders, empty manifests, and a `NOTICES` that differs only by the licensed packages in its closure), once per test. `flutter_test_assets` bundles that tree once, from its own `deps` and `pub_packages`, and the label flag `//flutter:test_assets` hands it to the tests:
+
+```
+flutter_test_assets(name = "test_assets", deps = ["@deps//:flutter"])
+```
+
+```
+# .bazelrc
+test --@rules_flutter//flutter:test_assets=//app:test_assets
+```
+
+The flag is opt-in; unset, every test bundles its own tree. With it set, a test shares the tree unless it has something of its own to bundle: a `pubspec`, `pubspec_srcs`, `asset_transformers`, `build_name`, `build_number`, or code assets. Such a test bundles its own, as before. A test on the shared tree sees the shared target's `NOTICES`, not one built from its own closure; give the test a `pubspec`, or leave the flag unset, if it needs its own.
+
 #### flutter_prebuilt_test
 
 Runs an already built test kernel under the same `flutter_tester` runtime — the same runner, protocol, env contract, JUnit XML and golden handling as `flutter_test` — without compiling anything itself. Use it when your own pipeline builds the kernel: split a large suite so one kernel build feeds many test shards, or reuse one kernel across targets whose test env differs. A `flutter_test` exposes exactly what it needs as output groups:

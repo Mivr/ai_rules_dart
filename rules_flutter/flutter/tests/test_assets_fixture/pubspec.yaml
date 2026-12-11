@@ -1,0 +1,4 @@
+name: assets_probe
+flutter:
+  assets:
+    - asset.txt

@@ -73,6 +73,18 @@ bool_flag(
     visibility = ["//visibility:public"],
 )
 
+# The `flutter_assets/` tree every `flutter_test` with nothing of its own to bundle (no
+# `pubspec`, `pubspec_srcs`, `asset_transformers`, `build_name`, `build_number` or code
+# assets) runs with, from one `flutter_test_assets` target instead of one bundle per test.
+# Unset, each test bundles its own:
+#
+#   bazel test //... --@rules_flutter//flutter:test_assets=//app:test_assets
+label_flag(
+    name = "test_assets",
+    build_setting_default = "//flutter/private:no_test_assets",
+    visibility = ["//visibility:public"],
+)
+
 # Extra Dart environment defines folded into every Dart compile after any
 # target-level `defines`. Repeatable:
 #   bazel build //app --@rules_flutter//flutter:extra_dart_defines=FOO=bar
@@ -142,6 +154,7 @@ bzl_library(
         "//flutter/private:flutter_plugin",
         "//flutter/private:flutter_prebuilt_test",
         "//flutter/private:flutter_test",
+        "//flutter/private:flutter_test_assets",
         "@flutter_projects//:index",
     ],
 )
