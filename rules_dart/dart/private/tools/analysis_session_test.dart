@@ -488,6 +488,20 @@ void main() {
             .fineDependencies,
         isTrue,
       );
+      // Fine-grained dependencies keep no disk tier.
+      final String dir = Directory.systemTemp.createTempSync('fine').path;
+      addTearDown(() => Directory(dir).deleteSync(recursive: true));
+      expect(
+        takeAnalysisCacheFlags(['--analysis-cache-dir=$dir'])!.store.disk,
+        isNotNull,
+      );
+      expect(
+        takeAnalysisCacheFlags([
+          '--analysis-cache-dir=$dir',
+          '--analysis-fine-dependencies',
+        ])!.store.disk,
+        isNull,
+      );
       expect(
         takeAnalysisCacheFlags(['--analysis-session-min-files=5'])!
             .sessions!

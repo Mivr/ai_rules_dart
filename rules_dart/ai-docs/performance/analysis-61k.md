@@ -163,8 +163,11 @@ checks they are still there, since a library context the driver makes anew has n
 these and for an added declaration that makes another library's import ambiguous. It stays opt-in: the cold open is
 the analyzer linking 20,000 libraries while building their manifests and recording requirements, and a new session
 builds the bundle manifests with new IDs, so a stored entry of an earlier worker is checked against requirements it
-cannot meet. Keeping the bundle manifests in the store (and passing them back as the builder's input manifests, which
-keeps their IDs) would let a new worker start from the disk tier; not done.
+cannot meet. With `--analysis-cache-dir`, a new worker after `bazel shutdown` (the disk queue drained first) found
+the `.linked` and `.resolved2` entries of the 18,182 libraries the edit reached missing, and the others failing their
+requirements, and took 55 s against 27 s with an empty store; keeping the bundle manifests in the store and passing
+them back as the builder's input manifests (which keeps their IDs) did not change that. So the flag turns the disk
+tier off. Why the fine-grained keys of an earlier worker are not found is open.
 
 ### Summary replay
 
