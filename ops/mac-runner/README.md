@@ -44,7 +44,21 @@ access per responsible process, and for a launchd job that is the program launch
 script on the machine full disk access. `install.sh` rebuilds the launcher only when its source
 changed, since a rebuild changes its signature and macOS then drops the grant.
 
-### Job hooks
+### Only main's workflows
+
+The runner takes jobs by label, and a label is all a workflow needs to name. A pull request
+from a branch of this repository (an agent's branch included) runs its own copy of each
+workflow at `pull_request` time, before any review, so without a check a branch could run
+anything here. `hooks/job_started.sh` therefore fails every job whose `GITHUB_WORKFLOW_REF`
+is not a workflow of this repository read from `refs/heads/main` (main takes only reviewed,
+green pull requests). Tags are not trusted, since no ruleset protects them: release-gate
+runs on a tag stay on hosted macOS. A refused job fails; it does not fall back to hosted,
+so a route must send only main's runs here (`runner-route.yaml`'s `self_hosted` input).
+
+To try a branch on the Mac mini, add a glob for its workflow ref to `allow-refs` in the
+state folder's `hooks/` (one per line, `#` comments), for example
+`*@refs/heads/ci/my-branch`, and remove it when done.
+
 
 `hooks/job_started.sh` refuses jobs while the SSD is missing and clears state a previous job
 leaves behind (`~/.bazelrc`, Xcode's module cache). `hooks/job_completed.sh` stops the job's

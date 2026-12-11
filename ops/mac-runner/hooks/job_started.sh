@@ -1,4 +1,27 @@
 #!/bin/bash
+# Only trusted code runs here: main's copy of a workflow (main takes only reviewed, green
+# pull requests). Not a tag's: the repository has no tag ruleset, so any token that can
+# push could tag unreviewed code (release-gate runs on tags stay on hosted macOS). Every
+# same-repository branch, an agent's included, runs its own copy of each workflow at
+# `pull_request` time, before any review, and could name this runner's labels; a dispatch
+# on a branch runs that branch's copy too. GITHUB_WORKFLOW_REF names the workflow file
+# and the ref it was read from (the caller's, for a reusable workflow). To try a branch
+# here, put a pattern for its ref in allow-refs beside this hook (one per line, bash glob,
+# e.g. `*@refs/heads/ci/my-branch`), and take it out after.
+wf="${GITHUB_WORKFLOW_REF:-}"
+trusted=false
+case "$wf" in
+  "$GITHUB_REPOSITORY"/.github/workflows/*@refs/heads/main) trusted=true ;;
+esac
+allow="$(dirname "$0")/allow-refs"
+if [ "$trusted" = false ] && [ -n "$wf" ] && [ -f "$allow" ]; then
+  while IFS= read -r pat; do
+    [ -n "$pat" ] && [ "${pat#\#}" = "$pat" ] || continue
+    # shellcheck disable=SC2053 # the pattern is a glob on purpose
+    [[ "$wf" == $pat ]] && { trusted=true; echo "job_started: $wf allowed by allow-refs ($pat)"; break; }
+  done < "$allow"
+fi
+[ "$trusted" = true ] || { echo "job_started: refusing ${wf:-a job with no GITHUB_WORKFLOW_REF} (event ${GITHUB_EVENT_NAME:-?}): only main's workflows run on this runner"; exit 1; }
 # Everything a job writes lives on the SSD; without it mounted, run no job.
 [ -d "$HOME" ] || { echo "job_started: $HOME is missing (is the SSD mounted?)"; exit 1; }
 # setup-bazel rewrites ~/.bazelrc; start every job from an empty one anyway.
