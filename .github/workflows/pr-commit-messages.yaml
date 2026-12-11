@@ -1,0 +1,41 @@
+# Checks the commits of a pull request against the commit policy in AGENTS.md (conventional
+# subject, `Changelog:` trailer rules) before it merges; a required check of main. The push
+# checks (dart-commit-messages.yaml, flutter-commit-messages.yaml) stay as the record on main.
+name: PR commit messages
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: pr-commit-messages-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: PR commit messages
+    defaults:
+      run:
+        working-directory: rules_dart
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Enable and verify Linux user namespaces
+        run: .github/scripts/enable_linux_sandbox.sh
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        with:
+          module-root: rules_dart
+          bazelisk-cache: true
+          repository-cache: true
+          cache-save: false
+      - name: Configure Bazel version
+        working-directory: rules_dart/tools
+        run: echo "9.3.0" > .bazelversion
+      - name: Check the pull request's commits
+        working-directory: rules_dart/tools
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bazel run //changelog:check -- --range "$BASE..$HEAD"

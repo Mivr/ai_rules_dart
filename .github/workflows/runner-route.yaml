@@ -1,0 +1,55 @@
+# Picks the runner for a job that may run on this repository's Mac mini: the Mac mini when its
+# heartbeat is fresh, else hosted macOS. The Mac mini writes the heartbeat itself (the repository
+# variable MAC_RUNNER_HEARTBEAT, epoch seconds, every 2 minutes while its Actions runner process
+# is up; ops/mac-runner/). A stale or missing heartbeat means hosted, so an offline Mac mini
+# slows nothing down and never leaves a job queued. GITHUB_TOKEN cannot list runners, which is
+# why the Mac reports in rather than being asked.
+#
+# Use: a `route` job `uses: ./.github/workflows/runner-route.yaml`, then
+# `runs-on: ${{ fromJSON(needs.route.outputs.runs_on) }}` in the job that needs it.
+name: Runner route
+on:
+  workflow_call:
+    inputs:
+      macos:
+        description: The job needs macOS (else it gets ubuntu-latest)
+        type: boolean
+        default: false
+      self_hosted:
+        description: The job may run on the Mac mini (never for untrusted input)
+        type: boolean
+        default: true
+      max_age:
+        description: Seconds after which the heartbeat counts as stale
+        type: number
+        default: 300
+    outputs:
+      runs_on:
+        description: JSON for runs-on
+        value: ${{ jobs.route.outputs.runs_on }}
+permissions: {}
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      runs_on: ${{ steps.pick.outputs.runs_on }}
+    steps:
+      - id: pick
+        env:
+          MACOS: ${{ inputs.macos }}
+          SELF_HOSTED: ${{ inputs.self_hosted }}
+          MAX_AGE: ${{ inputs.max_age }}
+          HEARTBEAT: ${{ vars.MAC_RUNNER_HEARTBEAT }}
+        run: |
+          now=$(date +%s)
+          age=$(( now - ${HEARTBEAT:-0} ))
+          if [ "$MACOS" != true ]; then
+            runs_on='"ubuntu-latest"'
+          elif [ "$SELF_HOSTED" = true ] && [ "$age" -lt "$MAX_AGE" ]; then
+            runs_on='["self-hosted","macOS","ARM64","ai-rules-mac"]'
+          else
+            runs_on='"macos-26"'
+          fi
+          echo "heartbeat age ${age}s -> $runs_on"
+          echo "runs_on=$runs_on" >> "$GITHUB_OUTPUT"

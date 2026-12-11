@@ -1,0 +1,108 @@
+# One run of an agent role (.github/agents/<role>.md): triage, design, design-review, implement,
+# fix, or the supervisor. agent-dispatch.yaml starts every run except the supervisor's schedule;
+# see .github/agents/README.md for the pipeline. Nothing runs unless AGENTS_ENABLED is `true`.
+#
+# Auth: CLAUDE_CODE_OAUTH_TOKEN (a subscription). No github_token is passed, so the action uses
+# the Claude GitHub App's token: the agent's pushes start CI, and its labels start the dispatcher.
+name: Agent run
+run-name: >-
+  agent ${{ inputs.role || 'supervisor' }}${{ inputs.issue && format(' #{0}', inputs.issue) || '' }}${{ inputs.pr && format(' PR#{0}', inputs.pr) || '' }}
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        type: choice
+        options: [triage, design, design-review, implement, fix, supervisor]
+        required: true
+      issue:
+        description: Issue number (triage, design, design-review, implement)
+        type: string
+        default: ""
+      pr:
+        description: Pull request number (fix)
+        type: string
+        default: ""
+      reason:
+        description: "fix: ci or review"
+        type: string
+        default: ""
+      attempt:
+        description: "fix: attempt number"
+        type: string
+        default: "1"
+      macos:
+        description: Run on macOS (the Mac mini when online, else hosted)
+        type: boolean
+        default: false
+      trusted:
+        description: The issue's author is in AGENT_TRUSTED_AUTHORS
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 */6 * * *" # supervisor
+permissions:
+  contents: read
+concurrency:
+  # One run per role and item; a second waits. Different items run in parallel (the dispatcher
+  # caps the heavy roles at AGENT_MAX_PARALLEL).
+  group: agent-run-${{ inputs.role || 'supervisor' }}-${{ inputs.issue || inputs.pr || 'all' }}
+  cancel-in-progress: false
+jobs:
+  route:
+    if: vars.AGENTS_ENABLED == 'true'
+    uses: ./.github/workflows/runner-route.yaml
+    with:
+      macos: ${{ inputs.macos == true }}
+      self_hosted: ${{ inputs.trusted == true }}
+  run:
+    needs: route
+    runs-on: ${{ fromJSON(needs.route.outputs.runs_on) }}
+    timeout-minutes: ${{ fromJSON('{"triage":60,"design":60,"design-review":45,"implement":330,"fix":180,"supervisor":60}')[inputs.role || 'supervisor'] }}
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+      checks: read
+      id-token: write
+    env:
+      ROLE: ${{ inputs.role || 'supervisor' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Enable Linux sandbox user namespaces
+        if: runner.os == 'Linux'
+        run: rules_dart/.github/scripts/enable_linux_sandbox.sh
+      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+        if: env.ROLE == 'implement' || env.ROLE == 'fix' || env.ROLE == 'triage'
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+          cache-save: false
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Runs are dispatched by github-actions[bot] (the dispatcher's GITHUB_TOKEN).
+          allowed_bots: github-actions
+          additional_permissions: |
+            actions: read
+          prompt: |
+            You are the `${{ env.ROLE }}` agent of ${{ github.repository }}, which AI agents develop
+            with no person in the loop. Read .github/agents/policy.md, then .github/agents/${{ env.ROLE }}.md,
+            and do that role now. Values for the placeholders in those files:
+
+            REPO=${{ github.repository }}
+            ISSUE=${{ inputs.issue }}
+            PR=${{ inputs.pr }}
+            REASON=${{ inputs.reason }}
+            ATTEMPT=${{ inputs.attempt }}
+            MAX_FIXES=${{ vars.AGENT_MAX_FIXES || '5' }}
+            TRUSTED=${{ inputs.trusted }}
+            RUNNER=${{ runner.os }}/${{ runner.arch }}
+            RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Put RUN_URL at the end of every comment you write, so the run can be found.
+          claude_args: >-
+            --max-turns ${{ fromJSON('{"triage":120,"design":120,"design-review":80,"implement":400,"fix":250,"supervisor":150}')[env.ROLE] }}
+            --allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,WebFetch

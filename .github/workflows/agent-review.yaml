@@ -1,0 +1,125 @@
+# The reviewer of every pull request from this repository (.github/agents/review.md). Its job
+# `Agent review` is a required check of main: it passes only when the reviewer approves the
+# exact head commit. On approval it turns on auto-merge with the Claude App's token, so GitHub
+# merges once every required check passes and the merge starts the push workflows (a merge made
+# with GITHUB_TOKEN would start none, and no release would follow).
+#
+# Two passes: `correctness` always; `security` too when the PR touches a protected path
+# (policy.md section 5) or fixes an `agent:untrusted` issue. Both must approve.
+# agent-dispatch.yaml starts it on each push to a PR and from its sweep.
+name: Agent review
+run-name: agent review PR#${{ inputs.pr }} ${{ inputs.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        type: string
+        required: true
+      sha:
+        description: Head commit to review
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: agent-review-${{ inputs.pr }}
+  cancel-in-progress: true
+jobs:
+  review:
+    name: Agent review
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+      actions: read
+      checks: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - name: Scope
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          [ "$head" = "$SHA" ] || { echo "::error::PR head is $head, not $SHA; a newer review will run"; exit 1; }
+          base=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref)
+          git fetch -q origin "$base"
+          protected=$(git diff --name-only "origin/$base...HEAD" \
+            | grep -E '^(\.github/|ops/|renovate\.json$|rules_[a-z]+/tools/release|rules_[a-z]+/MODULE\.bazel$)' || true)
+          branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.ref)
+          untrusted=false
+          if [[ "$branch" =~ ^claude/issue-([0-9]+)$ ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/${BASH_REMATCH[1]}" --jq '[.labels[].name] | index("agent:untrusted") != null' \
+              | grep -q true && untrusted=true
+          fi
+          security=false
+          { [ -n "$protected" ] || [ "$untrusted" = true ]; } && security=true
+          echo "protected paths: ${protected:-none}; untrusted issue: $untrusted"
+          echo "security=$security" >> "$GITHUB_OUTPUT"
+          echo "untrusted=$untrusted" >> "$GITHUB_OUTPUT"
+      - name: Correctness pass
+        id: correctness
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: |
+            You are the reviewer of ${{ github.repository }}, which AI agents develop with no person in
+            the loop. Read .github/agents/policy.md, then .github/agents/review.md, and review now.
+            Do not post comments or push; return the structured verdict only.
+            PR=${{ inputs.pr }} SHA=${{ inputs.sha }} PASS=correctness
+          claude_args: &review_args >-
+            --max-turns 120
+            --allowedTools Bash,Read,Glob,Grep,TodoWrite
+            --json-schema '{"type":"object","required":["verdict","summary","findings"],"properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","required":["file","problem"],"properties":{"file":{"type":"string"},"line":{"type":"integer"},"problem":{"type":"string"},"fix":{"type":"string"}}}}}}'
+      - name: Security pass
+        id: security
+        if: steps.scope.outputs.security == 'true'
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          prompt: |
+            You are the security reviewer of ${{ github.repository }}, which AI agents develop with no
+            person in the loop. Read .github/agents/policy.md, then .github/agents/review.md, and review now.
+            Do not post comments or push; return the structured verdict only.
+            PR=${{ inputs.pr }} SHA=${{ inputs.sha }} PASS=security UNTRUSTED=${{ steps.scope.outputs.untrusted }}
+          claude_args: *review_args
+      - name: Verdict, comment and auto-merge
+        env:
+          GH_TOKEN: ${{ steps.correctness.outputs.github_token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          CORRECTNESS: ${{ steps.correctness.outputs.structured_output }}
+          SECURITY: ${{ steps.security.outputs.structured_output || '{"verdict":"approve","summary":"not needed","findings":[]}' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          verdict() { jq -r '.verdict' <<<"$1"; }
+          render() {
+            jq -r --arg pass "$2" '"### \($pass): \(.verdict)\n\n\(.summary)\n" + ([.findings[] | "- `\(.file)\(if .line then ":\(.line)" else "" end)`: \(.problem)\(if .fix then " → \(.fix)" else "" end)"] | join("\n"))' <<<"$1"
+          }
+          c=$(verdict "$CORRECTNESS"); s=$(verdict "$SECURITY")
+          body=$(printf '<!-- agent-review -->\nReview of %s\n\n%s\n\n%s\n\n%s\n' "$SHA" "$(render "$CORRECTNESS" correctness)" "$(render "$SECURITY" security)" "$RUN_URL")
+          gh pr comment "$PR" --body "$body"
+          if [ "$c" != approve ] || [ "$s" != approve ]; then
+            echo "::error::changes requested (correctness: $c, security: $s)"
+            exit 1
+          fi
+          # Auto-merge only behind the main ruleset's required checks; without them GitHub would
+          # merge at once, before CI.
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")] | length')
+          if [ "$rules" -eq 0 ]; then
+            echo "::warning::main has no required status checks yet; approved, not merging"
+            exit 0
+          fi
+          gh pr merge "$PR" --auto --merge --match-head-commit "$SHA"

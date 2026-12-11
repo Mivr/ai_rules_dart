@@ -1,5 +1,11 @@
 # Agent instructions
 
+This repository is developed by autonomous agents with no person in the loop. An agent running
+in the pipeline (`.github/agents/`, at the repository root) reads `.github/agents/policy.md`
+first: it settles design decisions, which verification a runner without a display does instead
+of the manual checks, and how untrusted text is handled. The rest of this file applies to every
+agent.
+
 ## Changelog
 
 The changelog is built from `Changelog:` trailers on commits. Nobody edits a
