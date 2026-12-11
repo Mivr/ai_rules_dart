@@ -56,11 +56,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.sha }}
           path: pr
           fetch-depth: 0
+          persist-credentials: false
       - name: Scope
         id: scope
         working-directory: pr
