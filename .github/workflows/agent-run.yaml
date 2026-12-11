@@ -39,7 +39,7 @@ on:
         type: boolean
         default: false
       runs_on:
-        description: JSON for runs-on, chosen by the dispatcher (empty = route it here)
+        description: The dispatcher's runner choice; only "mac-agent" is accepted (see the route job)
         type: string
         default: ""
   schedule:
@@ -52,10 +52,15 @@ concurrency:
   group: agent-run-${{ inputs.role || 'supervisor' }}-${{ inputs.issue || inputs.pr || 'all' }}
   cancel-in-progress: false
 jobs:
-  # The dispatcher picks the runner for the light roles (runs_on); a route job is a hosted job
-  # too, and with the hosted runners full it queued 13 min in front of a 3 min triage.
+  # The dispatcher may send a light role (triage, design, design-review) of a trusted issue
+  # straight to the Mac mini's agent runners (runs_on: mac-agent), skipping the route job, a
+  # hosted job that queued 13 min in front of a 3 min triage while the hosted runners were full.
+  # The gate is here, not only in the dispatcher: `mac-agent` takes effect only for those roles
+  # with trusted=true, and the runner labels are fixed below; any other value routes as usual.
   route:
-    if: vars.AGENTS_ENABLED == 'true' && inputs.runs_on == ''
+    if: >-
+      vars.AGENTS_ENABLED == 'true' && !(inputs.runs_on == 'mac-agent' && inputs.trusted == true
+      && contains(fromJSON('["triage","design","design-review"]'), inputs.role))
     uses: ./.github/workflows/runner-route.yaml
     with:
       macos: ${{ inputs.macos == true }}
@@ -63,7 +68,9 @@ jobs:
   run:
     needs: route
     if: always() && vars.AGENTS_ENABLED == 'true' && (needs.route.result == 'success' || needs.route.result == 'skipped')
-    runs-on: ${{ fromJSON(inputs.runs_on || needs.route.outputs.runs_on) }}
+    runs-on: >-
+      ${{ needs.route.result == 'skipped' && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]')
+      || fromJSON(needs.route.outputs.runs_on) }}
     timeout-minutes: ${{ fromJSON('{"triage":60,"design":60,"design-review":45,"implement":330,"fix":180,"supervisor":60}')[inputs.role || 'supervisor'] }}
     permissions:
       contents: write

@@ -88,7 +88,7 @@ jobs:
             const macOnline = () => Date.now() / 1000 - Number(env.MAC_HEARTBEAT || 0) < 300;
             async function dispatch(workflow, inputs, ref = 'main') {
               if (workflow === 'agent-run.yaml' && LIGHT.has(inputs.role) && inputs.trusted === true && !inputs.macos && macOnline()) {
-                inputs = { ...inputs, runs_on: '["self-hosted","ai-rules-agent"]' };
+                inputs = { ...inputs, runs_on: 'mac-agent' };
               }
               core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: workflow, ref, inputs });
