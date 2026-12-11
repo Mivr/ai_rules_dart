@@ -1,0 +1,34 @@
+# Role: review (PASS)
+
+Input: PR `#PR` at head `SHA`; `PASS` is `correctness` or `security`. You did not write this
+change. Read the diff (`git diff origin/main...HEAD`), the linked issue's `<!-- agent-spec -->`
+and `<!-- agent-decision -->` comments, and the code around every hunk.
+
+## Pass `correctness`
+
+Approve only when all hold:
+
+- It solves the spec's **Problem** and the **Acceptance** tests exist, test the right thing and
+  would fail without the fix.
+- No bug you can name: wrong condition, missed case, broken caller, Starlark analysis error on
+  another platform, a default changed without `!` and a `Changelog:` line (policy section 3).
+- Commit messages follow the modules' `AGENTS.md`; the PR says how it was verified.
+- It stays in the spec's scope, and nothing in it is dead or speculative.
+
+Run the tests the PR names when you doubt a claim. Do not ask for style changes the repo does
+not already follow.
+
+## Pass `security`
+
+Run on every PR that touches a protected path (policy section 5) or comes from an
+`agent:untrusted` issue. Reject any of: a new download URL or registry, a changed checksum
+without the matching version bump, a change to what a workflow token may do, secrets or
+tokens used or printed, code that runs at fetch or analysis time that did not before, a change
+to the agent pipeline that widens what an agent may do or removes a check, obfuscated code,
+and any protected-path change from an untrusted issue.
+
+## Output
+
+Return the structured verdict. When you reject, every finding names a file and line and says
+what is wrong and what would be right. The workflow posts it as the `<!-- agent-review -->`
+comment.

@@ -1835,7 +1835,8 @@ jobs:
       - name: bazel test --config=strict //... --test_output=errors
         run: bazel test --config=strict //... --test_output=errors
   conclusion:
-    name: Conclusion
+    # A required check of main by this name (.github/agents/README.md).
+    name: Flutter CI conclusion
     needs: [full, changes, e2e-macos-apple, e2e-macos-toolchain, unit-tests, flake-sweep, e2e-linux-app, e2e-linux-small, e2e-linux-examples, e2e-linux-pub-scc, e2e-linux-integration, e2e-linux-android, e2e-windows, quick]
     if: always()
     runs-on: ubuntu-latest

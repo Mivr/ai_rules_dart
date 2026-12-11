@@ -1,0 +1,241 @@
+# The dispatcher of the agent pipeline (.github/agents/README.md). It runs no model: it turns
+# GitHub events into agent runs (agent-run.yaml, agent-review.yaml) by workflow_dispatch, which
+# GITHUB_TOKEN may start, and caps the heavy roles at AGENT_MAX_PARALLEL. Every 15 minutes a sweep
+# starts what an event missed or a full slot deferred, so a lost event only delays work.
+#
+# Starts nothing unless AGENTS_ENABLED is `true`. Never acts on a pull request from a fork.
+name: Agent dispatch
+on:
+  issues:
+    types: [opened, reopened, labeled]
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["Dart CI", "Flutter CI", "PR commit messages", "Agent review"]
+    types: [completed]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      triage_backlog:
+        description: Also triage open issues that carry no agent label yet
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: agent-dispatch-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.head_branch || github.event_name }}
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: vars.AGENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TRUSTED: ${{ vars.AGENT_TRUSTED_AUTHORS }}
+          MAX_PARALLEL: ${{ vars.AGENT_MAX_PARALLEL || '2' }}
+          MAX_FIXES: ${{ vars.AGENT_MAX_FIXES || '5' }}
+          TRIAGE_BACKLOG: ${{ inputs.triage_backlog == true || vars.AGENT_TRIAGE_BACKLOG == 'true' }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const env = process.env;
+            const trusted = (env.TRUSTED || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+            const isTrusted = (login) => trusted.includes((login || '').toLowerCase());
+            const maxParallel = Number(env.MAX_PARALLEL) || 2;
+            const maxFixes = Number(env.MAX_FIXES) || 5;
+            const HEAVY = new Set(['triage', 'implement', 'fix', 'design']);
+            const MAX_RETRIES = 3; // runs of one role for one item before it is `agent:stuck`
+            const REQUIRED = ['Dart CI conclusion', 'Flutter CI conclusion', 'PR commit messages', 'Agent review'];
+            const SKIP_LABELS = new Set(['agent:status', 'agent:wontfix', 'agent:stuck', 'ci-flake', 'tracked']);
+
+            const names = (labels) => labels.map((l) => (typeof l === 'string' ? l : l.name));
+            const has = (item, label) => names(item.labels).includes(label);
+
+            async function agentRuns(status) {
+              const runs = await github.paginate(github.rest.actions.listWorkflowRuns,
+                { owner, repo, workflow_id: 'agent-run.yaml', status, per_page: 100 });
+              return runs;
+            }
+            let active;
+            async function activeRuns() {
+              if (!active) active = [...(await agentRuns('queued')), ...(await agentRuns('in_progress'))];
+              return active;
+            }
+            async function heavySlots() {
+              const busy = (await activeRuns()).filter((r) => HEAVY.has(r.display_title.split(' ')[1])).length;
+              return maxParallel - busy;
+            }
+            async function running(title) {
+              return (await activeRuns()).some((r) => r.display_title === title);
+            }
+            async function dispatch(workflow, inputs, ref = 'main') {
+              core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: workflow, ref, inputs });
+              if (workflow === 'agent-run.yaml') {
+                await activeRuns();
+                active.push({ display_title: `agent ${inputs.role}${inputs.issue ? ` #${inputs.issue}` : ''}${inputs.pr ? ` PR#${inputs.pr}` : ''}` });
+              }
+            }
+            async function relabel(number, add, remove = []) {
+              for (const name of remove) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name }).catch(() => {});
+              }
+              if (add.length) await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: add });
+            }
+            // Runs on macOS when the issue needs it; the Mac mini only for trusted issues (runner-route.yaml).
+            const issueInputs = (issue) => ({
+              issue: String(issue.number),
+              macos: has(issue, 'agent:macos'),
+              trusted: !has(issue, 'agent:untrusted'),
+            });
+
+            // Labels the issue for triage and starts it when a slot is free; the sweep starts it later
+            // otherwise, and gives up after MAX_RETRIES runs that did not move the issue on.
+            async function startTriage(issue) {
+              const labels = names(issue.labels);
+              const add = labels.includes('agent:triage') ? [] : ['agent:triage'];
+              if (!isTrusted(issue.user.login) && !labels.includes('agent:untrusted')) add.push('agent:untrusted');
+              await relabel(issue.number, add);
+              await startRole(issue, 'triage', { issue: String(issue.number), trusted: isTrusted(issue.user.login) });
+            }
+            async function startRole(issue, role, inputs) {
+              const title = `agent ${role} #${issue.number}`;
+              if (await running(title)) return false;
+              if ((await pastRuns(title)) >= MAX_RETRIES) {
+                core.warning(`${title}: ${MAX_RETRIES} runs did not move it on; agent:stuck`);
+                await relabel(issue.number, ['agent:stuck']);
+                return false;
+              }
+              if (HEAVY.has(role) && (await heavySlots()) <= 0) {
+                core.info(`${title} waits for a slot`);
+                return false;
+              }
+              await dispatch('agent-run.yaml', { role, ...inputs });
+              return true;
+            }
+            // Starts the role for an issue's agent label, if a slot is free (heavy roles).
+            async function startForLabel(issue, label) {
+              const role = { 'agent:triage': 'triage', 'agent:ready': 'implement', 'agent:design': 'design', 'agent:design-review': 'design-review' }[label];
+              if (!role) return false;
+              if (role === 'triage') return startTriage(issue);
+              return startRole(issue, role, issueInputs(issue));
+            }
+            async function startReview(pr) {
+              if (pr.draft || pr.head.repo?.full_name !== `${owner}/${repo}`) return;
+              await dispatch('agent-review.yaml', { pr: String(pr.number), sha: pr.head.sha }, pr.head.ref);
+            }
+            // Runs of agent-run.yaml started in the last 14 days, by title.
+            let recent;
+            async function pastRuns(title) {
+              if (!recent) {
+                const since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+                recent = await github.paginate(github.rest.actions.listWorkflowRuns,
+                  { owner, repo, workflow_id: 'agent-run.yaml', event: 'workflow_dispatch', created: `>=${since}`, per_page: 100 });
+              }
+              return recent.filter((r) => r.display_title === title).length;
+            }
+            async function startFix(pr, reason) {
+              if (!pr.head.ref.startsWith('claude/') || pr.head.repo?.full_name !== `${owner}/${repo}`) return;
+              if (await running(`agent fix PR#${pr.number}`)) return;
+              const attempts = await pastRuns(`agent fix PR#${pr.number}`);
+              if (attempts >= maxFixes) {
+                await relabel(pr.number, ['agent:stuck']);
+                return;
+              }
+              if ((await heavySlots()) <= 0) return; // the sweep retries
+              const m = pr.head.ref.match(/^claude\/issue-(\d+)$/);
+              let inputs = { role: 'fix', pr: String(pr.number), reason, attempt: String(attempts + 1) };
+              if (m) {
+                const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: Number(m[1]) });
+                inputs = { ...inputs, macos: has(issue, 'agent:macos'), trusted: !has(issue, 'agent:untrusted') };
+              }
+              await dispatch('agent-run.yaml', inputs);
+            }
+            // The required checks on a commit: name -> conclusion (null while running).
+            async function checksOf(sha) {
+              const runs = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 });
+              const out = {};
+              for (const r of runs.sort((a, b) => a.started_at.localeCompare(b.started_at))) {
+                if (REQUIRED.includes(r.name)) out[r.name] = { conclusion: r.conclusion, completed_at: r.completed_at };
+              }
+              return out;
+            }
+
+            async function sweep() {
+              const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+              for (const pr of prs) {
+                if (pr.draft || pr.head.repo?.full_name !== `${owner}/${repo}`) continue;
+                const checks = await checksOf(pr.head.sha);
+                if (!checks['Agent review']) {
+                  await startReview(pr);
+                  continue;
+                }
+                const failed = Object.entries(checks).find(([, c]) => ['failure', 'timed_out'].includes(c.conclusion));
+                if (failed && !names(pr.labels).includes('agent:stuck')) {
+                  await startFix(pr, failed[0] === 'Agent review' ? 'review' : 'ci');
+                }
+              }
+              const issues = await github.paginate(github.rest.issues.listForRepo,
+                { owner, repo, state: 'open', per_page: 100, sort: 'created', direction: 'asc' });
+              for (const issue of issues) {
+                if (issue.pull_request) continue;
+                const labels = names(issue.labels);
+                if (labels.some((l) => SKIP_LABELS.has(l))) continue;
+                for (const label of ['agent:design-review', 'agent:ready', 'agent:design', 'agent:triage']) {
+                  if (labels.includes(label)) await startForLabel(issue, label);
+                }
+                const agentLabel = labels.some((l) => l.startsWith('agent:') && l !== 'agent:untrusted' && l !== 'agent:macos');
+                if (!agentLabel && env.TRIAGE_BACKLOG === 'true') await startTriage(issue);
+              }
+            }
+
+            const p = context.payload;
+            switch (context.eventName) {
+              case 'issues': {
+                if (p.issue.pull_request) break;
+                if (p.action === 'opened' || p.action === 'reopened') {
+                  if (names(p.issue.labels).some((l) => SKIP_LABELS.has(l))) break;
+                  await startTriage(p.issue);
+                } else if (p.action === 'labeled') {
+                  await startForLabel(p.issue, p.label.name);
+                }
+                break;
+              }
+              case 'issue_comment': {
+                // The author answers a triage question: triage again.
+                const issue = p.issue;
+                if (issue.pull_request || !has(issue, 'agent:needs-info')) break;
+                if (p.comment.user.login !== issue.user.login) break;
+                await relabel(issue.number, [], ['agent:needs-info']);
+                await startTriage(issue);
+                break;
+              }
+              case 'pull_request':
+                await startReview(p.pull_request);
+                break;
+              case 'workflow_run': {
+                const run = p.workflow_run;
+                if (run.conclusion !== 'failure' && run.conclusion !== 'timed_out') break;
+                const branch = run.head_branch || '';
+                if (!branch.startsWith('claude/')) break;
+                const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', head: `${owner}:${branch}` });
+                for (const pr of prs) {
+                  if (pr.head.sha !== run.head_sha) continue; // an older commit failed; its fix is moot
+                  await startFix(pr, run.name === 'Agent review' ? 'review' : 'ci');
+                }
+                break;
+              }
+              default:
+                await sweep();
+            }
