@@ -227,6 +227,7 @@ def _flutter_test_kernel(ctx, flutter_sdk_info, sources, native_assets):
 def _shared_test_assets(ctx, native_assets):
     # The tree `//flutter:test_assets` names, for a test with nothing of its
     # own to bundle; None when the flag is unset or the test has something.
+    # lint-allow: depset-flatten the flag names one flutter_test_assets target whose DefaultInfo is a single tree artifact
     files = ctx.attr._test_assets[DefaultInfo].files.to_list()
     if not files:
         return None
