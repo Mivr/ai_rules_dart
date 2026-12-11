@@ -119,7 +119,8 @@ void main() {
       'a...',
     ]) {
       for (final cwd in ['/', '/work/root']) {
-        final ctx = p.Context(style: p.Style.posix, current: cwd);
+        // The platform's style: off posix it takes the slow path.
+        final ctx = p.Context(current: cwd);
         expect(
           absoluteInputPath(path, cwd),
           ctx.normalize(ctx.absolute(path)),

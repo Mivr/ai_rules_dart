@@ -757,6 +757,9 @@ Future<int?> _summarizeInSession(
   required fs.ResourceProvider resourceProvider,
   required _RequestCache cache,
 }) async {
+  // Not on Windows: there the session is never matched (its tests show no
+  // session), and the request is answered without one.
+  if (Platform.isWindows) return null;
   final String stageAbs = _absNorm(stageDir);
   final String dir = sessions.projectDir(stageAbs);
   // Printed paths name the request's stage directory, not the session's.
@@ -2206,8 +2209,12 @@ Future<int?> _analyzeInSession(
       cache: cache,
     );
   } finally {
-    outSink.write(out.toString().replaceAll(from, to));
-    errSink.write(err.toString().replaceAll(from, to));
+    // Guard findings spell paths with `/` on every platform.
+    String requestPaths(String text) => text
+        .replaceAll(from, to)
+        .replaceAll(from.replaceAll(r'\', '/'), to.replaceAll(r'\', '/'));
+    outSink.write(requestPaths(out.toString()));
+    errSink.write(requestPaths(err.toString()));
   }
 }
 
@@ -2349,16 +2356,24 @@ Future<int> _relinkSession(
 void _recheckGuard(_AnalyzeSession session, List<String> changed) {
   for (final input in changed) {
     for (final String path in session.staged[input]!) {
+      // Spelled as readStagedDartSources spells it for a run without a
+      // session: with `/` on Windows too.
+      final String spelled = path.replaceAll(r'\', '/');
       final List<String> found = stagedDirectiveViolationsIn(
-        {path: utf8.decode(File(path).readAsBytesSync(), allowMalformed: true)},
+        {
+          spelled: utf8.decode(
+            File(path).readAsBytesSync(),
+            allowMalformed: true,
+          ),
+        },
         session.opened.roots,
         tool: 'analyzer_summary',
         requireTargetsExist: false,
       );
       if (found.isEmpty) {
-        session.violations.remove(path);
+        session.violations.remove(spelled);
       } else {
-        session.violations[path] = found;
+        session.violations[spelled] = found;
       }
     }
   }
