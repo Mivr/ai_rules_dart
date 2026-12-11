@@ -1977,6 +1977,22 @@ typedef _Opened = ({
   Map<String, List<AnalysisFinding>> byFile,
 });
 
+/// What an analyze session is opened with: a request of the same is
+/// answered from it. Compared as is, since hashing a 20,000-file layout
+/// manifest costs more than comparing it.
+final class _AnalyzeKey {
+  _AnalyzeKey(this.cwd, this.args, this.manifest);
+
+  final String cwd;
+  final List<String> args;
+  final String manifest;
+
+  bool matches(_AnalyzeKey other) =>
+      cwd == other.cwd &&
+      manifest == other.manifest &&
+      _sameStrings(args, other.args);
+}
+
 /// An analyze request's laid-out project with its context left open, for
 /// the next request of the same target (see `analysis_cache.dart`).
 final class _AnalyzeSession implements AnalysisSession {
@@ -1989,9 +2005,9 @@ final class _AnalyzeSession implements AnalysisSession {
     required this.linked,
   });
 
-  /// The digest of the arguments (but the stamp), the layout manifest and
-  /// the working directory the session was opened with.
-  final String key;
+  /// The arguments (but the stamp), the layout manifest and the working
+  /// directory the session was opened with.
+  final _AnalyzeKey key;
 
   /// Where the session laid the project out.
   final String project;
@@ -2113,21 +2129,13 @@ Future<int?> _analyzeInSession(
   } on AnalyzerUsageException {
     return null;
   }
-  final key = sha256
-      .convert(
-        utf8.encode(
-          [
-            Directory.current.path,
-            for (var i = 0; i < sessionArgs.length; i++)
-              if (!(i > 0 && sessionArgs[i - 1] == '--stamp') &&
-                  sessionArgs[i] != '--stamp' &&
-                  !sessionArgs[i].startsWith('--stamp='))
-                sessionArgs[i],
-            manifestText,
-          ].join('\u0000'),
-        ),
-      )
-      .toString();
+  final key = _AnalyzeKey(Directory.current.path, [
+    for (var i = 0; i < sessionArgs.length; i++)
+      if (!(i > 0 && sessionArgs[i - 1] == '--stamp') &&
+          sessionArgs[i] != '--stamp' &&
+          !sessionArgs[i].startsWith('--stamp='))
+        sessionArgs[i],
+  ], manifestText);
   final String? baseline = switch (parsed.optional('baseline')) {
     final String path => _absNorm(path),
     null => null,
@@ -2141,7 +2149,7 @@ Future<int?> _analyzeInSession(
     final session = sessions.take(project) as _AnalyzeSession?;
     if (session != null) {
       final ({List<String>? changed, bool relink, String? why}) check =
-          session.key == key
+          session.key.matches(key)
           ? session.changedInputs(digests, baseline)
           : (changed: null, relink: false, why: 'key');
       final List<String>? changed = check.changed;
@@ -2197,7 +2205,7 @@ Future<int?> _analyzeInSession(
 /// no session would, and keeps it open when that ran to the findings.
 Future<int> _openSession(
   AnalyzerArgs parsed, {
-  required String key,
+  required _AnalyzeKey key,
   required String manifestText,
   required String sessionProject,
   required String requestProject,
