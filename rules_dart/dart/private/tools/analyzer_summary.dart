@@ -371,6 +371,14 @@ List<String> _requestOutputs(List<String> args) => [
       args[i + 1],
 ];
 
+bool _sameStrings(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 bool _sameBytes(Uint8List? a, Uint8List? b) {
   if (a == null || b == null) return a == b;
   if (a.length != b.length) return false;
@@ -666,23 +674,26 @@ Future<int> _summarize(
 /// request of the same arguments and inputs only changes.
 final class _SummarySession implements AnalysisSession {
   _SummarySession({
-    required this.key,
     required this.slot,
     required this.dir,
+    required this.rawArgs,
+    required this.cwd,
     required this.args,
     required this.opened,
     required this.digests,
     required this.staged,
   });
 
-  /// The digest of the working directory, the arguments and the input paths.
-  final String key;
-
   /// The request's stage directory, under which [AnalysisSessions] keeps it.
   final String slot;
 
   /// Where the session laid the tree out.
   final String dir;
+
+  /// The request's arguments as they came, and the working directory: a
+  /// request with the same of both is answered from the session.
+  final List<String> rawArgs;
+  final String cwd;
 
   /// The request's arguments with [dir] for its stage directory.
   final AnalyzerArgs args;
@@ -725,11 +736,12 @@ void _removeDirectory(String path) {
 }
 
 /// Summarizes in a [_SummarySession]: one of the same arguments and inputs
-/// whose staged sources alone changed tells its analyzer which, drops what
-/// it linked and links again, so the outputs are what a new collection
-/// writes (the unused-inputs list included: it is read from what this link
-/// loads) without laying out, listing and parsing the package again. Null
-/// when the request cannot be answered so; it then stages as usual.
+/// whose staged sources alone changed tells its analyzer which and links
+/// again what depends on them, so the summary and digests are what a new
+/// collection writes without laying out, listing, parsing and linking the
+/// package again (the unused-inputs list may name fewer inputs: see
+/// [_summarizeFromSession]). Null when the request cannot be answered so;
+/// it then stages as usual.
 Future<int?> _summarizeInSession(
   List<String> rawArgs,
   String identity,
@@ -772,6 +784,30 @@ Future<int?> _summarizeInSessionDir(
   required _RequestCache cache,
 }) async {
   final Map<String, Uint8List> digests = cache.inputDigests;
+  // Rewriting and parsing the arguments of a large package takes about
+  // 0.1 s: a session is matched on them as they came.
+  final String cwd = Directory.current.path;
+  final AnalysisSession? taken = sessions.take(stageAbs);
+  if (taken is _SummarySession &&
+      taken.cwd == cwd &&
+      _sameStrings(taken.rawArgs, rawArgs)) {
+    final List<String>? changed = taken.changedInputs(digests);
+    if (changed != null) {
+      return await _summarizeFromSession(
+        taken,
+        changed,
+        identity,
+        sessions: sessions,
+        errSink: errSink,
+        cache: cache,
+      );
+    }
+    cache.timing?.fact('reopen', 'inputs');
+  } else if (taken != null) {
+    cache.timing?.fact('reopen', 'key');
+  }
+  // Any other request opens its package anew.
+  await taken?.dispose();
   String move(String field) {
     for (final from in {stageDir, stageAbs}) {
       if (field == from) return dir;
@@ -798,39 +834,6 @@ Future<int?> _summarizeInSessionDir(
   ];
   if (links.length != targets.length) return null;
   if (links.length < sessions.minFiles) return null;
-  final key = sha256
-      .convert(
-        utf8.encode(
-          [
-            Directory.current.path,
-            ...sessionArgs,
-            '',
-            ...(digests.keys.toList()..sort()),
-          ].join('\u0000'),
-        ),
-      )
-      .toString();
-  final AnalysisSession? taken = sessions.take(stageAbs);
-  if (taken != null && taken is! _SummarySession) await taken.dispose();
-  final _SummarySession? session = taken is _SummarySession ? taken : null;
-  if (session != null) {
-    final List<String>? changed = session.key == key
-        ? session.changedInputs(digests)
-        : null;
-    if (changed == null) {
-      cache.timing?.fact('reopen', session.key == key ? 'inputs' : 'key');
-      await session.dispose();
-    } else {
-      return await _summarizeFromSession(
-        session,
-        changed,
-        identity,
-        sessions: sessions,
-        errSink: errSink,
-        cache: cache,
-      );
-    }
-  }
   _removeDirectory(dir);
   final String? error = _layOutSummary(args, dir);
   if (error != null) {
@@ -861,9 +864,10 @@ Future<int?> _summarizeInSessionDir(
       await sessions.put(
         stageAbs,
         _SummarySession(
-          key: key,
           slot: stageAbs,
           dir: dir,
+          rawArgs: [...rawArgs],
+          cwd: cwd,
           args: args,
           opened: opened,
           digests: digests,
@@ -879,7 +883,7 @@ Future<int?> _summarizeInSessionDir(
 
 /// Answers a summarize request from [session], whose [changed] staged
 /// inputs are all that differ: checks their directives again, tells the
-/// analyzer, and links the package anew.
+/// analyzer, and links again what depends on them.
 Future<int> _summarizeFromSession(
   _SummarySession session,
   List<String> changed,
