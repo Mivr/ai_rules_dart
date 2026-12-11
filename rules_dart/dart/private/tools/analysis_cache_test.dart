@@ -526,6 +526,7 @@ void main() {
     );
   });
 
+  // Summary sessions are off on Windows (see _summarizeInSession).
   group('summary sessions', () {
     AnalysisCache sessionCache() =>
         AnalysisCache(maxBytes: 256 << 20, sessionMinFiles: 1);
@@ -674,7 +675,7 @@ void main() {
       expect(line, isNot(contains('session=')));
       expect(cache.sessions!.length, 0);
     });
-  });
+  }, testOn: '!windows');
 
   group('disk tier', () {
     test('keeps entries for a new store, and drops a corrupt one', () async {
