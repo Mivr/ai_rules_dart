@@ -31,7 +31,7 @@
 # cover everything ci.yaml's deferred macOS jobs run (hello_world's and
 # min_versions' Apple targets, plugin_example's mixed plugin, pub_scc's iOS
 # targets and the smoke spec here; codegen's --update-goldens check and
-# pub_scc's portable targets in e2e-linux-app and e2e-linux-pub-scc), so a push
+# pub_scc's portable targets in e2e-linux-app and e2e-linux-examples), so a push
 # CI run plus a Full run on the same commit prove as much as a dispatch of both.
 # Triggered on every push to main (one run at a time, newest commit wins:
 # see `concurrency`), nightly, or manually. A release reuses a passing main

@@ -270,24 +270,25 @@ jobs:
             cache: test-linux-1
             folders: |
               .
-          # `.github/workflows` has no Bazel workspace of its own: its
-          # `build //...` builds the root workspace's 1333 targets, the
-          # longest folder after `.` (19.6 min at `cpu=1` on run 47530377273).
-          # Two servers at two cores each.
+          # `dev` alone, on all four cores (its critical path is the Go
+          # toolchain and gazelle compile: 364 s of 533 s at `cpu=2` on run
+          # 48815037023). It used to share the shard with `.github/workflows`,
+          # a folder with no Bazel workspace of its own whose `build //...`
+          # rebuilt the root workspace that shard 1 already builds (747 s);
+          # it holds only release_gate.sh and its test now.
           - os: ubuntu-latest
             shard: 2
             xeon: true
-            parallelism: 2
-            cpu: 2
+            parallelism: 1
+            cpu: 4
             memory: HOST_RAM*.3
-            # Xeon slot (8 GB): 2 servers x (1.2 GB heap + 0.8 GB scheduled (10%) + 1.3 GB workers) +
-            # 1 GB off-heap = 7.3 GB.
+            # Xeon slot (8 GB): 1 server x (1.2 GB heap + 0.8 GB scheduled (10%) + 1.3 GB workers) +
+            # 1 GB off-heap = 4.3 GB.
             xeon_memory: HOST_RAM*.1
             xeon_heap: 1200m
             xeon_worker_mb: 1300
             cache: test-linux-2
             folders: |
-              .github/workflows
               dev
           - os: ubuntu-latest
             shard: 3
@@ -519,8 +520,6 @@ jobs:
             [ -z "$folder" ] && continue
             echo "9.3.0" > "$ws/$folder/.bazelversion"
           done <<< "$FOLDERS"
-          # Build-only workspaces: .github/workflows has no tests.
-          build_only_folders=".github/workflows"
           # On Linux every server exits after 60 idle seconds and is shut down
           # as soon as its folder finishes, so one server at a time stays
           # resident beside the running ones. Windows is unchanged.
@@ -553,10 +552,7 @@ jobs:
               if [ -f "$ws/$1/e2e.yaml" ]; then
                 MSYS2_ARG_CONV_EXCL="*" bazel --output_base="$runner_base" run //e2e_runner:e2e_runner -- --workspace="../$1" --bazel=bazel
               else
-                case " $build_only_folders " in
-                  *" $1 "*) bazel "${idle[@]}" --output_base="$outbasedir/$slug" build //... ;;
-                  *) bazel "${idle[@]}" --output_base="$outbasedir/$slug" test --test_output=errors //... ;;
-                esac
+                bazel "${idle[@]}" --output_base="$outbasedir/$slug" test --test_output=errors //...
               fi
             )
           }
@@ -983,7 +979,6 @@ jobs:
               e2e/hello_world
               e2e/isolated_hub
               e2e/analysis
-              .github/workflows
     steps: *test-steps
   # The e2e workspaces again, under the oldest Bazel the module supports
   # (`bazel_compatibility` in MODULE.bazel). The four shards below split the

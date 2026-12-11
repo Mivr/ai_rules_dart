@@ -47,8 +47,8 @@
 #     container, e2e/ios_lock_refusals' Linux commands (apps beside
 #     refused plugins), and e2e/ios_path_plugin's (a plugin of the workspace:
 #     its analyses on both lines and its refusals)
-#   e2e-linux-examples:  linux_example, cross_compile_example
-#   e2e-linux-pub-scc:   pub_scc (2-cycle Android APK + 3-cycle Dart test)
+#   e2e-linux-examples:  linux_example, cross_compile_example, pub_scc
+#     (2-cycle Android APK + 3-cycle Dart test)
 #   e2e-linux-integration: integration_web, integration_linux,
 #     federated_plugins, min_versions (Dart app, kernel and dart_test targets
 #     plus the Android leg against every declared dependency floor; the Apple
@@ -1319,14 +1319,16 @@ jobs:
   # three Linux bundle approaches (plus its bundle-structure checks) and
   # cross_compile_example's LLVM-built Linux bundle. android_example also
   # builds on Linux but stays in the nightly Full run: its APK + Kotlin
-  # actions would make this the longest push job.
+  # actions would make this the longest push job. pub_scc (a 2-cycle Android
+  # APK and a 3-cycle Dart test) runs last: it had a job of its own (3.4 min,
+  # half of it setup and queueing for a runner).
   e2e-linux-examples:
     needs: changes
     if: needs.changes.outputs.flutter == 'true'
     defaults:
       run:
         working-directory: rules_flutter
-    name: E2E Linux examples (linux_example, cross_compile_example)
+    name: E2E Linux examples (linux_example, cross_compile_example, pub_scc)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -1377,52 +1379,6 @@ jobs:
         uses: ./rules_flutter/.github/actions/disk-report
         with:
           label: after e2e/cross_compile_example
-      - name: Report cache sizes
-        if: always()
-        run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
-  e2e-linux-pub-scc:
-    needs: changes
-    if: needs.changes.outputs.flutter == 'true'
-    defaults:
-      run:
-        working-directory: rules_flutter
-    name: E2E Linux pub_scc
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      DISK_CACHE_DIR: ~/.cache/bazel-disk
-      DISK_CACHE_SHARD: linux-pub-scc
-    steps:
-      - uses: actions/checkout@v7
-      - name: Enable Linux sandbox user namespaces
-        run: .github/scripts/enable_linux_sandbox.sh
-      - name: Set disk cache key
-        run: |
-          echo "DISK_CACHE_KEY=ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-${{ hashFiles('rules_flutter/MODULE.bazel', 'rules_flutter/MODULE.bazel.lock', 'rules_flutter/e2e/*/MODULE.bazel', 'rules_flutter/flutter/private/versions.bzl') }}" >> "$GITHUB_ENV"
-      - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
-        with:
-          module-root: rules_flutter
-          repository-cache: ${{ env.BAZEL_REPOSITORY_CACHE_KEY_FILES }}
-          cache-save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.uncached }}
-      - name: Restore disk cache
-        if: github.event_name != 'schedule' && !inputs.uncached
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.DISK_CACHE_DIR }}
-          key: ${{ env.DISK_CACHE_KEY }}
-          restore-keys: ff-disk-${{ runner.os }}-${{ env.DISK_CACHE_SHARD }}-
-      - name: Point Bazel at the disk cache
-        run: |
-          dir="${{ env.DISK_CACHE_DIR }}"
-          case "$dir" in "~"*) dir="$HOME${dir#\~}";; esac
-          mkdir -p "$dir"
-          printf '\n%s\n' "build --disk_cache=$dir" >> ~/.bazelrc
-      - name: Disk report (before first workspace)
-        if: always()
-        uses: ./rules_flutter/.github/actions/disk-report
-        with:
-          label: before first workspace
       - name: Run e2e/pub_scc
         run: bazel run //tools/e2e_runner -- --workspace=e2e/pub_scc --bazel=bazel
       - name: Disk report (after e2e/pub_scc)
@@ -1635,11 +1591,12 @@ jobs:
   # tests, the reproducibility canary and the repository checks (lockfile tidy,
   # repo contents cache). Every step runs even when an earlier one failed
   # (`!cancelled()`), so one red check does not hide another, and the job is red
-  # if any step is. pre-commit runs first and the lockfile steps next, on the clean checkout. The
+  # if any step is. The lockfile steps run first, on the clean checkout. The
   # job's setup-bazel uses the repository cache only (shared per OS, no
   # disk-cache shard): it restores what other jobs save and never writes one.
-  # - pre-commit: the hooks in .pre-commit-config.yaml, over every file.
-  #   Nothing else runs them for a commit made without `prek install`.
+  # - pre-commit is not here: dart-ci.yaml's `pre-commit` job runs the same
+  #   hooks (.pre-commit-config.yaml, every file) on every pull request and push,
+  #   and "Dart CI conclusion" requires it. Running them here too cost 3.3 min a run.
   # - Module lockfile is tidy: fails when `bazel mod tidy` would rewrite the
   #   root module files, so a stale MODULE.bazel.lock fails the run.
   # - Repo contents cache: fails when a repository that returns
@@ -1654,32 +1611,11 @@ jobs:
     defaults:
       run:
         working-directory: rules_flutter
-    name: Quick checks (pre-commit, lockfile tidy, repo contents cache, Dart tool tests, reproducibility)
+    name: Quick checks (lockfile tidy, repo contents cache, Dart tool tests, reproducibility)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      # First, on the clean checkout the hooks are written for: the Bazel steps
-      # below rewrite files.
-      # Pull requests only restore the prek environment (the newest main entry of the same python location, whatever
-      # its config hash); only main saves it, through the action's own cache. Each pull request that changed a hook
-      # config used to save its own 91 MB entry (about 30 of them held 2.7 GB of the 10 GB repository cache cap).
-      - name: Restore the prek environment (pull requests)
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/prek
-          key: prek-restore-only-${{ github.run_id }}
-          restore-keys: prek-v1|${{ runner.os }}|${{ runner.arch }}|${{ env.pythonLocation }}|
-      - uses: j178/prek-action@v3.0.1
-        with:
-          cache: ${{ github.event_name != 'pull_request' }}
-          # Keep in step with prek in multitool.lock.json
-          prek-version: 0.5.5
       - name: Enable Linux sandbox user namespaces
         if: ${{ !cancelled() }}
         run: .github/scripts/enable_linux_sandbox.sh
@@ -1838,7 +1774,7 @@ jobs:
   conclusion:
     # A required check of main by this name (.github/agents/README.md).
     name: Flutter CI conclusion
-    needs: [full, changes, e2e-macos-apple, e2e-macos-toolchain, unit-tests, flake-sweep, e2e-linux-app, e2e-linux-small, e2e-linux-examples, e2e-linux-pub-scc, e2e-linux-integration, e2e-linux-android, e2e-windows, quick]
+    needs: [full, changes, e2e-macos-apple, e2e-macos-toolchain, unit-tests, flake-sweep, e2e-linux-app, e2e-linux-small, e2e-linux-examples, e2e-linux-integration, e2e-linux-android, e2e-windows, quick]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
