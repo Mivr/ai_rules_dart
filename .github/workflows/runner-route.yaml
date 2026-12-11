@@ -19,6 +19,10 @@ on:
         description: The job may run on the Mac mini (never for untrusted input)
         type: boolean
         default: true
+      hosted:
+        description: The hosted macOS label to use when the Mac mini is offline
+        type: string
+        default: macos-26
       max_age:
         description: Seconds after which the heartbeat counts as stale
         type: number
@@ -32,6 +36,9 @@ jobs:
   route:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    # To read the run's creation time (the caller's route job must grant `actions: read`).
+    permissions:
+      actions: read
     outputs:
       runs_on: ${{ steps.pick.outputs.runs_on }}
     steps:
@@ -40,16 +47,24 @@ jobs:
           MACOS: ${{ inputs.macos }}
           SELF_HOSTED: ${{ inputs.self_hosted }}
           MAX_AGE: ${{ inputs.max_age }}
+          HOSTED: ${{ inputs.hosted }}
           HEARTBEAT: ${{ vars.MAC_RUNNER_HEARTBEAT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # `vars` holds the values of when the run was created, and this job may start many
+          # minutes later when the hosted runners are full (6 min on 2026-12-11, which read a
+          # live Mac mini as stale). So the heartbeat is aged against the run's creation time;
+          # if the API call fails, against now.
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at 2>/dev/null || true)
           now=$(date +%s)
+          [ -n "$created" ] && now=$(date -u -d "$created" +%s)
           age=$(( now - ${HEARTBEAT:-0} ))
           if [ "$MACOS" != true ]; then
             runs_on='"ubuntu-latest"'
           elif [ "$SELF_HOSTED" = true ] && [ "$age" -lt "$MAX_AGE" ]; then
             runs_on='["self-hosted","macOS","ARM64","ai-rules-mac"]'
           else
-            runs_on='"macos-26"'
+            runs_on="\"$HOSTED\""
           fi
           echo "heartbeat age ${age}s -> $runs_on"
           echo "runs_on=$runs_on" >> "$GITHUB_OUTPUT"

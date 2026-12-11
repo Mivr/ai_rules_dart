@@ -272,14 +272,27 @@ jobs:
           WORKFLOW: dart-full.yaml
           MACOS_JOBS: test-macos
         run: bash .github/workflows/macos_skip.sh
+  # macOS jobs run on the Mac mini while it is online (a fresh heartbeat), else on hosted macOS:
+  # runner-route.yaml. Pull requests never take it.
+  route:
+    permissions:
+      actions: read
+    uses: ./.github/workflows/runner-route.yaml
+    with:
+      macos: true
+      hosted: macos-latest
+      # Pushes to main only: the Mac mini runs only main's workflows (ops/mac-runner/README.md),
+      # and the nightly, dispatch and release-gate runs stay cold on hosted (its output bases
+      # persist between jobs, so they would replay test results).
+      self_hosted: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
   test-macos:
     defaults:
       run:
         working-directory: rules_dart
     name: test-macos (shard ${{ matrix.shard }})
-    needs: dedupe
+    needs: [dedupe, route]
     if: needs.dedupe.outputs.skip-macos != 'true'
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(needs.route.outputs.runs_on) }}
     # Cold nightly and `uncached` runs need the headroom. GitHub caps jobs at
     # 6 h.
     timeout-minutes: 120
@@ -335,9 +348,9 @@ jobs:
           # replaying the disk cache. The content-addressed repository cache
           # and the bazelisk cache still restore (every fetch is
           # sha256-pinned).
-          disk-cache: ${{ github.event_name != 'schedule' && !inputs.uncached && matrix.cache || false }}
-          external-cache: ${{ github.event_name != 'schedule' && !inputs.uncached }}
-          repository-cache: ${{ github.event_name != 'schedule' && (github.ref_type == 'tag' || !inputs.uncached) }}
+          disk-cache: ${{ runner.environment != 'self-hosted' && github.event_name != 'schedule' && !inputs.uncached && matrix.cache || false }}
+          external-cache: ${{ runner.environment != 'self-hosted' && github.event_name != 'schedule' && !inputs.uncached }}
+          repository-cache: ${{ runner.environment != 'self-hosted' && github.event_name != 'schedule' && (github.ref_type == 'tag' || !inputs.uncached) }}
           # No saves (CI-01): the 6.3 GB darwin repository entry and the disk
           # cache entry a main push wrote filled the 10 GB repository cap and
           # evicted the Linux entries, and `Post Run setup-bazel` took 152 s
@@ -363,6 +376,23 @@ jobs:
             startup --host_jvm_args=-Xmx2g
             build --local_resources=cpu=1
             build --local_resources=memory=HOST_RAM*.15
+      # On the Mac mini (ops/mac-runner/) the caches live on its SSD between jobs, so it restores
+      # none from the Actions cache. The sandbox must be able to write the SSD's .TemporaryItems,
+      # where macOS puts the temporary files of a volume that is not the boot volume.
+      - name: Use the Mac mini's own caches
+        if: runner.environment == 'self-hosted'
+        run: |
+          printf '\n%s\n' "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+          # The disk cache too, as the hosted runs restore one; schedule and `uncached` runs, none.
+          if [ "${{ github.event_name }}" != schedule ] && [ "${{ inputs.uncached }}" != true ]; then
+            printf '\n%s\n' "build --disk_cache=$HOME/.cache/bazel-disk" >> ~/.bazelrc
+          fi
+          volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
+          case "$volume" in
+            / | /System/Volumes/Data) ;;
+            *) printf '\n%s\n' "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
+          esac
+          cat ~/.bazelrc
       - name: Test
         env:
           FOLDERS: ${{ matrix.folders }}

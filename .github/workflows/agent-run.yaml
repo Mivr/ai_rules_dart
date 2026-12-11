@@ -61,6 +61,8 @@ jobs:
     if: >-
       vars.AGENTS_ENABLED == 'true' && !(inputs.runs_on == 'mac-agent' && inputs.trusted == true
       && contains(fromJSON('["triage","design","design-review"]'), inputs.role))
+    permissions:
+      actions: read
     uses: ./.github/workflows/runner-route.yaml
     with:
       macos: ${{ inputs.macos == true }}
