@@ -1292,8 +1292,11 @@ def kernel_link_action(
         link_tools.extend(launch.inputs)
         executable = launch.executable
         arguments = launch.prefix + [args]
-        transitive_inputs = [dep_kmods, exec_sdk.runtime_files]
-        link_tool_depsets = [exec_sdk.runtime_files]
+        # Only the kernel-form fallback runs `dart`, which needs the VM and its snapshots; an AOT
+        # link runs on `dartaotruntime`, which `launch.inputs` already carries.
+        runtime = [exec_sdk.runtime_files] if launch.executable == exec_sdk.dart else []
+        transitive_inputs = [dep_kmods] + runtime
+        link_tool_depsets = runtime
     else:
         link_tools.append(ctx.executable._kernel_link)
         executable = ctx.executable._kernel_link

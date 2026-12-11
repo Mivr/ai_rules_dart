@@ -37,6 +37,16 @@ def _actions_run_aot_test_impl(env, target):
     for action in found:
         _check_action(env, action)
 
+def _link_stages_no_vm_test_impl(env, target):
+    """Asserts that an AOT link takes `dartaotruntime` as an input but not the VM or its snapshots."""
+    found = [a for a in target.actions if a.mnemonic == "DartKernelLink"]
+    env.expect.that_int(len(found)).is_greater_than(0)
+    for action in found:
+        names = [f.basename for f in action.inputs.to_list()]
+        env.expect.that_bool("dartaotruntime" in names).equals(True)
+        for unwanted in ["dartvm", "kernel-service.dart.snapshot", "dartdevc.dart.snapshot", "dartdev_aot.dart.snapshot"]:
+            env.expect.that_bool(unwanted in names).equals(False)
+
 def aot_tools_test_suite(name):
     """Declares the AOT tool tests.
 
@@ -54,6 +64,12 @@ def aot_tools_test_suite(name):
         name = name + "_link_runs_aot",
         attr_values = {"size": "small"},
         impl = _actions_run_aot_test_impl,
+        target = "//dart/tests:kernel_test_modular_binary_fixture",
+    )
+    analysis_test(
+        name = name + "_link_stages_no_vm",
+        attr_values = {"size": "small"},
+        impl = _link_stages_no_vm_test_impl,
         target = "//dart/tests:kernel_test_modular_binary_fixture",
     )
     analysis_test(
