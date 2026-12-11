@@ -299,6 +299,8 @@ jobs:
   # macOS jobs run on the Mac mini while it is online (a fresh heartbeat), else on hosted macOS:
   # runner-route.yaml. Pull requests never take it.
   route:
+    permissions:
+      actions: read
     uses: ./.github/workflows/runner-route.yaml
     with:
       macos: true
