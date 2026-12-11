@@ -77,6 +77,48 @@ project_defaults_test(
     target_under_test = ":stated_test",
 )
 
+# `test_data = False` leaves the fixtures out; what `data` names stays, and the
+# attribute never reaches the rule.
+dart_test(
+    name = "no_fixtures_test",
+    main = "test/a_test.dart",
+    data = ["test/fixtures/data.json"],
+    tags = ["manual"],
+    test_data = False,
+)
+
+dart_test(
+    name = "no_data_test",
+    main = "test/a_test.dart",
+    tags = ["manual"],
+    test_data = False,
+)
+
+project_defaults_test(
+    name = "test_data_false_test",
+    package_name = "project_fixture",
+    size = "small",
+    data = ["@@//dart/tests/project_fixture:dart_test.yaml"],
+    identity_from_pubspec = "True",
+    language_version = "3.6",
+    pubspec = "@@//dart/tests/project_fixture:pubspec.yaml",
+    target_under_test = ":no_data_test",
+)
+
+project_defaults_test(
+    name = "test_data_false_named_kept_test",
+    package_name = "project_fixture",
+    size = "small",
+    data = [
+        "@@//dart/tests/project_fixture:dart_test.yaml",
+        "@@//dart/tests/project_fixture:test/fixtures/data.json",
+    ],
+    identity_from_pubspec = "True",
+    language_version = "3.6",
+    pubspec = "@@//dart/tests/project_fixture:pubspec.yaml",
+    target_under_test = ":no_fixtures_test",
+)
+
 # A library of the project's directory named otherwise than the pubspec: the
 # test, which takes the pubspec's name, fails naming both and the fix.
 dart_library(

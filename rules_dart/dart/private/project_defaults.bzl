@@ -145,13 +145,32 @@ def project_test_tree(config = None):
 
 # A helper of the macros, not a macro of its own.
 # buildifier: disable=unnamed-macro
+def project_test_data_wanted(kwargs):
+    """Takes `test_data` out of a test's arguments and says whether to add the fixtures.
+
+    Args:
+      kwargs: The target's arguments; `test_data` is removed.
+
+    Returns:
+      False when the target sets `test_data = False`, else True.
+    """
+    test_data = kwargs.pop("test_data", True)
+    if type(test_data) != "bool":
+        fail("`test_data` must be a bool, got %r" % (test_data,))
+    return test_data
+
+# A helper of the macros, not a macro of its own.
+# buildifier: disable=unnamed-macro
 def project_test_files(kwargs, project, rule_name, tree = None):
     """Adds the fixtures of the project's test tree to a test's `data`.
 
     A test reads its fixtures by a path relative to its project, as `dart
     test` and `flutter test` let it: every file under `test/` that is not
     Dart source and not hidden, and is in the project's package, is `data`
-    (`project_test_tree`). A fixture edit reruns every test of the package.
+    (`project_test_tree`). A fixture edit reruns every test of the package;
+    `test_data = False` on the target leaves them out (the attribute is
+    removed from `kwargs`: the rule has none), so its `data` is what it names
+    and what `project_test_dir` adds.
     A file whose name cannot be a label (a `:`, a `\\` or a control
     character in it) cannot be `data`: the tests of the package then fail at
     analysis, naming those files, as one error.
@@ -162,7 +181,7 @@ def project_test_files(kwargs, project, rule_name, tree = None):
       rule_name: The test rule's name (`dart_test`), for the target that reports unlabelable files.
       tree: The package's `project_test_tree()`, when the caller has it already.
     """
-    if project == None:
+    if not project_test_data_wanted(kwargs) or project == None:
         return
     if tree == None:
         tree = project_test_tree()

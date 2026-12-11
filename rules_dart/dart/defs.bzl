@@ -84,7 +84,8 @@ def dart_test(name, **kwargs):
     the test runs in its directory; and `data` gains the project's
     `dart_test.yaml` and every file under its `test/` that is not Dart source,
     not hidden, not under `failures/` and not in a directory with a BUILD file
-    of its own. A file there whose name cannot be a label fails the package's
+    of its own (`test_data = False` leaves those files out, so a fixture edit
+    reruns only the tests that name it in `data`). A file there whose name cannot be a label fails the package's
     tests at analysis, naming it. Elsewhere, and for every other attribute, it
     is the rule.
 
