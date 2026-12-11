@@ -26,15 +26,25 @@ on:
         description: Also triage open issues that carry no agent label yet
         type: boolean
         default: false
+      on_mac:
+        description: Run on the Mac mini (its heartbeat starts a sweep every 2 minutes)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: agent-dispatch-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.head_branch || github.event_name }}
+  group: agent-dispatch-${{ inputs.on_mac && 'mac-sweep' || github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.head_branch || github.event_name }}
   cancel-in-progress: false
 jobs:
   dispatch:
     if: vars.AGENTS_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    # A 6-second job that waited up to 30 min for a hosted runner when they were full
+    # (2026-12-11: #215's `agent:ready` sat 30 min before its implement run could start).
+    # While the Mac mini is up, its heartbeat (ops/mac-runner/heartbeat.sh) dispatches a sweep
+    # here every 2 minutes with on_mac, which runs on the Mac mini (main's copy: the runner
+    # takes nothing else). Every event still runs on hosted as before, so nothing waits for
+    # the Mac mini: when it is off, its sweeps simply stop.
+    runs-on: ${{ inputs.on_mac && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       actions: write
