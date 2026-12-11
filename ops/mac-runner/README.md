@@ -14,24 +14,46 @@ minutes sends jobs to hosted macOS. Jobs from untrusted issues never take the Ma
 
 ## Install (once, on the Mac mini)
 
-1. The Actions runner must start by itself after a reboot. Today it cannot, because it lives on
-   the external SSD and launchd services get "Operation not permitted" there. Either grant Full
-   Disk Access (System Settings > Privacy & Security > Full Disk Access) to
-   `/Volumes/SSD/gh-runner/runner/bin/Runner.Listener` and `/bin/bash`, then
-   `cd /Volumes/SSD/gh-runner/runner && ./svc.sh install && ./svc.sh start`; or move the runner
-   to the internal disk and install the service there.
-2. The heartbeat, with the `gh` login of a repository admin (it sets a variable):
+1. Register the runner (Settings > Actions > Runners > New self-hosted runner, macOS ARM64) in
+   a folder on the SSD, with the label `ai-rules-mac`:
+   `./config.sh --url https://github.com/Mivr/ai_rules_dart --token <token> --labels ai-rules-mac`.
+2. From a checkout that stays (the heartbeat sets a repository variable, so its `gh` login must
+   be a repository admin):
 
    ```bash
-   sed "s|HEARTBEAT_SCRIPT|$PWD/ops/mac-runner/heartbeat.sh|" ops/mac-runner/local.ai-rules.heartbeat.plist > ~/Library/LaunchAgents/local.ai-rules.heartbeat.plist
-   launchctl load ~/Library/LaunchAgents/local.ai-rules.heartbeat.plist
+   ops/mac-runner/install.sh /Volumes/SSD/gh-runner/runner
    ```
 
-   Run it from a checkout that stays (the plist points at the script in it).
-3. Check: `gh variable get MAC_RUNNER_HEARTBEAT --repo Mivr/ai_rules_dart` changes every 2 minutes.
+   It builds `runner-launcher`, installs the job hooks and the heartbeat, and makes the runner a
+   launchd service that starts at login.
+
+   Verified on the Mac mini (2026-12-11): the runner came back as a launchd service under the
+   launcher after Full Disk Access was granted to it, took jobs (agent runs, a Flutter Full
+   leg), and the heartbeat kept `MAC_RUNNER_HEARTBEAT` fresh.
+3. Grant Full Disk Access to `~/gh-runner-launcher/runner-launcher` (System Settings > Privacy &
+   Security > Full Disk Access), then run `install.sh` again to restart the service.
+4. Check: `gh variable get MAC_RUNNER_HEARTBEAT --repo Mivr/ai_rules_dart` changes every 2
+   minutes, and the runner shows Idle on the repository's Runners page.
+
+### Why a launcher
+
+launchd services cannot read the external SSD ("Operation not permitted"): macOS grants disk
+access per responsible process, and for a launchd job that is the program launchd starts.
+`runner-launcher.c` is that program. It holds the Full Disk Access grant and spawns
+`runsvc.sh` as its child, which inherits it. Granting `/bin/bash` instead would give every shell
+script on the machine full disk access. `install.sh` rebuilds the launcher only when its source
+changed, since a rebuild changes its signature and macOS then drops the grant.
+
+### Job hooks
+
+`hooks/job_started.sh` refuses jobs while the SSD is missing and clears state a previous job
+leaves behind (`~/.bazelrc`, Xcode's module cache). `hooks/job_completed.sh` stops the job's
+Bazel servers and, only while the SSD has under 100 GB free, deletes caches oldest-layer first.
 
 ## Capacity
 
 12 cores and 16 GB fit two runner instances (`--name Mihails-Mac-mini-2`, same label
-`ai-rules-mac`). Jobs on the Mac mini must not use `sudo` (hosted runners allow it, the Mac mini
+`ai-rules-mac`). The second one needs its own state folder, since the job hooks clear the temp
+folder and stop the Bazel servers of the home they run under:
+`ops/mac-runner/install.sh /Volumes/SSD/gh-runner/runner-2 /Volumes/SSD/gh-runner/state-2`. Jobs on the Mac mini must not use `sudo` (hosted runners allow it, the Mac mini
 does not) and must leave the machine as they found it.
