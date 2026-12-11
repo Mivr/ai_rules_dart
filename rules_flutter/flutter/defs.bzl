@@ -17,6 +17,8 @@ rules that compile Dart code, bundle assets, and run tests.
     flagfiles and values, for `flutter_application.dart_defines`. Applications
     naming the same target share their debug modules.
 - `flutter_test`: Runs Flutter widget tests using the flutter_tester runtime.
+- `flutter_test_assets`: One `flutter_assets/` tree shared by the `flutter_test`s with nothing of
+    their own to bundle (`--@rules_flutter//flutter:test_assets`).
 - `flutter_prebuilt_test`: Runs an already built test kernel under the same
     flutter_tester runtime, for custom compile pipelines that feed it a
     `flutter_test`'s output groups or their own kernel.
@@ -60,6 +62,7 @@ load("//flutter/private:flutter_native_library.bzl", _flutter_native_library = "
 load("//flutter/private:flutter_plugin.bzl", _flutter_plugin = "flutter_plugin")
 load("//flutter/private:flutter_prebuilt_test.bzl", _flutter_prebuilt_test = "flutter_prebuilt_test")
 load("//flutter/private:flutter_test.bzl", _flutter_test = "flutter_test")
+load("//flutter/private:flutter_test_assets.bzl", _flutter_test_assets = "flutter_test_assets")
 
 visibility("public")
 
@@ -160,6 +163,7 @@ flutter_native_library = _flutter_native_library
 flutter_plugin = _flutter_plugin
 flutter_prebuilt_test = _flutter_prebuilt_test
 flutter_pub_packages = _flutter_pub_packages
+flutter_test_assets = _flutter_test_assets
 
 def flutter_test(name, **kwargs):
     """Runs Flutter widget tests using the flutter_tester runtime.
