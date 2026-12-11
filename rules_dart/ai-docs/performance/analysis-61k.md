@@ -136,12 +136,35 @@ they came and its working directory, not on a digest of the rewritten and parsed
 API edit in `core_big` went from 1.9 s to 0.4 s in the worker (2.4 s to 0.89 s for the build), most of it the
 analyzer linking (0.17 s); an API edit to the file 18,000 files depend on still relinks them all (2.0 s).
 
-Fine-grained dependencies (`withFineDependencies`) would spare most of the remaining work on an API edit that no
-file uses, but in analyzer 14.5 linking crashes when an interface comes from a summary bundle (no manifest).
-`LibraryManifestBuilder` takes the `LibraryFileKind`s of a cycle being linked, so only libraries linked from source
-get a manifest; a library read from a bundle, the SDK's `dart:core` included, keeps none, and the requirement checks
-read it with `manifest!`. Every package reads the SDK summary, so this needs an analyzer change (manifests built for
-bundle libraries when they are loaded), not a change in the worker.
+### Fine-grained dependencies
+
+With fine-grained dependencies (`withFineDependencies`), a library whose files did not change keeps its diagnostics,
+and a cycle its link, while the declarations it uses did not change, not only while its dependencies' API signature
+did not. In analyzer 14.5 they crash with summaries: `LibraryManifestBuilder` takes the `LibraryFileKind`s of a cycle
+being linked, so only libraries linked from source get a manifest, and a library read from a bundle (the SDK's
+`dart:core` included) keeps none, which the requirement checks read with `manifest!`. The worker builds them itself:
+when an analyze session opens it loads every library of the SDK summary and the dependency summaries and builds their
+manifests as one cycle (a builder subclass that supplies the elements; 9,266 libraries in 0.65 s), and each request
+checks they are still there, since a library context the driver makes anew has none. Its entries are salted apart.
+
+`--analysis-fine-dependencies` (analyze requests only), `core_big`, same machine, back to back:
+
+| Edit, lint `core_big`                  | Default   | Fine-grained  |
+| -------------------------------------- | --------- | ------------- |
+| Open the session (cold)                | 16.2 s    | 27.0 s        |
+| Body edit                              | 0.71 s    | 0.63 s        |
+| Add a function to the file 18,000 use  | 5.3-5.4 s | **1.2-1.4 s** |
+| Change its return type (18,000 errors) | 6.5 s     | 5.1 s         |
+| Rename it (18,000 errors)              | 5.3 s     | 5.0 s         |
+| Undo either                            | 1.2-1.9 s | 1.4-1.5 s     |
+| API edit in a leaf file                | 0.25 s    | 0.27 s        |
+
+`--verify-analysis-cache` (the uncached run without fine-grained dependencies) came back the same at 61k for all of
+these and for an added declaration that makes another library's import ambiguous. It stays opt-in: the cold open is
+the analyzer linking 20,000 libraries while building their manifests and recording requirements, and a new session
+builds the bundle manifests with new IDs, so a stored entry of an earlier worker is checked against requirements it
+cannot meet. Keeping the bundle manifests in the store (and passing them back as the builder's input manifests, which
+keeps their IDs) would let a new worker start from the disk tier; not done.
 
 ### Summary replay
 

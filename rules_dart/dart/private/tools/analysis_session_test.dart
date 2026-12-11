@@ -173,6 +173,55 @@ void main() {
     expect(fixed.timing, contains('session=hit'));
   });
 
+  test('with fine-grained dependencies, a session answers API edits as an '
+      'uncached run does', () async {
+    final cache = AnalysisCache(
+      maxBytes: 256 << 20,
+      sessionMinFiles: 1,
+      fineDependencies: true,
+    );
+    addTearDown(cache.clear);
+    final _Target t = target('fine')
+      ..files.addAll(chain('d', 6))
+      ..files['f6.dart'] =
+          "import 'f0.dart';\nimport 'f1.dart';\n"
+          'int dF6() => dF1() + dF0();\n';
+    expect((await runBoth(t, cache)).code, 0);
+    final String first = t.files['f0.dart']!;
+
+    // An added declaration no other library uses.
+    t.files['f0.dart'] = '$first\nint unused() => 1;\n';
+    final _Run added = await runBoth(t, cache);
+    expect(added.code, 0, reason: added.printed);
+    expect(added.timing, contains('session=hit'));
+
+    // A changed return type the others use.
+    t.files['f0.dart'] = first.replaceFirst(
+      'int dF0()',
+      "String dF0() => '1';\nint dG0()",
+    );
+    final _Run retyped = await runBoth(t, cache);
+    expect(retyped.code, isNot(0));
+    expect(retyped.printed, contains('f1.dart'));
+
+    // A renamed declaration the others use.
+    t.files['f0.dart'] = first.replaceFirst('dF0()', 'dH0()');
+    final _Run renamed = await runBoth(t, cache);
+    expect(renamed.code, isNot(0));
+    expect(renamed.printed, contains('f6.dart'));
+
+    // An added declaration that makes another library's import ambiguous.
+    t.files['f0.dart'] = '$first\nint dF1() => 0;\n';
+    final _Run ambiguous = await runBoth(t, cache);
+    expect(ambiguous.code, isNot(0));
+    expect(ambiguous.printed, contains('ambiguous_import'));
+
+    t.files['f0.dart'] = first;
+    final _Run back = await runBoth(t, cache);
+    expect(back.code, 0, reason: back.printed);
+    expect(back.timing, contains('session=hit'));
+  });
+
   test('a session reuses the findings of libraries an edit did not reach, '
       'and only those', () async {
     final AnalysisCache cache = newCache();
@@ -433,6 +482,12 @@ void main() {
       expect(args, ['--other']);
       expect(takeAnalysisCacheFlags([])!.sessions!.maxFiles, 30000);
       expect(takeAnalysisCacheFlags([])!.sessions!.minFiles, 1024);
+      expect(takeAnalysisCacheFlags([])!.fineDependencies, isFalse);
+      expect(
+        takeAnalysisCacheFlags(['--analysis-fine-dependencies'])!
+            .fineDependencies,
+        isTrue,
+      );
       expect(
         takeAnalysisCacheFlags(['--analysis-session-min-files=5'])!
             .sessions!

@@ -53,6 +53,12 @@ const String analysisCacheMbFlag = '--analysis-cache-mb';
 /// the store, and fails the request when the two differ.
 const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
 
+/// The startup flag that turns on the analyzer's fine-grained dependencies
+/// in analyze requests: a library whose files did not change keeps its
+/// diagnostics, and a cycle its link, while the API it uses did not change,
+/// not only while its dependencies' API did not.
+const String analysisFineDependenciesFlag = '--analysis-fine-dependencies';
+
 /// The startup flag naming an absolute directory the store also keeps its
 /// entries in, so a new worker (after `bazel shutdown`, or a changed worker
 /// flag) starts from them; unset, the store lives in memory only.
@@ -559,6 +565,7 @@ final class AnalysisCache {
   AnalysisCache({
     required int maxBytes,
     this.verify = false,
+    this.fineDependencies = false,
     int sessionFiles = defaultAnalysisSessionFiles,
     int sessionMinFiles = defaultAnalysisSessionMinFiles,
     DiskTier? disk,
@@ -583,6 +590,10 @@ final class AnalysisCache {
   /// Whether every cached request is checked against an uncached run.
   final bool verify;
 
+  /// Whether analyze requests track fine-grained dependencies (see
+  /// [analysisFineDependenciesFlag]).
+  final bool fineDependencies;
+
   /// Drops everything kept.
   Future<void> clear() async {
     store.clear();
@@ -601,10 +612,13 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
   int dirMb = defaultAnalysisCacheDirMb;
   String? dir;
   var verify = false;
+  var fineDependencies = false;
   final rest = <String>[];
   for (final arg in args) {
     if (arg == verifyAnalysisCacheFlag) {
       verify = true;
+    } else if (arg == analysisFineDependenciesFlag) {
+      fineDependencies = true;
     } else if (arg.startsWith('$analysisCacheMbFlag=')) {
       final int? value = int.tryParse(
         arg.substring(analysisCacheMbFlag.length + 1),
@@ -653,6 +667,7 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
   return AnalysisCache(
     maxBytes: mb * 1024 * 1024,
     verify: verify,
+    fineDependencies: fineDependencies,
     sessionFiles: sessionFiles,
     sessionMinFiles: sessionMinFiles,
     disk: dir == null ? null : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),

@@ -49,6 +49,8 @@ import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart'
     show computeUnlinkedApiSignature;
 import 'package:analyzer/src/dart/ast/ast.dart' show CompilationUnitImpl;
 import 'package:analyzer/src/dart/element/element.dart' show LibraryElementImpl;
+import 'package:analyzer/src/fine/library_manifest.dart'
+    show LibraryManifestBuilder;
 // ignore: implementation_imports
 import 'package:analyzer/src/generated/source.dart'
     show SourceFactory, UriResolver;
@@ -57,9 +59,13 @@ import 'package:analyzer/src/summary/api_signature.dart' show ApiSignature;
 import 'package:analyzer/src/summary/package_bundle_reader.dart'
     show InSummaryUriResolver;
 import 'package:analyzer/src/summary2/bundle_writer.dart' show BundleWriter;
+import 'package:analyzer/src/summary2/linked_element_factory.dart'
+    show LinkedElementFactory;
 // ignore: implementation_imports
 import 'package:analyzer/src/summary2/package_bundle_format.dart'
     show PackageBundleReader;
+import 'package:analyzer/src/util/performance/operation_performance.dart'
+    show OperationPerformanceImpl;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
@@ -1873,13 +1879,16 @@ Future<int> _analyze(
       ? null
       : SaltedByteStore(
           cache.cache!.store,
+          // Entries written with fine-grained dependencies carry the
+          // requirements they were checked against; kept apart.
           requestSalt(
-            sdkPath: sdkPath,
-            sdkSummaryPath: sdkSummaryPath,
-            summaryPaths: summaryPaths,
-            packageConfigPath: packagesPath,
-            inputDigests: cache.inputDigests,
-          ),
+                sdkPath: sdkPath,
+                sdkSummaryPath: sdkSummaryPath,
+                summaryPaths: summaryPaths,
+                packageConfigPath: packagesPath,
+                inputDigests: cache.inputDigests,
+              ) +
+              (cache.cache!.fineDependencies ? '/fine' : ''),
         );
   final AnalysisContextCollectionImpl collection = _openAnalyzeCollection(
     boundedProvider: boundedProvider,
@@ -1889,6 +1898,7 @@ Future<int> _analyze(
     packagesPath: packagesPath,
     summaryPaths: summaryPaths,
     byteStore: store,
+    fineDependencies: store != null && cache.cache!.fineDependencies,
   );
   cache.timing?.lap('open');
   var kept = false;
@@ -2388,6 +2398,7 @@ Future<int> _answerFromSession(
     changedFiles.forEach(driver.changeFile);
     _recheckGuard(session, changed);
     final List<String> affected = await driver.applyPendingFileChanges();
+    if (driver.withFineDependencies) _ensureBundleManifests(driver);
     session.digests = digests;
     timing
       ?..lap('session')
@@ -2507,6 +2518,7 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
   required String packagesPath,
   required List<String> summaryPaths,
   ByteStore? byteStore,
+  bool fineDependencies = false,
 }) {
   final collection = AnalysisContextCollectionImpl(
     byteStore: byteStore,
@@ -2516,9 +2528,68 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
     sdkSummaryPath: sdkSummaryPath,
     packageConfigFile: packagesPath,
     librarySummaryPaths: summaryPaths,
+    withFineDependencies: fineDependencies,
   );
   _installFileAwareSummaryResolver(collection, boundedProvider.pathContext);
+  if (fineDependencies) {
+    final List<Uri> bundleUris = [
+      for (final String path in [sdkSummaryPath, ...summaryPaths])
+        for (final library in PackageBundleReader(
+          File(path).readAsBytesSync(),
+        ).libraries)
+          Uri.parse(library.uriStr),
+    ];
+    for (final DriverBasedAnalysisContext context in collection.contexts) {
+      _bundleUrisOf[context.driver] = bundleUris;
+      _ensureBundleManifests(context.driver);
+    }
+  }
   return collection;
+}
+
+/// Gives the libraries [driver] reads from summary bundles (the SDK's and
+/// the dependencies') the API manifests fine-grained dependencies check
+/// requirements against, unless its library context has them: the analyzer
+/// builds manifests only for libraries it links from source, and reads a
+/// bundle library's with `manifest!`. All of them are built as one cycle,
+/// since a bundle library refers only to other bundle libraries; 9,266
+/// libraries take about 0.65 s. A library context the driver makes anew
+/// has none, so every request in a session asks again.
+void _ensureBundleManifests(AnalysisDriver driver) {
+  final LinkedElementFactory factory = driver.libraryContext.elementFactory;
+  if (factory.libraryManifests.containsKey(_dartCoreUri)) return;
+  final List<Uri> uris = _bundleUrisOf[driver] ?? const [];
+  factory.createTypeProviders(
+    factory.dartCoreElement,
+    factory.dartAsyncElement,
+  );
+  final List<LibraryElementImpl> libraries = [
+    for (final Uri uri in uris) factory.libraryOfUri2(uri),
+  ];
+  factory.libraryManifests.addAll(
+    _BundleManifestBuilder(
+      factory,
+      libraries,
+    ).computeManifests(performance: OperationPerformanceImpl('manifests')),
+  );
+}
+
+final Uri _dartCoreUri = Uri.parse('dart:core');
+
+/// The libraries of the SDK summary and the dependency summaries a driver
+/// was opened with, for [_ensureBundleManifests].
+final Expando<List<Uri>> _bundleUrisOf = Expando<List<Uri>>('bundle uris');
+
+/// Builds the manifests of libraries read from summary bundles, which the
+/// analyzer builds only for libraries it links from source.
+final class _BundleManifestBuilder extends LibraryManifestBuilder {
+  _BundleManifestBuilder(LinkedElementFactory factory, this._libraries)
+    : super(elementFactory: factory, inputLibraries: [], inputManifests: {});
+
+  final List<LibraryElementImpl> _libraries;
+
+  @override
+  List<LibraryElementImpl> get libraryElements => _libraries;
 }
 
 /// What an analyze request checks: the staged project and its settings.
