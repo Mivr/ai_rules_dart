@@ -20,6 +20,14 @@
 // from the store only when an earlier request with the same salt and the same
 // API signature of every source linked from source and recorded its list
 // ([SummarizeMemo]); otherwise it links from source and records it.
+//
+// An analyze request may also be answered from a session ([AnalysisSessions]):
+// the project an earlier request of the same target laid out, with its
+// analysis context left open. A session answers only a request whose
+// arguments, layout manifest and set of inputs are the ones it was opened
+// with and whose changed inputs (by Bazel's digests) are Dart files it
+// staged; it tells the analyzer those files changed and checks only them
+// again. Any other change opens a new session.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -37,6 +45,13 @@ const String analysisCacheMbFlag = '--analysis-cache-mb';
 /// The startup flag that checks every cached request against one run without
 /// the store, and fails the request when the two differ.
 const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
+
+/// The startup flag bounding how many analyzed files the open sessions of a
+/// worker may hold; `0` turns sessions off.
+const String analysisSessionFilesFlag = '--analysis-session-files';
+
+/// The default of [analysisSessionFilesFlag].
+const int defaultAnalysisSessionFiles = 100000;
 
 /// The key suffix of a parsed unit, which depends on its file's bytes alone.
 const String _unlinkedSuffix = '.unlinked2';
@@ -173,10 +188,106 @@ final class SummarizeMemo {
   void clear() => _lists.clear();
 }
 
+/// One open session: a laid-out project and its analysis context.
+abstract interface class AnalysisSession {
+  /// The files it analyzes, which [AnalysisSessions.maxFiles] bounds.
+  int get files;
+
+  /// Closes the context and removes the laid-out project.
+  Future<void> dispose();
+}
+
+/// The open sessions of a worker, one per project path, least recently used
+/// closed first once their files exceed [maxFiles].
+final class AnalysisSessions {
+  AnalysisSessions({required this.maxFiles});
+
+  /// The bound on the summed [AnalysisSession.files].
+  final int maxFiles;
+
+  // A LinkedHashMap: insertion order is use order.
+  final Map<String, AnalysisSession> _byProject = <String, AnalysisSession>{};
+  String? _root;
+
+  /// The directory sessions lay their projects out in, one per worker
+  /// process, made empty on first use.
+  String get root => _root ??= () {
+    final dir = Directory(
+      // Worker state, not action output: no output names this directory,
+      // and printed paths are mapped back to the request's project.
+      // ignore: no_wall_clock_in_actions
+      p.join(Directory.systemTemp.path, 'rules_dart_analyze.$pid.$_instance'),
+    );
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+    return dir.resolveSymbolicLinksSync();
+  }();
+
+  // Tells apart the registries of one process (tests make several).
+  static int _instances = 0;
+  final int _instance = _instances++;
+
+  /// Where the session of the request project [project] lays it out: a
+  /// directory of its own, under the same base name.
+  String projectDir(String project) => p.join(
+    root,
+    sha256.convert(utf8.encode(project)).toString().substring(0, 16),
+    p.basename(project),
+  );
+
+  /// The number of open sessions.
+  int get length => _byProject.length;
+
+  /// Removes and returns the session of [project]: the caller owns it until
+  /// it [put]s it back or disposes it.
+  AnalysisSession? take(String project) => _byProject.remove(project);
+
+  /// Keeps [session] for [project], closing the least recently used ones
+  /// while the files exceed [maxFiles]. A session larger than [maxFiles] on
+  /// its own is closed at once.
+  Future<void> put(String project, AnalysisSession session) async {
+    final AnalysisSession? old = _byProject.remove(project);
+    if (old != null && !identical(old, session)) await old.dispose();
+    _byProject[project] = session;
+    var files = 0;
+    for (final AnalysisSession s in _byProject.values) {
+      files += s.files;
+    }
+    while (files > maxFiles && _byProject.isNotEmpty) {
+      final String oldest = _byProject.keys.first;
+      final AnalysisSession s = _byProject.remove(oldest)!;
+      files -= s.files;
+      await s.dispose();
+    }
+  }
+
+  /// Closes every session and removes [root].
+  Future<void> close() async {
+    for (final AnalysisSession s in _byProject.values) {
+      await s.dispose();
+    }
+    _byProject.clear();
+    final String? root = _root;
+    _root = null;
+    if (root != null && Directory(root).existsSync()) {
+      Directory(root).deleteSync(recursive: true);
+    }
+  }
+}
+
 /// What a worker keeps between requests, and how it checks itself.
 final class AnalysisCache {
-  AnalysisCache({required int maxBytes, this.verify = false})
-    : store = AnalysisByteCache(maxBytes: maxBytes);
+  AnalysisCache({
+    required int maxBytes,
+    this.verify = false,
+    int sessionFiles = defaultAnalysisSessionFiles,
+  }) : store = AnalysisByteCache(maxBytes: maxBytes),
+       sessions = sessionFiles > 0
+           ? AnalysisSessions(maxFiles: sessionFiles)
+           : null;
+
+  /// The open analyze sessions, or null when they are off.
+  final AnalysisSessions? sessions;
 
   /// The analyzer's entries.
   final AnalysisByteCache store;
@@ -188,9 +299,10 @@ final class AnalysisCache {
   final bool verify;
 
   /// Drops everything kept.
-  void clear() {
+  Future<void> clear() async {
     store.clear();
     summarizeMemo.clear();
+    await sessions?.close();
   }
 }
 
@@ -198,6 +310,7 @@ final class AnalysisCache {
 /// removed from [args]: `null` when the store is off.
 AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
   int mb = defaultAnalysisCacheMb;
+  int sessionFiles = defaultAnalysisSessionFiles;
   var verify = false;
   final rest = <String>[];
   for (final arg in args) {
@@ -211,6 +324,14 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
         throw FormatException('bad $arg: expected a non-negative integer');
       }
       mb = value;
+    } else if (arg.startsWith('$analysisSessionFilesFlag=')) {
+      final int? value = int.tryParse(
+        arg.substring(analysisSessionFilesFlag.length + 1),
+      );
+      if (value == null || value < 0) {
+        throw FormatException('bad $arg: expected a non-negative integer');
+      }
+      sessionFiles = value;
     } else {
       rest.add(arg);
     }
@@ -219,7 +340,11 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
     ..clear()
     ..addAll(rest);
   if (mb == 0) return null;
-  return AnalysisCache(maxBytes: mb * 1024 * 1024, verify: verify);
+  return AnalysisCache(
+    maxBytes: mb * 1024 * 1024,
+    verify: verify,
+    sessionFiles: sessionFiles,
+  );
 }
 
 /// The digest of the file at [path]: the one Bazel gave in the request's

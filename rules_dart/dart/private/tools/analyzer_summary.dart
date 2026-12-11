@@ -12,6 +12,7 @@
 // Supports both one-shot execution (with `@flagfile` expansion) and Bazel's
 // `--persistent_worker` binary protobuf protocol over stdin/stdout.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -136,12 +137,24 @@ Future<void> main(List<String> rawArgs) async {
 ///
 /// [startupArgs] are the worker's own command line: `--persistent_worker`,
 /// then any `--worker_extra_flag`s, which are [workerTimingFlag],
-/// [analysisCacheMbFlag] and [verifyAnalysisCacheFlag].
+/// [analysisCacheMbFlag], [analysisSessionFilesFlag] and
+/// [verifyAnalysisCacheFlag]. Any other startup flag fails every request,
+/// naming it: a flag that is ignored would measure or check nothing.
 Future<void> _runPersistentWorker(List<String> startupArgs) async {
   _ensureLintRulesRegistered();
   final flags = [...startupArgs]..remove('--persistent_worker');
   final bool timing = takeWorkerTiming(flags);
-  final AnalysisCache? analysisCache = takeAnalysisCacheFlags(flags);
+  AnalysisCache? analysisCache;
+  String? startupError;
+  try {
+    analysisCache = takeAnalysisCacheFlags(flags);
+  } on FormatException catch (e) {
+    startupError = 'analyzer_summary: ${e.message}';
+  }
+  if (startupError == null && flags.isNotEmpty) {
+    startupError =
+        'analyzer_summary: unknown worker startup flags: ${flags.join(' ')}';
+  }
   final disableCache = Platform.environment['ANALYZER_SUMMARY_NO_CACHE'] == '1';
   final int? envTotalMb = int.tryParse(
     Platform.environment['ANALYZER_SUMMARY_CACHE_MB'] ?? '',
@@ -165,6 +178,17 @@ Future<void> _runPersistentWorker(List<String> startupArgs) async {
     }
     final output = StringBuffer();
     int exitCode = _failed;
+    if (startupError != null) {
+      stdout.add(
+        WorkerResponse(
+          exitCode: _usage,
+          output: '$startupError\n',
+          requestId: request.requestId,
+        ).write(),
+      );
+      await stdout.flush();
+      continue;
+    }
     final WorkerTiming? requestTiming = timing
         ? WorkerTiming('analyzer_summary')
         : null;
@@ -221,6 +245,7 @@ Future<void> _runPersistentWorker(List<String> startupArgs) async {
     );
     await stdout.flush();
   }
+  await analysisCache?.clear();
 }
 
 /// The flags naming files a request writes, compared by
@@ -339,6 +364,18 @@ Future<int> runSingleRequest(
   _ensureLintRulesRegistered();
   if (args.isEmpty) {
     return _usageError(errSink, 'a mode is required: `summarize` or `analyze`');
+  }
+  if (analysisCache?.sessions case final AnalysisSessions sessions
+      when args.first == 'analyze') {
+    final int? code = await _analyzeInSession(
+      args,
+      sessions: sessions,
+      outSink: outSink,
+      errSink: errSink,
+      resourceProvider: resourceProvider,
+      cache: (cache: analysisCache, inputDigests: inputDigests, timing: timing),
+    );
+    if (code != null) return code;
   }
   // An `analyze` request may name its project by a layout manifest: the
   // project is built here, before anything reads it, and removed afterwards.
@@ -1163,6 +1200,7 @@ Future<int> _analyze(
   required fs.ResourceProvider resourceProvider,
   required _RequestCache cache,
   Set<String>? requestInputPaths,
+  void Function(_Opened opened)? keep,
 }) async {
   final _Prepared? prepared = _prepareProject(args, errSink: errSink);
   cache.timing?.lap('prepare');
@@ -1214,6 +1252,7 @@ Future<int> _analyze(
     byteStore: store,
   );
   cache.timing?.lap('open');
+  var kept = false;
   try {
     final DriverBasedAnalysisContext context = collection.contexts.single;
     final List<String> analyzed = _analyzedPaths(
@@ -1248,6 +1287,17 @@ Future<int> _analyze(
         ..fact('puts', store.puts);
     }
     if (findings == null) return _failed;
+    if (keep != null && store != null) {
+      keep((
+        collection: collection,
+        context: context,
+        provider: boundedProvider,
+        store: store,
+        analyzed: analyzed,
+        roots: projectStagedRoots(project),
+      ));
+      kept = true;
+    }
     return reportAnalyzeFindings(
       stamp: stamp,
       findings: findings,
@@ -1256,8 +1306,355 @@ Future<int> _analyze(
       outSink: outSink,
     );
   } finally {
-    await disposeContextCollection(collection);
-    cache.timing?.lap('dispose');
+    if (!kept) {
+      await disposeContextCollection(collection);
+      cache.timing?.lap('dispose');
+    }
+  }
+}
+
+/// What an analyze request opened, for a session to keep.
+typedef _Opened = ({
+  AnalysisContextCollectionImpl collection,
+  DriverBasedAnalysisContext context,
+  BoundedResourceProvider provider,
+  SaltedByteStore store,
+  List<String> analyzed,
+  List<String> roots,
+});
+
+/// An analyze request's laid-out project with its context left open, for
+/// the next request of the same target (see `analysis_cache.dart`).
+final class _AnalyzeSession implements AnalysisSession {
+  _AnalyzeSession({
+    required this.key,
+    required this.project,
+    required this.opened,
+    required this.digests,
+    required this.staged,
+  });
+
+  /// The digest of the arguments (but the stamp), the layout manifest and
+  /// the working directory the session was opened with.
+  final String key;
+
+  /// Where the session laid the project out.
+  final String project;
+  final _Opened opened;
+
+  /// The digest of every input of the request that opened it, or of the
+  /// last request it answered.
+  Map<String, Uint8List> digests;
+
+  /// The staged Dart files linked to each input, by normalized input path.
+  final Map<String, List<String>> staged;
+
+  /// The guard's findings, by staged file, for the files that have any.
+  final Map<String, List<String>> violations = {};
+
+  @override
+  int get files => opened.analyzed.length;
+
+  @override
+  Future<void> dispose() async {
+    await disposeContextCollection(opened.collection);
+    removeLayout(project);
+  }
+
+  /// The inputs whose digest differs from [now], when every one of them is a
+  /// staged Dart file or [baseline]; else why the session cannot answer.
+  ({List<String>? changed, String? why}) changedInputs(
+    Map<String, Uint8List> now,
+    String? baseline,
+  ) {
+    if (now.length != digests.length) {
+      return (changed: null, why: 'inputs');
+    }
+    final changed = <String>[];
+    for (final MapEntry<String, Uint8List> e in now.entries) {
+      final Uint8List? was = digests[e.key];
+      if (was == null) return (changed: null, why: 'inputs');
+      if (_sameDigest(was, e.value)) continue;
+      if (e.key == baseline) continue;
+      if (!e.key.endsWith('.dart') || !staged.containsKey(e.key)) {
+        return (changed: null, why: 'changed:${p.basename(e.key)}');
+      }
+      changed.add(e.key);
+    }
+    return (changed: changed, why: null);
+  }
+}
+
+bool _sameDigest(Uint8List a, Uint8List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Answers an `analyze` request that lays out its project from a session,
+/// opening one when none can answer it. Null when the request cannot use a
+/// session (no layout, or an input without a digest): the caller runs it
+/// as before.
+///
+/// The session lays the project out in a directory of its own, so nothing
+/// is left in the action's output directory; printed paths are mapped back
+/// to the request's project.
+Future<int?> _analyzeInSession(
+  List<String> args, {
+  required AnalysisSessions sessions,
+  required StringSink outSink,
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
+}) async {
+  final Map<String, Uint8List> digests = cache.inputDigests;
+  if (digests.isEmpty || digests.values.any((d) => d.isEmpty)) return null;
+  final int layoutAt = args.indexOf(layoutFlag);
+  final int projectAt = args.indexOf('--project');
+  if (layoutAt < 0 || layoutAt + 1 >= args.length) return null;
+  if (projectAt < 0 || projectAt + 1 >= args.length) return null;
+  final String manifestText;
+  try {
+    manifestText = File(args[layoutAt + 1]).readAsStringSync();
+  } on FileSystemException {
+    return null;
+  }
+  final String project = _absNorm(args[projectAt + 1]);
+  final String sessionProject = sessions.projectDir(project);
+  final sessionArgs = <String>[
+    for (var i = 0; i < args.length; i++)
+      if (i == projectAt + 1)
+        sessionProject
+      else if (i != layoutAt && i != layoutAt + 1)
+        args[i],
+  ];
+  final AnalyzerArgs parsed;
+  try {
+    parsed = AnalyzerArgs.parse(sessionArgs.sublist(1));
+  } on AnalyzerUsageException {
+    return null;
+  }
+  final key = sha256
+      .convert(
+        utf8.encode(
+          [
+            Directory.current.path,
+            for (var i = 0; i < sessionArgs.length; i++)
+              if (!(i > 0 && sessionArgs[i - 1] == '--stamp') &&
+                  sessionArgs[i] != '--stamp' &&
+                  !sessionArgs[i].startsWith('--stamp='))
+                sessionArgs[i],
+            manifestText,
+          ].join('\u0000'),
+        ),
+      )
+      .toString();
+  final String? baseline = switch (parsed.optional('baseline')) {
+    final String path => _absNorm(path),
+    null => null,
+  };
+  // Printed paths name the request's project, not the session's.
+  final String from = p.dirname(sessionProject);
+  final String to = p.dirname(project);
+  final out = StringBuffer();
+  final err = StringBuffer();
+  try {
+    final session = sessions.take(project) as _AnalyzeSession?;
+    if (session != null) {
+      final ({List<String>? changed, String? why}) check = session.key == key
+          ? session.changedInputs(digests, baseline)
+          : (changed: null, why: 'key');
+      final List<String>? changed = check.changed;
+      if (changed == null) cache.timing?.fact('reopen', check.why!);
+      if (changed != null) {
+        return await _answerFromSession(
+          session,
+          changed,
+          parsed,
+          sessions: sessions,
+          requestProject: project,
+          digests: digests,
+          outSink: out,
+          errSink: err,
+          timing: cache.timing,
+        );
+      }
+      await session.dispose();
+    }
+    return await _openSession(
+      parsed,
+      key: key,
+      manifestText: manifestText,
+      sessionProject: sessionProject,
+      requestProject: project,
+      sessions: sessions,
+      outSink: out,
+      errSink: err,
+      resourceProvider: resourceProvider,
+      cache: cache,
+    );
+  } finally {
+    outSink.write(out.toString().replaceAll(from, to));
+    errSink.write(err.toString().replaceAll(from, to));
+  }
+}
+
+/// Lays the project out in [sessionProject], analyzes it as a request with
+/// no session would, and keeps it open when that ran to the findings.
+Future<int> _openSession(
+  AnalyzerArgs parsed, {
+  required String key,
+  required String manifestText,
+  required String sessionProject,
+  required String requestProject,
+  required AnalysisSessions sessions,
+  required StringSink outSink,
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
+}) async {
+  removeLayout(sessionProject);
+  try {
+    layOutProject(LayoutManifest.parse(manifestText), sessionProject);
+  } on LayoutException catch (e) {
+    removeLayout(sessionProject);
+    errSink.writeln(e.message);
+    return _failed;
+  }
+  cache.timing?.lap('layout');
+  _Opened? opened;
+  final int code;
+  try {
+    code = await _analyze(
+      parsed,
+      outSink: outSink,
+      errSink: errSink,
+      resourceProvider: resourceProvider,
+      cache: cache,
+      keep: (o) => opened = o,
+    );
+  } finally {
+    if (opened == null) removeLayout(sessionProject);
+  }
+  final kept = opened;
+  if (kept == null) return code;
+  final staged = <String, List<String>>{};
+  for (final String root in kept.roots) {
+    final dir = Directory(root);
+    if (!dir.existsSync()) continue;
+    for (final FileSystemEntity e in dir.listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (e is! Link || !e.path.endsWith('.dart')) continue;
+      final String target = _absNorm(e.targetSync());
+      (staged[target] ??= []).add(e.path);
+    }
+  }
+  await sessions.put(
+    requestProject,
+    _AnalyzeSession(
+      key: key,
+      project: sessionProject,
+      opened: kept,
+      digests: cache.inputDigests,
+      staged: staged,
+    ),
+  );
+  cache.timing?.fact('session', 'new');
+  return code;
+}
+
+/// Answers a request from [session], after telling its analyzer that the
+/// staged files of the [changed] inputs changed and checking them again.
+Future<int> _answerFromSession(
+  _AnalyzeSession session,
+  List<String> changed,
+  AnalyzerArgs parsed, {
+  required AnalysisSessions sessions,
+  required String requestProject,
+  required Map<String, Uint8List> digests,
+  required StringSink outSink,
+  required StringSink errSink,
+  required WorkerTiming? timing,
+}) async {
+  var keep = false;
+  try {
+    final _Opened o = session.opened;
+    final AnalysisDriver driver = o.context.driver;
+    for (final input in changed) {
+      for (final String path in session.staged[input]!) {
+        driver.changeFile(p.normalize(path));
+        final List<String> found = stagedDirectiveViolationsIn(
+          {
+            path: utf8.decode(
+              File(path).readAsBytesSync(),
+              allowMalformed: true,
+            ),
+          },
+          o.roots,
+          tool: 'analyzer_summary',
+          requireTargetsExist: false,
+        );
+        if (found.isEmpty) {
+          session.violations.remove(path);
+        } else {
+          session.violations[path] = found;
+        }
+      }
+    }
+    await driver.applyPendingFileChanges();
+    session.digests = digests;
+    timing
+      ?..lap('session')
+      ..fact('session', 'hit')
+      ..fact('changed', changed.length);
+    keep = true;
+    if (session.violations.isNotEmpty) {
+      for (final String path in session.violations.keys.toList()..sort()) {
+        session.violations[path]!.forEach(errSink.writeln);
+      }
+      return _failed;
+    }
+    final _BaselineRead baseline = _readBaseline(parsed, errSink: errSink);
+    if (baseline.failed) return _failed;
+    o.store
+      ..hits = 0
+      ..misses = 0
+      ..puts = 0;
+    final List<AnalysisFinding>? findings = await _collectAnalyzeFindings(
+      project: session.project,
+      context: o.context,
+      analyzed: o.analyzed,
+      boundedProvider: o.provider,
+      errSink: errSink,
+    );
+    timing
+      ?..lap('analyze')
+      ..fact('mode', 'analyze')
+      ..fact('files', o.analyzed.length)
+      ..fact('hits', o.store.hits)
+      ..fact('misses', o.store.misses)
+      ..fact('puts', o.store.puts);
+    if (findings == null) {
+      keep = false;
+      return _failed;
+    }
+    return reportAnalyzeFindings(
+      stamp: parsed.single('stamp'),
+      findings: findings,
+      fatalInfos: parsed.flag('fatal-infos'),
+      baseline: baseline.value,
+      outSink: outSink,
+    );
+  } finally {
+    if (keep) {
+      await sessions.put(requestProject, session);
+    } else {
+      await session.dispose();
+    }
   }
 }
 
