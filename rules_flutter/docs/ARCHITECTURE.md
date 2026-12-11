@@ -240,6 +240,19 @@ compiler. The test's own `defines` are the configuration of its `deps`
 (`flutter/private/flutter_defines_files.bzl`), and its native assets ride the
 entry module's native-assets mapping.
 
+`flutter_test` and `dart_test` do not share kernel modules. A `dart_library`
+reached by both is compiled twice: `<name>.kmod` for the VM (`rules_dart`) and
+`<name>.flutter.kmod` here. The compiles differ in the front end's target
+(`vm` against `flutter`), the platform dill (the SDK's `vm_platform_strong.dill`
+against Flutter's patched `platform_strong.dill`), the multi-root scheme
+(`org-dartlang-root` against `org-dartlang-app`), the `-Ddart.vm.product` and
+sanitizer defines (`-Ddart.vm.asan`, `msan`, `tsan`, passed only for the `vm`
+target), and `--check-imports` (the VM module compile only). The cost is one
+extra `DartKernel` spawn per body edit of a shared library; split shared code
+into a small library to keep that edit cheap. Sharing is not done because the
+two outputs are not shown to be interchangeable; reopen it only with a
+string-table comparison of the 6 differing pub packages showing equivalence.
+
 **Applications.** `flutter_application`
 (`flutter/private/flutter_application.bzl:113-115`), the standalone
 `flutter_kernel_target` (`flutter/private/flutter_kernel_target.bzl:13`) and
