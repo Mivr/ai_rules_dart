@@ -1705,13 +1705,20 @@ Future<String> libraryDigests(
   for (final String uri in libraryUris.toList()..sort()) {
     final SomeLibraryElementResult result = await driver.getLibraryByUri(uri);
     if (result is! LibraryElementResult) continue;
-    final writer = BundleWriter()
-      ..writeLibraryElement(result.element as LibraryElementImpl);
-    final Uint8List bundle = writer.finish().resolutionBytes;
-    lines.add('$uri\t${sha256.convert(bundle)}\n');
+    final element = result.element as LibraryElementImpl;
+    final String digest = _digestOf[element] ??= () {
+      final writer = BundleWriter()..writeLibraryElement(element);
+      return sha256.convert(writer.finish().resolutionBytes).toString();
+    }();
+    lines.add('$uri\t$digest\n');
   }
   return lines.join();
 }
+
+/// The digest [libraryDigests] wrote for a library element. A summary
+/// session keeps the elements of the libraries an edit does not reach and
+/// links the rest anew, so a kept element's digest stands.
+final Expando<String> _digestOf = Expando<String>('library digest');
 
 /// Replaces each context's [InSummaryUriResolver] with
 /// [_FileAwareInSummaryUriResolver] so `file:` URIs resulting from relative
