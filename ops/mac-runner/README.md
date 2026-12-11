@@ -55,5 +55,7 @@ Bazel servers and, only while the SSD has under 100 GB free, deletes caches olde
 12 cores and 16 GB fit two runner instances (`--name Mihails-Mac-mini-2`, same label
 `ai-rules-mac`). The second one needs its own state folder, since the job hooks clear the temp
 folder and stop the Bazel servers of the home they run under:
-`ops/mac-runner/install.sh /Volumes/SSD/gh-runner/runner-2 /Volumes/SSD/gh-runner/state-2`. Jobs on the Mac mini must not use `sudo` (hosted runners allow it, the Mac mini
+`ops/mac-runner/install.sh /Volumes/SSD/gh-runner/runner-2 /Volumes/SSD/gh-runner/state-2`.
+`install.sh` refuses a state folder that an installed runner in a sibling folder already uses;
+it cannot see runners elsewhere, so giving each instance its own folder is up to you. Jobs on the Mac mini must not use `sudo` (hosted runners allow it, the Mac mini
 does not) and must leave the machine as they found it.

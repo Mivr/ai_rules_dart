@@ -23,7 +23,8 @@ bin="$HOME/gh-runner-launcher"
 state="${2:-$(dirname "$runner_dir")}"
 mkdir -p "$state"
 state="$(cd "$state" && pwd)"
-# No two runners may share a state folder (see above).
+# No two runners may share a state folder (see above). This only catches an installed runner in
+# a sibling folder of RUNNER_DIR; choosing a STATE_DIR of its own for each instance is the rule.
 for other in "$(dirname "$runner_dir")"/*/.env; do
   [ -f "$other" ] && [ "$other" != "$runner_dir/.env" ] || continue
   if grep -qx "HOME=$state/home" "$other"; then
