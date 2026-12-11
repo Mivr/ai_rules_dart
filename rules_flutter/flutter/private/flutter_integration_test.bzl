@@ -294,6 +294,8 @@ def flutter_integration_test(
 
     # In a package with an l10n.yaml, what gen-l10n writes for it.
     l10n = {"deps": merged_deps, "srcs": kwargs.get("srcs"), "language_version": kwargs.get("language_version", "")}
+    if "gen_l10n" in kwargs:
+        l10n["gen_l10n"] = kwargs.pop("gen_l10n")
     l10n_attach(name, l10n, PROJECTS, always = True)
     merged_deps = l10n["deps"]
     if type(l10n["srcs"]) == "list":

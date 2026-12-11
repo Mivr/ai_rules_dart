@@ -130,6 +130,7 @@ def flutter_library(name, **kwargs):
     `lib/` depends on what gen-l10n writes for the package, as `flutter build`
     generates it: the files `l10n.yaml` and the `.arb` files say, at the paths
     they say. A copy of those files in the source tree is left out of `srcs`.
+    `gen_l10n = False` keeps them: the library compiles the committed files.
 
     A legacy macro over the `flutter_library` rule (the kind `bazel query`
     reports): its arguments are the rule's attributes, listed in the README
@@ -153,7 +154,8 @@ def flutter_test(name, **kwargs):
     """Runs Flutter widget tests using the flutter_tester runtime.
 
     In a package with an `l10n.yaml`, the test depends on what gen-l10n
-    writes for the package, as `flutter test` generates it.
+    writes for the package, as `flutter test` generates it
+    (`gen_l10n = False` turns that off: the committed files are compiled).
 
     In a project's own package, every file under `test/` that is not Dart
     source is `data` of the test by default (fixtures, goldens), as

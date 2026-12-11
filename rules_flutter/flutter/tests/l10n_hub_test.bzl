@@ -8,7 +8,7 @@ copy of `flutter`, `flutter_localizations` and `intl`.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-load("//flutter/private:flutter_gen_l10n.bzl", "l10n_library_of")
+load("//flutter/private:flutter_gen_l10n.bzl", "l10n_library_of", "l10n_wanted")
 load("//flutter/private:flutter_l10n_repo.bzl", "add_project_hub")
 
 visibility(["//flutter/tests/..."])
@@ -45,6 +45,21 @@ def _target_hub_test_impl(ctx):
     asserts.equals(env, ("_l10n", [_flutter("hub_b")]), l10n_library_of(_PROJECT, []), "a select(): the first declared")
     return unittest.end(env)
 
+def _gen_l10n_test_impl(ctx):
+    """`gen_l10n = False` opts a target out and is never forwarded; unset or True changes nothing."""
+    env = unittest.begin(ctx)
+    kwargs = {"srcs": ["lib/a.dart"]}
+    asserts.true(env, l10n_wanted("t", kwargs), "unset: generate")
+    asserts.equals(env, {"srcs": ["lib/a.dart"]}, kwargs)
+    kwargs = {"gen_l10n": True, "srcs": []}
+    asserts.true(env, l10n_wanted("t", kwargs), "True: generate")
+    asserts.equals(env, {"srcs": []}, kwargs, "popped")
+    kwargs = {"gen_l10n": False, "srcs": ["lib/a.dart", "lib/l10n/x.dart"]}
+    asserts.false(env, l10n_wanted("t", kwargs), "False: keep committed files")
+    asserts.equals(env, {"srcs": ["lib/a.dart", "lib/l10n/x.dart"]}, kwargs, "srcs unchanged, attribute popped")
+    return unittest.end(env)
+
+_gen_l10n_test = unittest.make(_gen_l10n_test_impl)
 _first_declared_test = unittest.make(_first_declared_test_impl)
 _target_hub_test = unittest.make(_target_hub_test_impl)
 
@@ -54,4 +69,4 @@ def l10n_hub_test_suite(name):
     Args:
         name: The test suite name.
     """
-    unittest.suite(name, _first_declared_test, _target_hub_test)
+    unittest.suite(name, _first_declared_test, _target_hub_test, _gen_l10n_test)
