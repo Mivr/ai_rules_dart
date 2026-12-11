@@ -491,4 +491,90 @@ void main() {
       expect(cache.summaryRecords.length, 0);
     });
   });
+
+  group('disk tier', () {
+    test('keeps entries for a new store, and drops a corrupt one', () async {
+      final String dir = p.join(tmp.path, 'disk-roundtrip');
+      final first = AnalysisByteCache(
+        maxBytes: 1 << 20,
+        disk: DiskTier(dir, maxBytes: 1 << 20),
+      );
+      first.put('a/key', Uint8List.fromList([1, 2, 3]));
+      await first.disk!.flush();
+      final second = AnalysisByteCache(
+        maxBytes: 1 << 20,
+        disk: DiskTier(dir, maxBytes: 1 << 20),
+      );
+      expect(second.get('a/key'), [1, 2, 3]);
+      expect(second.get('other'), isNull);
+
+      final List<File> files = [
+        for (final FileSystemEntity e in Directory(
+          dir,
+        ).listSync(recursive: true))
+          if (e is File) e,
+      ];
+      expect(files, hasLength(1));
+      final Uint8List bytes = files.single.readAsBytesSync();
+      files.single.writeAsBytesSync([...bytes.sublist(0, 32), 9, 9, 9]);
+      final third = AnalysisByteCache(
+        maxBytes: 1 << 20,
+        disk: DiskTier(dir, maxBytes: 1 << 20),
+      );
+      expect(third.get('a/key'), isNull);
+      expect(files.single.existsSync(), isFalse);
+    });
+
+    test('trims the least recently written entries', () async {
+      final String dir = p.join(tmp.path, 'disk-trim');
+      final disk = DiskTier(dir, maxBytes: 1000);
+      for (var i = 0; i < 10; i++) {
+        disk.put('k$i', Uint8List(100));
+      }
+      await disk.flush();
+      // Reopening trims to 80 % of the budget.
+      DiskTier(dir, maxBytes: 1000);
+      var total = 0;
+      for (final FileSystemEntity e in Directory(
+        dir,
+      ).listSync(recursive: true)) {
+        if (e is File) total += e.lengthSync();
+      }
+      expect(total, lessThanOrEqualTo(800));
+    });
+
+    test('takes its flags', () {
+      final String dir = p.join(tmp.path, 'disk-flags');
+      final args = ['--analysis-cache-dir=$dir', '--analysis-cache-dir-mb=8'];
+      expect(takeAnalysisCacheFlags(args)!.store.disk!.maxBytes, 8 << 20);
+      expect(args, isEmpty);
+      expect(
+        () => takeAnalysisCacheFlags(['--analysis-cache-dir=relative']),
+        throwsFormatException,
+      );
+      expect(
+        () => takeAnalysisCacheFlags([
+          '--analysis-cache-dir=$dir',
+          '--analysis-cache-dir-mb=0',
+        ]),
+        throwsFormatException,
+      );
+    });
+
+    test('a new worker reads an earlier analysis from disk', () async {
+      final String dir = p.join(tmp.path, 'disk-analysis');
+      final List<String> args = analyzeArgs('ondisk', chain('d', 10));
+      AnalysisCache worker() => AnalysisCache(
+        maxBytes: 256 << 20,
+        disk: DiskTier(dir, maxBytes: 64 << 20),
+      );
+      final _Run fresh = await run(args);
+      final AnalysisCache first = worker();
+      expectSame(await run(args, cache: first), fresh);
+      await first.store.disk!.flush();
+      final timing = WorkerTiming('t');
+      expectSame(await run(args, cache: worker(), timing: timing), fresh);
+      expect(timing.line(), contains('puts=0'));
+    });
+  });
 }

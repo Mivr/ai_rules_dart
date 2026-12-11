@@ -791,6 +791,21 @@ Both run as persistent workers that keep state between requests:
   within 1024 MB: enough for an app of about 60k files, whose kernels come to
   about 850 MB. Set another budget with
   `--worker_extra_flag=DartKernelLink=--max-cache-mb=N`.
+- The analyzer worker of the `dart_analyze` aspect (`DartAnalyze` and
+  `DartAnalyzerSummary`; `DartAnalyzeBig` and `DartAnalyzerSummaryBig` for a
+  package of 2,048 or more sources) keeps the analyzer's parsed units, linked
+  libraries and diagnostics, within 1024 MB
+  (`--worker_extra_flag=DartAnalyze=--analysis-cache-mb=N`, `0` turns it off).
+  It keeps each package's analysis open between builds, so a body edit in a
+  20,000-file package is checked in about half a second, within 30,000 files
+  per worker (`--analysis-session-files=N`, about 25 KB each), and writes a
+  package's summary again only when an edit changed its API. With
+  `--analysis-cache-dir=/absolute/dir` (and `--analysis-cache-dir-mb=N`, 4096
+  by default) it also keeps its entries on disk, so a new worker, after
+  `bazel shutdown` or a changed flag, starts from them.
+  `--verify-analysis-cache` checks every request against one run without any
+  of it and fails the request when the two differ. `consumer_big_module.bazelrc`
+  gives the big pools one worker each with a larger budget.
 
 A build is slow when that state is dropped, so the workers can say when and
 why:
@@ -800,6 +815,10 @@ why:
 build:worker_timing --worker_extra_flag=DartKernel=--worker-timing
 build:worker_timing --worker_extra_flag=DartKernelBig=--worker-timing
 build:worker_timing --worker_extra_flag=DartKernelLink=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyze=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyzeBig=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyzerSummary=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyzerSummaryBig=--worker-timing
 ```
 
 `bazel build --config=worker_timing //app` then writes one line per request to

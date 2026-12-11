@@ -251,6 +251,7 @@ Future<void> _runPersistentWorker(List<String> startupArgs) async {
     );
     await stdout.flush();
   }
+  await analysisCache?.store.disk?.flush();
   await analysisCache?.clear();
 }
 

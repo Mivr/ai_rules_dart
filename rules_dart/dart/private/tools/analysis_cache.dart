@@ -34,6 +34,7 @@
 // with and whose changed inputs (by Bazel's digests) are Dart files it
 // staged; it tells the analyzer those files changed and checks only them
 // again. Any other change opens a new session.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -52,6 +53,17 @@ const String analysisCacheMbFlag = '--analysis-cache-mb';
 /// the store, and fails the request when the two differ.
 const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
 
+/// The startup flag naming an absolute directory the store also keeps its
+/// entries in, so a new worker (after `bazel shutdown`, or a changed worker
+/// flag) starts from them; unset, the store lives in memory only.
+const String analysisCacheDirFlag = '--analysis-cache-dir';
+
+/// The startup flag bounding [analysisCacheDirFlag]'s directory, in MB.
+const String analysisCacheDirMbFlag = '--analysis-cache-dir-mb';
+
+/// The default of [analysisCacheDirMbFlag].
+const int defaultAnalysisCacheDirMb = 4096;
+
 /// The startup flag bounding how many analyzed files the open sessions of a
 /// worker may hold; `0` turns sessions off.
 const String analysisSessionFilesFlag = '--analysis-session-files';
@@ -65,9 +77,13 @@ const String _unlinkedSuffix = '.unlinked2';
 /// Bumped whenever what goes into a salt changes meaning.
 const String _saltFormat = 'rules_dart-analysis-cache-1';
 
-/// An LRU byte store bounded by the total length of its values.
+/// An LRU byte store bounded by the total length of its values, backed by a
+/// [DiskTier] when one is given.
 final class AnalysisByteCache {
-  AnalysisByteCache({required this.maxBytes});
+  AnalysisByteCache({required this.maxBytes, this.disk});
+
+  /// Where entries are also kept, across worker processes.
+  final DiskTier? disk;
 
   /// The budget: least recently used entries go first once it is exceeded.
   final int maxBytes;
@@ -84,11 +100,21 @@ final class AnalysisByteCache {
 
   Uint8List? get(String key) {
     final Uint8List? value = _entries.remove(key);
-    if (value != null) _entries[key] = value;
-    return value;
+    if (value != null) {
+      _entries[key] = value;
+      return value;
+    }
+    final Uint8List? stored = disk?.get(key);
+    if (stored != null) _keep(key, stored);
+    return stored;
   }
 
   void put(String key, Uint8List value) {
+    _keep(key, value);
+    disk?.put(key, value);
+  }
+
+  void _keep(String key, Uint8List value) {
     final Uint8List? old = _entries.remove(key);
     if (old != null) _bytes -= old.length;
     if (value.length > maxBytes) return;
@@ -104,6 +130,136 @@ final class AnalysisByteCache {
   void clear() {
     _entries.clear();
     _bytes = 0;
+  }
+}
+
+/// A directory of store entries shared by worker processes: one file per
+/// entry, named by the SHA-256 of its key, holding the SHA-256 of the value
+/// and the value. An entry is written to a temporary file and renamed into
+/// place, so a reader sees all of it or none; one whose checksum does not
+/// match is deleted and read as missing. The keys are the analyzer's, which
+/// name content, and the salts of `analysis_cache.dart`, so an entry is a
+/// cache and never an input.
+///
+/// Entries are written in the background, a few at a time, so a request
+/// does not wait for the disk; one not yet written when the worker exits is
+/// simply not there next time.
+final class DiskTier {
+  /// Opens [dir], first deleting its least recently written entries until
+  /// it holds at most 80 % of [maxBytes].
+  DiskTier(this.dir, {required this.maxBytes}) {
+    Directory(dir).createSync(recursive: true);
+    _trim();
+  }
+
+  final String dir;
+  final int maxBytes;
+  int _written = 0;
+
+  static const int _maxInFlight = 16;
+  final List<(String, Uint8List)> _queue = [];
+  final Set<String> _queued = {};
+  int _inFlight = 0;
+  Completer<void>? _idle;
+
+  String _path(String key) {
+    final h = sha256.convert(utf8.encode(key)).toString();
+    return p.join(dir, h.substring(0, 2), h);
+  }
+
+  Uint8List? get(String key) {
+    final file = File(_path(key));
+    final Uint8List bytes;
+    try {
+      bytes = file.readAsBytesSync();
+    } on FileSystemException {
+      return null;
+    }
+    if (bytes.length < 32) return _drop(file);
+    final value = Uint8List.sublistView(bytes, 32);
+    final List<int> sum = sha256.convert(value).bytes;
+    for (var i = 0; i < 32; i++) {
+      if (sum[i] != bytes[i]) return _drop(file);
+    }
+    return value;
+  }
+
+  Uint8List? _drop(File file) {
+    try {
+      file.deleteSync();
+    } on FileSystemException {
+      // Another worker removed or replaced it.
+    }
+    return null;
+  }
+
+  /// Queues [value] to be written under [key].
+  void put(String key, Uint8List value) {
+    final String path = _path(key);
+    if (!_queued.add(path)) return;
+    _queue.add((path, value));
+    _pump();
+  }
+
+  /// Completes once every queued entry is written.
+  Future<void> flush() {
+    if (_queue.isEmpty && _inFlight == 0) return Future<void>.value();
+    return (_idle ??= Completer<void>()).future;
+  }
+
+  void _pump() {
+    while (_inFlight < _maxInFlight && _queue.isNotEmpty) {
+      final (String path, Uint8List value) = _queue.removeLast();
+      _inFlight++;
+      unawaited(
+        _write(path, value).whenComplete(() {
+          _inFlight--;
+          _queued.remove(path);
+          _pump();
+          if (_queue.isEmpty && _inFlight == 0) {
+            _idle?.complete();
+            _idle = null;
+          }
+        }),
+      );
+    }
+  }
+
+  Future<void> _write(String path, Uint8List value) async {
+    final tmp = File('$path.$pid.tmp');
+    try {
+      if (File(path).existsSync()) return;
+      await tmp.parent.create(recursive: true);
+      await tmp.writeAsBytes([...sha256.convert(value).bytes, ...value]);
+      await tmp.rename(path);
+    } on FileSystemException {
+      _drop(tmp);
+      return;
+    }
+    _written += value.length + 32;
+    if (_written > maxBytes ~/ 5) {
+      _written = 0;
+      _trim();
+    }
+  }
+
+  void _trim() {
+    final files = <(File, int, DateTime)>[];
+    var total = 0;
+    for (final FileSystemEntity e in Directory(dir).listSync(recursive: true)) {
+      if (e is! File) continue;
+      final FileStat stat = e.statSync();
+      files.add((e, stat.size, stat.modified));
+      total += stat.size;
+    }
+    final int keep = maxBytes * 4 ~/ 5;
+    if (total <= keep) return;
+    files.sort((a, b) => a.$3.compareTo(b.$3));
+    for (final (File file, int size, DateTime _) in files) {
+      if (total <= keep) break;
+      _drop(file);
+      total -= size;
+    }
   }
 }
 
@@ -345,7 +501,8 @@ final class AnalysisCache {
     required int maxBytes,
     this.verify = false,
     int sessionFiles = defaultAnalysisSessionFiles,
-  }) : store = AnalysisByteCache(maxBytes: maxBytes),
+    DiskTier? disk,
+  }) : store = AnalysisByteCache(maxBytes: maxBytes, disk: disk),
        summaryRecords = SummaryRecords(maxBytes: maxBytes ~/ 4),
        sessions = sessionFiles > 0
            ? AnalysisSessions(maxFiles: sessionFiles)
@@ -380,6 +537,8 @@ final class AnalysisCache {
 AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
   int mb = defaultAnalysisCacheMb;
   int sessionFiles = defaultAnalysisSessionFiles;
+  int dirMb = defaultAnalysisCacheDirMb;
+  String? dir;
   var verify = false;
   final rest = <String>[];
   for (final arg in args) {
@@ -401,6 +560,19 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
         throw FormatException('bad $arg: expected a non-negative integer');
       }
       sessionFiles = value;
+    } else if (arg.startsWith('$analysisCacheDirFlag=')) {
+      dir = arg.substring(analysisCacheDirFlag.length + 1);
+      if (!p.isAbsolute(dir)) {
+        throw FormatException('bad $arg: expected an absolute directory');
+      }
+    } else if (arg.startsWith('$analysisCacheDirMbFlag=')) {
+      final int? value = int.tryParse(
+        arg.substring(analysisCacheDirMbFlag.length + 1),
+      );
+      if (value == null || value <= 0) {
+        throw FormatException('bad $arg: expected a positive integer');
+      }
+      dirMb = value;
     } else {
       rest.add(arg);
     }
@@ -413,6 +585,7 @@ AnalysisCache? takeAnalysisCacheFlags(List<String> args) {
     maxBytes: mb * 1024 * 1024,
     verify: verify,
     sessionFiles: sessionFiles,
+    disk: dir == null ? null : DiskTier(dir, maxBytes: dirMb * 1024 * 1024),
   );
 }
 
