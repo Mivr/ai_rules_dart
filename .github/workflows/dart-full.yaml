@@ -379,15 +379,15 @@ jobs:
       - name: Use the Mac mini's own caches
         if: runner.environment == 'self-hosted'
         run: |
-          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+          printf '\n%s\n' "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
           # The disk cache too, as the hosted runs restore one; schedule and `uncached` runs, none.
           if [ "${{ github.event_name }}" != schedule ] && [ "${{ inputs.uncached }}" != true ]; then
-            echo "build --disk_cache=$HOME/.cache/bazel-disk" >> ~/.bazelrc
+            printf '\n%s\n' "build --disk_cache=$HOME/.cache/bazel-disk" >> ~/.bazelrc
           fi
           volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
           case "$volume" in
             / | /System/Volumes/Data) ;;
-            *) echo "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
+            *) printf '\n%s\n' "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
           esac
           cat ~/.bazelrc
       - name: Test

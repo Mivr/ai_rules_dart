@@ -346,11 +346,11 @@ jobs:
       - name: Use the Mac mini's own caches
         if: runner.environment == 'self-hosted'
         run: |
-          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
+          printf '\n%s\n' "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
           volume="$(df "$HOME" | awk 'NR == 2 {print $NF}')"
           case "$volume" in
             / | /System/Volumes/Data) ;;
-            *) echo "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
+            *) printf '\n%s\n' "common --sandbox_writable_path=$volume/.TemporaryItems" >> ~/.bazelrc ;;
           esac
           cat ~/.bazelrc
       # --test_output=errors so a failure's assertion reaches this log. Without
