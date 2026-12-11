@@ -28,7 +28,7 @@ night run lands.
 
 | Edit, then lint                                       | Before (no store)      | Byte store | Now (store, sessions, replay)                         |
 | ----------------------------------------------------- | ---------------------- | ---------- | ----------------------------------------------------- |
-| Body edit in `core_big` (20,000 files)                | 11.1-12.2 s            | 5.1-5.3 s  | **0.21-0.22 s**                                       |
+| Body edit in `core_big` (20,000 files)                | 11.1-12.2 s            | 5.1-5.3 s  | **0.19-0.20 s** (Bazel no-op: 0.10 s)                 |
 | Body edit in a feature (338 files)                    | not measured           | -          | **0.28-0.33 s** (0.12-0.15 s with a session, below)   |
 | Body edit in `core_big`, lint a feature               | 5.6 s                  | 5.6 s      | **0.26-0.29 s** (summary replayed)                    |
 | API edit in the file 18,000 of `core_big` depend on   | not measured           | -          | **4.1 s** (load first)                                |
@@ -42,7 +42,9 @@ Where the 5 s of a byte-store-only body edit went, all of it repeated on every r
 0.9 s, pruning 0.27 s, the directive guard over every file 0.67 s, listing and checking the tree 0.95 s, opening
 the context 0.3 s, rebuilding the file graph 0.8 s, and reading every file's diagnostics from the store 0.66 s. A
 session (below) keeps all of it, so the request is: tell the analyzer about the changed file (0.19 s, mostly the
-guard and the digest comparison over 20k inputs) and collect the findings (0.14 s).
+guard and the digest comparison over 20k inputs) and collect the findings (0.14 s). Findings reuse (below) and
+comparing the session's arguments and layout manifest instead of hashing them brought the request to 43-49 ms; the
+build is 0.19-0.20 s against 0.10 s for a Bazel build with nothing to do.
 
 The API edit in `api_models` is bounded by the analyzer: the new summary changes every key of `core_big`, so all
 20,000 files are resolved again (8 s); `api_models` is summarized again in 3.2 s before that. See Phase 3.
