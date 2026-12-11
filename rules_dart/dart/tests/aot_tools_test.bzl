@@ -42,7 +42,7 @@ def _link_stages_no_vm_test_impl(env, target):
     found = [a for a in target.actions if a.mnemonic == "DartKernelLink"]
     env.expect.that_int(len(found)).is_greater_than(0)
     for action in found:
-        names = [f.basename for f in action.inputs.to_list()]
+        names = [f.basename.removesuffix(".exe") for f in action.inputs.to_list()]
         env.expect.that_bool("dartaotruntime" in names).equals(True)
         for unwanted in ["dartvm", "kernel-service.dart.snapshot", "dartdevc.dart.snapshot", "dartdev_aot.dart.snapshot"]:
             env.expect.that_bool(unwanted in names).equals(False)
