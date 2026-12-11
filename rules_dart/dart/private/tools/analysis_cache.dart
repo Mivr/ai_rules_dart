@@ -362,10 +362,17 @@ abstract interface class AnalysisSession {
 /// The open sessions of a worker, one per project path, least recently used
 /// closed first once their files exceed [maxFiles].
 final class AnalysisSessions {
-  AnalysisSessions({required this.maxFiles});
+  AnalysisSessions({
+    required this.maxFiles,
+    this.minSummarySources = defaultSummarySessionMinSources,
+  });
 
   /// The bound on the summed [AnalysisSession.files].
   final int maxFiles;
+
+  /// The fewest staged sources a summarize request keeps a session for:
+  /// opening a smaller package costs less than keeping it open.
+  final int minSummarySources;
 
   // A LinkedHashMap: insertion order is use order.
   final Map<String, AnalysisSession> _byProject = <String, AnalysisSession>{};
@@ -495,17 +502,24 @@ final class SummaryRecords {
   }
 }
 
+/// The default of [AnalysisSessions.minSummarySources].
+const int defaultSummarySessionMinSources = 1024;
+
 /// What a worker keeps between requests, and how it checks itself.
 final class AnalysisCache {
   AnalysisCache({
     required int maxBytes,
     this.verify = false,
     int sessionFiles = defaultAnalysisSessionFiles,
+    int summarySessionMinSources = defaultSummarySessionMinSources,
     DiskTier? disk,
   }) : store = AnalysisByteCache(maxBytes: maxBytes, disk: disk),
        summaryRecords = SummaryRecords(maxBytes: maxBytes ~/ 4),
        sessions = sessionFiles > 0
-           ? AnalysisSessions(maxFiles: sessionFiles)
+           ? AnalysisSessions(
+               maxFiles: sessionFiles,
+               minSummarySources: summarySessionMinSources,
+             )
            : null;
 
   /// What summarize requests wrote, for one whose API did not change.

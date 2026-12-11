@@ -599,6 +599,24 @@ Future<int> _summarize(
     final bool replayed = _replaySummary(args, identity.key, stageDir, cache);
     cache.timing?.fact('replay', replayed ? 'hit' : 'miss');
     if (replayed) return 0;
+    final AnalysisSessions? sessions = cache.cache?.sessions;
+    if (sessions != null) {
+      final int? code = await _summarizeInSession(
+        rawArgs,
+        identity.key,
+        stageDir,
+        sessions: sessions,
+        errSink: errSink,
+        resourceProvider: resourceProvider,
+        cache: cache,
+      );
+      if (code != null) {
+        // Bazel expects the stage directory, as a request that stages
+        // leaves it: existing and empty.
+        Directory(stageDir).createSync(recursive: true);
+        return code;
+      }
+    }
   }
   try {
     final String? error = _layOutSummary(args, stageDir);
@@ -616,6 +634,292 @@ Future<int> _summarize(
     );
   } finally {
     _emptyDirectory(stageDir);
+  }
+}
+
+/// A summarize request kept open: its staged tree, laid out in a directory of
+/// the worker's own, and its analysis collection, whose files a later
+/// request of the same arguments and inputs only changes.
+final class _SummarySession implements AnalysisSession {
+  _SummarySession({
+    required this.key,
+    required this.slot,
+    required this.dir,
+    required this.args,
+    required this.opened,
+    required this.digests,
+    required this.staged,
+  });
+
+  /// The digest of the working directory, the arguments and the input paths.
+  final String key;
+
+  /// The request's stage directory, under which [AnalysisSessions] keeps it.
+  final String slot;
+
+  /// Where the session laid the tree out.
+  final String dir;
+
+  /// The request's arguments with [dir] for its stage directory.
+  final AnalyzerArgs args;
+  final _SummaryOpened opened;
+
+  /// The digest of every input when the session last summarized.
+  Map<String, Uint8List> digests;
+
+  /// The staged file of each staged input, by normalized input path.
+  final Map<String, String> staged;
+
+  @override
+  int get files => opened.normSources.length + opened.normDepSources.length;
+
+  @override
+  Future<void> dispose() async {
+    await disposeContextCollection(opened.collection);
+    _removeDirectory(dir);
+  }
+
+  /// The staged inputs whose digest differs from [now]; null when another
+  /// input changed, or the inputs are not the same.
+  List<String>? changedInputs(Map<String, Uint8List> now) {
+    if (now.length != digests.length) return null;
+    final changed = <String>[];
+    for (final MapEntry<String, Uint8List> e in now.entries) {
+      final Uint8List? was = digests[e.key];
+      if (was == null) return null;
+      if (_sameDigest(was, e.value)) continue;
+      if (!staged.containsKey(e.key)) return null;
+      changed.add(e.key);
+    }
+    return changed;
+  }
+}
+
+void _removeDirectory(String path) {
+  final dir = Directory(path);
+  if (dir.existsSync()) dir.deleteSync(recursive: true);
+}
+
+/// Summarizes in a [_SummarySession]: one of the same arguments and inputs
+/// whose staged sources alone changed tells its analyzer which, drops what
+/// it linked and links again, so the outputs are what a new collection
+/// writes (the unused-inputs list included: it is read from what this link
+/// loads) without laying out, listing and parsing the package again. Null
+/// when the request cannot be answered so; it then stages as usual.
+Future<int?> _summarizeInSession(
+  List<String> rawArgs,
+  String identity,
+  String stageDir, {
+  required AnalysisSessions sessions,
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
+}) async {
+  final String stageAbs = _absNorm(stageDir);
+  final String dir = sessions.projectDir(stageAbs);
+  // Printed paths name the request's stage directory, not the session's.
+  final err = StringBuffer();
+  try {
+    return await _summarizeInSessionDir(
+      rawArgs,
+      identity,
+      stageDir,
+      stageAbs,
+      dir,
+      sessions: sessions,
+      errSink: err,
+      resourceProvider: resourceProvider,
+      cache: cache,
+    );
+  } finally {
+    errSink.write(err.toString().replaceAll(dir, stageAbs));
+  }
+}
+
+Future<int?> _summarizeInSessionDir(
+  List<String> rawArgs,
+  String identity,
+  String stageDir,
+  String stageAbs,
+  String dir, {
+  required AnalysisSessions sessions,
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
+}) async {
+  final Map<String, Uint8List> digests = cache.inputDigests;
+  String move(String field) {
+    for (final from in {stageDir, stageAbs}) {
+      if (field == from) return dir;
+      if (field.startsWith('$from/')) {
+        return '$dir${field.substring(from.length)}';
+      }
+    }
+    return field;
+  }
+
+  final List<String> sessionArgs = [
+    for (final String arg in rawArgs) arg.split('\t').map(move).join('\t'),
+  ];
+  final AnalyzerArgs args;
+  try {
+    args = AnalyzerArgs.parse(sessionArgs.sublist(1));
+  } on AnalyzerUsageException {
+    return null;
+  }
+  final List<String> links = [...args.all('source'), ...args.all('dep-source')];
+  final List<String> targets = [
+    ...args.all('stage-from'),
+    ...args.all('dep-from'),
+  ];
+  if (links.length != targets.length) return null;
+  if (links.length < sessions.minSummarySources) return null;
+  final key = sha256
+      .convert(
+        utf8.encode(
+          [
+            Directory.current.path,
+            ...sessionArgs,
+            '',
+            ...(digests.keys.toList()..sort()),
+          ].join('\u0000'),
+        ),
+      )
+      .toString();
+  final AnalysisSession? taken = sessions.take(stageAbs);
+  if (taken != null && taken is! _SummarySession) await taken.dispose();
+  final _SummarySession? session = taken is _SummarySession ? taken : null;
+  if (session != null) {
+    final List<String>? changed = session.key == key
+        ? session.changedInputs(digests)
+        : null;
+    if (changed == null) {
+      cache.timing?.fact('reopen', session.key == key ? 'inputs' : 'key');
+      await session.dispose();
+    } else {
+      return await _summarizeFromSession(
+        session,
+        changed,
+        identity,
+        sessions: sessions,
+        errSink: errSink,
+        cache: cache,
+      );
+    }
+  }
+  _removeDirectory(dir);
+  final String? error = _layOutSummary(args, dir);
+  if (error != null) {
+    _removeDirectory(dir);
+    return null;
+  }
+  cache.timing?.lap('layout');
+  final staged = <String, String>{
+    for (var i = 0; i < links.length; i++)
+      _absNorm(targets[i]): p.normalize(p.absolute(links[i])),
+  };
+  _SummaryOpened? kept;
+  try {
+    final int code = await _summarizeStaged(
+      args,
+      errSink: errSink,
+      resourceProvider: resourceProvider,
+      cache: cache,
+      onApiSignatures: (Map<String, Uint8List> byStaged) =>
+          _recordSummary(args, identity, byStaged, cache),
+      keep: (_SummaryOpened opened) {
+        kept = opened;
+        return true;
+      },
+    );
+    cache.timing?.fact('session', kept != null ? 'new' : 'none');
+    if (kept case final _SummaryOpened opened) {
+      await sessions.put(
+        stageAbs,
+        _SummarySession(
+          key: key,
+          slot: stageAbs,
+          dir: dir,
+          args: args,
+          opened: opened,
+          digests: digests,
+          staged: staged,
+        ),
+      );
+    }
+    return code;
+  } finally {
+    if (kept == null) _removeDirectory(dir);
+  }
+}
+
+/// Answers a summarize request from [session], whose [changed] staged
+/// inputs are all that differ: checks their directives again, tells the
+/// analyzer, and links the package anew.
+Future<int> _summarizeFromSession(
+  _SummarySession session,
+  List<String> changed,
+  String identity, {
+  required AnalysisSessions sessions,
+  required StringSink errSink,
+  required _RequestCache cache,
+}) async {
+  var keep = false;
+  try {
+    final AnalysisDriver driver =
+        session.opened.collection.contexts.single.driver;
+    final List<String> files = [
+      for (final input in changed) session.staged[input]!,
+    ];
+    final List<String> violations = stagedDirectiveViolationsIn(
+      {
+        for (final path in files)
+          path: utf8.decode(File(path).readAsBytesSync(), allowMalformed: true),
+      },
+      [session.opened.sourceRoot],
+      tool: 'analyzer_summary',
+      requireTargetsExist: false,
+    );
+    if (violations.isNotEmpty) {
+      violations.forEach(errSink.writeln);
+      return _failed;
+    }
+    files.forEach(driver.changeFile);
+    await driver.applyPendingFileChanges();
+    // Link from nothing, as a new collection does: the unused-inputs list is
+    // read from the libraries this link loads.
+    driver.clearLibraryContext();
+    session.opened.store?.reads = CacheReads.unlinkedOnly;
+    cache.timing
+      ?..lap('session')
+      ..fact('session', 'hit')
+      ..fact('changed', changed.length);
+    final SaltedByteStore? store = session.opened.store;
+    if (store != null) {
+      store
+        ..hits = 0
+        ..misses = 0
+        ..puts = 0;
+    }
+    final int code = await _finishStagedSummary(
+      session.args,
+      session.opened,
+      cache: cache,
+      onApiSignatures: (Map<String, Uint8List> byStaged) =>
+          _recordSummary(session.args, identity, byStaged, cache),
+      dispose: false,
+    );
+    if (code == 0) {
+      session.digests = cache.inputDigests;
+      keep = true;
+    }
+    return code;
+  } finally {
+    if (keep) {
+      await sessions.put(session.slot, session);
+    } else {
+      await session.dispose();
+    }
   }
 }
 
@@ -900,13 +1204,62 @@ Future<int> _summarizeStaged(
   required fs.ResourceProvider resourceProvider,
   required _RequestCache cache,
   void Function(Map<String, Uint8List> byStaged)? onApiSignatures,
+  bool Function(_SummaryOpened opened)? keep,
 }) async {
+  final ({_SummaryOpened? opened, int code}) open = _openStagedSummary(
+    args,
+    errSink: errSink,
+    resourceProvider: resourceProvider,
+    cache: cache,
+  );
+  final _SummaryOpened? opened = open.opened;
+  if (opened == null) return open.code;
+  var kept = false;
+  try {
+    final int code = await _finishStagedSummary(
+      args,
+      opened,
+      cache: cache,
+      onApiSignatures: onApiSignatures,
+      dispose: keep == null,
+    );
+    if (keep != null) kept = code == 0 && keep(opened);
+    return code;
+  } finally {
+    if (keep != null && !kept) {
+      await disposeContextCollection(opened.collection);
+    }
+  }
+}
+
+/// What a staged summarize request opened: its analysis collection and what
+/// it derived from its arguments.
+typedef _SummaryOpened = ({
+  AnalysisContextCollectionImpl collection,
+  BoundedResourceProvider provider,
+  SaltedByteStore? store,
+  List<String> normSources,
+  Set<String> normDepSources,
+  List<String> libUris,
+  String sourceRoot,
+});
+
+/// Checks and opens a staged summarize request; on a refusal, the code.
+({_SummaryOpened? opened, int code}) _openStagedSummary(
+  AnalyzerArgs args, {
+  required StringSink errSink,
+  required fs.ResourceProvider resourceProvider,
+  required _RequestCache cache,
+}) {
   final List<String> sources = args.all('source');
   final List<String> uris = args.all('uri');
   if (sources.isEmpty || sources.length != uris.length) {
-    return _usageError(
-      errSink,
-      'summarize needs a --source for each --uri, and at least one of each',
+    return (
+      opened: null,
+      code: _usageError(
+        errSink,
+        'summarize needs a --source for each --uri, and at least one of each',
+      ),
     );
   }
   final String packagesPath = p.normalize(p.absolute(args.single('packages')));
@@ -931,7 +1284,9 @@ Future<int> _summarizeStaged(
     pathContext: resourceProvider.pathContext,
   );
   final Set<String> normSourceSet = normSources.toSet();
-  if (!_checkSummarizeSources(normSources, errSink)) return _failed;
+  if (!_checkSummarizeSources(normSources, errSink)) {
+    return (opened: null, code: _failed);
+  }
   final String libRoot = p.normalize(p.join(sourceRoot, 'lib'));
   final String depsDir = p.normalize(p.join(sourceRoot, '_deps'));
   final depLibRoots = <String>{
@@ -948,7 +1303,9 @@ Future<int> _summarizeStaged(
     normSourceSet: normSourceSet,
     normDepSources: normDepSources,
   );
-  if (!_checkSummarizeDirectives(sourceRoot, errSink)) return _failed;
+  if (!_checkSummarizeDirectives(sourceRoot, errSink)) {
+    return (opened: null, code: _failed);
+  }
   final BoundedResourceProvider boundedProvider = _summarizeResourceProvider((
     resourceProvider: resourceProvider,
     sourceRoot: sourceRoot,
@@ -962,7 +1319,6 @@ Future<int> _summarizeStaged(
     libRoot: libRoot,
     depLibRoots: depLibRoots,
   ));
-  final String? unusedOut = args.optional('unused-inputs-out');
   final AnalysisCache? analysisCache = cache.cache;
   // Linked bundles are read from the store only once the request knows its
   // unused-inputs list does not depend on what linking loads (see
@@ -991,6 +1347,39 @@ Future<int> _summarizeStaged(
   );
   _installFileAwareSummaryResolver(collection, boundedProvider.pathContext);
   cache.timing?.lap('open');
+  return (
+    opened: (
+      collection: collection,
+      provider: boundedProvider,
+      store: store,
+      normSources: normSources,
+      normDepSources: normDepSources,
+      libUris: libUris,
+      sourceRoot: sourceRoot,
+    ),
+    code: 0,
+  );
+}
+
+/// Summarizes what [opened] holds and writes the outputs.
+Future<int> _finishStagedSummary(
+  AnalyzerArgs args,
+  _SummaryOpened opened, {
+  required _RequestCache cache,
+  void Function(Map<String, Uint8List> byStaged)? onApiSignatures,
+  bool dispose = true,
+}) async {
+  final (
+    :collection,
+    provider: boundedProvider,
+    :store,
+    :normSources,
+    :normDepSources,
+    :libUris,
+    sourceRoot: _,
+  ) = opened;
+  final String? unusedOut = args.optional('unused-inputs-out');
+  final AnalysisCache? analysisCache = cache.cache;
   String? memoKey;
   String? memoUnused;
   Map<String, Uint8List>? apiSignatures;
@@ -1027,6 +1416,7 @@ Future<int> _summarizeStaged(
     summaryArgs: args.all('summary'),
     summaryProvider: boundedProvider,
     timing: cache.timing,
+    dispose: dispose,
   );
   File(args.single('out')).writeAsBytesSync(bytes);
   if (apiSignatures != null) onApiSignatures?.call(apiSignatures);
@@ -1160,6 +1550,7 @@ Future<Uint8List> _buildBundle(
   List<String> summaryArgs = const [],
   fs.ResourceProvider? summaryProvider,
   WorkerTiming? timing,
+  bool dispose = true,
 }) async {
   try {
     final AnalysisDriver driver = collection.contexts.single.driver;
@@ -1187,8 +1578,10 @@ Future<Uint8List> _buildBundle(
     }
     return bytes;
   } finally {
-    await disposeContextCollection(collection);
-    timing?.lap('dispose');
+    if (dispose) {
+      await disposeContextCollection(collection);
+      timing?.lap('dispose');
+    }
   }
 }
 

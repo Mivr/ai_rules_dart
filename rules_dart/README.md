@@ -799,7 +799,8 @@ Both run as persistent workers that keep state between requests:
   It keeps each package's analysis open between builds, so a body edit in a
   20,000-file package is checked in about half a second, within 30,000 files
   per worker (`--analysis-session-files=N`, about 25 KB each), and writes a
-  package's summary again only when an edit changed its API. With
+  package's summary again only when an edit changed its API; the summary
+  worker keeps a package of 1,024 or more sources open the same way. With
   `--analysis-cache-dir=/absolute/dir` (and `--analysis-cache-dir-mb=N`, 4096
   by default) it also keeps its entries on disk, so a new worker, after
   `bazel shutdown` or a changed flag, starts from them.
