@@ -810,7 +810,7 @@ def _dart_analyze_aspect_impl(target, ctx):
     if ctx.label.repo_name:
         return []
 
-    default_outputs = closure_summary_outputs(target, ctx)
+    summary_outputs = closure_summary_outputs(target, ctx)
 
     # A target's own files are its `DefaultInfo` Dart files — a library's
     # sources, which for a `flutter_library` are its package's `lib/` — plus an
@@ -819,7 +819,7 @@ def _dart_analyze_aspect_impl(target, ctx):
     info, entry, package_srcs = _analyze_target_info(target)
     own, generated_by_path = _analyze_own_files(target, entry, package_srcs)
     if own == None:
-        return [OutputGroupInfo(default = default_outputs)]
+        return [OutputGroupInfo(dart_analyzer_summaries = summary_outputs)]
     own_paths = sorted([f.short_path for f in own.values()])
     generated = generated_by_path.values()
 
@@ -895,7 +895,7 @@ def _dart_analyze_aspect_impl(target, ctx):
 
     return [
         OutputGroupInfo(
-            default = default_outputs,
+            dart_analyzer_summaries = summary_outputs,
             dart_fix_fixes = depset([fixes]),
             dart_fix_manifest = depset([manifest]),
             **groups
