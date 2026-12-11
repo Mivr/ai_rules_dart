@@ -33,7 +33,7 @@ night run lands.
 | Body edit in `core_big`, lint a feature               | 5.6 s                  | 5.6 s      | **0.26-0.29 s** (summary replayed)                    |
 | API edit in the file 18,000 of `core_big` depend on   | not measured           | -          | **4.1 s** (load first)                                |
 | The same API edit, lint a feature                     | not measured           | -          | **2.6 s** (summary session)                           |
-| API edit in a leaf file of `core_big`, lint a feature | not measured           | -          | **0.95 s** (summary session, relinks dependents only) |
+| API edit in a leaf file of `core_big`, lint a feature | not measured           | -          | **0.89 s** (summary session, relinks dependents only) |
 | API edit in `api_models`, lint `core_big`             | 14-15 s                | 14-15 s    | **6.3 s** (summary session, load first)               |
 | Cold (new worker), `core_big`                         | 11 s in the worker     | same       | 8.0 s in the worker (load first)                      |
 | First lint after `bazel shutdown`, `core_big`         | 15.2 s (11.9 s worker) | same       | **9.2 s** with `--analysis-cache-dir` (5.7 s worker)  |
@@ -122,9 +122,10 @@ writes. The unused-inputs list is read from what is loaded, and a session keeps 
 it may list fewer inputs as unused than a new collection would: Bazel then runs the action on a change it could have
 skipped, never the other way round, and `--verify-analysis-cache` accepts such a list. The summarize memo keeps only
 lists from a link from nothing. The per-library digests are kept with the library elements, so only a relinked
-library's bundle is written and hashed again (0.28 s to 0.02 s). A leaf API edit in `core_big` went from 1.9 s to
-0.5 s in the worker (2.4 s to 0.95 s for the build); an API edit to the file 18,000 files depend on still relinks
-them all (2.1 s).
+library's bundle is written and hashed again (0.28 s to 0.02 s). A session is matched on the request's arguments as
+they came and its working directory, not on a digest of the rewritten and parsed arguments (0.15 s to 0.06 s). A leaf
+API edit in `core_big` went from 1.9 s to 0.4 s in the worker (2.4 s to 0.89 s for the build), most of it the
+analyzer linking (0.17 s); an API edit to the file 18,000 files depend on still relinks them all (2.0 s).
 
 Fine-grained dependencies (`withFineDependencies`) would spare most of the remaining work on an API edit that no
 file uses, but in analyzer 14.5 linking crashes when an interface comes from a summary bundle (no manifest).
