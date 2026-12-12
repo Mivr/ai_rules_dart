@@ -37,7 +37,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   dispatch:
-    if: vars.AGENTS_ENABLED == 'true'
+    # Events the script below would leave without doing anything take no runner: a label that starts
+    # no role, a comment on an issue that waits for no answer, a CI run that did not fail or is not
+    # of an agent's branch. Keep in step with the script's `switch`.
+    if: >-
+      vars.AGENTS_ENABLED == 'true'
+      && (github.event_name != 'issues' || github.event.action != 'labeled'
+      || contains(fromJSON('["agent:triage","agent:ready","agent:design","agent:design-review"]'), github.event.label.name))
+      && (github.event_name != 'issue_comment'
+      || contains(github.event.issue.labels.*.name, 'agent:needs-info'))
+      && (github.event_name != 'workflow_run'
+      || startsWith(github.event.workflow_run.name, 'Agent ')
+      || (contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+      && startsWith(github.event.workflow_run.head_branch, 'claude/')))
     # A 6-second job that waited up to 30 min for a hosted runner when they were full
     # (2026-12-11: #215's `agent:ready` sat 30 min before its implement run could start).
     # While the Mac mini is up, its heartbeat (ops/mac-runner/heartbeat.sh) dispatches a sweep
