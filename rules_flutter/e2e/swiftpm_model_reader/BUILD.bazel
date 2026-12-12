@@ -43,7 +43,7 @@ swift_library(
     ],
 )
 
-# A binary target whose checksum does not match its zip.
+# A binary target whose URL nobody answers.
 swift_library(
     name = "uses_wrong_checksum",
     srcs = ["UsesBinary.swift"],
@@ -63,4 +63,13 @@ swift_library(
         "@swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbC",
         "@swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbS",
     ],
+)
+
+# A binary target whose URL answers with a file of another checksum than the manifest's.
+swift_library(
+    name = "uses_mismatched_checksum",
+    srcs = ["UsesBinary.swift"],
+    module_name = "UsesMismatchedChecksum",
+    tags = ["manual"],
+    deps = ["@swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111//:TinyMismatch"],
 )

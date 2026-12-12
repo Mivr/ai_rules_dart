@@ -81,13 +81,23 @@ commands:
         - 'TinyDynamic.xcframework/ios-arm64-simulator/'
         - 'TinyStatic.xcframework/ios-arm64-simulator/'
       output_not_contains: 'xcframework/ios-arm64/'
-  - name: a binary target with a wrong checksum fails, naming the target and the package
+  - name: a binary target whose URL nobody answers fails, naming the target and the package
     os: [macos]
     run: bazel build //:uses_wrong_checksum --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
     expect:
       non_zero: true
       output_contains:
         - 'SwiftPM package "binpkg": binary target "TinyWrong" could not be fetched'
+        - 'no URL answered'
+  - name: a binary target whose file has another checksum fails, saying the checksum differs
+    os: [macos]
+    run: bazel build //:uses_mismatched_checksum --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      non_zero: true
+      output_contains:
+        - 'SwiftPM package "binpkg": binary target "TinyMismatch" could not be fetched'
+        - 'which differs from the manifest checksum'
+      output_not_contains: 'no URL answered'
   # `embedInCode` (slice 5): the resource becomes a generated source. The package's manifest name
   # (`EmbedPkg`) differs from its identity (`embpkg`), and the bundle takes the manifest's.
   - name: a target with embedInCode resources, Swift and C, builds
