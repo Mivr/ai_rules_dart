@@ -1,921 +1,1000 @@
 {
-  "inputs": {
-    "Package.resolved": "sha256:6dcb428413d5399745cda1494c0177c8c08d8ae1ea8cd5e8a37726c092ca8e8d",
-    "host_inputs": {
-      "env": [],
-      "files": {}
-    },
-    "manifests": {
-      "flutter_pub:firebase_core/ios/firebase_core/Package.swift": "sha256:3be02e6ca48265a861643b59d6f45cf33ec54241f1a60e2a43b10ba882f482ad",
-      "flutter_pub:firebase_messaging/ios/firebase_messaging/Package.swift": "sha256:267cdfb9b88f994f18468964a774a38632e3a42e92959431516fd026b73fcc43"
-    }
+ "inputs": {
+  "Package.resolved": "sha256:6dcb428413d5399745cda1494c0177c8c08d8ae1ea8cd5e8a37726c092ca8e8d",
+  "host_inputs": {
+   "env": [],
+   "files": {}
   },
-  "overlap_unchecked": [],
-  "packages": {
-    "firebase-ios-sdk": {
-      "products": {
-        "FirebaseCore": ["FirebaseCore"],
-        "FirebaseInstallations": ["FirebaseInstallations"],
-        "FirebaseMessaging": ["FirebaseMessaging"]
-      },
-      "source": {
-        "archive": "https://github.com/firebase/firebase-ios-sdk/archive/dc6dfd442b1f3ec215ed62b8beb2623ffab010d6.tar.gz",
-        "revision": "dc6dfd442b1f3ec215ed62b8beb2623ffab010d6",
-        "sha256": "a80d06fb907c97a3525c53255f4fc2f7f2cdf57b97fb136f64b7d23982e1dc01",
-        "url": "https://github.com/firebase/firebase-ios-sdk",
-        "version": "13.1.1"
-      },
-      "targets": {
-        "Firebase": {
-          "c99name": "Firebase",
-          "deps": [],
-          "kind": "clang",
-          "module_map": {
-            "path": "module.modulemap"
-          },
-          "path": "CoreOnly/Sources",
-          "public_header_files": ["Firebase.h"],
-          "public_headers": "./",
-          "resources": [],
-          "settings": [],
-          "sources": ["dummy.m"]
-        },
-        "FirebaseCore": {
-          "c99name": "FirebaseCore",
-          "deps": [
-            {
-              "target": "Firebase"
-            },
-            {
-              "target": "FirebaseCoreInternal"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULEnvironment"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULLogger"
-            }
-          ],
-          "kind": "clang",
-          "module_map": {
-            "umbrella": "Public/FirebaseCore/FirebaseCore.h"
-          },
-          "path": "FirebaseCore/Sources",
-          "public_header_files": [
-            "FirebaseCore/FIRApp.h",
-            "FirebaseCore/FIRConfiguration.h",
-            "FirebaseCore/FIRLoggerLevel.h",
-            "FirebaseCore/FIROptions.h",
-            "FirebaseCore/FIRTimestamp.h",
-            "FirebaseCore/FIRVersion.h",
-            "FirebaseCore/FirebaseCore.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../..",
-              "tool": "c"
-            },
-            {
-              "kind": "define",
-              "name": "Firebase_VERSION",
-              "tool": "c",
-              "value": "13.1.1"
-            },
-            {
-              "kind": "linked_framework",
-              "name": "UIKit",
-              "tool": "linker",
-              "when": {
-                "platforms": ["ios", "maccatalyst", "tvos"]
-              }
-            },
-            {
-              "kind": "linked_framework",
-              "name": "AppKit",
-              "tool": "linker",
-              "when": {
-                "platforms": ["macos"]
-              }
-            }
-          ],
-          "sources": [
-            "FIRAnalyticsConfiguration.m",
-            "FIRApp.m",
-            "FIRBundleUtil.m",
-            "FIRComponent.m",
-            "FIRComponentContainer.m",
-            "FIRComponentType.m",
-            "FIRConfiguration.m",
-            "FIRFirebaseUserAgent.m",
-            "FIRHeartbeatLogger.m",
-            "FIRLogger.m",
-            "FIROptions.m",
-            "FIRSceneFinder.m",
-            "FIRTimestamp.m",
-            "FIRVersion.m"
-          ]
-        },
-        "FirebaseCoreInternal": {
-          "c99name": "FirebaseCoreInternal",
-          "deps": [
-            {
-              "package": "googleutilities",
-              "product": "GULNSData"
-            }
-          ],
-          "kind": "swift",
-          "path": "FirebaseCore/Internal/Sources",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [],
-          "sources": [
-            "HeartbeatLogging/Heartbeat.swift",
-            "HeartbeatLogging/HeartbeatController.swift",
-            "HeartbeatLogging/HeartbeatLoggingTestUtils.swift",
-            "HeartbeatLogging/HeartbeatStorage.swift",
-            "HeartbeatLogging/HeartbeatsBundle.swift",
-            "HeartbeatLogging/HeartbeatsPayload.swift",
-            "HeartbeatLogging/RingBuffer.swift",
-            "HeartbeatLogging/Storage.swift",
-            "HeartbeatLogging/StorageFactory.swift",
-            "HeartbeatLogging/WeakContainer.swift",
-            "HeartbeatLogging/_ObjC_HeartbeatController.swift",
-            "HeartbeatLogging/_ObjC_HeartbeatsPayload.swift",
-            "Utilities/UnfairLock.swift"
-          ]
-        },
-        "FirebaseInstallations": {
-          "c99name": "FirebaseInstallations",
-          "deps": [
-            {
-              "target": "FirebaseCore"
-            },
-            {
-              "package": "promises",
-              "product": "FBLPromises"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULEnvironment"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULUserDefaults"
-            }
-          ],
-          "kind": "clang",
-          "module_map": {
-            "umbrella": "Public/FirebaseInstallations/FirebaseInstallations.h"
-          },
-          "path": "FirebaseInstallations/Source/Library",
-          "public_header_files": [
-            "FirebaseInstallations/FIRInstallations.h",
-            "FirebaseInstallations/FIRInstallationsAuthTokenResult.h",
-            "FirebaseInstallations/FIRInstallationsErrors.h",
-            "FirebaseInstallations/FirebaseInstallations.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../../",
-              "tool": "c"
-            },
-            {
-              "kind": "linked_framework",
-              "name": "Security",
-              "tool": "linker"
-            }
-          ],
-          "sources": [
-            "Errors/FIRInstallationsErrorUtil.m",
-            "Errors/FIRInstallationsHTTPError.m",
-            "FIRInstallations.m",
-            "FIRInstallationsAuthTokenResult.m",
-            "FIRInstallationsItem.m",
-            "FIRInstallationsLogger.m",
-            "IIDMigration/FIRInstallationsIIDStore.m",
-            "IIDMigration/FIRInstallationsIIDTokenStore.m",
-            "InstallationsAPI/FIRInstallationsAPIService.m",
-            "InstallationsAPI/FIRInstallationsItem+RegisterInstallationAPI.m",
-            "InstallationsIDController/FIRCurrentDateProvider.m",
-            "InstallationsIDController/FIRInstallationsBackoffController.m",
-            "InstallationsIDController/FIRInstallationsIDController.m",
-            "InstallationsIDController/FIRInstallationsSingleOperationPromiseCache.m",
-            "InstallationsStore/FIRInstallationsStore.m",
-            "InstallationsStore/FIRInstallationsStoredAuthToken.m",
-            "InstallationsStore/FIRInstallationsStoredItem.m"
-          ]
-        },
-        "FirebaseMessaging": {
-          "c99name": "FirebaseMessaging",
-          "deps": [
-            {
-              "target": "FirebaseCore"
-            },
-            {
-              "target": "FirebaseInstallations"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULAppDelegateSwizzler"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULEnvironment"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULReachability"
-            },
-            {
-              "package": "googleutilities",
-              "product": "GULUserDefaults"
-            },
-            {
-              "package": "googledatatransport",
-              "product": "GoogleDataTransport"
-            },
-            {
-              "package": "nanopb",
-              "product": "nanopb"
-            }
-          ],
-          "kind": "clang",
-          "module_map": {
-            "umbrella": "Public/FirebaseMessaging/FirebaseMessaging.h"
-          },
-          "path": "FirebaseMessaging/Sources",
-          "public_header_files": [
-            "FirebaseMessaging/FIRMessaging+ExtensionHelper.h",
-            "FirebaseMessaging/FIRMessaging.h",
-            "FirebaseMessaging/FIRMessagingExtensionHelper.h",
-            "FirebaseMessaging/FirebaseMessaging.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            },
-            {
-              "kind": "define",
-              "name": "PB_FIELD_32BIT",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_NO_PACKED_STRUCTS",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_ENABLE_MALLOC",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "linked_framework",
-              "name": "SystemConfiguration",
-              "tool": "linker",
-              "when": {
-                "platforms": ["ios", "macos", "tvos"]
-              }
-            }
-          ],
-          "sources": [
-            "FIRMessaging+ExtensionHelper.m",
-            "FIRMessaging.m",
-            "FIRMessagingAnalytics.m",
-            "FIRMessagingConstants.m",
-            "FIRMessagingContextManagerService.m",
-            "FIRMessagingExtensionHelper.m",
-            "FIRMessagingLogger.m",
-            "FIRMessagingPendingTopicsList.m",
-            "FIRMessagingPersistentSyncMessage.m",
-            "FIRMessagingPubSub.m",
-            "FIRMessagingRemoteNotificationsProxy.m",
-            "FIRMessagingRmqManager.m",
-            "FIRMessagingSyncMessageManager.m",
-            "FIRMessagingTopicOperation.m",
-            "FIRMessagingUtilities.m",
-            "NSDictionary+FIRMessaging.m",
-            "NSError+FIRMessaging.m",
-            "Protogen/nanopb/me.nanopb.c",
-            "Token/FIRMessagingAPNSInfo.m",
-            "Token/FIRMessagingAuthKeychain.m",
-            "Token/FIRMessagingAuthService.m",
-            "Token/FIRMessagingBackupExcludedPlist.m",
-            "Token/FIRMessagingCheckinPreferences.m",
-            "Token/FIRMessagingCheckinService.m",
-            "Token/FIRMessagingCheckinStore.m",
-            "Token/FIRMessagingFIDRegisterOperation.m",
-            "Token/FIRMessagingFIDUnregisterOperation.m",
-            "Token/FIRMessagingKeychain.m",
-            "Token/FIRMessagingTokenDeleteOperation.m",
-            "Token/FIRMessagingTokenFetchOperation.m",
-            "Token/FIRMessagingTokenInfo.m",
-            "Token/FIRMessagingTokenManager.m",
-            "Token/FIRMessagingTokenOperation.m",
-            "Token/FIRMessagingTokenStore.m"
-          ]
-        }
-      },
-      "traits": ["Firestore"]
-    },
-    "googledatatransport": {
-      "products": {
-        "GoogleDataTransport": ["GoogleDataTransport"]
-      },
-      "source": {
-        "archive": "https://github.com/google/GoogleDataTransport/archive/ba3358d3c3dbae8ef230b58a46b97ad65e84e974.tar.gz",
-        "revision": "ba3358d3c3dbae8ef230b58a46b97ad65e84e974",
-        "sha256": "f96bff10f55213986db10b0026f50bee13711a2eeb3583e7d29f418d34c3849a",
-        "url": "https://github.com/google/GoogleDataTransport.git",
-        "version": "10.1.1"
-      },
-      "targets": {
-        "GoogleDataTransport": {
-          "c99name": "GoogleDataTransport",
-          "deps": [
-            {
-              "package": "nanopb",
-              "product": "nanopb"
-            },
-            {
-              "package": "promises",
-              "product": "FBLPromises"
-            }
-          ],
-          "kind": "clang",
-          "module_map": {
-            "umbrella": "GDTCORLibrary/Public/GoogleDataTransport/GoogleDataTransport.h"
-          },
-          "path": "GoogleDataTransport",
-          "public_header_files": [
-            "GoogleDataTransport/GDTCORClock.h",
-            "GoogleDataTransport/GDTCORConsoleLogger.h",
-            "GoogleDataTransport/GDTCOREndpoints.h",
-            "GoogleDataTransport/GDTCOREvent.h",
-            "GoogleDataTransport/GDTCOREventDataObject.h",
-            "GoogleDataTransport/GDTCOREventTransformer.h",
-            "GoogleDataTransport/GDTCORProductData.h",
-            "GoogleDataTransport/GDTCORTargets.h",
-            "GoogleDataTransport/GDTCORTransport.h",
-            "GoogleDataTransport/GoogleDataTransport.h"
-          ],
-          "public_headers": "GDTCORLibrary/Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../",
-              "tool": "c"
-            },
-            {
-              "kind": "define",
-              "name": "GDTCOR_VERSION",
-              "tool": "c",
-              "value": "0.0.1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_FIELD_32BIT",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_NO_PACKED_STRUCTS",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_ENABLE_MALLOC",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "linked_framework",
-              "name": "SystemConfiguration",
-              "tool": "linker",
-              "when": {
-                "platforms": ["ios", "maccatalyst", "macos", "tvos"]
-              }
-            },
-            {
-              "kind": "linked_framework",
-              "name": "CoreTelephony",
-              "tool": "linker",
-              "when": {
-                "platforms": ["ios", "maccatalyst", "macos"]
-              }
-            }
-          ],
-          "sources": [
-            "GDTCCTLibrary/GDTCCTCompressionHelper.m",
-            "GDTCCTLibrary/GDTCCTNanopbHelpers.m",
-            "GDTCCTLibrary/GDTCCTURLSessionDataResponse.m",
-            "GDTCCTLibrary/GDTCCTUploadOperation.m",
-            "GDTCCTLibrary/GDTCCTUploader.m",
-            "GDTCCTLibrary/GDTCOREvent+GDTCCTSupport.m",
-            "GDTCCTLibrary/GDTCOREvent+GDTMetricsSupport.m",
-            "GDTCCTLibrary/GDTCORMetrics+GDTCCTSupport.m",
-            "GDTCCTLibrary/Protogen/nanopb/cct.nanopb.c",
-            "GDTCCTLibrary/Protogen/nanopb/client_metrics.nanopb.c",
-            "GDTCCTLibrary/Protogen/nanopb/compliance.nanopb.c",
-            "GDTCCTLibrary/Protogen/nanopb/external_prequest_context.nanopb.c",
-            "GDTCCTLibrary/Protogen/nanopb/external_privacy_context.nanopb.c",
-            "GDTCORLibrary/GDTCORAssert.m",
-            "GDTCORLibrary/GDTCORClock.m",
-            "GDTCORLibrary/GDTCORConsoleLogger.m",
-            "GDTCORLibrary/GDTCORDirectorySizeTracker.m",
-            "GDTCORLibrary/GDTCOREndpoints.m",
-            "GDTCORLibrary/GDTCOREvent.m",
-            "GDTCORLibrary/GDTCORFlatFileStorage+Promises.m",
-            "GDTCORLibrary/GDTCORFlatFileStorage.m",
-            "GDTCORLibrary/GDTCORLifecycle.m",
-            "GDTCORLibrary/GDTCORLogSourceMetrics.m",
-            "GDTCORLibrary/GDTCORMetrics.m",
-            "GDTCORLibrary/GDTCORMetricsController.m",
-            "GDTCORLibrary/GDTCORMetricsMetadata.m",
-            "GDTCORLibrary/GDTCORPlatform.m",
-            "GDTCORLibrary/GDTCORProductData.m",
-            "GDTCORLibrary/GDTCORReachability.m",
-            "GDTCORLibrary/GDTCORRegistrar.m",
-            "GDTCORLibrary/GDTCORStorageEventSelector.m",
-            "GDTCORLibrary/GDTCORStorageMetadata.m",
-            "GDTCORLibrary/GDTCORTransformer.m",
-            "GDTCORLibrary/GDTCORTransport.m",
-            "GDTCORLibrary/GDTCORUploadBatch.m",
-            "GDTCORLibrary/GDTCORUploadCoordinator.m"
-          ]
-        }
-      },
-      "traits": []
-    },
-    "googleutilities": {
-      "products": {
-        "GULAppDelegateSwizzler": ["GoogleUtilities-AppDelegateSwizzler"],
-        "GULEnvironment": ["GoogleUtilities-Environment"],
-        "GULLogger": ["GoogleUtilities-Logger"],
-        "GULNSData": ["GoogleUtilities-NSData"],
-        "GULReachability": ["GoogleUtilities-Reachability"],
-        "GULUserDefaults": ["GoogleUtilities-UserDefaults"]
-      },
-      "source": {
-        "archive": "https://github.com/google/GoogleUtilities/archive/99383563de9881dab42b7e49b684f3a17eff7a8c.tar.gz",
-        "revision": "99383563de9881dab42b7e49b684f3a17eff7a8c",
-        "sha256": "da3093113899c005ae8d871042379ad21e770221c40ce9808524fe27590a0ec1",
-        "url": "https://github.com/google/GoogleUtilities.git",
-        "version": "8.1.6"
-      },
-      "targets": {
-        "GoogleUtilities-AppDelegateSwizzler": {
-          "c99name": "GoogleUtilities_AppDelegateSwizzler",
-          "deps": [
-            {
-              "target": "GoogleUtilities-Environment"
-            },
-            {
-              "target": "GoogleUtilities-Logger"
-            },
-            {
-              "target": "GoogleUtilities-Network"
-            }
-          ],
-          "kind": "clang",
-          "path": "GoogleUtilities/AppDelegateSwizzler",
-          "public_header_files": [
-            "GoogleUtilities/GULAppDelegateSwizzler.h",
-            "GoogleUtilities/GULApplication.h",
-            "GoogleUtilities/GULSceneDelegateSwizzler.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            }
-          ],
-          "sources": ["GULAppDelegateSwizzler.m", "GULSceneDelegateSwizzler.m"]
-        },
-        "GoogleUtilities-Environment": {
-          "c99name": "GoogleUtilities_Environment",
-          "deps": [
-            {
-              "target": "third-party-IsAppEncrypted"
-            }
-          ],
-          "kind": "clang",
-          "path": "GoogleUtilities/Environment",
-          "public_header_files": [
-            "GoogleUtilities/GULAppEnvironmentUtil.h",
-            "GoogleUtilities/GULKeychainStorage.h",
-            "GoogleUtilities/GULKeychainUtils.h",
-            "GoogleUtilities/GULNetworkInfo.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            }
-          ],
-          "sources": [
-            "GULAppEnvironmentUtil.m",
-            "NetworkInfo/GULNetworkInfo.m",
-            "SecureStorage/GULKeychainStorage.m",
-            "SecureStorage/GULKeychainUtils.m"
-          ]
-        },
-        "GoogleUtilities-Logger": {
-          "c99name": "GoogleUtilities_Logger",
-          "deps": [
-            {
-              "target": "GoogleUtilities-Environment"
-            }
-          ],
-          "kind": "clang",
-          "path": "GoogleUtilities/Logger",
-          "public_header_files": [
-            "GoogleUtilities/GULLogger.h",
-            "GoogleUtilities/GULLoggerLevel.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            }
-          ],
-          "sources": ["GULLogger.m"]
-        },
-        "GoogleUtilities-NSData": {
-          "c99name": "GoogleUtilities_NSData",
-          "deps": [],
-          "kind": "clang",
-          "path": "GoogleUtilities/NSData+zlib",
-          "public_header_files": ["GoogleUtilities/GULNSData+zlib.h"],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../..",
-              "tool": "c"
-            },
-            {
-              "kind": "linked_library",
-              "name": "z",
-              "tool": "linker"
-            }
-          ],
-          "sources": ["GULNSData+zlib.m"]
-        },
-        "GoogleUtilities-Network": {
-          "c99name": "GoogleUtilities_Network",
-          "deps": [
-            {
-              "target": "GoogleUtilities-Logger"
-            },
-            {
-              "target": "GoogleUtilities-NSData"
-            },
-            {
-              "target": "GoogleUtilities-Reachability"
-            }
-          ],
-          "kind": "clang",
-          "path": "GoogleUtilities/Network",
-          "public_header_files": [
-            "GoogleUtilities/GULMutableDictionary.h",
-            "GoogleUtilities/GULNetwork.h",
-            "GoogleUtilities/GULNetworkConstants.h",
-            "GoogleUtilities/GULNetworkLoggerProtocol.h",
-            "GoogleUtilities/GULNetworkMessageCode.h",
-            "GoogleUtilities/GULNetworkURLSession.h"
-          ],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../..",
-              "tool": "c"
-            }
-          ],
-          "sources": [
-            "GULMutableDictionary.m",
-            "GULNetwork.m",
-            "GULNetworkConstants.m",
-            "GULNetworkURLSession.m"
-          ]
-        },
-        "GoogleUtilities-Reachability": {
-          "c99name": "GoogleUtilities_Reachability",
-          "deps": [
-            {
-              "target": "GoogleUtilities-Logger"
-            }
-          ],
-          "kind": "clang",
-          "path": "GoogleUtilities/Reachability",
-          "public_header_files": ["GoogleUtilities/GULReachabilityChecker.h"],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            }
-          ],
-          "sources": ["GULReachabilityChecker.m"]
-        },
-        "GoogleUtilities-UserDefaults": {
-          "c99name": "GoogleUtilities_UserDefaults",
-          "deps": [
-            {
-              "target": "GoogleUtilities-Logger"
-            }
-          ],
-          "kind": "clang",
-          "path": "GoogleUtilities/UserDefaults",
-          "public_header_files": ["GoogleUtilities/GULUserDefaults.h"],
-          "public_headers": "Public",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            }
-          ],
-          "sources": ["GULUserDefaults.m"]
-        },
-        "third-party-IsAppEncrypted": {
-          "c99name": "third_party_IsAppEncrypted",
-          "deps": [],
-          "kind": "clang",
-          "path": "third_party/IsAppEncrypted",
-          "public_header_files": ["IsAppEncrypted.h"],
-          "public_headers": "Public",
-          "resources": [],
-          "settings": [
-            {
-              "kind": "header_search_path",
-              "path": "../../",
-              "tool": "c"
-            }
-          ],
-          "sources": ["IsAppEncrypted.m"]
-        }
-      },
-      "traits": []
-    },
-    "nanopb": {
-      "products": {
-        "nanopb": ["nanopb"]
-      },
-      "source": {
-        "archive": "https://github.com/firebase/nanopb/archive/3851d94a41890dea16dc3db34caf60e585cb4163.tar.gz",
-        "revision": "3851d94a41890dea16dc3db34caf60e585cb4163",
-        "sha256": "fafb2be57e949b79470b03344f016af41b94030d50f06c48cffb3a13a9eff051",
-        "url": "https://github.com/firebase/nanopb.git",
-        "version": "2.30910.1"
-      },
-      "targets": {
-        "nanopb": {
-          "c99name": "nanopb",
-          "deps": [],
-          "kind": "clang",
-          "path": ".",
-          "public_header_files": [
-            "nanopb/pb.h",
-            "nanopb/pb_common.h",
-            "nanopb/pb_decode.h",
-            "nanopb/pb_encode.h",
-            "pb.h",
-            "pb_common.h",
-            "pb_decode.h",
-            "pb_encode.h"
-          ],
-          "public_headers": "spm_headers",
-          "resources": [
-            {
-              "path": "spm_resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [
-            {
-              "kind": "define",
-              "name": "PB_FIELD_32BIT",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_NO_PACKED_STRUCTS",
-              "tool": "c",
-              "value": "1"
-            },
-            {
-              "kind": "define",
-              "name": "PB_ENABLE_MALLOC",
-              "tool": "c",
-              "value": "1"
-            }
-          ],
-          "sources": ["pb_common.c", "pb_decode.c", "pb_encode.c"]
-        }
-      },
-      "traits": []
-    },
-    "promises": {
-      "products": {
-        "FBLPromises": ["FBLPromises"]
-      },
-      "source": {
-        "archive": "https://github.com/google/promises/archive/f4a19a3c313dc2616c70bb49d29a799fb16be837.tar.gz",
-        "revision": "f4a19a3c313dc2616c70bb49d29a799fb16be837",
-        "sha256": "fa6a2e610cb29b6c75529b183635d2f7d27e9f51a7554b2d3a368efa6ac3cdb4",
-        "url": "https://github.com/google/promises.git",
-        "version": "2.4.1"
-      },
-      "targets": {
-        "FBLPromises": {
-          "c99name": "FBLPromises",
-          "deps": [],
-          "kind": "clang",
-          "module_map": {
-            "path": "include/module.modulemap"
-          },
-          "path": "Sources/FBLPromises",
-          "public_header_files": [
-            "FBLPromise+All.h",
-            "FBLPromise+Always.h",
-            "FBLPromise+Any.h",
-            "FBLPromise+Async.h",
-            "FBLPromise+Await.h",
-            "FBLPromise+Catch.h",
-            "FBLPromise+Delay.h",
-            "FBLPromise+Do.h",
-            "FBLPromise+Race.h",
-            "FBLPromise+Recover.h",
-            "FBLPromise+Reduce.h",
-            "FBLPromise+Retry.h",
-            "FBLPromise+Testing.h",
-            "FBLPromise+Then.h",
-            "FBLPromise+Timeout.h",
-            "FBLPromise+Validate.h",
-            "FBLPromise+Wrap.h",
-            "FBLPromise.h",
-            "FBLPromiseError.h",
-            "FBLPromisePrivate.h",
-            "FBLPromises.h"
-          ],
-          "public_headers": "include",
-          "resources": [
-            {
-              "path": "Resources/PrivacyInfo.xcprivacy",
-              "rule": "process"
-            }
-          ],
-          "settings": [],
-          "sources": [
-            "FBLPromise+All.m",
-            "FBLPromise+Always.m",
-            "FBLPromise+Any.m",
-            "FBLPromise+Async.m",
-            "FBLPromise+Await.m",
-            "FBLPromise+Catch.m",
-            "FBLPromise+Delay.m",
-            "FBLPromise+Do.m",
-            "FBLPromise+Race.m",
-            "FBLPromise+Recover.m",
-            "FBLPromise+Reduce.m",
-            "FBLPromise+Retry.m",
-            "FBLPromise+Testing.m",
-            "FBLPromise+Then.m",
-            "FBLPromise+Timeout.m",
-            "FBLPromise+Validate.m",
-            "FBLPromise+Wrap.m",
-            "FBLPromise.m",
-            "FBLPromiseError.m"
-          ]
-        }
-      },
-      "traits": []
-    }
-  },
-  "plugins": {
-    "firebase_core": {
-      "products": [
-        {
-          "name": "FirebaseCore",
-          "package": "firebase-ios-sdk"
-        },
-        {
-          "name": "FirebaseInstallations",
-          "package": "firebase-ios-sdk"
-        }
-      ]
-    },
-    "firebase_messaging": {
-      "products": [
-        {
-          "name": "FirebaseMessaging",
-          "package": "firebase-ios-sdk"
-        }
-      ]
-    }
-  },
-  "roots": {
-    "flutter_pub:firebase_core": "ios/firebase_core",
-    "flutter_pub:firebase_messaging": "ios/firebase_messaging"
-  },
-  "schema": 1,
-  "sdk_aliases": {},
-  "toolchain": {
-    "manifest_choice": {},
-    "swift": "6.4.2"
+  "manifests": {
+   "flutter_pub:firebase_core/ios/firebase_core/Package.swift": "sha256:3be02e6ca48265a861643b59d6f45cf33ec54241f1a60e2a43b10ba882f482ad",
+   "flutter_pub:firebase_messaging/ios/firebase_messaging/Package.swift": "sha256:267cdfb9b88f994f18468964a774a38632e3a42e92959431516fd026b73fcc43"
   }
+ },
+ "overlap_unchecked": [],
+ "packages": {
+  "firebase-ios-sdk": {
+   "name": "Firebase",
+   "products": {
+    "FirebaseCore": [
+     "FirebaseCore"
+    ],
+    "FirebaseInstallations": [
+     "FirebaseInstallations"
+    ],
+    "FirebaseMessaging": [
+     "FirebaseMessaging"
+    ]
+   },
+   "source": {
+    "archive": "https://github.com/firebase/firebase-ios-sdk/archive/dc6dfd442b1f3ec215ed62b8beb2623ffab010d6.tar.gz",
+    "revision": "dc6dfd442b1f3ec215ed62b8beb2623ffab010d6",
+    "sha256": "a80d06fb907c97a3525c53255f4fc2f7f2cdf57b97fb136f64b7d23982e1dc01",
+    "url": "https://github.com/firebase/firebase-ios-sdk",
+    "version": "13.1.1"
+   },
+   "targets": {
+    "Firebase": {
+     "c99name": "Firebase",
+     "deps": [],
+     "kind": "clang",
+     "module_map": {
+      "path": "module.modulemap"
+     },
+     "path": "CoreOnly/Sources",
+     "public_header_files": [
+      "Firebase.h"
+     ],
+     "public_headers": "./",
+     "resources": [],
+     "settings": [],
+     "sources": [
+      "dummy.m"
+     ]
+    },
+    "FirebaseCore": {
+     "c99name": "FirebaseCore",
+     "deps": [
+      {
+       "target": "Firebase"
+      },
+      {
+       "target": "FirebaseCoreInternal"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULEnvironment"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULLogger"
+      }
+     ],
+     "kind": "clang",
+     "module_map": {
+      "umbrella": "Public/FirebaseCore/FirebaseCore.h"
+     },
+     "path": "FirebaseCore/Sources",
+     "public_header_files": [
+      "FirebaseCore/FIRApp.h",
+      "FirebaseCore/FIRConfiguration.h",
+      "FirebaseCore/FIRLoggerLevel.h",
+      "FirebaseCore/FIROptions.h",
+      "FirebaseCore/FIRTimestamp.h",
+      "FirebaseCore/FIRVersion.h",
+      "FirebaseCore/FirebaseCore.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../..",
+       "tool": "c"
+      },
+      {
+       "kind": "define",
+       "name": "Firebase_VERSION",
+       "tool": "c",
+       "value": "13.1.1"
+      },
+      {
+       "kind": "linked_framework",
+       "name": "UIKit",
+       "tool": "linker",
+       "when": {
+        "platforms": [
+         "ios",
+         "maccatalyst",
+         "tvos"
+        ]
+       }
+      },
+      {
+       "kind": "linked_framework",
+       "name": "AppKit",
+       "tool": "linker",
+       "when": {
+        "platforms": [
+         "macos"
+        ]
+       }
+      }
+     ],
+     "sources": [
+      "FIRAnalyticsConfiguration.m",
+      "FIRApp.m",
+      "FIRBundleUtil.m",
+      "FIRComponent.m",
+      "FIRComponentContainer.m",
+      "FIRComponentType.m",
+      "FIRConfiguration.m",
+      "FIRFirebaseUserAgent.m",
+      "FIRHeartbeatLogger.m",
+      "FIRLogger.m",
+      "FIROptions.m",
+      "FIRSceneFinder.m",
+      "FIRTimestamp.m",
+      "FIRVersion.m"
+     ]
+    },
+    "FirebaseCoreInternal": {
+     "c99name": "FirebaseCoreInternal",
+     "deps": [
+      {
+       "package": "googleutilities",
+       "product": "GULNSData"
+      }
+     ],
+     "kind": "swift",
+     "path": "FirebaseCore/Internal/Sources",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [],
+     "sources": [
+      "HeartbeatLogging/Heartbeat.swift",
+      "HeartbeatLogging/HeartbeatController.swift",
+      "HeartbeatLogging/HeartbeatLoggingTestUtils.swift",
+      "HeartbeatLogging/HeartbeatStorage.swift",
+      "HeartbeatLogging/HeartbeatsBundle.swift",
+      "HeartbeatLogging/HeartbeatsPayload.swift",
+      "HeartbeatLogging/RingBuffer.swift",
+      "HeartbeatLogging/Storage.swift",
+      "HeartbeatLogging/StorageFactory.swift",
+      "HeartbeatLogging/WeakContainer.swift",
+      "HeartbeatLogging/_ObjC_HeartbeatController.swift",
+      "HeartbeatLogging/_ObjC_HeartbeatsPayload.swift",
+      "Utilities/UnfairLock.swift"
+     ]
+    },
+    "FirebaseInstallations": {
+     "c99name": "FirebaseInstallations",
+     "deps": [
+      {
+       "target": "FirebaseCore"
+      },
+      {
+       "package": "promises",
+       "product": "FBLPromises"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULEnvironment"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULUserDefaults"
+      }
+     ],
+     "kind": "clang",
+     "module_map": {
+      "umbrella": "Public/FirebaseInstallations/FirebaseInstallations.h"
+     },
+     "path": "FirebaseInstallations/Source/Library",
+     "public_header_files": [
+      "FirebaseInstallations/FIRInstallations.h",
+      "FirebaseInstallations/FIRInstallationsAuthTokenResult.h",
+      "FirebaseInstallations/FIRInstallationsErrors.h",
+      "FirebaseInstallations/FirebaseInstallations.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../../",
+       "tool": "c"
+      },
+      {
+       "kind": "linked_framework",
+       "name": "Security",
+       "tool": "linker"
+      }
+     ],
+     "sources": [
+      "Errors/FIRInstallationsErrorUtil.m",
+      "Errors/FIRInstallationsHTTPError.m",
+      "FIRInstallations.m",
+      "FIRInstallationsAuthTokenResult.m",
+      "FIRInstallationsItem.m",
+      "FIRInstallationsLogger.m",
+      "IIDMigration/FIRInstallationsIIDStore.m",
+      "IIDMigration/FIRInstallationsIIDTokenStore.m",
+      "InstallationsAPI/FIRInstallationsAPIService.m",
+      "InstallationsAPI/FIRInstallationsItem+RegisterInstallationAPI.m",
+      "InstallationsIDController/FIRCurrentDateProvider.m",
+      "InstallationsIDController/FIRInstallationsBackoffController.m",
+      "InstallationsIDController/FIRInstallationsIDController.m",
+      "InstallationsIDController/FIRInstallationsSingleOperationPromiseCache.m",
+      "InstallationsStore/FIRInstallationsStore.m",
+      "InstallationsStore/FIRInstallationsStoredAuthToken.m",
+      "InstallationsStore/FIRInstallationsStoredItem.m"
+     ]
+    },
+    "FirebaseMessaging": {
+     "c99name": "FirebaseMessaging",
+     "deps": [
+      {
+       "target": "FirebaseCore"
+      },
+      {
+       "target": "FirebaseInstallations"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULAppDelegateSwizzler"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULEnvironment"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULReachability"
+      },
+      {
+       "package": "googleutilities",
+       "product": "GULUserDefaults"
+      },
+      {
+       "package": "googledatatransport",
+       "product": "GoogleDataTransport"
+      },
+      {
+       "package": "nanopb",
+       "product": "nanopb"
+      }
+     ],
+     "kind": "clang",
+     "module_map": {
+      "umbrella": "Public/FirebaseMessaging/FirebaseMessaging.h"
+     },
+     "path": "FirebaseMessaging/Sources",
+     "public_header_files": [
+      "FirebaseMessaging/FIRMessaging+ExtensionHelper.h",
+      "FirebaseMessaging/FIRMessaging.h",
+      "FirebaseMessaging/FIRMessagingExtensionHelper.h",
+      "FirebaseMessaging/FirebaseMessaging.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      },
+      {
+       "kind": "define",
+       "name": "PB_FIELD_32BIT",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_NO_PACKED_STRUCTS",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_ENABLE_MALLOC",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "linked_framework",
+       "name": "SystemConfiguration",
+       "tool": "linker",
+       "when": {
+        "platforms": [
+         "ios",
+         "macos",
+         "tvos"
+        ]
+       }
+      }
+     ],
+     "sources": [
+      "FIRMessaging+ExtensionHelper.m",
+      "FIRMessaging.m",
+      "FIRMessagingAnalytics.m",
+      "FIRMessagingConstants.m",
+      "FIRMessagingContextManagerService.m",
+      "FIRMessagingExtensionHelper.m",
+      "FIRMessagingLogger.m",
+      "FIRMessagingPendingTopicsList.m",
+      "FIRMessagingPersistentSyncMessage.m",
+      "FIRMessagingPubSub.m",
+      "FIRMessagingRemoteNotificationsProxy.m",
+      "FIRMessagingRmqManager.m",
+      "FIRMessagingSyncMessageManager.m",
+      "FIRMessagingTopicOperation.m",
+      "FIRMessagingUtilities.m",
+      "NSDictionary+FIRMessaging.m",
+      "NSError+FIRMessaging.m",
+      "Protogen/nanopb/me.nanopb.c",
+      "Token/FIRMessagingAPNSInfo.m",
+      "Token/FIRMessagingAuthKeychain.m",
+      "Token/FIRMessagingAuthService.m",
+      "Token/FIRMessagingBackupExcludedPlist.m",
+      "Token/FIRMessagingCheckinPreferences.m",
+      "Token/FIRMessagingCheckinService.m",
+      "Token/FIRMessagingCheckinStore.m",
+      "Token/FIRMessagingFIDRegisterOperation.m",
+      "Token/FIRMessagingFIDUnregisterOperation.m",
+      "Token/FIRMessagingKeychain.m",
+      "Token/FIRMessagingTokenDeleteOperation.m",
+      "Token/FIRMessagingTokenFetchOperation.m",
+      "Token/FIRMessagingTokenInfo.m",
+      "Token/FIRMessagingTokenManager.m",
+      "Token/FIRMessagingTokenOperation.m",
+      "Token/FIRMessagingTokenStore.m"
+     ]
+    }
+   },
+   "traits": [
+    "Firestore"
+   ]
+  },
+  "googledatatransport": {
+   "name": "GoogleDataTransport",
+   "products": {
+    "GoogleDataTransport": [
+     "GoogleDataTransport"
+    ]
+   },
+   "source": {
+    "archive": "https://github.com/google/GoogleDataTransport/archive/ba3358d3c3dbae8ef230b58a46b97ad65e84e974.tar.gz",
+    "revision": "ba3358d3c3dbae8ef230b58a46b97ad65e84e974",
+    "sha256": "f96bff10f55213986db10b0026f50bee13711a2eeb3583e7d29f418d34c3849a",
+    "url": "https://github.com/google/GoogleDataTransport.git",
+    "version": "10.1.1"
+   },
+   "targets": {
+    "GoogleDataTransport": {
+     "c99name": "GoogleDataTransport",
+     "deps": [
+      {
+       "package": "nanopb",
+       "product": "nanopb"
+      },
+      {
+       "package": "promises",
+       "product": "FBLPromises"
+      }
+     ],
+     "kind": "clang",
+     "module_map": {
+      "umbrella": "GDTCORLibrary/Public/GoogleDataTransport/GoogleDataTransport.h"
+     },
+     "path": "GoogleDataTransport",
+     "public_header_files": [
+      "GoogleDataTransport/GDTCORClock.h",
+      "GoogleDataTransport/GDTCORConsoleLogger.h",
+      "GoogleDataTransport/GDTCOREndpoints.h",
+      "GoogleDataTransport/GDTCOREvent.h",
+      "GoogleDataTransport/GDTCOREventDataObject.h",
+      "GoogleDataTransport/GDTCOREventTransformer.h",
+      "GoogleDataTransport/GDTCORProductData.h",
+      "GoogleDataTransport/GDTCORTargets.h",
+      "GoogleDataTransport/GDTCORTransport.h",
+      "GoogleDataTransport/GoogleDataTransport.h"
+     ],
+     "public_headers": "GDTCORLibrary/Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../",
+       "tool": "c"
+      },
+      {
+       "kind": "define",
+       "name": "GDTCOR_VERSION",
+       "tool": "c",
+       "value": "0.0.1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_FIELD_32BIT",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_NO_PACKED_STRUCTS",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_ENABLE_MALLOC",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "linked_framework",
+       "name": "SystemConfiguration",
+       "tool": "linker",
+       "when": {
+        "platforms": [
+         "ios",
+         "maccatalyst",
+         "macos",
+         "tvos"
+        ]
+       }
+      },
+      {
+       "kind": "linked_framework",
+       "name": "CoreTelephony",
+       "tool": "linker",
+       "when": {
+        "platforms": [
+         "ios",
+         "maccatalyst",
+         "macos"
+        ]
+       }
+      }
+     ],
+     "sources": [
+      "GDTCCTLibrary/GDTCCTCompressionHelper.m",
+      "GDTCCTLibrary/GDTCCTNanopbHelpers.m",
+      "GDTCCTLibrary/GDTCCTURLSessionDataResponse.m",
+      "GDTCCTLibrary/GDTCCTUploadOperation.m",
+      "GDTCCTLibrary/GDTCCTUploader.m",
+      "GDTCCTLibrary/GDTCOREvent+GDTCCTSupport.m",
+      "GDTCCTLibrary/GDTCOREvent+GDTMetricsSupport.m",
+      "GDTCCTLibrary/GDTCORMetrics+GDTCCTSupport.m",
+      "GDTCCTLibrary/Protogen/nanopb/cct.nanopb.c",
+      "GDTCCTLibrary/Protogen/nanopb/client_metrics.nanopb.c",
+      "GDTCCTLibrary/Protogen/nanopb/compliance.nanopb.c",
+      "GDTCCTLibrary/Protogen/nanopb/external_prequest_context.nanopb.c",
+      "GDTCCTLibrary/Protogen/nanopb/external_privacy_context.nanopb.c",
+      "GDTCORLibrary/GDTCORAssert.m",
+      "GDTCORLibrary/GDTCORClock.m",
+      "GDTCORLibrary/GDTCORConsoleLogger.m",
+      "GDTCORLibrary/GDTCORDirectorySizeTracker.m",
+      "GDTCORLibrary/GDTCOREndpoints.m",
+      "GDTCORLibrary/GDTCOREvent.m",
+      "GDTCORLibrary/GDTCORFlatFileStorage+Promises.m",
+      "GDTCORLibrary/GDTCORFlatFileStorage.m",
+      "GDTCORLibrary/GDTCORLifecycle.m",
+      "GDTCORLibrary/GDTCORLogSourceMetrics.m",
+      "GDTCORLibrary/GDTCORMetrics.m",
+      "GDTCORLibrary/GDTCORMetricsController.m",
+      "GDTCORLibrary/GDTCORMetricsMetadata.m",
+      "GDTCORLibrary/GDTCORPlatform.m",
+      "GDTCORLibrary/GDTCORProductData.m",
+      "GDTCORLibrary/GDTCORReachability.m",
+      "GDTCORLibrary/GDTCORRegistrar.m",
+      "GDTCORLibrary/GDTCORStorageEventSelector.m",
+      "GDTCORLibrary/GDTCORStorageMetadata.m",
+      "GDTCORLibrary/GDTCORTransformer.m",
+      "GDTCORLibrary/GDTCORTransport.m",
+      "GDTCORLibrary/GDTCORUploadBatch.m",
+      "GDTCORLibrary/GDTCORUploadCoordinator.m"
+     ]
+    }
+   },
+   "traits": []
+  },
+  "googleutilities": {
+   "name": "GoogleUtilities",
+   "products": {
+    "GULAppDelegateSwizzler": [
+     "GoogleUtilities-AppDelegateSwizzler"
+    ],
+    "GULEnvironment": [
+     "GoogleUtilities-Environment"
+    ],
+    "GULLogger": [
+     "GoogleUtilities-Logger"
+    ],
+    "GULNSData": [
+     "GoogleUtilities-NSData"
+    ],
+    "GULReachability": [
+     "GoogleUtilities-Reachability"
+    ],
+    "GULUserDefaults": [
+     "GoogleUtilities-UserDefaults"
+    ]
+   },
+   "source": {
+    "archive": "https://github.com/google/GoogleUtilities/archive/99383563de9881dab42b7e49b684f3a17eff7a8c.tar.gz",
+    "revision": "99383563de9881dab42b7e49b684f3a17eff7a8c",
+    "sha256": "da3093113899c005ae8d871042379ad21e770221c40ce9808524fe27590a0ec1",
+    "url": "https://github.com/google/GoogleUtilities.git",
+    "version": "8.1.6"
+   },
+   "targets": {
+    "GoogleUtilities-AppDelegateSwizzler": {
+     "c99name": "GoogleUtilities_AppDelegateSwizzler",
+     "deps": [
+      {
+       "target": "GoogleUtilities-Environment"
+      },
+      {
+       "target": "GoogleUtilities-Logger"
+      },
+      {
+       "target": "GoogleUtilities-Network"
+      }
+     ],
+     "kind": "clang",
+     "path": "GoogleUtilities/AppDelegateSwizzler",
+     "public_header_files": [
+      "GoogleUtilities/GULAppDelegateSwizzler.h",
+      "GoogleUtilities/GULApplication.h",
+      "GoogleUtilities/GULSceneDelegateSwizzler.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "GULAppDelegateSwizzler.m",
+      "GULSceneDelegateSwizzler.m"
+     ]
+    },
+    "GoogleUtilities-Environment": {
+     "c99name": "GoogleUtilities_Environment",
+     "deps": [
+      {
+       "target": "third-party-IsAppEncrypted"
+      }
+     ],
+     "kind": "clang",
+     "path": "GoogleUtilities/Environment",
+     "public_header_files": [
+      "GoogleUtilities/GULAppEnvironmentUtil.h",
+      "GoogleUtilities/GULKeychainStorage.h",
+      "GoogleUtilities/GULKeychainUtils.h",
+      "GoogleUtilities/GULNetworkInfo.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "GULAppEnvironmentUtil.m",
+      "NetworkInfo/GULNetworkInfo.m",
+      "SecureStorage/GULKeychainStorage.m",
+      "SecureStorage/GULKeychainUtils.m"
+     ]
+    },
+    "GoogleUtilities-Logger": {
+     "c99name": "GoogleUtilities_Logger",
+     "deps": [
+      {
+       "target": "GoogleUtilities-Environment"
+      }
+     ],
+     "kind": "clang",
+     "path": "GoogleUtilities/Logger",
+     "public_header_files": [
+      "GoogleUtilities/GULLogger.h",
+      "GoogleUtilities/GULLoggerLevel.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "GULLogger.m"
+     ]
+    },
+    "GoogleUtilities-NSData": {
+     "c99name": "GoogleUtilities_NSData",
+     "deps": [],
+     "kind": "clang",
+     "path": "GoogleUtilities/NSData+zlib",
+     "public_header_files": [
+      "GoogleUtilities/GULNSData+zlib.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../..",
+       "tool": "c"
+      },
+      {
+       "kind": "linked_library",
+       "name": "z",
+       "tool": "linker"
+      }
+     ],
+     "sources": [
+      "GULNSData+zlib.m"
+     ]
+    },
+    "GoogleUtilities-Network": {
+     "c99name": "GoogleUtilities_Network",
+     "deps": [
+      {
+       "target": "GoogleUtilities-Logger"
+      },
+      {
+       "target": "GoogleUtilities-NSData"
+      },
+      {
+       "target": "GoogleUtilities-Reachability"
+      }
+     ],
+     "kind": "clang",
+     "path": "GoogleUtilities/Network",
+     "public_header_files": [
+      "GoogleUtilities/GULMutableDictionary.h",
+      "GoogleUtilities/GULNetwork.h",
+      "GoogleUtilities/GULNetworkConstants.h",
+      "GoogleUtilities/GULNetworkLoggerProtocol.h",
+      "GoogleUtilities/GULNetworkMessageCode.h",
+      "GoogleUtilities/GULNetworkURLSession.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../..",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "GULMutableDictionary.m",
+      "GULNetwork.m",
+      "GULNetworkConstants.m",
+      "GULNetworkURLSession.m"
+     ]
+    },
+    "GoogleUtilities-Reachability": {
+     "c99name": "GoogleUtilities_Reachability",
+     "deps": [
+      {
+       "target": "GoogleUtilities-Logger"
+      }
+     ],
+     "kind": "clang",
+     "path": "GoogleUtilities/Reachability",
+     "public_header_files": [
+      "GoogleUtilities/GULReachabilityChecker.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "GULReachabilityChecker.m"
+     ]
+    },
+    "GoogleUtilities-UserDefaults": {
+     "c99name": "GoogleUtilities_UserDefaults",
+     "deps": [
+      {
+       "target": "GoogleUtilities-Logger"
+      }
+     ],
+     "kind": "clang",
+     "path": "GoogleUtilities/UserDefaults",
+     "public_header_files": [
+      "GoogleUtilities/GULUserDefaults.h"
+     ],
+     "public_headers": "Public",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "GULUserDefaults.m"
+     ]
+    },
+    "third-party-IsAppEncrypted": {
+     "c99name": "third_party_IsAppEncrypted",
+     "deps": [],
+     "kind": "clang",
+     "path": "third_party/IsAppEncrypted",
+     "public_header_files": [
+      "IsAppEncrypted.h"
+     ],
+     "public_headers": "Public",
+     "resources": [],
+     "settings": [
+      {
+       "kind": "header_search_path",
+       "path": "../../",
+       "tool": "c"
+      }
+     ],
+     "sources": [
+      "IsAppEncrypted.m"
+     ]
+    }
+   },
+   "traits": []
+  },
+  "nanopb": {
+   "name": "nanopb",
+   "products": {
+    "nanopb": [
+     "nanopb"
+    ]
+   },
+   "source": {
+    "archive": "https://github.com/firebase/nanopb/archive/3851d94a41890dea16dc3db34caf60e585cb4163.tar.gz",
+    "revision": "3851d94a41890dea16dc3db34caf60e585cb4163",
+    "sha256": "fafb2be57e949b79470b03344f016af41b94030d50f06c48cffb3a13a9eff051",
+    "url": "https://github.com/firebase/nanopb.git",
+    "version": "2.30910.1"
+   },
+   "targets": {
+    "nanopb": {
+     "c99name": "nanopb",
+     "deps": [],
+     "kind": "clang",
+     "path": ".",
+     "public_header_files": [
+      "nanopb/pb.h",
+      "nanopb/pb_common.h",
+      "nanopb/pb_decode.h",
+      "nanopb/pb_encode.h",
+      "pb.h",
+      "pb_common.h",
+      "pb_decode.h",
+      "pb_encode.h"
+     ],
+     "public_headers": "spm_headers",
+     "resources": [
+      {
+       "path": "spm_resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [
+      {
+       "kind": "define",
+       "name": "PB_FIELD_32BIT",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_NO_PACKED_STRUCTS",
+       "tool": "c",
+       "value": "1"
+      },
+      {
+       "kind": "define",
+       "name": "PB_ENABLE_MALLOC",
+       "tool": "c",
+       "value": "1"
+      }
+     ],
+     "sources": [
+      "pb_common.c",
+      "pb_decode.c",
+      "pb_encode.c"
+     ]
+    }
+   },
+   "traits": []
+  },
+  "promises": {
+   "name": "Promises",
+   "products": {
+    "FBLPromises": [
+     "FBLPromises"
+    ]
+   },
+   "source": {
+    "archive": "https://github.com/google/promises/archive/f4a19a3c313dc2616c70bb49d29a799fb16be837.tar.gz",
+    "revision": "f4a19a3c313dc2616c70bb49d29a799fb16be837",
+    "sha256": "fa6a2e610cb29b6c75529b183635d2f7d27e9f51a7554b2d3a368efa6ac3cdb4",
+    "url": "https://github.com/google/promises.git",
+    "version": "2.4.1"
+   },
+   "targets": {
+    "FBLPromises": {
+     "c99name": "FBLPromises",
+     "deps": [],
+     "kind": "clang",
+     "module_map": {
+      "path": "include/module.modulemap"
+     },
+     "path": "Sources/FBLPromises",
+     "public_header_files": [
+      "FBLPromise+All.h",
+      "FBLPromise+Always.h",
+      "FBLPromise+Any.h",
+      "FBLPromise+Async.h",
+      "FBLPromise+Await.h",
+      "FBLPromise+Catch.h",
+      "FBLPromise+Delay.h",
+      "FBLPromise+Do.h",
+      "FBLPromise+Race.h",
+      "FBLPromise+Recover.h",
+      "FBLPromise+Reduce.h",
+      "FBLPromise+Retry.h",
+      "FBLPromise+Testing.h",
+      "FBLPromise+Then.h",
+      "FBLPromise+Timeout.h",
+      "FBLPromise+Validate.h",
+      "FBLPromise+Wrap.h",
+      "FBLPromise.h",
+      "FBLPromiseError.h",
+      "FBLPromisePrivate.h",
+      "FBLPromises.h"
+     ],
+     "public_headers": "include",
+     "resources": [
+      {
+       "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      }
+     ],
+     "settings": [],
+     "sources": [
+      "FBLPromise+All.m",
+      "FBLPromise+Always.m",
+      "FBLPromise+Any.m",
+      "FBLPromise+Async.m",
+      "FBLPromise+Await.m",
+      "FBLPromise+Catch.m",
+      "FBLPromise+Delay.m",
+      "FBLPromise+Do.m",
+      "FBLPromise+Race.m",
+      "FBLPromise+Recover.m",
+      "FBLPromise+Reduce.m",
+      "FBLPromise+Retry.m",
+      "FBLPromise+Testing.m",
+      "FBLPromise+Then.m",
+      "FBLPromise+Timeout.m",
+      "FBLPromise+Validate.m",
+      "FBLPromise+Wrap.m",
+      "FBLPromise.m",
+      "FBLPromiseError.m"
+     ]
+    }
+   },
+   "traits": []
+  }
+ },
+ "plugins": {
+  "firebase_core": {
+   "products": [
+    {
+     "name": "FirebaseCore",
+     "package": "firebase-ios-sdk"
+    },
+    {
+     "name": "FirebaseInstallations",
+     "package": "firebase-ios-sdk"
+    }
+   ]
+  },
+  "firebase_messaging": {
+   "products": [
+    {
+     "name": "FirebaseMessaging",
+     "package": "firebase-ios-sdk"
+    }
+   ]
+  }
+ },
+ "roots": {
+  "flutter_pub:firebase_core": "ios/firebase_core",
+  "flutter_pub:firebase_messaging": "ios/firebase_messaging"
+ },
+ "schema": 1,
+ "sdk_aliases": {},
+ "toolchain": {
+  "manifest_choice": {},
+  "swift": "6.4.2"
+ }
 }

@@ -20,8 +20,8 @@ An iOS app with `firebase_core` 5.1.0 and `firebase_messaging` 17.0.1, built thr
 | Command | Shows |
 |---|---|
 | `check_app.sh symbols` | `FirebaseCore`'s symbols are in the binary, both plugins' `register` are, the runner's registrant names both |
-| `check_app.sh bundles` | the app holds `<package>_<target>.bundle` for each target of the model with resources (14) |
+| `check_app.sh bundles` | the app holds the bundles of stock's app (`../ios_spm/expected_description.txt`) for the packages both have, `<package name>_<target>.bundle`, and the same privacy manifest in each (14) |
 | `check_app.sh start` | the app boots on the simulator, is still running 10 seconds later, and FirebaseCore logs |
 | `check_app.sh closure` | every compile, archive and link action of the packages belongs to a target the plugins reach (16 targets of 5 packages) |
 | `check_app.sh actions` | the action count of each mnemonic is within `actions_budget.txt` |
-| the last command | a build from an empty output base, then the same build again: 1 action |
+| the last command | the same build again: 1 action (the first build of the spec ran in an empty output base) |

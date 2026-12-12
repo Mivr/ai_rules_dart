@@ -2,7 +2,8 @@
 # Checks of the built app (macOS; `bazel build //:app -c dbg --ios_multi_cpus=sim_arm64` ran before):
 #   symbols   the linked binary holds FirebaseCore's symbols and both plugins' registration, and the
 #             runner registers both plugins
-#   bundles   the .app holds the resource bundle of every reached target of the model that has resources
+#   bundles   the .app holds the resource bundles (names, and the privacy manifest in each) that stock's app
+#             holds, for the packages both have: `e2e/ios_spm/expected_description.txt` is the oracle
 #   closure   no compile, archive or link action belongs to a target outside the closure of the two plugins
 #   actions   the count of actions of the app's configuration, per mnemonic, is within actions_budget.txt
 #   start     the app starts on the simulator and stays up, and FirebaseCore answers
@@ -39,21 +40,36 @@ symbols() {
 
 bundles() {
   unpack
-  # `<package identity>_<target>.bundle`, what SwiftPM names it, for every target of the model with resources.
-  python3 -I - swiftpm_model.json > "$work/expected_bundles.txt" << 'PY'
+  # The oracle is stock's app, not our model: `../ios_spm/expected_description.txt` describes the build of
+  # the same two plugins by Xcode (`flutter build ios`), which names a bundle `<package name>_<target>.bundle`,
+  # the package's manifest name (`Firebase`, not the identity `firebase-ios-sdk`). Both apps have the same
+  # packages of SwiftPM; the plugins' own bundles and the other plugins of the stock app are left out: only the
+  # bundles of a package of this model are compared, those of the description and those of this app.
+  local description="$here/../ios_spm/expected_description.txt"
+  [ -f "$description" ] || fail "no $description"
+  python3 -I - swiftpm_model.json > "$work/names.txt" << 'PY'
 import json, sys
-model = json.load(open(sys.argv[1]))
-for identity, package in model["packages"].items():
-    for name, target in package["targets"].items():
-        if target.get("resources"):
-            print("%s_%s.bundle" % (identity, name))
+for package in json.load(open(sys.argv[1]))["packages"].values():
+    print(package["name"])
 PY
-  [ -s "$work/expected_bundles.txt" ] || fail "the model has no target with resources"
+  [ -s "$work/names.txt" ] || fail "the model has no package"
+  # `restrict <name file>`: the lines (a bundle name, or a path of a file in one, first) of stdin that begin
+  # with `<package name>_` of a package of the model.
+  restrict() { awk 'NR == FNR { names[$0] = 1; next } { for (name in names) if (index($0, name "_") == 1) { print; break } }' "$work/names.txt" -; }
+  # The description's bundles and the files of each (its privacy manifests: the only files of a bundle it lists).
+  awk '/^## /{section = $0; next} section ~ /^## resource bundles/ {print}' "$description" | restrict | LC_ALL=C sort > "$work/stock_bundles.txt"
+  awk '/^## /{section = $0; next} section ~ /^## privacy manifests/ {print}' "$description" | restrict | LC_ALL=C sort > "$work/stock_files.txt"
+  [ -s "$work/stock_bundles.txt" ] || fail "the description has no bundle of a package of the model"
+  # This app's.
+  (cd "$app" && find . -maxdepth 1 -type d -name '*.bundle' | sed 's|^\./||') | restrict | LC_ALL=C sort > "$work/app_bundles.txt"
+  (cd "$app" && find . -path './*.bundle/PrivacyInfo.xcprivacy' -type f | sed 's|^\./||' | while read -r f; do printf '%s\t%s\n' "$f" "$(shasum -a 256 "$f" | cut -d' ' -f1)"; done) | restrict | LC_ALL=C sort > "$work/app_files.txt"
+  diff -u --label "stock: bundles of the packages of the model" --label "this app" "$work/stock_bundles.txt" "$work/app_bundles.txt" || fail "the bundles of this app are not those of stock's"
+  diff -u --label "stock: privacy manifests of those bundles" --label "this app" "$work/stock_files.txt" "$work/app_files.txt" || fail "the files of the bundles of this app are not those of stock's"
   while read -r bundle; do
     [ -f "$app/$bundle/Info.plist" ] || fail "the app has no $bundle (with an Info.plist)"
     echo "bundle $bundle"
-  done < "$work/expected_bundles.txt"
-  [ -f "$app/firebase-ios-sdk_FirebaseCore.bundle/PrivacyInfo.xcprivacy" ] || fail "FirebaseCore's bundle has no privacy manifest"
+  done < "$work/stock_bundles.txt"
+  echo "bundle files: $(wc -l < "$work/stock_files.txt" | tr -d ' ') privacy manifests, as stock's"
 }
 
 aquery_app() {
