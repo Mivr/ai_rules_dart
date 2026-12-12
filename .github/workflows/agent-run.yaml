@@ -84,23 +84,50 @@ jobs:
     env:
       ROLE: ${{ inputs.role || 'supervisor' }}
     steps:
+      # A label event and a sweep can start the same role for the same issue seconds apart, before
+      # either sees the other's run. The second waits in the concurrency group above and would then
+      # do the whole role again, so a run goes on only while the issue still carries its role's
+      # label: every role replaces that label as it ends (`implement` as it starts). An API error
+      # goes on: a role done twice costs less than one never done.
+      - name: Is this role still wanted
+        id: wanted
+        if: inputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          case "$ROLE" in
+            triage) label=agent:triage ;;
+            design) label=agent:design ;;
+            design-review) label=agent:design-review ;;
+            implement) label=agent:ready ;;
+            *) exit 0 ;;
+          esac
+          labels="$(gh api "repos/$REPO/issues/$ISSUE" --jq '.labels[].name')" || exit 0
+          if ! grep -qxF -- "$label" <<< "$labels"; then
+            echo "::notice::#$ISSUE no longer has $label: an earlier run did this role"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       # No stored GITHUB_TOKEN: checkout v7 keeps it in an includeIf credentials file that git
       # prefers over the action's Claude App credential helper, and a push made with it starts no
       # CI (GitHub holds such runs as action_required).
       - uses: actions/checkout@v7
+        if: steps.wanted.outputs.skip != 'true'
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Enable Linux sandbox user namespaces
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.wanted.outputs.skip != 'true'
         run: rules_dart/.github/scripts/enable_linux_sandbox.sh
       - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
-        if: env.ROLE == 'implement' || env.ROLE == 'fix' || env.ROLE == 'triage'
+        if: steps.wanted.outputs.skip != 'true' && (env.ROLE == 'implement' || env.ROLE == 'fix' || env.ROLE == 'triage')
         with:
           bazelisk-cache: true
           repository-cache: true
           cache-save: false
       - id: claude
+        if: steps.wanted.outputs.skip != 'true'
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
