@@ -61,6 +61,16 @@ if command -v otool > /dev/null && command -v cc > /dev/null && [ "$(uname)" = D
   [ "$la" = "$lb" ] || bad "links_of: an install name changes the links ('$la' and '$lb')"
   case "$la$lb" in *Sentry* | *swbuild*) bad "links_of: the install name is listed ('$la' '$lb')" ;; esac
   [ "$(links_of "$work/a.dylib")" = "/usr/lib/libSystem.B.dylib " ] || bad "links_of: libSystem is lost ('$la')"
+  # A universal dylib of two architectures whose install names differ: otool -D prints two names, the
+  # case that gave a multi-line value. A real @rpath dependency of it is kept, its own names are not.
+  cc -dynamiclib -arch arm64 -o "$work/dep.dylib" -install_name @rpath/Dep.framework/Dep "$work/f.c" -lSystem 2> /dev/null || bad "links_of: cannot build the fixture"
+  cc -dynamiclib -arch x86_64 -o "$work/dep2.dylib" -install_name @rpath/Dep.framework/Dep "$work/f.c" -lSystem 2> /dev/null || bad "links_of: cannot build the fixture"
+  cc -dynamiclib -arch arm64 -o "$work/u3.dylib" -install_name @rpath/U.framework/U "$work/f.c" "$work/dep.dylib" -lSystem 2> /dev/null || bad "links_of: cannot build the fixture"
+  cc -dynamiclib -arch x86_64 -o "$work/u4.dylib" -install_name /private/var/folders/ab/cd/T/swbuild.tmp.Z/x86_64-apple "$work/f.c" "$work/dep2.dylib" -lSystem 2> /dev/null || bad "links_of: cannot build the fixture"
+  lipo -create "$work/u3.dylib" "$work/u4.dylib" -output "$work/uni.dylib" 2> /dev/null || bad "links_of: cannot lipo the fixture"
+  lu="$(links_of "$work/uni.dylib")"
+  case "$lu" in *Dep.framework/Dep*) ;; *) bad "links_of: the @rpath dependency of a universal dylib is lost ('$lu')" ;; esac
+  case "$lu" in *swbuild* | *U.framework*) bad "links_of: an install name of a universal dylib is listed ('$lu')" ;; esac
 fi
 
 # Usage errors are not a mismatch.

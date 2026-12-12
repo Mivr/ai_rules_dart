@@ -6,9 +6,17 @@
 # (LC_ID_DYLIB, `otool -D`, one per architecture) is no dependency and is left out: otool -L prints it
 # first, and on a hosted Xcode it is a temporary path of the build machine for some frameworks.
 links_of() {
-  local ids
-  ids="$(otool -D "$1" | tail -n +2 | LC_ALL=C sort -u)"
-  otool -L "$1" | tail -n +2 | awk '{print $1}' | awk -v ids="$ids" 'BEGIN { n = split(ids, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 } !($1 in skip)' | LC_ALL=C sort | tr '\n' ' '
+  local ids deps
+  # No multi-line value goes to awk -v: the awk of macOS 26 stops at a newline in it. grep reads the
+  # ids as one pattern per line. A tool that fails fails the description; only "nothing left" is fine.
+  ids="$(otool -D "$1")" || return 1
+  ids="$(printf '%s\n' "$ids" | tail -n +2 | LC_ALL=C sort -u)"
+  deps="$(otool -L "$1")" || return 1
+  deps="$(printf '%s\n' "$deps" | tail -n +2 | awk '{print $1}')"
+  if [ -n "$ids" ]; then
+    deps="$(printf '%s\n' "$deps" | { grep -v -x -F -e "$ids" || true; })"
+  fi
+  printf '%s\n' "$deps" | LC_ALL=C sort | tr '\n' ' '
 }
 
 # listing <.app directory>: a line per file, `path<TAB>contents`; a Mach-O file by its
