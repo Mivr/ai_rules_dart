@@ -18,6 +18,7 @@
 #      diff S0..HEAD is classified by `.github/ci_scope.sh` as it is AT S0, which the pushed commits
 #      cannot have edited. The walk stops at the first relevant diff.
 #   2. SAME TREE AS A PASSED PULL REQUEST RUN. A successful `pull_request` run of this workflow
+#      from a branch of this repository (a fork could record any tree)
 #      whose PROOF_JOB passed, and whose `changes` job recorded (in the name of its `tested-tree`
 #      step) the tree hash of the merge commit it checked out, equal to this commit's tree. Trees
 #      only: never a branch or a commit name. Two pull requests merged in turn make a tree no run
@@ -211,6 +212,10 @@ for id in $ids; do
   proof_job_passed "$id" || rc=$?
   [ "$rc" -ne 2 ] || doubt "reading pull request run $id failed"
   [ "$rc" -eq 0 ] || continue
+  # A fork edits the workflow its own run uses, so it can record any tree: only this repository's
+  # branches are a proof.
+  from="$(gh api "repos/$REPO/actions/runs/$id" --jq '.head_repository.full_name')" || doubt "reading pull request run $id failed"
+  [ "$from" = "$REPO" ] || { echo "push_skip: run $id is from ${from:-an unknown repository}, not a proof"; continue; }
   summary "$MODULE jobs skipped, proof-of tree $head_tree: pull request run $server/$REPO/actions/runs/$id tested this exact tree and passed $PROOF_JOB (the nightly still runs everything)"
   emit proof-run "$server/$REPO/actions/runs/$id"
   finish_skip tree

@@ -31,6 +31,7 @@ set -o errexit -o nounset -o pipefail
 d="$FAKE_DATA"
 [ ! -f "$d/fail" ] || { echo "gh: boom" >&2; exit 1; }
 echo "$*" >>"$d/calls"
+if [ "$1" = api ]; then cat "$d/from" 2>/dev/null || echo o/r; exit 0; fi
 commit="" jq_expr="" id="" event=""
 [ "$1 $2" = "run list" ] || [ "$1 $2" = "run view" ] || { echo "fake gh: $*" >&2; exit 2; }
 verb="$2"
@@ -112,7 +113,7 @@ case_() {
 want_out() { # want_out <name> <line>
   if grep -qx -- "$2" "$out"; then ok; else bad "$1: output lacks '$2': $(tr '\n' ' ' <"$out")"; fi
 }
-reset() { rm -f "$work"/data/list.* "$work"/data/jobs.* "$work/data/fail"; }
+reset() { rm -f "$work"/data/list.* "$work"/data/jobs.* "$work/data/fail" "$work/data/from"; }
 
 # 1. Inert since green: skip, the proof commit in the summary and the output.
 reset
@@ -146,6 +147,11 @@ case_ same_tree_skipped_job false "no pull request run tested tree" "$c5" push
 reset
 pr_run "$(tree_of "$c5")" 24 success failure
 case_ same_tree_unrecorded false "no pull request run tested tree" "$c5" push
+# The same tree from a fork's run (its workflow is the fork's own): no proof.
+reset
+pr_run "$(tree_of "$c5")" 25
+echo fork/r >"$work/data/from"
+case_ same_tree_from_a_fork false "no pull request run tested tree" "$c5" push
 # A run of another workflow is not listed by `--workflow`, so no data: run.
 reset
 case_ same_tree_other_workflow false "no pull request run tested tree" "$c5" push
