@@ -79,6 +79,22 @@ dependency's summary is in the store's salt, so every entry of the 18,182 librar
 misses). [Fine-grained dependencies](#fine-grained-dependencies) take it from the salt; on the M6 that edit is 4.3 s
 with them, against 6.0 s by default. The peak resident memory the bench recorded was 3.7-5.4 GB in both arms.
 
+Run 48906079343 (commit 6f8758f2) put the default against `--analysis-fine-dependencies`, three runs each:
+
+| Flow (edit, then lint)                    | Default              | Fine-grained                     |
+| ----------------------------------------- | -------------------- | -------------------------------- |
+| API edit in `api_models`, lint `core_big` | 31.6 s (31.5-32.0 s) | **17.2 s** (16.8 s; 91.0 s cold) |
+| API edit in a leaf file of `core_big`     | 0.83 s (0.77-0.91 s) | 0.97 s (0.94 s; 12.7 s once)     |
+| Body edit in `core_big`                   | 0.83 s (0.81-0.89 s) | 1.00 s (0.89-1.00 s)             |
+
+The fine-grained worker's first request opened the session cold: 85.2 s (63.0 s of it loading), against about 37 s
+for the default, and it landed in a paired `api_models` run, so that flow's paired ratio (0.94) mixes the two. Its
+relinks after the edit were 11.4-12.0 s in the worker: 4.7 s opening the new context (bundle manifests included),
+5.7-6.1 s loading 20,000 linked libraries from the store and checking their digests, 0.8-1.0 s resolving, with no
+misses. Edits inside `core_big` pay 0.1-0.2 s more for the digest reads. So fine-grained dependencies stay opt-in:
+they halve a dependency's API edit and cut a widely used file's additive API edit by 4x, at more than twice the cold
+open.
+
 ### Sessions
 
 The byte store alone left most of a request's cost in work that does not depend on the edit. The analyze worker
