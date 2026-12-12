@@ -185,6 +185,7 @@ checks they are still there, since a library context the driver makes anew has n
 | Edit, lint `core_big`                  | Default   | Fine-grained  |
 | -------------------------------------- | --------- | ------------- |
 | Open the session (cold)                | 16.2 s    | 27.0 s        |
+| The same, class hierarchy by library   | 8.5 s     | 10.2 s        |
 | Body edit                              | 0.71 s    | 0.63 s        |
 | Add a function to the file 18,000 use  | 5.3-5.4 s | **1.2-1.4 s** |
 | Change its return type (18,000 errors) | 6.5 s     | 5.1 s         |
@@ -194,10 +195,24 @@ checks they are still there, since a library context the driver makes anew has n
 | Add a method to `api_models` (Xeon's)  | 6.0 s     | **4.3 s**     |
 
 `--verify-analysis-cache` (the uncached run without fine-grained dependencies) came back the same at 61k for all of
-these and for an added declaration that makes another library's import ambiguous. It stays opt-in: the cold open is
-the analyzer linking 20,000 libraries while building their manifests and recording requirements (27 s, 38 s while
-also writing the disk tier), and the first lint after a restart checks every cycle's requirements (14.4 s against
-9.5 s).
+these and for an added declaration that makes another library's import ambiguous. The cold open was the
+analyzer linking 20,000 libraries while building their manifests and recording requirements, 27 s. A CPU profile of
+it (the request run in-process under the JIT, `vm_service` CPU samples) put 6.9 s of the 7.9 s of `buildOutlines` in
+`ClassHierarchy.removeOfLibraries`: the linker forgets a library's class hierarchies after linking each cycle
+(`LibraryBuilder.setDefaultSupertypes`), and `ClassHierarchy` does it with a `removeWhere` over every class it holds.
+Building a cycle's manifest computes the hierarchy of every class it declares, so with fine-grained dependencies the
+map holds every class linked so far and linking is quadratic. Drivers now get a `ClassHierarchy` kept by library (one
+per library holds its classes and asks the index for its supertypes'), which takes the cold open from 17.3 s to
+10.2 s in the worker, against 8.5 s for the default. Against the analyzer's own hierarchy the 61k findings with the
+hub broken (18,180 lines) are the same in both modes, and so is the `api_models` summary, byte for byte.
+
+`consumer_big_module.bazelrc` turns fine-grained dependencies on for `DartAnalyzeBig`. Measured with it, same
+machine, the default against fine-grained: a body edit 0.30 s and 0.30 s; adding a function to the file 18,000 use
+4.7-5.0 s and **1.3-1.6 s**; a method added to `api_models` 6.2 s and **4.1 s**; the hub's return type changed
+(18,000 errors) 4.1 s and 4.9 s; the first lint after `bazel shutdown` with `--analysis-cache-dir` 9.5 s and 15.1 s
+(it reads twice the entries, 452 MB against 228 MB on disk); the analyze worker's resident memory after the same
+edits 1,144 MB and 1,140 MB. The tool's own default stays off: a package that is analyzed once and not edited pays
+the slower open and gets nothing back.
 
 A new worker reuses an earlier one's entries through the disk tier only if two things hold. The analyzer's keys for
 fine-grained dependencies name file paths (`LibraryCycle.manifestSignature`, the diagnostics key), where the

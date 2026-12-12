@@ -813,9 +813,10 @@ Both run as persistent workers that keep state between requests:
   diagnostics while the declarations it uses did not change, so an edit that
   adds a declaration to a file 18,000 others import is checked in about 1.3 s
   instead of 5 s, and an API edit in a dependency package re-checks only the
-  libraries that use what changed (4.3 s instead of 6 s). It opens a package about 70% slower (27 s instead of 16 s
-  for 20,000 files; 14 s after `bazel shutdown` with `--analysis-cache-dir`,
-  against 9.5 s), so it pays where workers live long.
+  libraries that use what changed (4.1 s instead of 6 s). It opens a package
+  about 20% slower (10.2 s instead of 8.5 s in the worker for 20,000 files; 15 s
+  after `bazel shutdown` with `--analysis-cache-dir`, against 9.5 s), so it pays
+  where workers live long; `consumer_big_module.bazelrc` turns it on.
   `consumer_big_module.bazelrc` gives the big pools one worker each with a
   larger budget.
 
