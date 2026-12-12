@@ -1410,7 +1410,11 @@ jobs:
   # failed `changes` fails it.
   changes:
     name: Changes (Windows relevance)
-    runs-on: ubuntu-latest
+    # ubuntu-slim (1 CPU) for the jobs that only decide or sum up, in all workflows: GitHub serves the
+    # labels' queues side by side, and behind the heavy jobs on ubuntu-latest these waited 12 to 25
+    # minutes at the start and again at the end of a run (2026-12-12). A cancelled run's conclusion
+    # waited there too, and kept its successor from starting.
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
       windows: ${{ steps.diff.outputs.windows }}
@@ -1832,7 +1836,7 @@ jobs:
     name: Flutter CI conclusion
     needs: [full, changes, e2e-macos-apple, e2e-macos-toolchain, unit-tests, flake-sweep, e2e-linux-app, e2e-linux-small, e2e-linux-examples, e2e-linux-integration, e2e-linux-android, e2e-windows, quick]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
       - name: Fail if any job failed
