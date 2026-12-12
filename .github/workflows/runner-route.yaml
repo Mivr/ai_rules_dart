@@ -5,6 +5,10 @@
 # slows nothing down and never leaves a job queued. GITHUB_TOKEN cannot list runners, which is
 # why the Mac reports in rather than being asked.
 #
+# The Mac mini has one runner for these jobs. A caller that would rather have a slower hosted
+# machine now than the Mac mini later sets `when_busy: hosted`: an agent run holds its runner for
+# as long as the agent works, up to hours, so a second one behind it would wait that long.
+#
 # Use: a `route` job `uses: ./.github/workflows/runner-route.yaml`, then
 # `runs-on: ${{ fromJSON(needs.route.outputs.runs_on) }}` in the job that needs it.
 name: Runner route
@@ -27,6 +31,10 @@ on:
         description: Seconds after which the heartbeat counts as stale
         type: number
         default: 300
+      when_busy:
+        description: '"wait" for the Mac mini while it has another job, or take "hosted" macOS'
+        type: string
+        default: wait
     outputs:
       runs_on:
         description: JSON for runs-on
@@ -36,7 +44,8 @@ jobs:
   route:
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    # To read the run's creation time (the caller's route job must grant `actions: read`).
+    # To read the run's creation time and the jobs of active runs (the caller's route job must
+    # grant `actions: read`).
     permissions:
       actions: read
     outputs:
@@ -48,20 +57,41 @@ jobs:
           SELF_HOSTED: ${{ inputs.self_hosted }}
           MAX_AGE: ${{ inputs.max_age }}
           HOSTED: ${{ inputs.hosted }}
+          WHEN_BUSY: ${{ inputs.when_busy }}
           HEARTBEAT: ${{ vars.MAC_RUNNER_HEARTBEAT }}
           GH_TOKEN: ${{ github.token }}
         run: |
           # `vars` holds the values of when the run was created, and this job may start many
           # minutes later when the hosted runners are full (6 min on 2026-12-11, which read a
           # live Mac mini as stale). So the heartbeat is aged against the run's creation time;
-          # if the API call fails, against now.
+          # if the API call fails (`gh api` then prints the error's JSON), against now.
           created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at 2>/dev/null || true)
           now=$(date +%s)
-          [ -n "$created" ] && now=$(date -u -d "$created" +%s)
+          case "$created" in 20*Z) now=$(date -u -d "$created" +%s) ;; esac
           age=$(( now - ${HEARTBEAT:-0} ))
+          # Does a job of another run hold the Mac mini, or wait for it? Only the workflows that
+          # call this one can. An API error counts as free: the job then waits, as it always did.
+          mac_busy() {
+            local wf status id
+            for wf in agent-run.yaml flutter-full.yaml dart-full.yaml; do
+              for status in in_progress queued; do
+                for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?status=$status&per_page=30" \
+                  --jq '.workflow_runs[].id' 2>/dev/null | grep -E '^[0-9]+$'); do
+                  [ "$id" = "$GITHUB_RUN_ID" ] && continue
+                  if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq \
+                    'any(.jobs[]; .status != "completed" and (.labels | index("ai-rules-mac")))' 2>/dev/null)" = true ]; then
+                    echo "the Mac mini is taken by run $id ($wf)"
+                    return 0
+                  fi
+                done
+              done
+            done
+            return 1
+          }
           if [ "$MACOS" != true ]; then
             runs_on='"ubuntu-latest"'
-          elif [ "$SELF_HOSTED" = true ] && [ "$age" -lt "$MAX_AGE" ]; then
+          elif [ "$SELF_HOSTED" = true ] && [ "$age" -lt "$MAX_AGE" ] \
+            && ! { [ "$WHEN_BUSY" = hosted ] && mac_busy; }; then
             runs_on='["self-hosted","macOS","ARM64","ai-rules-mac"]'
           else
             runs_on="\"$HOSTED\""
