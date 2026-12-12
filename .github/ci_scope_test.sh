@@ -69,7 +69,7 @@ expect "flutter: pre-commit config" flutter 1 "relevant .pre-commit-config.yaml"
 
 # --- flutter-others: what only Apple jobs can see is inert for the Android, example, web and Windows legs ---
 expect "others: the SwiftPM model's files" flutter-others 0 inert $'rules_flutter/flutter/private/swiftpm_model/validate.bzl\nrules_flutter/tests/swiftpm_model/model_test.bzl\nrules_flutter/docs/swiftpm-model.md\nrules_flutter/docs/swiftpm-model-data/linux/compare.py\nrules_flutter/tools/swiftpm_pin/lib/a.dart'
-expect "others: Apple workspaces and tools" flutter-others 0 inert $'rules_flutter/e2e/ios_spm/describe_app.sh\nrules_flutter/tools/ios_bundle/listing.sh\nrules_flutter/e2e/apple_pin/e2e.yaml\n.github/workflows/flutter-full.yaml'
+expect "others: Apple workspaces and tools" flutter-others 0 inert $'rules_flutter/e2e/ios_spm/describe_app.sh\nrules_flutter/e2e/swiftpm_model_reader/BUILD.bazel\nrules_flutter/tools/ios_bundle/listing.sh\nrules_flutter/e2e/apple_pin/e2e.yaml\n.github/workflows/flutter-full.yaml'
 for f in flutter/private/swiftpm_translate.bzl flutter/private/flutter_pub_apple.bzl flutter/extensions.bzl flutter/BUILD.bazel flutter/ios.bzl e2e/integration_ios/BUILD.bazel e2e/hello_world/BUILD.bazel e2e/_macos_test/a; do
   expect "others: $f is seen by every platform" flutter-others 1 "relevant rules_flutter/$f" $'rules_flutter/e2e/ios_spm/a\n'"rules_flutter/$f"
 done

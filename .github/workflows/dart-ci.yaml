@@ -830,7 +830,7 @@ jobs:
   # is true.
   changes:
     name: changes (does Windows need to run?)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       # actions: read lists the earlier runs of this workflow (push_skip.sh).
@@ -2866,7 +2866,7 @@ jobs:
       - flake-sweep
       - ban-list-lint
       - ops-tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     if: always()
     steps:

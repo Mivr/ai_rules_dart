@@ -248,7 +248,7 @@ jobs:
   # never skips. Dispatches (the release gate's too) and calls always run macOS.
   dedupe:
     name: macOS already proven on this commit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       actions: read

@@ -166,7 +166,7 @@ jobs:
   # Any other event always runs its core legs. Linux still runs nightly.
   dedupe:
     name: macOS plan (legs to run, already proven on this commit)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       actions: read
@@ -2639,7 +2639,7 @@ jobs:
     outputs:
       # "true" for a partial run (a dispatch with `legs`): never a proof.
       partial: ${{ needs.dedupe.outputs.partial }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
       # Unmistakable: the summary and the `partial` output say so, and the run is titled `partial: ...`.

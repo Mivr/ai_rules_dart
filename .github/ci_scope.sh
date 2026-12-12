@@ -132,7 +132,7 @@ inert_flutter() {
 inert_flutter_others() {
   ! inert_flutter "$1" || return 0
   case "$1" in
-    rules_flutter/e2e/ios_*/* | rules_flutter/e2e/macos_example/* | rules_flutter/e2e/apple_pin/*) return 0 ;;
+    rules_flutter/e2e/ios_*/* | rules_flutter/e2e/swiftpm_*/* | rules_flutter/e2e/macos_example/* | rules_flutter/e2e/apple_pin/*) return 0 ;;
     rules_flutter/tools/ios_bundle/* | rules_flutter/tools/apple_pin/* | rules_flutter/tools/swiftpm_pin/*) return 0 ;;
     rules_flutter/flutter/private/apple_pin.bzl | rules_flutter/flutter/private/swiftpm_pin*.bzl) return 0 ;;
     rules_flutter/flutter/private/swiftpm_model/* | rules_flutter/tests/swiftpm_*/*) return 0 ;;
