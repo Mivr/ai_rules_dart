@@ -1,0 +1,110 @@
+{
+  "inputs": {
+    "Package.resolved": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "host_inputs": {
+      "env": [],
+      "files": {}
+    },
+    "manifests": {}
+  },
+  "overlap_unchecked": [],
+  "packages": {
+    "pkg": {
+      "products": {
+        "Native": ["Native"],
+        "Resourceful": ["WithResources"],
+        "Swifty": ["Swifty"]
+      },
+      "source": {
+        "archive": "https://example.invalid/pkg-1.0.tar.gz",
+        "revision": "r1",
+        "sha256": "c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d",
+        "url": "https://example.invalid/pkg",
+        "version": "1.0"
+      },
+      "targets": {
+        "Native": {
+          "c99name": "Native",
+          "deps": [],
+          "kind": "clang",
+          "path": "Sources/Native",
+          "public_header_files": ["Native.h"],
+          "public_headers": "include",
+          "resources": [],
+          "settings": [
+            {
+              "kind": "header_search_path",
+              "path": "private",
+              "tool": "c"
+            },
+            {
+              "kind": "define",
+              "name": "NATIVE_FLAG",
+              "tool": "c",
+              "value": "2"
+            },
+            {
+              "kind": "define",
+              "name": "NATIVE_IOS_ONLY",
+              "tool": "c",
+              "when": {
+                "platforms": ["ios"]
+              }
+            },
+            {
+              "kind": "linked_framework",
+              "name": "Foundation",
+              "tool": "linker"
+            }
+          ],
+          "sources": ["Native.m"]
+        },
+        "Swifty": {
+          "c99name": "Swifty",
+          "deps": [],
+          "kind": "swift",
+          "path": "Sources/Swifty",
+          "resources": [],
+          "settings": [],
+          "sources": ["Swifty.swift"]
+        },
+        "WithResources": {
+          "c99name": "WithResources",
+          "deps": [],
+          "kind": "swift",
+          "path": "Sources/Swifty",
+          "resources": [
+            {
+              "path": "R.xcprivacy",
+              "rule": "process"
+            }
+          ],
+          "settings": [],
+          "sources": ["Swifty.swift"]
+        }
+      },
+      "traits": []
+    }
+  },
+  "plugins": {
+    "native_plugin": {
+      "products": [
+        {
+          "name": "Native",
+          "package": "pkg"
+        },
+        {
+          "name": "Swifty",
+          "package": "pkg"
+        }
+      ]
+    }
+  },
+  "roots": {},
+  "schema": 1,
+  "sdk_aliases": {},
+  "toolchain": {
+    "manifest_choice": {},
+    "swift": "6.4.2"
+  }
+}

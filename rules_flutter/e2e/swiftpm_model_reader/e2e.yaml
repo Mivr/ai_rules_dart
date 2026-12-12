@@ -1,0 +1,19 @@
+schema: mivr-e2e-spec/1
+# Needs macOS (the iOS simulator build). Not run by a workflow yet: wiring it is a change under
+# `.github/workflows/`, which an agent cannot push. The archive is served by its digest from `--distdir`.
+commands:
+  - name: a plugin target links against the model's Swift and Objective-C targets
+    run: bazel build //:plugin --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      exit_code: 0
+  - name: a target no Apple target reaches loads without any swift repository
+    run: bazel query 'deps(//:plain)' --output=label
+    expect:
+      exit_code: 0
+      output_not_contains: '@swift_'
+  - name: a target with resources fails at analysis, naming the feature, when it is reached
+    run: bazel build //:reaches_resources --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      non_zero: true
+      output_contains:
+        - 'resources are not supported yet (slice 5'
