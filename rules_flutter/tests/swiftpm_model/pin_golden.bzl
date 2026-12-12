@@ -57,7 +57,17 @@ PIN_GOLDEN_JSON = r"""
      "public_headers": "include",
      "resources": [
       {
+       "localization": "Base",
+       "path": "Resources/Intro.txt",
+       "rule": "process"
+      },
+      {
        "path": "Resources/PrivacyInfo.xcprivacy",
+       "rule": "process"
+      },
+      {
+       "localization": "de",
+       "path": "Resources/de.lproj/Localizable.strings",
        "rule": "process"
       }
      ],

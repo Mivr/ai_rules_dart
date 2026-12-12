@@ -15,8 +15,7 @@ def _golden():
 def _build_liba(model):
     package = model["packages"]["liba"]
     package["targets"]["LibA"]["settings"] = []  # `../shared` escapes the target; not what this test is about
-    resource = package["targets"]["LibA"]["resources"][0]
-    listing = {"LibA": {resource["path"]: [resource["path"]]}}
+    listing = {"LibA": {r["path"]: [r["path"]] for r in package["targets"]["LibA"]["resources"]}}
     return swiftpm_model_package_build("liba", package, {"libb": "swift_libb_x"}, {}, listing)
 
 def _valid_impl(ctx):
@@ -41,6 +40,19 @@ def _names_impl(ctx):
 
 _names_test = unittest.make(_names_impl)
 
+def _resources_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # `describe` lists more files than the manifest declares (`de.lproj`, a `.base` localization):
+    # the pin writes them, and the bundle gets each in the place stock puts it.
+    built = _build_liba(_golden())
+    asserts.true(env, built.ok, built.error)
+    for dest in ["'de.lproj/Localizable.strings'", "'Base.lproj/Intro.txt'", "'PrivacyInfo.xcprivacy'"]:
+        asserts.true(env, dest in built.text.replace("\"", "'"), "%s is not in\n%s" % (dest, built.text))
+    return unittest.end(env)
+
+_resources_test = unittest.make(_resources_impl)
+
 def _name_required_impl(ctx):
     env = unittest.begin(ctx)
     model = _golden()
@@ -56,5 +68,6 @@ def swiftpm_pin_reader_test_suite(name):
         name,
         partial.make(_valid_test, size = "small"),
         partial.make(_names_test, size = "small"),
+        partial.make(_resources_test, size = "small"),
         partial.make(_name_required_test, size = "small"),
     )

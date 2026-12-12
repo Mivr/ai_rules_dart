@@ -100,7 +100,8 @@ def swiftpm_resource_plan(package_name, target_name, root, resources, listing, d
         package_name: The manifest's `name:` (the identity when the model has none).
         target_name: The target name.
         root: The target's directory, relative to the package root.
-        resources: The model target's `resources` (`path` and `rule`; paths relative to `root`).
+        resources: The model target's `resources` (`path`, `rule` and, for `process`, the `localization` the
+            pin resolved; paths relative to `root`).
         listing: What `swiftpm_list_resource_files` returned.
         default_localization: The package's `defaultLocalization`, or "".
 
@@ -130,7 +131,10 @@ def swiftpm_resource_plan(package_name, target_name, root, resources, listing, d
                     for suffix in _PROCESSED_SUFFIXES:
                         if part.endswith(suffix):
                             return _refuse("resource {path} has {part}, which `process` compiles in stock SwiftPM and this build does not (slice 5 of docs/swiftpm-model.md); use `copy` or leave it out".format(path = repr(resource["path"]), part = repr(part)))
-                dest = _lproj_suffix(parts) or parts[-1]
+
+                # A file outside an `<lang>.lproj` directory that the manifest localizes goes in one.
+                localization = resource.get("localization", "")
+                dest = _lproj_suffix(parts) or (localization + ".lproj/" + parts[-1] if localization else parts[-1])
             else:
                 # `copy`: a directory keeps its name, a file is put at the root.
                 below = file[len(top) + 1:] if file != top else ""

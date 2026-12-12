@@ -231,9 +231,13 @@ The example above is not exhaustive. Slice 1 settled the rest (validated by
 - **Conditions** (`settings[]` and `deps[]`): an optional `when`, `{"platforms": [...], "traits": [...]}`,
   each a non-empty list; absent means always.
 - **`deps[]`:** `{"target": "<name in this package>"}` or `{"product": "<name>", "package": "<identity>"}`.
-- **`resources[]`:** `path` (relative to the target `path`) and `rule` (`process`, `copy` or `embed_in_code`).
-- **Package, optional:** `name` (the manifest's `name:`, the bundle prefix; the identity when left out) and
-  `default_localization` (the manifest's `defaultLocalization`).
+- **`resources[]`:** `path` (relative to the target `path`), `rule` (`process`, `copy` or `embed_in_code`)
+  and, for `process`, the `localization` SwiftPM resolved for the file (`de`, `Base`), when it has one. It is
+  `describe`'s resolved list, not the manifest's: it holds the files SwiftPM finds by itself (a
+  `.lproj` directory, a privacy manifest), a `process` directory as its files, nothing `exclude` names.
+- **Package:** `name` (the manifest's `name:`, the bundle prefix; required, there is no fallback to the
+  identity: `firebase-ios-sdk` is `Firebase` in stock) and, optional, `default_localization` (the
+  manifest's `defaultLocalization`).
 - **Package keys** are SwiftPM identities (lower case): `googleutilities`, not `GoogleUtilities`.
 
 Checks beyond shape: a `deps` target, a product's target, a plugin's product and an `sdk_aliases` key
@@ -274,7 +278,8 @@ select it, and `e2e/swiftpm_model_reader` checks it with `aquery` for a dynamic 
 `swiftpm_resources.bzl`. A target with resources gets `<Package>_<Target>.bundle` (`<Package>` is the
 package `name`), built by `swiftpm_resource_bundle`: one symlink per file and an `Info.plist` (with
 `CFBundleDevelopmentRegion` when `default_localization` is set). `process` puts a file at the bundle root,
-and keeps its `<lang>.lproj` directory; `copy` keeps the directory name. `PrivacyInfo.xcprivacy` is a
+and keeps its `<lang>.lproj` directory (a file with a `localization` outside one goes in
+`<localization>.lproj`); `copy` keeps the directory name. `PrivacyInfo.xcprivacy` is a
 `process`ed file. The repository rule lists the files of a resource directory (like the private headers).
 The bundle reaches an app through `data` on the library (`apple_bundle_import`), which no compile action
 reads: a resource that changes runs no `SwiftCompile`/`ObjcCompile`, and a source that changes copies no
@@ -284,9 +289,9 @@ of the library. `embed_in_code` files are not in the bundle: a `genrule` writes 
 (`PackageResources`), so a change to one recompiles, by design.
 
 Refused (the target fails at analysis, naming the file): a `process`ed `.xcassets`, `.storyboard`,
-`.xib`, Core Data models, `.metal` and similar, which stock SwiftPM compiles and this does not do yet;
-a resource that does not exist; two resources that go to the same place. SwiftPM's automatic resources
-(files it finds without a `resources:` entry) are not read: the model lists the declared ones.
+`.xib`, `.xcstrings`, Core Data models, `.metal` and similar, which stock SwiftPM compiles and this does
+not do yet; a resource that does not exist; two resources that go to the same place. The files SwiftPM
+finds without a `resources:` entry are in the model, because the pin writes `describe`'s list.
 
 ### The pin step (slice 2)
 
@@ -301,8 +306,8 @@ parallel (`--jobs`, default 4), and `dump-package` for each plugin. The two outp
 table above says; targets, products and packages the plugins do not reach are left out; the sha256 of
 `<url>/archive/<revision>.tar.gz` is computed by the pin (`curl`).
 
-- **Cache.** An evaluated package is cached by the toolchain version, identity, revision, resolved
-  traits and the bytes of its manifests (`--cache-dir`, `SWIFTPM_PIN_CACHE_DIR`). Pinning again
+- **Cache.** An evaluated package is cached by the key version, the toolchain version, identity, URL,
+  revision, resolved traits, the bytes of its manifests and the host inputs (`--cache-dir`, `SWIFTPM_PIN_CACHE_DIR`). Pinning again
   evaluates and downloads nothing; after one package changed, only that package. `resolve` and
   `show-dependencies` still run each time (a no-op when the checkouts are there).
 - **Roots.** `app` is the app's directory, `flutter_pub:<plugin>` a plugin's. `inputs.manifests` keys
@@ -314,6 +319,9 @@ table above says; targets, products and packages the plugins do not reach are le
   absolute path or the checkout/cache/plugin directory anywhere in the output.
 - **Limits.** The plugins' own targets are not in the model (only the products they ask of packages);
   `describe` of a checkout can resolve that package's own dependencies once, on a cold cache.
+  A target with a resource that `process` compiles in stock (asset catalogs, storyboards, `.xcstrings`, Core Data
+  models, `.metal`) is refused by name, not built without it. The cache key does not hold the Swift
+  toolchain's other state (SDK, Xcode build); a pin on another Xcode with the same Swift version reuses the record.
 
 ### Staleness check on Linux
 

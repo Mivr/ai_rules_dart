@@ -184,6 +184,20 @@ def _xcstrings_impl(ctx):
 
 _xcstrings_test = unittest.make(_xcstrings_impl)
 
+def _localization_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # `.process(_, localization:)`: the pin resolves it per file; a file outside an lproj goes in one.
+    plan = _plan(
+        [{"path": "Intro.txt", "rule": "process", "localization": "Base"}, {"path": "de.lproj/L.strings", "rule": "process", "localization": "de"}, {"path": "Plain.txt", "rule": "process"}],
+        {"Intro.txt": ["Intro.txt"], "de.lproj/L.strings": ["de.lproj/L.strings"], "Plain.txt": ["Plain.txt"]},
+    )
+    asserts.true(env, plan.ok, plan.error)
+    asserts.equals(env, {"Sources/T/Intro.txt": "Base.lproj/Intro.txt", "Sources/T/de.lproj/L.strings": "de.lproj/L.strings", "Sources/T/Plain.txt": "Plain.txt"}, _dests(plan))
+    return unittest.end(env)
+
+_localization_test = unittest.make(_localization_impl)
+
 def _none_impl(ctx):
     env = unittest.begin(ctx)
 
@@ -226,6 +240,7 @@ def swiftpm_resources_test_suite(name):
         partial.make(_embed_test, size = "small"),
         partial.make(_embed_clang_test, size = "small"),
         partial.make(_xcstrings_test, size = "small"),
+        partial.make(_localization_test, size = "small"),
         partial.make(_none_test, size = "small"),
         partial.make(_separate_actions_test, size = "small"),
     )

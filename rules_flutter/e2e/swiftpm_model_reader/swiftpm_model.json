@@ -12,18 +12,10 @@
     "binpkg": {
       "name": "BinPkg",
       "products": {
-        "TinyDynamic": [
-          "TinyDynamic"
-        ],
-        "TinyMismatch": [
-          "TinyMismatch"
-        ],
-        "TinyStatic": [
-          "TinyStatic"
-        ],
-        "TinyWrong": [
-          "TinyWrong"
-        ]
+        "TinyDynamic": ["TinyDynamic"],
+        "TinyMismatch": ["TinyMismatch"],
+        "TinyStatic": ["TinyStatic"],
+        "TinyWrong": ["TinyWrong"]
       },
       "source": {
         "archive": "https://example.invalid/binpkg-1.0.tar.gz",
@@ -60,12 +52,8 @@
       "default_localization": "en",
       "name": "EmbedPkg",
       "products": {
-        "EmbC": [
-          "EmbC"
-        ],
-        "EmbS": [
-          "EmbS"
-        ]
+        "EmbC": ["EmbC"],
+        "EmbS": ["EmbS"]
       },
       "source": {
         "archive": "https://example.invalid/embpkg-1.0.tar.gz",
@@ -80,9 +68,7 @@
           "deps": [],
           "kind": "clang",
           "path": "Sources/EmbC",
-          "public_header_files": [
-            "EmbC.h"
-          ],
+          "public_header_files": ["EmbC.h"],
           "public_headers": "include",
           "resources": [
             {
@@ -91,9 +77,7 @@
             }
           ],
           "settings": [],
-          "sources": [
-            "EmbC.c"
-          ]
+          "sources": ["EmbC.c"]
         },
         "EmbS": {
           "c99name": "EmbS",
@@ -111,9 +95,7 @@
             }
           ],
           "settings": [],
-          "sources": [
-            "EmbS.swift"
-          ]
+          "sources": ["EmbS.swift"]
         }
       },
       "traits": []
@@ -122,18 +104,10 @@
       "default_localization": "en",
       "name": "Pkg",
       "products": {
-        "Native": [
-          "Native"
-        ],
-        "Resourceful": [
-          "WithResources"
-        ],
-        "ResourcefulC": [
-          "ResC"
-        ],
-        "Swifty": [
-          "Swifty"
-        ]
+        "Native": ["Native"],
+        "Resourceful": ["WithResources"],
+        "ResourcefulC": ["ResC"],
+        "Swifty": ["Swifty"]
       },
       "source": {
         "archive": "https://example.invalid/pkg-1.0.tar.gz",
@@ -148,9 +122,7 @@
           "deps": [],
           "kind": "clang",
           "path": "Sources/Native",
-          "public_header_files": [
-            "Native.h"
-          ],
+          "public_header_files": ["Native.h"],
           "public_headers": "include",
           "resources": [],
           "settings": [
@@ -170,9 +142,7 @@
               "name": "NATIVE_IOS_ONLY",
               "tool": "c",
               "when": {
-                "platforms": [
-                  "ios"
-                ]
+                "platforms": ["ios"]
               }
             },
             {
@@ -181,18 +151,14 @@
               "tool": "linker"
             }
           ],
-          "sources": [
-            "Native.m"
-          ]
+          "sources": ["Native.m"]
         },
         "ResC": {
           "c99name": "ResC",
           "deps": [],
           "kind": "clang",
           "path": "Sources/ResC",
-          "public_header_files": [
-            "ResC.h"
-          ],
+          "public_header_files": ["ResC.h"],
           "public_headers": "include",
           "resources": [
             {
@@ -201,9 +167,7 @@
             }
           ],
           "settings": [],
-          "sources": [
-            "ResC.m"
-          ]
+          "sources": ["ResC.m"]
         },
         "Swifty": {
           "c99name": "Swifty",
@@ -212,9 +176,7 @@
           "path": "Sources/Swifty",
           "resources": [],
           "settings": [],
-          "sources": [
-            "Swifty.swift"
-          ]
+          "sources": ["Swifty.swift"]
         },
         "WithResources": {
           "c99name": "Res",
@@ -236,9 +198,7 @@
             }
           ],
           "settings": [],
-          "sources": [
-            "Res.swift"
-          ]
+          "sources": ["Res.swift"]
         }
       },
       "traits": []
