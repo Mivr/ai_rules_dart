@@ -120,18 +120,27 @@ API edit 0.95 s against 0.73 s, a body edit 0.73 s against 0.71 s.
 
 What is left of the fine-grained `api_models` edit, measured:
 
-- The bundle manifests (2.7-3.0 s on the Xeon, about 0.4 s of compute on the Mac). A CPU profile of
-  `computeManifests` alone (250 µs samples) has no hot spot: matching each library's structure against its manifest
-  before, which keeps the IDs the stored entries were checked against, is 0.22 s, half of it reading class members
-  from the bundle for the first time; class interfaces 0.1 s; the rest is building items and hashing. All 9,166
-  libraries reach the edited file, so each is built; without the manifests before, every stored entry fails its
-  requirements.
-- Loading the project's 18,000 libraries with their requirements checked (1.6-1.9 s on the Xeon, 0.4 s on the Mac):
-  `core_big` reaches `api_models` through one barrel import, so every library depends on the new bundle.
-- The summary relink of `api_models` (0.7-1.0 s on the Mac). Reading linked cycles from the store there would save
-  about 0.25 s (a request whose cycles were all read took 0.42 s against 0.66-0.72 s), but which dependency
-  libraries linking loads is what the unused-inputs list is made from: one read from the store loads fewer, and the
-  list could name an input that was used, so Bazel would not run the action when it changes.
+- The bundle manifests (2.7-3.0 s on the Xeon, 0.7 s on the Mac with their reads and writes): all 9,166 are built
+  again. They need not be: a manifest depends on its library's declarations and on the IDs of what it refers to, so
+  most stand after an edit.
+- The summary relink of `api_models` (4.5-5.0 s in the worker on the Xeon, 1.0 s on the Mac): all 9,166 cycles are
+  linked again, since without fine-grained dependencies a cycle's key covers every library it reaches. On the Xeon a
+  request whose cycles were all read from the store took 2.6 s.
+- Loading the project's 18,000 libraries with their requirements checked (1.6-1.9 s on the Xeon, 0.4 s on the Mac).
+
+This is not a floor. A prototype that keeps the manifests of the libraries the edit did not change, and gives the
+summary worker fine-grained dependencies (1 of 9,166 cycles linked), takes the edit from 2.52 s to 1.90 s on the Mac:
+the analyze worker 1.33 s to 0.85 s, the summary worker 1.00 s to 0.85 s. 12 of 12 answers were the uncached ones.
+It names the edited library by hand. Before it can ship:
+
+- which manifests stand must be computed: those of libraries that did not change, have no supertype in and export
+  nothing from one that is built again, and refer to no declaration whose ID went away; else all are built;
+- the unused-inputs list must count as used every input that any link stored under the same key used, as a cycle read
+  from the store does not load the libraries it was linked against;
+- it must be measured on the Xeon.
+
+Garbage collection is 12% of the summary request and 20-23% of the analyze request on the Mac (80-90 scavenges of a
+32 MB young generation). A larger one does not help there: 128 MB took 2.58 s and 256 MB 2.75 s, against 2.52 s.
 
 A leaf API edit is 0.1-0.2 s slower with fine-grained dependencies (0.95 s against 0.73 s on the Xeon): loading the
 edited library's two dependents is 110-140 ms against 14-29 ms (35-47 ms on the Mac), the analyzer building the
