@@ -1,0 +1,173 @@
+## embedded frameworks (Mach-O files under Frameworks/)
+./Frameworks/App.framework/App	macho archs=x86_64,arm64 links=/usr/lib/libSystem.B.dylib @rpath/App.framework/App
+./Frameworks/Flutter.framework/Flutter	macho archs=x86_64,arm64 links=/System/Library/Frameworks/Accessibility.framework/Accessibility /System/Library/Frameworks/AudioToolbox.framework/AudioToolbox /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics /System/Library/Frameworks/CoreMedia.framework/CoreMedia /System/Library/Frameworks/CoreServices.framework/CoreServices /System/Library/Frameworks/CoreText.framework/CoreText /System/Library/Frameworks/CoreVideo.framework/CoreVideo /System/Library/Frameworks/Foundation.framework/Foundation /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit /System/Library/Frameworks/IOSurface.framework/IOSurface /System/Library/Frameworks/ImageIO.framework/ImageIO /System/Library/Frameworks/Metal.framework/Metal /System/Library/Frameworks/MetalPerformanceShaders.framework/MetalPerformanceShaders /System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices /System/Library/Frameworks/QuartzCore.framework/QuartzCore /System/Library/Frameworks/Security.framework/Security /System/Library/Frameworks/UIKit.framework/UIKit /System/Library/Frameworks/WebKit.framework/WebKit /usr/lib/libSystem.B.dylib /usr/lib/libobjc.A.dylib /usr/lib/swift/libswiftCore.dylib /usr/lib/swift/libswiftCoreAudio.dylib /usr/lib/swift/libswiftCoreFoundation.dylib /usr/lib/swift/libswiftCoreImage.dylib /usr/lib/swift/libswiftCoreMedia.dylib /usr/lib/swift/libswiftDarwin.dylib /usr/lib/swift/libswiftDispatch.dylib /usr/lib/swift/libswiftFoundation.dylib /usr/lib/swift/libswiftMetal.dylib /usr/lib/swift/libswiftOSLog.dylib /usr/lib/swift/libswiftObjectiveC.dylib /usr/lib/swift/libswiftQuartzCore.dylib /usr/lib/swift/libswiftUIKit.dylib /usr/lib/swift/libswiftUniformTypeIdentifiers.dylib /usr/lib/swift/libswiftXPC.dylib /usr/lib/swift/libswiftos.dylib /usr/lib/swift/libswiftsimd.dylib @rpath/Flutter.framework/Flutter
+./Frameworks/Sentry.framework/Sentry	macho archs=x86_64,arm64 links=/usr/lib/libSystem.B.dylib @rpath/Sentry.framework/Sentry
+## images (every other Mach-O file)
+./Runner	macho archs=x86_64,arm64 links=/usr/lib/libSystem.B.dylib @rpath/Runner.debug.dylib
+./Runner.debug.dylib	macho archs=x86_64,arm64 links=/System/Library/Frameworks/AVFoundation.framework/AVFoundation /System/Library/Frameworks/CFNetwork.framework/CFNetwork /System/Library/Frameworks/CoreData.framework/CoreData /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics /System/Library/Frameworks/CoreMedia.framework/CoreMedia /System/Library/Frameworks/CoreTelephony.framework/CoreTelephony /System/Library/Frameworks/CoreVideo.framework/CoreVideo /System/Library/Frameworks/Foundation.framework/Foundation /System/Library/Frameworks/ImageIO.framework/ImageIO /System/Library/Frameworks/MetricKit.framework/MetricKit /System/Library/Frameworks/PDFKit.framework/PDFKit /System/Library/Frameworks/Photos.framework/Photos /System/Library/Frameworks/PhotosUI.framework/PhotosUI /System/Library/Frameworks/QuartzCore.framework/QuartzCore /System/Library/Frameworks/SafariServices.framework/SafariServices /System/Library/Frameworks/Security.framework/Security /System/Library/Frameworks/SwiftUI.framework/SwiftUI /System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration /System/Library/Frameworks/UIKit.framework/UIKit /System/Library/Frameworks/UserNotifications.framework/UserNotifications /System/Library/Frameworks/WebKit.framework/WebKit /usr/lib/libSystem.B.dylib /usr/lib/libc++.1.dylib /usr/lib/libobjc.A.dylib /usr/lib/libsqlite3.dylib /usr/lib/libz.1.dylib /usr/lib/swift/libswiftAVFoundation.dylib /usr/lib/swift/libswiftCore.dylib /usr/lib/swift/libswiftCoreAudio.dylib /usr/lib/swift/libswiftCoreFoundation.dylib /usr/lib/swift/libswiftCoreGraphics.dylib /usr/lib/swift/libswiftCoreImage.dylib /usr/lib/swift/libswiftCoreLocation.dylib /usr/lib/swift/libswiftCoreMIDI.dylib /usr/lib/swift/libswiftDarwin.dylib /usr/lib/swift/libswiftDataDetection.dylib /usr/lib/swift/libswiftDispatch.dylib /usr/lib/swift/libswiftFoundation.dylib /usr/lib/swift/libswiftMetal.dylib /usr/lib/swift/libswiftNetwork.dylib /usr/lib/swift/libswiftOSLog.dylib /usr/lib/swift/libswiftObjectiveC.dylib /usr/lib/swift/libswiftPhotosUI.dylib /usr/lib/swift/libswiftQuartzCore.dylib /usr/lib/swift/libswiftSpatial.dylib /usr/lib/swift/libswiftUIKit.dylib /usr/lib/swift/libswiftUniformTypeIdentifiers.dylib /usr/lib/swift/libswiftXPC.dylib /usr/lib/swift/libswiftos.dylib /usr/lib/swift/libswiftsimd.dylib @rpath/Flutter.framework/Flutter @rpath/Runner.debug.dylib
+./__preview.dylib	macho archs=x86_64,arm64 links=/usr/lib/libSystem.B.dylib @rpath/Runner.debug.dylib
+## registered classes (the image that defines each class GeneratedPluginRegistrant.m registers)
+FLTFirebaseCorePlugin	Runner.debug.dylib
+FLTFirebaseMessagingPlugin	Runner.debug.dylib
+FPPPackageInfoPlusPlugin	Runner.debug.dylib
+ImagePickerPlugin	Runner.debug.dylib
+SentryFlutterPlugin	Runner.debug.dylib
+URLLauncherPlugin	Runner.debug.dylib
+## resource bundles (.bundle directories)
+Firebase_FirebaseCore.bundle
+Firebase_FirebaseCoreInternal.bundle
+Firebase_FirebaseInstallations.bundle
+Firebase_FirebaseMessaging.bundle
+GoogleDataTransport_GoogleDataTransport.bundle
+GoogleUtilities_GoogleUtilities-AppDelegateSwizzler.bundle
+GoogleUtilities_GoogleUtilities-Environment.bundle
+GoogleUtilities_GoogleUtilities-Logger.bundle
+GoogleUtilities_GoogleUtilities-NSData.bundle
+GoogleUtilities_GoogleUtilities-Network.bundle
+GoogleUtilities_GoogleUtilities-Reachability.bundle
+GoogleUtilities_GoogleUtilities-UserDefaults.bundle
+Promises_FBLPromises.bundle
+firebase_messaging_firebase_messaging.bundle
+image_picker_ios_image_picker_ios.bundle
+nanopb_nanopb.bundle
+package_info_plus_package_info_plus.bundle
+url_launcher_ios_url_launcher_ios.bundle
+## privacy manifests (path, sha256 of the file)
+Firebase_FirebaseCore.bundle/PrivacyInfo.xcprivacy	11e31f5f6b60e80ebd5901549fce5043f9af3e683f874022945000b405306c3f
+Firebase_FirebaseCoreInternal.bundle/PrivacyInfo.xcprivacy	5b7fe979423dede3e08afc29a42f00f6086275dc548a84c29774235863eed3ef
+Firebase_FirebaseInstallations.bundle/PrivacyInfo.xcprivacy	cfbb3c4f76a66d53698bae91f7110c00f2148e6e6f13ad7d32592909bc010e51
+Firebase_FirebaseMessaging.bundle/PrivacyInfo.xcprivacy	98762096372ac27f5e888c7372d512f0d3f5cf3283c64006070f4cde1a72a071
+Frameworks/Flutter.framework/PrivacyInfo.xcprivacy	9f95d7e7862a4b56b66ed926bd6d622d2a6545a827d19847278b438d571d4212
+Frameworks/Sentry.framework/PrivacyInfo.xcprivacy	118b16e0e97ffe8b6f1f01b7e04f68e5da764474a4d39d2933b0eeaef3cdc0ca
+GoogleDataTransport_GoogleDataTransport.bundle/PrivacyInfo.xcprivacy	cfbb3c4f76a66d53698bae91f7110c00f2148e6e6f13ad7d32592909bc010e51
+GoogleUtilities_GoogleUtilities-AppDelegateSwizzler.bundle/PrivacyInfo.xcprivacy	1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a
+GoogleUtilities_GoogleUtilities-Environment.bundle/PrivacyInfo.xcprivacy	b08273d687379394792f71c94c1083616a04af8afaa396d8058980f444cfb3d4
+GoogleUtilities_GoogleUtilities-Logger.bundle/PrivacyInfo.xcprivacy	1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a
+GoogleUtilities_GoogleUtilities-NSData.bundle/PrivacyInfo.xcprivacy	1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a
+GoogleUtilities_GoogleUtilities-Network.bundle/PrivacyInfo.xcprivacy	0ac00a0b7eff0079dce252e29ab41d71cf58c6c94fe4e44ea110cef5c62970e1
+GoogleUtilities_GoogleUtilities-Reachability.bundle/PrivacyInfo.xcprivacy	1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a
+GoogleUtilities_GoogleUtilities-UserDefaults.bundle/PrivacyInfo.xcprivacy	fac507c510aba7884e805fb5feff1a8a8d0c7f42c01d174f927a2bdfaa7130b4
+Promises_FBLPromises.bundle/PrivacyInfo.xcprivacy	74b0cd72fc23c1ef302f22ee2753f61817cdc5af0ff7a7f2d0632b524fb8acea
+firebase_messaging_firebase_messaging.bundle/PrivacyInfo.xcprivacy	a0adcd321efe21cebe0f0f8538018335089bb56451c882a737a08df7234fc6bb
+image_picker_ios_image_picker_ios.bundle/PrivacyInfo.xcprivacy	6d2da0d8d930227d428c1d9363b0ad6e3a12e2c9b68c5ce297158a7412fc8c31
+nanopb_nanopb.bundle/PrivacyInfo.xcprivacy	729ba3cbd0f458c78cd61edf17350edafe0e34ca86e314ec64c8cb22ccd21b54
+package_info_plus_package_info_plus.bundle/PrivacyInfo.xcprivacy	6d2da0d8d930227d428c1d9363b0ad6e3a12e2c9b68c5ce297158a7412fc8c31
+url_launcher_ios_url_launcher_ios.bundle/PrivacyInfo.xcprivacy	6d2da0d8d930227d428c1d9363b0ad6e3a12e2c9b68c5ce297158a7412fc8c31
+## every other file (path)
+AppFrameworkInfo.plist
+AppIcon60x60@2x.png
+AppIcon76x76@2x~ipad.png
+Assets.car
+Base.lproj/LaunchScreen.storyboardc/01J-lp-oVM-view-Ze5-6b-2t3.nib
+Base.lproj/LaunchScreen.storyboardc/Info.plist
+Base.lproj/LaunchScreen.storyboardc/UIViewController-01J-lp-oVM.nib
+Base.lproj/Main.storyboardc/BYZ-38-t0r-view-8bC-Xf-vdC.nib
+Base.lproj/Main.storyboardc/Info.plist
+Base.lproj/Main.storyboardc/UIViewController-BYZ-38-t0r.nib
+Frameworks/App.framework/Info.plist
+Frameworks/App.framework/flutter_assets/AssetManifest.bin
+Frameworks/App.framework/flutter_assets/FontManifest.json
+Frameworks/App.framework/flutter_assets/NOTICES.Z
+Frameworks/App.framework/flutter_assets/NativeAssetsManifest.json
+Frameworks/App.framework/flutter_assets/fonts/MaterialIcons-Regular.otf
+Frameworks/App.framework/flutter_assets/isolate_snapshot_data
+Frameworks/App.framework/flutter_assets/kernel_blob.bin
+Frameworks/App.framework/flutter_assets/shaders/ink_sparkle.frag
+Frameworks/App.framework/flutter_assets/shaders/stretch_effect.frag
+Frameworks/App.framework/flutter_assets/vm_snapshot_data
+Frameworks/Flutter.framework/Headers/Flutter.h
+Frameworks/Flutter.framework/Headers/FlutterAppDelegate.h
+Frameworks/Flutter.framework/Headers/FlutterBinaryMessenger.h
+Frameworks/Flutter.framework/Headers/FlutterCallbackCache.h
+Frameworks/Flutter.framework/Headers/FlutterChannels.h
+Frameworks/Flutter.framework/Headers/FlutterCodecs.h
+Frameworks/Flutter.framework/Headers/FlutterDartProject.h
+Frameworks/Flutter.framework/Headers/FlutterEngine.h
+Frameworks/Flutter.framework/Headers/FlutterEngineGroup.h
+Frameworks/Flutter.framework/Headers/FlutterHeadlessDartRunner.h
+Frameworks/Flutter.framework/Headers/FlutterHourFormat.h
+Frameworks/Flutter.framework/Headers/FlutterMacros.h
+Frameworks/Flutter.framework/Headers/FlutterPlatformViews.h
+Frameworks/Flutter.framework/Headers/FlutterPlugin.h
+Frameworks/Flutter.framework/Headers/FlutterPluginAppLifeCycleDelegate.h
+Frameworks/Flutter.framework/Headers/FlutterSceneDelegate.h
+Frameworks/Flutter.framework/Headers/FlutterSceneLifeCycle.h
+Frameworks/Flutter.framework/Headers/FlutterTexture.h
+Frameworks/Flutter.framework/Headers/FlutterViewController.h
+Frameworks/Flutter.framework/Info.plist
+Frameworks/Flutter.framework/Modules/module.modulemap
+Frameworks/Flutter.framework/icudtl.dat
+Frameworks/Sentry.framework/Info.plist
+Info.plist
+PkgInfo
+## Info.plist (plutil -p, less the keys of the machine and Xcode that built it)
+{
+  "CADisableMinimumFrameDurationOnPhone" => true
+  "CFBundleDevelopmentRegion" => "en"
+  "CFBundleDisplayName" => "Ios Spm"
+  "CFBundleExecutable" => "Runner"
+  "CFBundleIcons" => {
+    "CFBundlePrimaryIcon" => {
+      "CFBundleIconFiles" => [
+        0 => "AppIcon60x60"
+      ]
+      "CFBundleIconName" => "AppIcon"
+    }
+  }
+  "CFBundleIcons~ipad" => {
+    "CFBundlePrimaryIcon" => {
+      "CFBundleIconFiles" => [
+        0 => "AppIcon60x60"
+        1 => "AppIcon76x76"
+      ]
+      "CFBundleIconName" => "AppIcon"
+    }
+  }
+  "CFBundleIdentifier" => "dev.rdf.iosSpm"
+  "CFBundleInfoDictionaryVersion" => "6.0"
+  "CFBundleName" => "ios_spm"
+  "CFBundlePackageType" => "APPL"
+  "CFBundleShortVersionString" => "1.0.0"
+  "CFBundleSignature" => "????"
+  "CFBundleSupportedPlatforms" => [
+    0 => "iPhoneSimulator"
+  ]
+  "CFBundleVersion" => "1"
+  "LSRequiresIPhoneOS" => true
+  "MinimumOSVersion" => "15.0"
+  "NSBonjourServices" => [
+    0 => "_dartVmService._tcp"
+  ]
+  "NSLocalNetworkUsageDescription" => "Allow Flutter tools on your computer to connect and debug your application. This prompt will not appear on release builds."
+  "UIApplicationSceneManifest" => {
+    "UIApplicationSupportsMultipleScenes" => false
+    "UISceneConfigurations" => {
+      "UIWindowSceneSessionRoleApplication" => [
+        0 => {
+          "UISceneClassName" => "UIWindowScene"
+          "UISceneConfigurationName" => "flutter"
+          "UISceneDelegateClassName" => "Runner.SceneDelegate"
+          "UISceneStoryboardFile" => "Main"
+        }
+      ]
+    }
+  }
+  "UIApplicationSupportsIndirectInputEvents" => true
+  "UIDeviceFamily" => [
+    0 => 1
+    1 => 2
+  ]
+  "UILaunchStoryboardName" => "LaunchScreen"
+  "UIMainStoryboardFile" => "Main"
+  "UISupportedInterfaceOrientations" => [
+    0 => "UIInterfaceOrientationPortrait"
+    1 => "UIInterfaceOrientationLandscapeLeft"
+    2 => "UIInterfaceOrientationLandscapeRight"
+  ]
+  "UISupportedInterfaceOrientations~ipad" => [
+    0 => "UIInterfaceOrientationPortrait"
+    1 => "UIInterfaceOrientationPortraitUpsideDown"
+    2 => "UIInterfaceOrientationLandscapeLeft"
+    3 => "UIInterfaceOrientationLandscapeRight"
+  ]
+}
