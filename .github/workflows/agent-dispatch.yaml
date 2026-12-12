@@ -141,15 +141,22 @@ jobs:
               }
               return inputs.macos === true ? 'hosted-macos' : '';
             }
-            // Is the hosted Linux queue long? Yes when a CI run still has a job without a runner
-            // QUEUE_LIMIT minutes after the run began (GitHub calls such a run `queued`). An API error
-            // counts as no: Linux is where a review ran before.
+            // Is the hosted Linux queue long? Yes when a job of an unfinished CI run has waited
+            // QUEUE_LIMIT minutes for an ubuntu runner. Read from the jobs: a run's own status does not
+            // say whether some of its jobs still wait. An API error counts as no: Linux is the default.
             const QUEUE_LIMIT = 4;
             let linuxFull;
             async function linuxQueueLong() {
-              if (linuxFull === undefined) {
-                const runs = (await Promise.all(['dart-ci.yaml', 'flutter-ci.yaml'].map((w) => workflowRuns(w, 'queued').catch(() => [])))).flat();
-                linuxFull = runs.some((r) => Date.now() - Date.parse(r.run_started_at) > QUEUE_LIMIT * 60e3);
+              if (linuxFull !== undefined) return linuxFull;
+              try {
+                const runs = (await Promise.all(['dart-ci.yaml', 'flutter-ci.yaml'].map(unfinished))).flat();
+                const jobs = await Promise.all(runs.map((r) =>
+                  github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: r.id, per_page: 100 })));
+                linuxFull = jobs.flat().some((j) => j.status === 'queued' && j.labels.includes('ubuntu-latest')
+                  && Date.now() - Date.parse(j.created_at) > QUEUE_LIMIT * 60e3);
+              } catch (e) {
+                core.warning(`cannot read the Linux queue: ${e.message}`);
+                linuxFull = false;
               }
               return linuxFull;
             }
@@ -232,7 +239,7 @@ jobs:
               }
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
               await dispatch('agent-review.yaml',
-                { pr: String(pr.number), sha: pr.head.sha, runs_on: (await linuxQueueLong()) ? 'hosted-macos' : '' });
+                { pr: String(pr.number), sha: pr.head.sha, ...((await linuxQueueLong()) && { runs_on: 'hosted-macos' }) });
             }
             // Runs of agent-run.yaml started in the last 14 days, by title. A cancelled run did not do its
             // role (a duplicate, or one stopped because the issue changed), so it is no failed attempt.
