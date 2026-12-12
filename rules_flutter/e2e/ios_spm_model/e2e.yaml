@@ -1,6 +1,6 @@
 schema: mivr-e2e-spec/1
-# Needs macOS (the simulator build). Not run by a workflow yet: wiring it is a change under
-# `.github/workflows/`, which an agent cannot push. See README.md for what builds today.
+# Needs macOS (the simulator build and start). Not run by a workflow yet: wiring it is a change under
+# `.github/workflows/`, which an agent cannot push. See README.md for what each command shows.
 commands:
   - name: swiftpm_pin --check passes on the committed model (no Swift needed)
     run: bazel run //:swiftpm_pin -- --check
@@ -11,3 +11,54 @@ commands:
     run: bazel build //:app -c dbg --ios_multi_cpus=sim_arm64
     expect:
       exit_code: 0
+  - name: the linked binary has FirebaseCore's symbols and both plugins, and the runner registers them
+    os: [macos]
+    run: bash check_app.sh symbols
+    expect:
+      exit_code: 0
+      output_contains:
+        - 'symbol +[FIRApp configure]'
+        - 'symbol +[FLTFirebaseMessagingPlugin registerWithRegistrar:]'
+        - 'registrant names FLTFirebaseCorePlugin'
+        - 'registrant names FLTFirebaseMessagingPlugin'
+  - name: the app holds the resource bundle of every reached target that has resources
+    os: [macos]
+    run: bash check_app.sh bundles
+    expect:
+      exit_code: 0
+      output_contains:
+        - 'bundle firebase-ios-sdk_FirebaseCore.bundle'
+        - 'bundle nanopb_nanopb.bundle'
+        - 'bundle promises_FBLPromises.bundle'
+  - name: the app starts on the simulator, stays up, and FirebaseCore answers
+    os: [macos]
+    run: bash check_app.sh start
+    expect:
+      exit_code: 0
+      output_contains: 'started and running'
+  - name: no action belongs to a target outside the closure of the two plugins
+    os: [macos]
+    run: bash check_app.sh closure
+    expect:
+      exit_code: 0
+      output_contains: 'all reached by the two plugins'
+      output_not_contains:
+        - Analytics
+        - Firestore
+  - name: the action count of each mnemonic is within actions_budget.txt
+    os: [macos]
+    run: bash check_app.sh actions
+    expect:
+      exit_code: 0
+      output_contains: 'within actions_budget.txt'
+  # `--output_base` is a new, empty one: nothing analysed or executed before, only the downloads (the
+  # repository cache). The second build changes nothing.
+  - name: a build from nothing runs its actions, and the same build again runs one
+    os: [macos]
+    run: >-
+      out="$(mktemp -d)" && bazel --output_base="$out/base" build //:app -c dbg --ios_multi_cpus=sim_arm64 2>&1 | grep -E 'Elapsed time|total actions' ;
+      bazel --output_base="$out/base" build //:app -c dbg --ios_multi_cpus=sim_arm64 2>&1 | grep -E 'Elapsed time|total action' ;
+      bazel --output_base="$out/base" shutdown ; chmod -R u+w "$out" ; rm -rf "$out"
+    expect:
+      exit_code: 0
+      output_contains: 'Build completed successfully, 1 total action'

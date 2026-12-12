@@ -251,7 +251,8 @@ did not fit and are decided there:
 - **Tools version.** The model has no manifest tools version, which sets the default Swift language mode.
   The reader uses Swift 5 unless a `swift_language_mode` setting names one.
 - **Private headers.** `public_header_files` lists the public headers only. The repository rule lists the
-  other headers under the target's own directory (a bounded walk of that directory) so they are inputs.
+  other headers under the target's own directory (a bounded walk of that directory) and the headers the target
+  reaches by its includes outside it (slice 6) so they are inputs.
 - **Conditions.** A `when` with `traits` holds when the package's resolved `traits` hold one of them; a
   `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, a `binary` target and resources that cannot be bundled (below) become a
   rule that fails at analysis, so only a build that reaches the target fails.
@@ -404,17 +405,45 @@ in `FirebaseCore`), and not for binary targets (4), which the measurements show 
 This moves 6 earlier than the first decision's order (4, 5, then 6), and runs it in parallel with 4.
 
 **What slice 6 found (`e2e/ios_spm_model`).** The pin and the model of `firebase_core` + `firebase_messaging`
-work (5 packages; 5 of the 55 non-test targets of `firebase-ios-sdk`), and the packages analyse, but the app
-does not build yet. Fixed in that slice: a plugin that depends on another plugin's package by path
-(`firebase_messaging` on `firebase_core`) made the pin fail; a public header that is a symlink
-(`nanopb`'s `spm_headers/nanopb/pb.h`) was not listed; the reader refused `.headerSearchPath("../..")`
-(every Firebase target uses one: it may leave the target's directory and stay in the package); headers
-a search path reaches outside the target's directory were not inputs; `SWIFT_PACKAGE` was not defined;
-`module_map.umbrella` was taken relative to the public headers, the model writes it relative to the
-target. **Open**: an Objective-C source that `@import`s a module of another package or of a Swift target
-(`@import FirebaseCore;`, `@import FirebaseCoreInternal;`) does not find it: clang loads a
-`module.modulemap` of an `-I` directory only when a header of that directory is included, and the
-library gets no `-fmodule-map-file` for the module maps of its dependencies.
+(5 packages; 16 targets of them are built, 5 of the 55 non-test targets of `firebase-ios-sdk` are named by the
+plugins) build an app that starts on the simulator. Found by building it, and fixed in that slice:
+
+- A plugin that depends on another plugin's package by path (`firebase_messaging` on `firebase_core`) made
+  the pin fail; a public header that is a symlink (`nanopb`'s `spm_headers/nanopb/pb.h`) was not listed.
+- The reader refused `.headerSearchPath("../..")` (every Firebase target uses one: it may leave the target's
+  directory and stay in the package); `SWIFT_PACKAGE` was not defined; `module_map.umbrella` was taken
+  relative to the public headers, the model writes it relative to the target.
+- **Module maps of dependencies.** An Objective-C source that `@import`s a module of another package or of a
+  Swift target (`@import FirebaseCore;`) did not find it: clang loads the `module.modulemap` of an `-I`
+  directory only when a header of that directory is included, and nothing passed `-fmodule-map-file`.
+  `flutter/private/swiftpm_module_maps.bzl` is the one rule that does it for every library: it reads the
+  module maps of the modules its `deps` reach from `SwiftInfo` (the pod model's
+  `flutter_apple_framework_modulemap.bzl` does the same for one framework), writes one
+  `-fmodule-map-file=<path>` per map to a response file, and the library takes the file and the maps as
+  inputs (`implementation_deps` carries them, `copts` names the file with `$(execpath)`). Paths are
+  relative to the execution root. Swift model targets generate `<Module>-Swift.h` and their map, as SwiftPM
+  does, and C-family targets turn autolink back on (`-fautolink`: Apple's toolchain passes `-fno-autolink`,
+  SwiftPM's modules link what a source imports, `sqlite3` for `FirebaseMessaging`).
+- **Header walk.** A search path of `../..` made every header of the package an input of every compile (7,552
+  lines of BUILD file for five targets). The repository rule now lists what a target reaches: it reads the
+  `#include`/`#import`/`__has_include` of the target's sources and headers (`swiftpm_header_reach.bzl`) and
+  lists the files they resolve to in the target's directory, its public headers and each search path (620
+  lines). The compile reads only those: the choice was to list, not to stage a tree and read it through
+  the `.d` file, which Bazel's sandbox does not allow (a file that is not an input is not there). `#if` is not
+  evaluated, so the list is a superset of what one compile reads; a header chosen by a macro is not found
+  and fails the compile with a missing header.
+- **Plugin libraries.** The siblings of a plugin's primary target (`firebase_core_objc`) get the SwiftPM
+  products the primary links (the reader resolves products for the primary target only), and the plugin's
+  Objective-C libraries get the module maps of those packages (`dep_modules`). The `cSettings` defines of the
+  primary target are not read: `e2e/ios_spm_model` gives them as `ios_plugin_defines` until the hub reads
+  the model (slice 7).
+- **Resource bundles did not reach the app.** The plugin aggregator hands the runner `CcInfo` and `SwiftInfo`,
+  and the plugin libraries are not its `deps`, so rules_apple's resource aspect never saw the
+  `<package>_<target>.bundle` of a library's `data`. `flutter_plugin` now runs the aspect over its
+  `apple_libs`/`macos_libs`/`ios_libs` and the aggregator returns the merged `AppleResourceInfo`; the app holds
+  the 14 bundles of the targets with resources. This applies to every Apple plugin library, not only the
+  model's. For a plugin with SwiftPM dependencies it adds one `FileWrite` (the response file) to the build;
+  `e2e/integration_ios` `//:plugin_spm_test` has 1,696 actions where `main` has 1,695.
 
 Parser-first alternative, not taken: if the Starlark parser were extended with `resources` and
 `defaultLocalization` it would accept at most 17 of the 20 package manifests (the first refusal of the other 3 is not translatable), but not `firebase-ios-sdk`,

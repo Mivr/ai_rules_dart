@@ -8,10 +8,19 @@ An iOS app with `firebase_core` 5.1.0 and `firebase_messaging` 17.0.1, built thr
   Swift toolchain). `bazel run //:swiftpm_pin -- --check` needs neither.
 - `MODULE.bazel` declares `flutter.swiftpm_model(...)` and maps each product the plugins ask of
   `firebase-ios-sdk` to a target of the model's repositories (`swift_package_product_deps`), until
-  the hub reads the model itself (slice 7).
+  the hub reads the model itself (slice 7). It also gives `firebase_messaging` the two `cSettings`
+  defines of its own target (`ios_plugin_defines`): the reader of a plugin's manifest reads them for the
+  plugin's other targets, not for the primary one.
 
-## Status
+## What `e2e.yaml` shows
 
-The model is written and the packages analyse (5 packages, 5 of the 55 non-test targets of
-`firebase-ios-sdk`). `//:app` does **not** build yet: see the pull request for the open defects of
-the model reader (`@import` of a module of another package or of a Swift target from Objective-C).
+`bazel build //:app -c dbg --ios_multi_cpus=sim_arm64`, then, on a Mac:
+
+| Command | Shows |
+|---|---|
+| `check_app.sh symbols` | `FirebaseCore`'s symbols are in the binary, both plugins' `register` are, the runner's registrant names both |
+| `check_app.sh bundles` | the app holds `<package>_<target>.bundle` for each target of the model with resources (14) |
+| `check_app.sh start` | the app boots on the simulator, is still running 10 seconds later, and FirebaseCore logs |
+| `check_app.sh closure` | every compile, archive and link action of the packages belongs to a target the plugins reach (16 targets of 5 packages) |
+| `check_app.sh actions` | the action count of each mnemonic is within `actions_budget.txt` |
+| the last command | a build from an empty output base, then the same build again: 1 action |

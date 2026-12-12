@@ -455,10 +455,11 @@ def _swiftpm_emit_swift_library(identity, model, target, edges, files, mode):
     lines.append("    ],")
     lines.append("    module_name = {module},".format(module = repr(swiftpm_c99name(target.name))))
 
-    # `<Module>-Swift.h` and its module map, as SwiftPM writes them for every Swift target: an
-    # Objective-C source `@import`s the module through the map (see `swiftpm_module_maps.bzl`).
-    lines.append("    generates_header = True,")
-    lines.append("    generated_header_name = {name},".format(name = repr(swiftpm_c99name(target.name) + "-Swift.h")))
+    if getattr(files, "generates_header", False):
+        # `<Module>-Swift.h` and its module map, as SwiftPM writes them for every Swift target of a model:
+        # an Objective-C source `@import`s the module through the map (see `swiftpm_module_maps.bzl`).
+        lines.append("    generates_header = True,")
+        lines.append("    generated_header_name = {name},".format(name = repr(swiftpm_c99name(target.name) + "-Swift.h")))
     if model.tools_major > 5 or (model.tools_major == 5 and model.tools_minor >= 9):
         lines.append("    package_name = {package},".format(package = repr(identity)))
     gated_copts = [entry for entry in settings.copts if entry.platforms != None and sorted(entry.platforms) != ["ios", "macos"]]

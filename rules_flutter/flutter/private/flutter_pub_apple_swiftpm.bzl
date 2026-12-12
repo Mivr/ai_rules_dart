@@ -226,7 +226,7 @@ def _target_files(name, target, private_headers, contribution):
     root = path.path
     sources = sorted([swiftpm_join_path(root, s) for s in target.get("sources", [])])
     if target["kind"] == "swift":
-        return struct(dir = root, srcs = sorted(sources + contribution.srcs), data = contribution.data)
+        return struct(dir = root, srcs = sorted(sources + contribution.srcs), data = contribution.data, generates_header = True)
     public = swiftpm_join_path(root, swiftpm_normalize_relative_path(target.get("public_headers", "include")).path)
     public_hdrs = sorted([swiftpm_join_path(public, h) for h in target.get("public_header_files", [])])
     explicit = None

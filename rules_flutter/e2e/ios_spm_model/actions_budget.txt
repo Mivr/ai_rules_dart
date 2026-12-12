@@ -1,0 +1,11 @@
+# The most actions of each mnemonic the app's own configuration (`-c dbg --ios_multi_cpus=sim_arm64`)
+# may have, from `bash check_app.sh actions`: the build of 2026-12 plus a margin of about 10%. A count over
+# its budget fails the check; lower the number when the build gets smaller.
+# What the packages bring is what the two plugins reach: 5 packages, 16 targets, nothing else.
+ObjcCompile 165
+CppCompile 12
+CppArchive 25
+SwiftCompile 6
+ObjcLink 1
+BundleApp 1
+Symlink 25
