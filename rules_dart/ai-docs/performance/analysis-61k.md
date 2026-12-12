@@ -113,6 +113,11 @@ Run 48917977240 (commit 3a94ad7b, changed summaries swapped into the session's d
 it resolving `core_big` again, since a summary's digest is in every key. A leaf API edit 0.88 s against 0.76 s, a body
 edit 0.78 s against 0.74 s.
 
+Run 48920516776 (commit ca71b4d5, the SDK's manifests kept across a swap): the `api_models` edit **10.6 s**
+(10.4-10.6 s) in fine mode, against 25.4 s (24.3-26.1 s) for the default and 30.9 s for the default before any of
+this; the answer in the worker 5.0-5.5 s (manifests 2.7-3.0 s, load 1.6-1.9 s, analyze 0.5-0.7 s; misses 0-2). A leaf
+API edit 0.95 s against 0.73 s, a body edit 0.73 s against 0.71 s.
+
 ### Sessions
 
 The byte store alone left most of a request's cost in work that does not depend on the edit. The analyze worker
