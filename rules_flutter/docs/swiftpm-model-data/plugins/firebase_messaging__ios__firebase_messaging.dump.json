@@ -1,0 +1,141 @@
+{
+  "cLanguageStandard": null,
+  "cxxLanguageStandard": null,
+  "defaultLocalization": null,
+  "dependencies": [
+    {
+      "sourceControl": [
+        {
+          "identity": "firebase-ios-sdk",
+          "location": {
+            "remote": [
+              {
+                "urlString": "https://github.com/firebase/firebase-ios-sdk"
+              }
+            ]
+          },
+          "productFilter": null,
+          "requirement": {
+            "exact": ["13.1.1"]
+          },
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fileSystem": [
+        {
+          "identity": "firebase_core",
+          "nameForTargetDependencyResolutionOnly": "firebase_core",
+          "path": "<root>/firebase_messaging/ios/firebase_core",
+          "productFilter": null,
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "fileSystem": [
+        {
+          "identity": "flutterframework",
+          "nameForTargetDependencyResolutionOnly": "FlutterFramework",
+          "path": "<root>/firebase_messaging/ios/FlutterFramework",
+          "productFilter": null,
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "name": "firebase_messaging",
+  "packageKind": {
+    "root": ["<root>/firebase_messaging/ios/firebase_messaging"]
+  },
+  "pkgConfig": null,
+  "platforms": [
+    {
+      "options": [],
+      "platformName": "ios",
+      "version": "15.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "firebase-messaging",
+      "settings": [],
+      "targets": ["firebase_messaging"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "providers": null,
+  "swiftLanguageVersions": null,
+  "targets": [
+    {
+      "dependencies": [
+        {
+          "product": ["FirebaseMessaging", "firebase-ios-sdk", null, null]
+        },
+        {
+          "product": ["firebase-core", "firebase_core", null, null]
+        },
+        {
+          "product": ["FlutterFramework", "FlutterFramework", null, null]
+        }
+      ],
+      "exclude": [],
+      "name": "firebase_messaging",
+      "packageAccess": true,
+      "resources": [
+        {
+          "path": "Resources",
+          "rule": {
+            "process": {}
+          }
+        }
+      ],
+      "settings": [
+        {
+          "kind": {
+            "headerSearchPath": {
+              "_0": "include"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "LIBRARY_VERSION=\"17.0.1\""
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "LIBRARY_NAME=\"flutter-fire-fcm\""
+            }
+          },
+          "tool": "c"
+        }
+      ],
+      "type": "regular"
+    }
+  ],
+  "toolsVersion": {
+    "_version": "5.9.0"
+  },
+  "traits": []
+}

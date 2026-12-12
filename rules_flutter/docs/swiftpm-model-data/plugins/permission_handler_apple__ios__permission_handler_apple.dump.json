@@ -1,0 +1,239 @@
+{
+  "cLanguageStandard": null,
+  "cxxLanguageStandard": null,
+  "defaultLocalization": null,
+  "dependencies": [],
+  "name": "permission_handler_apple",
+  "packageKind": {
+    "root": ["<root>/permission_handler_apple/ios/permission_handler_apple"]
+  },
+  "pkgConfig": null,
+  "platforms": [
+    {
+      "options": [],
+      "platformName": "ios",
+      "version": "12.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "permission-handler-apple",
+      "settings": [],
+      "targets": ["permission_handler_apple"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "providers": null,
+  "swiftLanguageVersions": null,
+  "targets": [
+    {
+      "dependencies": [],
+      "exclude": [],
+      "name": "permission_handler_apple",
+      "packageAccess": true,
+      "path": "Sources/permission_handler_apple",
+      "publicHeadersPath": "include",
+      "resources": [
+        {
+          "path": "PrivacyInfo.xcprivacy",
+          "rule": {
+            "process": {}
+          }
+        }
+      ],
+      "settings": [
+        {
+          "kind": {
+            "headerSearchPath": {
+              "_0": "."
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "headerSearchPath": {
+              "_0": "strategies"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "headerSearchPath": {
+              "_0": "util"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "headerSearchPath": {
+              "_0": "include/permission_handler_apple"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_EVENTS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_EVENTS_FULL_ACCESS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_REMINDERS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_CONTACTS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_CAMERA=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_MICROPHONE=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_SPEECH_RECOGNIZER=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_PHOTOS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_PHOTOS_ADD_ONLY=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_LOCATION=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_LOCATION_WHENINUSE=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_LOCATION_ALWAYS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_NOTIFICATIONS=1"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_MEDIA_LIBRARY=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_SENSORS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_BLUETOOTH=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_APP_TRACKING_TRANSPARENCY=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_CRITICAL_ALERTS=0"
+            }
+          },
+          "tool": "c"
+        },
+        {
+          "kind": {
+            "define": {
+              "_0": "PERMISSION_ASSISTANT=0"
+            }
+          },
+          "tool": "c"
+        }
+      ],
+      "type": "regular"
+    }
+  ],
+  "toolsVersion": {
+    "_version": "5.9.0"
+  },
+  "traits": []
+}

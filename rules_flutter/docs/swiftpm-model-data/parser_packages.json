@@ -1,0 +1,163 @@
+[
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "AppAuth-iOS@a7caeda164dc/Package.swift",
+    "strict_err": "SwiftPM package \"AppAuth-iOS@a7caeda164dc/Package.swift\" (Package.swift line 47): target \"AppAuthCore\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "GTMAppAuth@56e0ccf09a6d/Package.swift",
+    "strict_err": "SwiftPM package \"GTMAppAuth@56e0ccf09a6d/Package.swift\" (Package.swift line 46): target \"GTMAppAuth\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "GoogleAppMeasurement@1a3546fb9189/Package.swift",
+    "strict_err": "",
+    "strict_ok": true
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "GoogleDataTransport@ba3358d3c3db/Package.swift",
+    "strict_err": "SwiftPM package \"GoogleDataTransport@ba3358d3c3db/Package.swift\" (Package.swift line 62): target \"GoogleDataTransport\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "GoogleSignIn-iOS@08d8dcecafb5/Package.swift",
+    "strict_err": "SwiftPM package \"GoogleSignIn-iOS@08d8dcecafb5/Package.swift\" (Package.swift line 24): unknown `Package(...)` argument `defaultLocalization`.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "GoogleSignIn-iOS@08d8dcecafb5/Package@swift-5.5.swift",
+    "strict_err": "SwiftPM package \"GoogleSignIn-iOS@08d8dcecafb5/Package@swift-5.5.swift\" (Package.swift line 24): unknown `Package(...)` argument `defaultLocalization`.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "GoogleUtilities@99383563de98/Package.swift",
+    "strict_err": "SwiftPM package \"GoogleUtilities@99383563de98/Package.swift\" (Package.swift line 70): target \"GoogleUtilities-AppDelegateSwizzler\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "abseil-cpp-binary@26509120768c/Package.swift",
+    "strict_err": "SwiftPM package \"abseil-cpp-binary@26509120768c/Package.swift\" (Package.swift line 29): target \"abslWrapper\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "SwiftPM package \"app-check@97f7d74dd0e8/Package.swift\" (Package.swift line 115): conditional compilation (`#if`) is not supported.",
+    "lenient_ok": false,
+    "m": "app-check@97f7d74dd0e8/Package.swift",
+    "strict_err": "SwiftPM package \"app-check@97f7d74dd0e8/Package.swift\" (Package.swift line 115): conditional compilation (`#if`) is not supported.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "app-check@b7c71458b702/Package.swift",
+    "strict_err": "",
+    "strict_ok": true
+  },
+  {
+    "lenient_err": "SwiftPM package \"firebase-ios-sdk@dc6dfd442b1f/Package.swift\" (Package.swift line 62): `packageTraits` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "lenient_ok": false,
+    "m": "firebase-ios-sdk@dc6dfd442b1f/Package.swift",
+    "strict_err": "SwiftPM package \"firebase-ios-sdk@dc6dfd442b1f/Package.swift\" (Package.swift line 62): `packageTraits` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "google-ads-on-device-conversion-ios-sdk@0208e2681ec8/Package.swift",
+    "strict_err": "",
+    "strict_ok": true
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "grpc-binary@9d5e9f05670c/Package.swift",
+    "strict_err": "SwiftPM package \"grpc-binary@9d5e9f05670c/Package.swift\" (Package.swift line 42): target \"grpcWrapper\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "gtm-session-fetcher@724a52eea632/Package.swift",
+    "strict_err": "SwiftPM package \"gtm-session-fetcher@724a52eea632/Package.swift\" (Package.swift line 35): target \"GTMSessionFetcherCore\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "gtm-session-fetcher@a2ab612cb980/Package.swift",
+    "strict_err": "SwiftPM package \"gtm-session-fetcher@a2ab612cb980/Package.swift\" (Package.swift line 35): target \"GTMSessionFetcherCore\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "interop-ios-for-google-sdks@040d087ac226/Package.swift",
+    "strict_err": "",
+    "strict_ok": true
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "leveldb@a0bc79961d7b/Package.swift",
+    "strict_err": "SwiftPM package \"leveldb@a0bc79961d7b/Package.swift\" (Package.swift line 63): target \"leveldb\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "nanopb@3851d94a4189/Package.swift",
+    "strict_err": "SwiftPM package \"nanopb@3851d94a4189/Package.swift\" (Package.swift line 34): target \"nanopb\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "promises@f4a19a3c313d/Package.swift",
+    "strict_err": "SwiftPM package \"promises@f4a19a3c313d/Package.swift\" (Package.swift line 61): target \"FBLPromises\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "SwiftPM package \"sentry-cocoa@2f64c77f7751/Package.swift\" (Package.swift line 16): `String` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "lenient_ok": false,
+    "m": "sentry-cocoa@2f64c77f7751/Package.swift",
+    "strict_err": "SwiftPM package \"sentry-cocoa@2f64c77f7751/Package.swift\" (Package.swift line 16): `String` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "SwiftPM package \"sentry-cocoa@2f64c77f7751/Package@swift-6.1.swift\" (Package.swift line 16): `String` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "lenient_ok": false,
+    "m": "sentry-cocoa@2f64c77f7751/Package@swift-6.1.swift",
+    "strict_err": "SwiftPM package \"sentry-cocoa@2f64c77f7751/Package@swift-6.1.swift\" (Package.swift line 16): `String` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "SwiftPM package \"sentry-cocoa@2f64c77f7751/Package@swift-6.2.swift\" (Package.swift line 16): `String` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "lenient_ok": false,
+    "m": "sentry-cocoa@2f64c77f7751/Package@swift-6.2.swift",
+    "strict_err": "SwiftPM package \"sentry-cocoa@2f64c77f7751/Package@swift-6.2.swift\" (Package.swift line 16): `String` is not a constant declared before use: expected one string literal, and a constant must be declared before use.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "stripe-ios-spm@938bad5c435c/Package.swift",
+    "strict_err": "SwiftPM package \"stripe-ios-spm@938bad5c435c/Package.swift\" (Package.swift line 6): unknown `Package(...)` argument `defaultLocalization`.",
+    "strict_ok": false
+  }
+]

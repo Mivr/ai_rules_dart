@@ -1,0 +1,107 @@
+[
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "cloud_firestore/ios/cloud_firestore/Package.swift",
+    "strict_err": "SwiftPM package \"cloud_firestore/ios/cloud_firestore/Package.swift\" (Package.swift line 34): target \"cloud_firestore\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "cloud_firestore/macos/cloud_firestore/Package.swift",
+    "strict_err": "SwiftPM package \"cloud_firestore/macos/cloud_firestore/Package.swift\" (Package.swift line 34): target \"cloud_firestore\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "firebase_auth/ios/firebase_auth/Package.swift",
+    "strict_err": "SwiftPM package \"firebase_auth/ios/firebase_auth/Package.swift\" (Package.swift line 34): target \"firebase_auth\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "firebase_auth/macos/firebase_auth/Package.swift",
+    "strict_err": "SwiftPM package \"firebase_auth/macos/firebase_auth/Package.swift\" (Package.swift line 34): target \"firebase_auth\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "firebase_core/ios/firebase_core/Package.swift",
+    "strict_err": "SwiftPM package \"firebase_core/ios/firebase_core/Package.swift\" (Package.swift line 53): target \"firebase_core\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "firebase_core/macos/firebase_core/Package.swift",
+    "strict_err": "SwiftPM package \"firebase_core/macos/firebase_core/Package.swift\" (Package.swift line 51): target \"firebase_core\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "firebase_messaging/ios/firebase_messaging/Package.swift",
+    "strict_err": "SwiftPM package \"firebase_messaging/ios/firebase_messaging/Package.swift\" (Package.swift line 34): target \"firebase_messaging\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "firebase_messaging/macos/firebase_messaging/Package.swift",
+    "strict_err": "SwiftPM package \"firebase_messaging/macos/firebase_messaging/Package.swift\" (Package.swift line 34): target \"firebase_messaging\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "google_sign_in_ios/darwin/google_sign_in_ios/Package.swift",
+    "strict_err": "SwiftPM package \"google_sign_in_ios/darwin/google_sign_in_ios/Package.swift\" (Package.swift line 29): target \"google_sign_in_ios\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "image_picker_ios/ios/image_picker_ios/Package.swift",
+    "strict_err": "SwiftPM package \"image_picker_ios/ios/image_picker_ios/Package.swift\" (Package.swift line 24): target \"image_picker_ios\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "SwiftPM package \"permission_handler_apple/ios/permission_handler_apple/Package.swift\" (Package.swift line 155): unterminated string literal.",
+    "lenient_ok": false,
+    "m": "permission_handler_apple/ios/permission_handler_apple/Package.swift",
+    "strict_err": "SwiftPM package \"permission_handler_apple/ios/permission_handler_apple/Package.swift\" (Package.swift line 155): unterminated string literal.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "sentry_flutter/darwin/sentry_flutter/Package.swift",
+    "strict_err": "",
+    "strict_ok": true
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "stripe_ios/ios/stripe_ios/Package.swift",
+    "strict_err": "SwiftPM package \"stripe_ios/ios/stripe_ios/Package.swift\" (Package.swift line 31): target \"stripe_ios\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "url_launcher_ios/ios/url_launcher_ios/Package.swift",
+    "strict_err": "SwiftPM package \"url_launcher_ios/ios/url_launcher_ios/Package.swift\" (Package.swift line 23): target \"url_launcher_ios\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  },
+  {
+    "lenient_err": "",
+    "lenient_ok": true,
+    "m": "webview_flutter_wkwebview/darwin/webview_flutter_wkwebview/Package.swift",
+    "strict_err": "SwiftPM package \"webview_flutter_wkwebview/darwin/webview_flutter_wkwebview/Package.swift\" (Package.swift line 23): target \"webview_flutter_wkwebview\" uses `resources`, which has no Bazel translation.",
+    "strict_ok": false
+  }
+]

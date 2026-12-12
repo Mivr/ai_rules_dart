@@ -1,0 +1,28 @@
+{
+  "identity": "app-check@b7c71458b702",
+  "name": "AppCheck",
+  "url": "<root>/app-check@b7c71458b702",
+  "version": "unspecified",
+  "path": "<root>/app-check@b7c71458b702",
+  "traits": ["default"],
+  "dependencies": [
+    {
+      "identity": "googleutilities",
+      "name": "GoogleUtilities",
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "version": "8.1.6",
+      "path": "<root>/app-check@b7c71458b702/.build/checkouts/GoogleUtilities",
+      "traits": ["default"],
+      "dependencies": []
+    },
+    {
+      "identity": "interop-ios-for-google-sdks",
+      "name": "InteropForGoogle",
+      "url": "https://github.com/google/interop-ios-for-google-sdks.git",
+      "version": "101.0.0",
+      "path": "<root>/app-check@b7c71458b702/.build/checkouts/interop-ios-for-google-sdks",
+      "traits": ["default"],
+      "dependencies": []
+    }
+  ]
+}
