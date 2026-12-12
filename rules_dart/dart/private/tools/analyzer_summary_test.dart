@@ -754,6 +754,106 @@ int checkLoud() => loudValue();
     });
 
     defineSummaryTripleQuotedImportGuardTest(() => tempDir);
+
+    group('an exclude of the options that govern a file', () {
+      // Analyzes a staged project whose `src/pkg/analysis_options.yaml` takes
+      // its `exclude:` from `shared.yaml` (by `include:`), or states it
+      // itself, and returns the report.
+      Future<String> analyzeStaged({required bool included}) async {
+        final Directory sdkDir = File(Platform.resolvedExecutable)
+            .parent
+            .parent;
+        final sdkSummary = File(p.join(tempDir.path, 'sdk.sum'));
+        final outSink = StringBuffer();
+        final errSink = StringBuffer();
+        if (!sdkSummary.existsSync()) {
+          expect(
+            await runSingleRequest(
+              ['sdk', '--sdk', sdkDir.path, '--out', sdkSummary.path],
+              outSink: outSink,
+              errSink: errSink,
+              resourceProvider: PhysicalResourceProvider.INSTANCE,
+            ),
+            0,
+            reason: errSink.toString(),
+          );
+        }
+        final stage = Directory(
+          p.join(tempDir.path, included ? 'inc.analyze' : 'direct.analyze'),
+        );
+        const unused = 'void f() {\n  var x = 1;\n}\n';
+        File(p.join(stage.path, 'analysis_options.yaml'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('# rules_dart: staged project root\n');
+        const excludes = 'analyzer:\n  exclude:\n    - "**/*.g.dart"\n';
+        final String src = p.join(stage.path, 'src', 'pkg');
+        Directory(src).createSync(recursive: true);
+        if (included) {
+          File(p.join(src, 'shared.yaml')).writeAsStringSync(excludes);
+          File(p.join(src, 'analysis_options.yaml'))
+              .writeAsStringSync('include: package:shared/shared.yaml\n');
+          File(p.join(stage.path, '.dart_tool', 'package_config.json'))
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(
+              jsonEncode({
+                'configVersion': 2,
+                'packages': [
+                  {
+                    'name': 'shared',
+                    'rootUri': '../src/pkg',
+                    'packageUri': './',
+                    'languageVersion': '3.0',
+                  },
+                ],
+              }),
+            );
+        } else {
+          File(p.join(src, 'analysis_options.yaml'))
+              .writeAsStringSync(excludes);
+        }
+        final generated = File(p.join(src, 'a.g.dart'))
+          ..writeAsStringSync(unused);
+        final control = File(p.join(src, 'b.dart'))..writeAsStringSync(unused);
+        final stamp = File(p.join(tempDir.path, '${stage.path.hashCode}.ok'));
+        expect(
+          await runSingleRequest(
+            [
+              'analyze',
+              '--sdk',
+              sdkDir.path,
+              '--sdk-summary',
+              sdkSummary.path,
+              '--project',
+              stage.path,
+              '--source',
+              control.path,
+              '--source',
+              generated.path,
+              '--stamp',
+              stamp.path,
+            ],
+            outSink: outSink,
+            errSink: errSink,
+            resourceProvider: PhysicalResourceProvider.INSTANCE,
+          ),
+          anyOf(0, 1),
+          reason: '$outSink\n$errSink',
+        );
+        return outSink.toString();
+      }
+
+      test('written in the options file is honoured', () async {
+        final String report = await analyzeStaged(included: false);
+        expect(report, contains('b.dart'));
+        expect(report, isNot(contains('a.g.dart')));
+      });
+
+      test('reached through an include: is honoured', () async {
+        final String report = await analyzeStaged(included: true);
+        expect(report, contains('b.dart'));
+        expect(report, isNot(contains('a.g.dart')));
+      });
+    });
   });
 
   _defineSummaryBaselineVerdictTests();
