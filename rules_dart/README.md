@@ -811,7 +811,7 @@ Both run as persistent workers that keep state between requests:
   `--worker_extra_flag=DartAnalyzeBig=--analysis-fine-dependencies` turns on the
   analyzer's fine-grained dependencies in analyze requests: a library keeps its
   diagnostics while the declarations it uses did not change, so an edit that
-  adds a declaration to a file 18,000 others import is checked in about 1.4 s
+  adds a declaration to a file 18,000 others import is checked in about 0.9 s
   instead of 5 s, and an API edit in a dependency package re-checks only the
   libraries that use what changed. The same flag for `DartAnalyzerSummaryBig`
   links again only those of the edited package for its summary; with both, an

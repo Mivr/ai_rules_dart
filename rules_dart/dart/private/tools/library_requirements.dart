@@ -9,13 +9,20 @@ import 'package:analyzer/src/binary/binary_reader.dart' show BinaryReader;
 import 'package:analyzer/src/dart/analysis/driver.dart' show AnalysisDriver;
 import 'package:analyzer/src/dart/analysis/file_state.dart'
     show LibraryFileKind;
+import 'package:analyzer/src/dart/analysis/library_diagnostics.dart'
+    show LibraryDiagnosticsBundle;
 import 'package:analyzer/src/dart/analysis/library_graph.dart'
     show LibraryCycle;
+import 'package:analyzer/src/fine/manifest_id.dart' show ManifestItemId;
 import 'package:analyzer/src/fine/requirements.dart'
-    show RequirementsManifestDigest;
+    show RequirementsManifest, RequirementsManifestDigest;
 import 'package:analyzer/src/summary/api_signature.dart' show Hash;
 import 'package:analyzer/src/summary2/linked_element_factory.dart'
     show LinkedElementFactory;
+import 'package:analyzer/src/util/performance/operation_performance.dart'
+    show OperationPerformanceImpl;
+
+import 'analysis_cache.dart' show SaltedByteStore;
 
 /// What the linked cycles and the diagnostics of a session's libraries
 /// require of other libraries.
@@ -23,8 +30,15 @@ import 'package:analyzer/src/summary2/linked_element_factory.dart'
 /// The analyzer stores with each the hash of the manifest of every library
 /// it used, and takes it again while those hashes are the same (a digest).
 /// So once all of them held, only those that used a library whose hash
-/// changed since may not hold, and only they are asked about.
+/// changed since may not hold. Of these the requirements are checked against
+/// the changed libraries alone, the others being what they were, and only
+/// those whose requirements do not hold are loaded and asked about.
 final class LibraryRequirements {
+  LibraryRequirements(this._store);
+
+  /// Where the analyzer keeps what the requirements are stored with.
+  final SaltedByteStore _store;
+
   /// The last digest stored or read for each linked cycle, by its key.
   final Map<String, _Digest> _ofCycles = {};
 
@@ -46,12 +60,16 @@ final class LibraryRequirements {
   /// The cycles the last [reachedBy] loaded.
   int lastLoaded = 0;
 
+  /// The cycles and the diagnostics the last [reachedBy] checked the
+  /// requirements of.
+  int lastChecked = 0;
+
   /// Takes note of the store's entry of [key], when it is a digest.
   void sawEntry(String key, Uint8List bytes) {
     if (key.endsWith(_cycleDigest)) {
-      _ofCycles[key] = _Digest(bytes);
+      _ofCycles[key] = _Digest(key, _store.library, bytes);
     } else if (key.endsWith(_diagnosticsDigest)) {
-      _diagnostics = _Digest(bytes);
+      _diagnostics = _Digest(key, _store.library, bytes);
     }
   }
 
@@ -91,9 +109,9 @@ final class LibraryRequirements {
   /// the manifests of the bundle libraries [changed] and the contents of the
   /// source libraries [edited], and nothing else, have changed.
   ///
-  /// Loads the cycles that used a changed library, which links those whose
-  /// requirements do not hold, and goes on from the libraries whose own
-  /// manifest changed by that.
+  /// Loads the cycles whose requirements of a changed library do not hold,
+  /// which links them, and goes on from the libraries whose own manifest
+  /// changed by that.
   Future<Set<String>> reachedBy(
     AnalysisDriver driver, {
     Set<Uri> changed = const {},
@@ -116,12 +134,16 @@ final class LibraryRequirements {
           cycle,
     };
     final loaded = <LibraryCycle>{};
+    lastChecked = 0;
     for (var more = true; more;) {
       more = false;
       for (final cycle in cycles) {
         if (loaded.contains(cycle)) continue;
         final _Digest? digest = _ofCycles[_digestKey(cycle)];
-        if (digest != null && !own.contains(cycle) && !digest.uses(others)) {
+        if (digest != null &&
+            !own.contains(cycle) &&
+            (!digest.uses(others) ||
+                _stillHolds(driver, digest, others, _readCycle))) {
           continue;
         }
         loaded.add(cycle);
@@ -144,9 +166,102 @@ final class LibraryRequirements {
       for (final library in libraries)
         if (own.contains(library.libraryCycle) ||
             others.contains(library.file.uri) ||
-            (_ofDiagnostics[library.file.path]?.uses(others) ?? true))
+            !_diagnosticsHold(driver, library.file.path, others))
           for (final file in library.files) file.path,
     };
+  }
+
+  bool _diagnosticsHold(AnalysisDriver driver, String path, Set<Uri> others) {
+    final _Digest? digest = _ofDiagnostics[path];
+    if (digest == null) return false;
+    if (!digest.uses(others)) return true;
+    if (!_stillHolds(driver, digest, others, _readDiagnostics)) return false;
+    _ofDiagnostics[path] = _diagnostics!;
+    return true;
+  }
+
+  /// Whether the requirements of the entry [digest] is of hold, as the
+  /// analyzer checks them, though the libraries [others] changed; stores the
+  /// digest that says so, as it does.
+  ///
+  /// What the entry requires of any other library held when the digest did.
+  bool _stillHolds(
+    AnalysisDriver driver,
+    _Digest digest,
+    Set<Uri> others,
+    _Entry Function(Uint8List bytes) read,
+  ) {
+    if (digest.opaque) return false;
+    lastChecked++;
+    final String library = _store.library;
+    _store.library = digest.library;
+    try {
+      final Uint8List? entryBytes = _store.get(digest.entryKey);
+      final Uint8List? digestBytes = _store.get(digest.key);
+      if (entryBytes == null || digestBytes == null) return false;
+      final _Entry entry = read(entryBytes);
+      final RequirementsManifestDigest was =
+          RequirementsManifestDigest.fromBytes(digestBytes);
+      if (was.bundleId != entry.id) return false;
+      final LinkedElementFactory factory = driver.libraryContext.elementFactory;
+      final all = RequirementsManifest.fromBytes(entry.requirements);
+      final bool exportsChanged = all.exportRequirements.any(
+        (exporting) => exporting.exports.any(
+          (export) =>
+              others.contains(export.exportedUri) &&
+              export.isSatisfied(
+                    elementFactory: factory,
+                    declaredTopNames: exporting.declaredTopNames,
+                  ) !=
+                  null,
+        ),
+      );
+      if (exportsChanged) return false;
+      final ofOthers = RequirementsManifest();
+      for (final MapEntry(key: uri, :value) in all.libraries.entries) {
+        if (others.contains(uri)) ofOthers.libraries[uri] = value;
+      }
+      final same =
+          ofOthers.isSatisfied(
+            elementFactory: factory,
+            performance: OperationPerformanceImpl('requirements'),
+          ) ==
+          null;
+      if (!same) return false;
+      final now = RequirementsManifestDigest(
+        bundleId: was.bundleId,
+        hasOpaqueApiUses: false,
+        libraryHashes: {
+          for (final MapEntry(key: uri, value: hash)
+              in was.libraryHashes.entries)
+            uri: others.contains(uri)
+                ? factory.libraryManifests[uri]!.hashForRequirements
+                : hash,
+        },
+      );
+      // Tells [sawEntry].
+      _store.putGet(digest.key, now.toBytes());
+      return true;
+    } finally {
+      _store.library = library;
+    }
+  }
+
+  /// Reads a stored cycle up to its requirements: the API signature of its
+  /// files, its ID, then they.
+  static _Entry _readCycle(Uint8List bytes) {
+    final reader = BinaryReader(bytes)
+      ..initFromTableTrailer()
+      ..readStringUtf8();
+    return (
+      id: ManifestItemId.read(reader),
+      requirements: reader.readUint8List(),
+    );
+  }
+
+  static _Entry _readDiagnostics(Uint8List bytes) {
+    final bundle = LibraryDiagnosticsBundle.fromBytes(bytes);
+    return (id: bundle.id, requirements: bundle.requirementsBytes);
   }
 
   static String _digestKey(LibraryCycle cycle) => '${cycle.linkedKey}.digest';
@@ -157,12 +272,23 @@ final class LibraryRequirements {
   ];
 }
 
+/// What was stored with its requirements, by the ID its digest names.
+typedef _Entry = ({ManifestItemId id, Uint8List requirements});
+
 const String _cycleDigest = '.linked.digest';
 const String _diagnosticsDigest = '.resolved2.digest';
 
 /// A stored digest, read when first asked.
 final class _Digest {
-  _Digest(Uint8List this._bytes);
+  _Digest(this.key, this.library, Uint8List this._bytes);
+
+  /// What the analyzer asked the store for, and [SaltedByteStore.library]
+  /// then.
+  final String key;
+  final String library;
+
+  /// The key of what it was stored for.
+  String get entryKey => key.substring(0, key.length - '.digest'.length);
 
   Uint8List? _bytes;
   late final bool _opaque;
@@ -172,6 +298,12 @@ final class _Digest {
   bool uses(Set<Uri> libraries) {
     _read();
     return _opaque || _libraries.any(libraries.contains);
+  }
+
+  /// Whether the analyzer must look at what it was stored for each time.
+  bool get opaque {
+    _read();
+    return _opaque;
   }
 
   /// Whether the analyzer takes what it was stored for as it is.
