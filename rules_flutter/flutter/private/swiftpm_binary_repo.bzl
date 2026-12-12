@@ -61,24 +61,14 @@ def _read_at(ctx, binary):
 
     return read
 
-def _why_not_fetched(ctx):
-    """Tells a file whose checksum differs from a URL nobody answered. Runs only when the fetch failed.
-
-    The probe takes the file without a digest, to read its checksum for the message; the bytes are
-    deleted at once and never used.
-    """
-    probe = ctx.download(url = [ctx.attr.url], output = ".probe", allow_fail = True)
-    if not probe.success:
-        return "no URL answered"
-    ctx.delete(".probe")
-    return "the file at that URL has the checksum {actual}, which differs from the manifest checksum".format(actual = probe.sha256)
+_NOT_FETCHED = "no URL answered, or the file at that URL does not have the manifest checksum"
 
 def _impl(ctx):
     identity = ctx.attr.identity
     target = ctx.attr.target
     fetched = pinned_download(ctx, url = [ctx.attr.url], output = _ARCHIVE, sha256 = ctx.attr.checksum, allow_fail = True)
     if not fetched.success:
-        fail(swiftpm_binary_mismatch_message(identity, target, ctx.attr.url, ctx.attr.checksum, _why_not_fetched(ctx)))
+        fail(swiftpm_binary_mismatch_message(identity, target, ctx.attr.url, ctx.attr.checksum, _NOT_FETCHED))
     ctx.extract(_ARCHIVE, type = "zip")
     ctx.delete(_ARCHIVE)
 
