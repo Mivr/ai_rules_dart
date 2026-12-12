@@ -1,0 +1,9 @@
+{
+  "name": "LibB",
+  "toolsVersion": {"_version": "5.9.0"},
+  "products": [{"name": "LibB", "targets": ["LibBBinary"]}],
+  "targets": [
+    {"name": "LibBBinary", "type": "binary", "url": "https://example.com/LibB.xcframework.zip",
+     "checksum": "0123456789abcdef", "dependencies": [], "settings": [], "resources": []}
+  ]
+}

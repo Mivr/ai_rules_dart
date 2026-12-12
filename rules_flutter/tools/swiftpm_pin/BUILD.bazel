@@ -1,0 +1,51 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_test")
+
+# The SwiftPM pin step (docs/swiftpm-model.md): `flutter_swiftpm_pin` in an app's BUILD file runs this
+# tool, which runs SwiftPM, merges what it reports, and writes `swiftpm_model.json`.
+
+_SRCS = glob(["lib/**/*.dart"])
+
+_DEPS = [
+    "@tool_deps//:args",
+    "@tool_deps//:crypto",
+    "@tool_deps//:path",
+]
+
+dart_library(
+    name = "lib",
+    package_name = "swiftpm_pin",
+    srcs = _SRCS,
+    visibility = ["//visibility:private"],
+    deps = _DEPS,
+)
+
+dart_binary(
+    name = "swiftpm_pin",
+    package_name = "swiftpm_pin",
+    srcs = _SRCS,
+    compile_mode = "exe",
+    main = "bin/swiftpm_pin.dart",
+    visibility = ["//visibility:public"],
+    deps = _DEPS,
+)
+
+[dart_test(
+    name = name,
+    size = "small",
+    srcs = ["test/fixture.dart"],
+    main = "test/%s.dart" % name,
+    data = [
+        "//tests/swiftpm_pin:testdata",
+        "//tests/swiftpm_pin:testdata/swiftpm_model.json",
+    ],
+    env = {"SWIFTPM_PIN_GOLDEN": "$(rlocationpath //tests/swiftpm_pin:testdata/swiftpm_model.json)"},
+    deps = [
+        ":lib",
+        "@tool_deps//:crypto",
+        "@tool_deps//:path",
+        "@tool_deps//:test",
+    ],
+) for name in [
+    "check_test",
+    "pin_test",
+]]

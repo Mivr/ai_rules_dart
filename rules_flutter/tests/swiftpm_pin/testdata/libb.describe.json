@@ -1,0 +1,8 @@
+{
+  "name": "LibB",
+  "tools_version": "5.9",
+  "path": "@CHECKOUT@",
+  "targets": [
+    {"name": "LibBBinary", "c99name": "LibBBinary", "module_type": "BinaryTarget", "path": "remote/archive/LibBBinary.zip", "sources": []}
+  ]
+}

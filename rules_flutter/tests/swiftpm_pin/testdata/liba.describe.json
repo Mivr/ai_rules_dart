@@ -1,0 +1,14 @@
+{
+  "name": "LibA",
+  "tools_version": "6.2",
+  "path": "@CHECKOUT@",
+  "targets": [
+    {"name": "LibA", "c99name": "LibA", "module_type": "ClangTarget", "path": "@CHECKOUT@/Sources/LibA",
+     "sources": ["b.m", "a.m"],
+     "resources": [{"path": "@CHECKOUT@/Sources/LibA/Resources/PrivacyInfo.xcprivacy", "rule": {"process": {}}}]},
+    {"name": "LibACore", "c99name": "LibACore", "module_type": "SwiftTarget", "path": "Sources/LibACore",
+     "sources": ["Core.swift"]},
+    {"name": "LibATests", "c99name": "LibATests", "module_type": "SwiftTarget", "path": "Tests/LibATests",
+     "sources": ["T.swift"]}
+  ]
+}

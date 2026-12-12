@@ -88,6 +88,7 @@ load(
     _flutter_drive_test = "flutter_drive_test",
     _ios_sim_debug_app = "ios_sim_debug_app",
 )
+load("//flutter/private:swiftpm_pin.bzl", _flutter_swiftpm_pin = "flutter_swiftpm_pin")
 load("//flutter/private/apple_model:extension.bzl", _apple_model = "apple_model")
 
 visibility("public")
@@ -126,6 +127,9 @@ flutter_ios_app = _flutter_ios_app
 
 # `bazel run //:apple_pin`: CocoaPods writes the app's `apple_model.json` (docs/apple-model.md).
 flutter_apple_pin = _flutter_apple_pin
+
+# `bazel run //:swiftpm_pin`: SwiftPM writes the app's `swiftpm_model.json` (docs/swiftpm-model.md).
+flutter_swiftpm_pin = _flutter_swiftpm_pin
 
 # `apple_model.pin(model = "//:apple_model.json")` in MODULE.bazel makes a repository whose
 # `defs.bzl` has the `flutter_ios_app` that builds an app's CocoaPods plugins from the pin file.

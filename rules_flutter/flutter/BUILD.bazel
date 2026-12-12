@@ -227,6 +227,7 @@ bzl_library(
         "//flutter/private:flutter_xtool_bundle",
         "//flutter/private:ios_app",
         "//flutter/private:ios_sim_debug",
+        "//flutter/private:swiftpm_pin",
         "//flutter/private/apple_model:extension",
         "@bazel_skylib//rules:build_test",
         "@rules_apple//apple",

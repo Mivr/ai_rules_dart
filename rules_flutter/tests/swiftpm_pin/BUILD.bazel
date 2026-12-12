@@ -1,0 +1,14 @@
+# Fixtures of the tests of tools/swiftpm_pin: what a stubbed `swift` reports for a small app (a plugin,
+# LibA with Clang and Swift targets and a resource, LibB with a binary target) and the model the pin
+# must write from it, byte for byte.
+
+exports_files(
+    ["testdata/swiftpm_model.json"],
+    visibility = ["//tools/swiftpm_pin:__pkg__"],
+)
+
+filegroup(
+    name = "testdata",
+    srcs = glob(["testdata/*"]),
+    visibility = ["//tools/swiftpm_pin:__pkg__"],
+)
