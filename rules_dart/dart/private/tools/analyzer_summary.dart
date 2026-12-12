@@ -1859,6 +1859,7 @@ Future<int> _analyze(
   _Prepared? known,
   List<String>? knownAnalyzed,
   FileContentCache? knownContents,
+  BoundedResourceProvider? knownProvider,
 }) async {
   final _Prepared? prepared = known ?? _prepareProject(args, errSink: errSink);
   cache.timing?.lap('prepare');
@@ -1875,19 +1876,23 @@ Future<int> _analyze(
     for (final s in args.all('summary')) p.normalize(p.absolute(s)),
   ];
   final String srcRoot = p.normalize(p.join(project, 'src'));
-  final boundedProvider = BoundedResourceProvider(
-    resourceProvider,
-    primaryRoot: project,
-    boundaryRoots: {project, sdkPath},
-    allowedFiles: {
-      packagesPath,
-      sdkSummaryPath,
-      ...summaryPaths,
-      if (allowedSrcPaths != null) ...allowedSrcPaths,
-    },
-    restrictedRoot: allowedSrcPaths != null ? srcRoot : null,
-    allowedUnderRestrictedRoot: summaryPaths.isEmpty ? null : allowedSrcPaths,
-  );
+  final BoundedResourceProvider boundedProvider =
+      knownProvider ??
+      BoundedResourceProvider(
+        resourceProvider,
+        primaryRoot: project,
+        boundaryRoots: {project, sdkPath},
+        allowedFiles: {
+          packagesPath,
+          sdkSummaryPath,
+          ...summaryPaths,
+          if (allowedSrcPaths != null) ...allowedSrcPaths,
+        },
+        restrictedRoot: allowedSrcPaths != null ? srcRoot : null,
+        allowedUnderRestrictedRoot: summaryPaths.isEmpty
+            ? null
+            : allowedSrcPaths,
+      );
   // Kept by a session, the contents of the files it read: a relink reads
   // again only what changed.
   final FileContentCache contents =
@@ -2359,6 +2364,9 @@ Future<int> _relinkSession(
       ),
       knownAnalyzed: session.opened.analyzed,
       knownContents: contents,
+      // A relink's request has the session's arguments, so its bounds: built
+      // anew they cost 0.13 s at 20,000 files.
+      knownProvider: session.opened.provider,
       keep: (o) => opened = o,
     );
     final kept = opened;

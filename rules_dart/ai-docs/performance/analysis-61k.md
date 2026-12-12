@@ -249,7 +249,10 @@ and the new context has a new one. A session now keeps one content cache for its
 only the staged files of the inputs whose digests changed (the analyzer drops a file it is told changed itself). A
 CPU profile of the relink put 0.3 s in reading and hashing them. Measured A/B at 61k, three edit-and-revert cycles of
 the `api_models` method each: the relink in the worker 2.92-3.06 s to **2.49-2.55 s** (load 1.45-1.55 s to 1.02-1.11
-s), wall 4.1 s to **3.4-3.7 s**. The sources stay in memory, 11 MB for `core_big`. What is left is the new context:
+s), wall 4.1 s to **3.4-3.7 s**. The sources stay in memory, 11 MB for `core_big`. A relink also keeps the
+session's resource provider, whose bounds the same arguments give: built anew, the allowed paths of 20,000 files took
+0.13 s (relink 2.33-2.48 s; wall 3.3-3.7 s). Giving the new context the old one's bundle manifests in place of the
+stored ones saved nothing: they are read as lazily as the store's. What is left is the new context:
 the manifests of `api_models`' 9,166 libraries (about 0.5 s), loading the 18,000 libraries of the project again with
 their requirements checked (1.0 s), and the summary relinking `api_models` (about 1 s).
 
