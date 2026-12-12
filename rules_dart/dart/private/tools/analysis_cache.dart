@@ -21,6 +21,12 @@
 // API signature of every source linked from source and recorded its list
 // ([SummarizeMemo]); otherwise it links from source and records it.
 //
+// With fine-grained dependencies a summary session links again only the
+// cycles whose requirements an edit breaks and reads the others from the
+// store. It may then use only links it made itself, kept apart from every
+// other request's: the libraries those read stay recorded with the session,
+// and the list names no summary that holds one.
+//
 // A summarize request whose sources differ from an earlier request of the
 // same target only in text that leaves every API signature alone writes what
 // that request wrote ([SummaryRecords]): a summary is a function of the API
@@ -54,9 +60,10 @@ const String analysisCacheMbFlag = '--analysis-cache-mb';
 const String verifyAnalysisCacheFlag = '--verify-analysis-cache';
 
 /// The startup flag that turns on the analyzer's fine-grained dependencies
-/// in analyze requests: a library whose files did not change keeps its
-/// diagnostics, and a cycle its link, while the API it uses did not change,
-/// not only while its dependencies' API did not.
+/// in analyze requests and in the sessions of summarize requests: a library
+/// whose files did not change keeps its diagnostics, and a cycle its link,
+/// while the API it uses did not change, not only while its dependencies' API
+/// did not.
 const String analysisFineDependenciesFlag = '--analysis-fine-dependencies';
 
 /// The startup flag naming an absolute directory the store also keeps its
@@ -300,6 +307,7 @@ final class SaltedByteStore implements ByteStore {
     String salt, {
     this.reads = CacheReads.all,
     String? requirementsSalt,
+    this.requirementEntries,
   }) : _salt = salt,
        _prefix = '$salt/',
        _requirementsPrefix = requirementsSalt == null
@@ -307,6 +315,11 @@ final class SaltedByteStore implements ByteStore {
            : '$requirementsSalt/';
 
   final AnalysisByteCache _cache;
+
+  /// Where the entries that carry requirements (see [checksRequirements])
+  /// are kept instead of in the shared cache, for a session that may use
+  /// only those it wrote itself.
+  final Map<String, Uint8List>? requirementEntries;
 
   /// The request's salt (see [requestSalt]).
   String get salt => _salt;
@@ -324,6 +337,10 @@ final class SaltedByteStore implements ByteStore {
   /// requirements the analyzer checks them against before use (see
   /// [checksRequirements]), when it is not [_prefix].
   final String? _requirementsPrefix;
+
+  /// Told of every entry that carries requirements [get] finds or [putGet]
+  /// stores.
+  void Function(String key, Uint8List bytes)? sawRequirements;
 
   /// What [get] may return; may change during the request.
   CacheReads reads;
@@ -345,13 +362,14 @@ final class SaltedByteStore implements ByteStore {
   String _key(String key) {
     if (key.endsWith(_unlinkedSuffix)) return key;
     final String? requirements = _requirementsPrefix;
-    if (requirements != null && checksRequirements(key)) {
-      return '$requirements$key';
+    final String prefix = requirements != null && checksRequirements(key)
+        ? requirements
+        : _prefix;
+    if (library.isNotEmpty &&
+        (key.endsWith(_resolvedSuffix) || key.contains(_diagnosticsSuffix))) {
+      return '$prefix$key/$library';
     }
-    if (library.isNotEmpty && key.endsWith(_resolvedSuffix)) {
-      return '$_prefix$key/$library';
-    }
-    return '$_prefix$key';
+    return '$prefix$key';
   }
 
   @override
@@ -360,11 +378,15 @@ final class SaltedByteStore implements ByteStore {
       misses++;
       return null;
     }
-    final Uint8List? value = _cache.get(_key(key));
+    final Map<String, Uint8List>? own = requirementEntries;
+    final Uint8List? value = own != null && checksRequirements(key)
+        ? own[key]
+        : _cache.get(_key(key));
     if (value == null) {
       misses++;
     } else {
       hits++;
+      if (checksRequirements(key)) sawRequirements?.call(key, value);
     }
     return value;
   }
@@ -372,7 +394,13 @@ final class SaltedByteStore implements ByteStore {
   @override
   Uint8List putGet(String key, Uint8List bytes) {
     puts++;
-    _cache.put(_key(key), bytes);
+    if (checksRequirements(key)) sawRequirements?.call(key, bytes);
+    final Map<String, Uint8List>? own = requirementEntries;
+    if (own != null && checksRequirements(key)) {
+      own[key] = bytes;
+    } else {
+      _cache.put(_key(key), bytes);
+    }
     return bytes;
   }
 
@@ -381,6 +409,10 @@ final class SaltedByteStore implements ByteStore {
 }
 
 const String _resolvedSuffix = '.resolved';
+
+/// Ends the key of a library's diagnostics found with fine-grained
+/// dependencies, and is in that of their digest.
+const String _diagnosticsSuffix = '.resolved2';
 
 /// The key the bundle libraries' manifests are kept under, so that a new
 /// context gives the declarations that did not change their old IDs.
@@ -408,7 +440,8 @@ bool checksRequirements(String key) =>
     key == bundleManifestChangesKey;
 
 /// The salt of the diagnostics of a library of [files], each a path and a
-/// content hash: empty for a library of one file.
+/// content hash: empty for a library of one file. Those it includes with a
+/// `part` that are no parts of it are among them.
 ///
 /// The analyzer keys the diagnostics of each file of a library by that
 /// file's content and the API signatures it depends on, not by the content
@@ -418,6 +451,8 @@ bool checksRequirements(String key) =>
 /// holds, as it reads a file's diagnostics again only after analyzing the
 /// file that changed; a store kept across requests could return the
 /// diagnostics of a library file found with an earlier version of its part.
+/// Nor does any key tell what an included file that is no part of the
+/// library is, a library or another's part, which the diagnostics name.
 String librarySalt(Iterable<(String, String)> files) {
   final List<String> lines = [
     for (final (String path, String hash) in files) '$path\t$hash',

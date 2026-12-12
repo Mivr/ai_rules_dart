@@ -66,6 +66,12 @@ final class BundleManifests {
   /// The libraries the last [attach] built manifests of.
   int lastBuilt = 0;
 
+  /// The libraries whose manifest the last [attach] changed.
+  Set<Uri> lastChanged = const {};
+
+  /// The manifest of each library, as the last [attach] gave them.
+  Map<Uri, LibraryManifestHandle> get handles => _handles;
+
   /// Gives [factory]'s bundle libraries their manifests, unless it has them.
   ///
   /// [changed] are the bundle libraries whose own declarations may be others
@@ -77,6 +83,7 @@ final class BundleManifests {
       factory.dartAsyncElement,
     );
     lastBuilt = 0;
+    lastChanged = {};
     if (_handles.isEmpty) {
       _keep(_build(factory, uris.toSet(), _readStored()));
       _writeBase();
@@ -195,6 +202,11 @@ final class BundleManifests {
 
   /// Takes [built] as the manifests of their libraries.
   void _keep(Map<Uri, LibraryManifestHandle> built) {
+    for (final MapEntry(key: uri, value: handle) in built.entries) {
+      if (_handles[uri]?.hashForRequirements != handle.hashForRequirements) {
+        lastChanged.add(uri);
+      }
+    }
     _handles = {..._handles, ...built};
     for (final MapEntry(key: uri, value: handle) in built.entries) {
       final LibraryManifest manifest = handle.instance;

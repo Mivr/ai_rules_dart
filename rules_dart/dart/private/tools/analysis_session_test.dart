@@ -19,6 +19,7 @@ import 'package:test/test.dart';
 
 import 'analysis_cache.dart';
 import 'analyzer_summary.dart';
+import 'api_edit_variants.dart';
 import 'bundle_manifests.dart';
 import 'lib/worker_timing.dart';
 
@@ -26,6 +27,14 @@ final Directory _sdkDir = File(Platform.resolvedExecutable).parent.parent;
 
 /// One request's result.
 typedef _Run = ({int code, String printed, Uint8List? stamp, String timing});
+
+/// A request after edits of some libraries of its dependency and [files].
+typedef _Ask = Future<_Run> Function({
+  String? libP,
+  String? libQ,
+  String? libX,
+  Map<String, String> files,
+});
 
 void main() {
   late Directory tmp;
@@ -409,7 +418,8 @@ void main() {
       final dep = Directory(p.join(tmp.path, 'mdep$seed'))
         ..createSync(recursive: true);
       final Map<String, String> now = {
-        for (final MapEntry(:key, :value) in _variants.entries) key: value[0],
+        for (final MapEntry(:key, :value) in apiEditVariants.entries)
+          key: value[0],
         // Libraries no edit reaches, so that few of all are.
         for (var i = 0; i < 24; i++) 'z$i.dart': 'class Z$i {}\n',
       };
@@ -434,7 +444,7 @@ void main() {
             return;
           }
           final int built = manifests.lastBuilt;
-          built < _variants.length + 24 ? partial++ : full++;
+          built < apiEditVariants.length + 24 ? partial++ : full++;
           _expectSameManifests(
             from,
             after,
@@ -451,12 +461,12 @@ void main() {
       await runBoth(t, cache);
 
       final random = Random(seed);
-      final List<String> names = _variants.keys.toList();
+      final List<String> names = apiEditVariants.keys.toList();
       for (var step = 0; step < 30; step++) {
         final edits = <String>[];
         for (var n = random.nextInt(4) == 0 ? 2 : 1; n > 0; n--) {
           final String name = names[random.nextInt(names.length)];
-          final List<String> variants = _variants[name]!;
+          final List<String> variants = apiEditVariants[name]!;
           now[name] = variants[random.nextInt(variants.length)];
           edits.add('$name: ${now[name]}');
         }
@@ -467,6 +477,72 @@ void main() {
       expect(partial, greaterThan(5));
       expect(full, greaterThan(0));
     });
+  }
+
+  for (final fine in [false, true]) {
+    for (final seed in [1, 2]) {
+      test('after edits of a dependency and of the sources, a session finds '
+          'what an uncached run does (fine-grained dependencies: $fine, '
+          'seed $seed)', () async {
+        final cache = AnalysisCache(
+          maxBytes: 256 << 20,
+          sessionMinFiles: 1,
+          fineDependencies: fine,
+        );
+        addTearDown(cache.clear);
+        final dep = Directory(p.join(tmp.path, 'sdep$fine$seed'))
+          ..createSync(recursive: true);
+        final Map<String, String> now = {
+          for (final MapEntry(:key, :value) in apiEditVariants.entries)
+            key: value[0],
+          for (var i = 0; i < 24; i++) 'z$i.dart': 'class Z$i {}\n',
+        };
+        await summarizeLibraries(dep, now);
+        final _Target t = target('suser$fine$seed')
+          ..files.addAll({
+            for (final MapEntry(:key, :value) in userEditVariants.entries)
+              key: value[0],
+            for (var i = 0; i < 12; i++)
+              'z$i.dart': "import 'package:dep/z$i.dart';\nZ$i z = Z$i();\n",
+          })
+          ..summaries.add(p.join(dep.path, 'dep.sum'))
+          ..digests.add(p.join(dep.path, 'dep.digest'));
+        await runBoth(t, cache);
+
+        final random = Random(seed);
+        String edit(
+          Map<String, List<String>> variants,
+          Map<String, String> of,
+        ) {
+          final String name = variants.keys.elementAt(
+            random.nextInt(variants.length),
+          );
+          final List<String> texts = variants[name]!;
+          of[name] = texts[random.nextInt(texts.length)];
+          return '$name: ${of[name]}';
+        }
+
+        var few = 0;
+        for (var step = 0; step < 30; step++) {
+          final edits = <String>[];
+          final int kind = random.nextInt(5);
+          if (kind < 3) {
+            edits.add(edit(apiEditVariants, now));
+            await summarizeLibraries(dep, now);
+          }
+          if (kind > 1) edits.add(edit(userEditVariants, t.files));
+          if (kind == 4) edits.add(edit(userEditVariants, t.files));
+          printOnFailure('step $step\n${edits.join('\n')}');
+          final _Run r = await runBoth(t, cache);
+          if (RegExp(r'\bloaded=(\d+)').firstMatch(r.timing)
+              case final RegExpMatch loaded?
+              when int.parse(loaded.group(1)!) < t.files.length ~/ 2) {
+            few++;
+          }
+        }
+        expect(few, fine ? greaterThan(10) : 0);
+      });
+    }
   }
 
   for (final fine in [false, true]) {
@@ -592,6 +668,128 @@ void main() {
     expect(unused.printed, contains('unused_element'));
     expect(unused.timing, contains('session=hit'));
   });
+
+  /// Runs a target of [files] in a session with fine-grained dependencies,
+  /// after the edits each call gives: of them, or of package `dep`'s `p.dart`
+  /// and `q.dart`, each a class with a method `m`, and `x.dart`, whose getter
+  /// `o` gives one of the two.
+  _Ask indirect(String name, Map<String, String> files) {
+    final cache = AnalysisCache(
+      maxBytes: 256 << 20,
+      sessionMinFiles: 1,
+      fineDependencies: true,
+    );
+    addTearDown(cache.clear);
+    final dep = Directory(p.join(tmp.path, '${name}dep'))
+      ..createSync(recursive: true);
+    final Map<String, String> libraries = {
+      'p.dart': 'class P {\n  int m() => 1;\n}\n',
+      'q.dart': 'class Q {\n  int m() => 1;\n}\n',
+      'x.dart': _getterOf('P'),
+    };
+    final _Target t = target(name)
+      ..files.addAll(files)
+      ..summaries.add(p.join(dep.path, 'dep.sum'))
+      ..digests.add(p.join(dep.path, 'dep.digest'));
+    return ({libP, libQ, libX, files = const {}}) async {
+      libraries.addAll({'p.dart': ?libP, 'q.dart': ?libQ, 'x.dart': ?libX});
+      t.files.addAll(files);
+      await summarizeLibraries(dep, libraries);
+      return await runBoth(t, cache);
+    };
+  }
+
+  test('a session asks again for findings the analyzer gave back from an '
+      'earlier state of the dependency', () async {
+    final _Ask ask = indirect('again', {
+      'u.dart': "import 'package:dep/x.dart';\nint u() => o.m();\n",
+    });
+    expect((await ask()).code, 0);
+    expect((await ask(libX: _getterOf('Q'))).code, 0);
+    // The findings of the first request, by their old key, while the
+    // requirements stored last are those of the second.
+    expect((await ask(libX: _getterOf('P'))).code, 0);
+    final _Run broken = await ask(libP: 'class P {\n  num m() => 1;\n}\n');
+    expect(broken.printed, contains('return_of_invalid_type'));
+  });
+
+  test('a session links again a cycle that an edit made what it was before a '
+      "dependency's", () async {
+    const alone = 'int a() => 1;\n';
+    final _Ask ask = indirect('ring', {
+      'a.dart': alone,
+      'b.dart':
+          // Without using it, or b.dart would be asked after a.dart's edits.
+          "import 'package:dep/x.dart';\n"
+          '// ignore: unused_import\n'
+          "import 'a.dart' as a;\n"
+          'final v = o.m();\nint b() => 1;\n',
+      'u.dart': "import 'b.dart';\nint u() => v;\n",
+    });
+    expect((await ask()).code, 0);
+    const ring = "import 'b.dart';\nint a() => 1;\nint c() => b();\n";
+    expect((await ask(files: {'a.dart': ring})).code, 0);
+    expect((await ask(libX: _getterOf('Q'))).code, 0);
+    expect((await ask(files: {'a.dart': alone})).code, 0);
+    final _Run broken = await ask(libQ: 'class Q {\n  num m() => 1;\n}\n');
+    expect(broken.printed, contains('return_of_invalid_type'));
+  });
+
+  for (final fine in [false, true]) {
+    test('a part is asked again when an edit reaches its library '
+        '(fine-grained dependencies: $fine)', () async {
+      final cache = AnalysisCache(
+        maxBytes: 256 << 20,
+        sessionMinFiles: 1,
+        fineDependencies: fine,
+      );
+      addTearDown(cache.clear);
+      final _Target t = target('reached$fine')
+        ..files.addAll({
+          'used.dart': 'int used() => 1;\n',
+          'lib.dart': "import 'used.dart';\n\npart 'part.dart';\n",
+          'part.dart': "part of 'lib.dart';\n\nint use() => used();\n",
+        });
+      expect((await runBoth(t, cache)).code, 0);
+      t.files['used.dart'] = 'num used() => 1;\n';
+      final _Run broken = await runBoth(t, cache);
+      expect(broken.printed, contains('part.dart:3:14'));
+      expect(broken.timing, contains('session=hit'));
+    });
+  }
+
+  for (final fine in [false, true]) {
+    test('a library that includes a file that is no part of it is asked again '
+        'when that file changes what it is (fine-grained dependencies: '
+        '$fine)', () async {
+      final cache = AnalysisCache(
+        maxBytes: 256 << 20,
+        sessionMinFiles: 1,
+        fineDependencies: fine,
+      );
+      addTearDown(cache.clear);
+      const other = "part of 'own.dart';\n\nint f() => 1;\n";
+      final _Target t = target('included$fine')
+        ..files.addAll({
+          'own.dart': 'int own() => 1;\n',
+          'lib.dart': "part 'file.dart';\n\nint g() => 1;\n",
+          'file.dart': other,
+        });
+      expect(
+        (await runBoth(t, cache)).printed,
+        contains('part_of_different_library'),
+      );
+      t.files['file.dart'] = 'int f() => 1;\n';
+      final _Run library = await runBoth(t, cache);
+      expect(library.printed, contains('part_of_non_part'));
+      expect(library.timing, contains('session=hit'));
+      t.files['file.dart'] = other;
+      expect(
+        (await runBoth(t, cache)).printed,
+        contains('part_of_different_library'),
+      );
+    });
+  }
 
   test('a session checks a changed file against the guard again, and keeps '
       'failing until it is fixed', () async {
@@ -980,89 +1178,12 @@ void _expectSameManifests(
   );
 }
 
-/// Libraries that depend on each other in every way a manifest records,
-/// each with the texts an edit may give it.
-const Map<String, List<String>> _variants = {
-  'base.dart': [
-    'class Base {\n  int m() => 1;\n  num get g => 1;\n}\n',
-    'class Base {\n  int m() => 1;\n  num get g => 1;\n  int extra() => 1;\n}\n',
-    'class Base {\n  num m() => 1;\n  num get g => 1;\n}\n',
-    'class Base {\n  int m() => 1;\n}\n',
-    'class Base {\n  int m() => 1;\n  num get g => 1;\n  int _p() => 1;\n}\n',
-    'class Base {\n  Base();\n  Base.named(int x);\n  int m() => 1;\n  num g = 1;\n}\n',
-    'abstract class Base {\n  int m() => 1;\n  num get g => 1;\n}\n',
-    'class Top {}\nclass Base extends Top {\n  int m() => 1;\n  num get g => 1;\n}\n',
-  ],
-  'iface.dart': [
-    'abstract class Iface {\n  num m();\n  Object get g;\n}\n',
-    'abstract class Iface {\n  int m();\n  Object get g;\n}\n',
-    'abstract class Iface {\n  num m();\n  num get g;\n  void z() {}\n}\n',
-  ],
-  'mid.dart': [
-    "import 'base.dart';\nclass Mid extends Base {}\n",
-    "import 'base.dart';\nclass Mid extends Base {\n  int own() => 1;\n}\n",
-    "import 'base.dart';\nclass Mid extends Base {\n  int m() => 2;\n}\n",
-    "import 'base.dart';\nclass Mid implements Base {\n  noSuchMethod(i) => null;\n}\n",
-  ],
-  'leaf.dart': [
-    "import 'iface.dart';\nimport 'mid.dart';\nclass Leaf extends Mid implements Iface {}\nabstract class Both implements Mid, Iface {}\n",
-    "import 'iface.dart';\nimport 'mid.dart';\nclass Leaf extends Mid implements Iface {\n  void l() {}\n}\nabstract class Both implements Iface, Mid {}\n",
-  ],
-  'mix.dart': [
-    "import 'base.dart';\nmixin Mx on Base {\n  int x() => 1;\n}\nclass App = Base with Mx;\n",
-    "import 'base.dart';\nmixin Mx on Base {\n  String x() => '';\n}\nclass App = Base with Mx;\n",
-  ],
-  'consts.dart': [
-    'const a = 1;\nclass K {\n  static const k = 1;\n  const K([int v = 0]);\n}\n',
-    'const a = 2;\nclass K {\n  static const k = 1;\n  const K([int v = 0]);\n}\n',
-    "const a = 1;\nclass K {\n  static const k = 'k';\n  const K([int v = 0]);\n}\n",
-    'const a = 1;\nint more() => 1;\nclass K {\n  static const k = 1;\n  const K([int v = 1]);\n}\n',
-  ],
-  'uses.dart': [
-    "import 'consts.dart';\nconst b = a;\nvoid f([Object x = K.k]) {}\n@K(a)\nclass Noted {}\n",
-    "import 'consts.dart';\nconst b = a;\nconst c = b;\nvoid f([Object x = K.k]) {}\n@K()\nclass Noted {}\n",
-  ],
-  'deep.dart': [
-    "import 'uses.dart';\nconst d = b;\nconst e = d;\n",
-    "import 'uses.dart';\nconst e = b;\nconst d = e;\n",
-  ],
-  'barrel.dart': [
-    "export 'base.dart';\nexport 'consts.dart';\nexport 'ext.dart';\n",
-    "export 'base.dart';\nexport 'consts.dart' hide K;\nexport 'ext.dart';\n",
-    "@Deprecated('')\nexport 'base.dart';\nexport 'consts.dart';\n",
-  ],
-  'barrel2.dart': [
-    "export 'barrel.dart';\n",
-    "export 'barrel.dart';\nint own() => 1;\n",
-  ],
-  'ext.dart': [
-    "import 'base.dart';\nextension E on Base {\n  int get e => 1;\n}\n",
-    "import 'base.dart';\nextension E on Base {\n  num get e => 1;\n}\n",
-    "import 'mid.dart';\nextension E on Mid {\n  int get e => 1;\n}\n",
-  ],
-  'etype.dart': [
-    "import 'mid.dart';\nextension type Et(Mid it) implements Mid {}\n",
-    "import 'mid.dart';\nextension type Et(Mid it) implements Mid {\n  int n() => 1;\n}\n",
-  ],
-  'sealed.dart': [
-    "import 'iface.dart';\nsealed class S {}\nfinal class S1 extends S {}\nfinal class S2 extends S implements Iface {\n  noSuchMethod(i) => null;\n}\n",
-    'sealed class S {}\nfinal class S1 extends S {}\n',
-  ],
-  'alias.dart': [
-    "import 'leaf.dart';\ntypedef Fn = Leaf Function(Leaf);\nFn? fn;\n",
-    "import 'leaf.dart';\ntypedef Fn = Leaf? Function(Leaf);\nFn? fn;\n",
-  ],
-  'clash.dart': [
-    "import 'base.dart';\nclass Clash extends Base {}\n",
-    "import 'base.dart';\nclass Clash extends Base {}\nint Clash() => 1;\n",
-  ],
-  'clashed.dart': [
-    "import 'clash.dart';\nclass Clashed extends Clash {}\n",
-    "import 'clash.dart';\nclass Clashed extends Clash {\n  int c = 0;\n}\n",
-  ],
-};
+/// A library of package `dep` with a getter `o` of [type], from the library
+/// of that name.
+String _getterOf(String type) =>
+    "import '${type.toLowerCase()}.dart';\n$type get o => $type();\n";
 
-/// A library that uses what [_variants] declare.
+/// A library that uses what [apiEditVariants] declare.
 const String _variantsUser = """
 import 'package:dep/alias.dart';
 import 'package:dep/barrel2.dart';
