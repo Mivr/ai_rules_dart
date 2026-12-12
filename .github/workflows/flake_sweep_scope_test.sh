@@ -17,7 +17,7 @@ cond="$(grep -m1 '^    if:' <<<"$sweep" || true)"
 grep -q "event_name == 'pull_request'" <<<"$cond" && bad "flake-sweep still runs on pull requests: $cond"
 grep -q "event_name == 'push'" <<<"$cond" || bad "flake-sweep does not run on pushes to main: $cond"
 grep -q "inputs.flake_sweep" <<<"$cond" || bad "flake-sweep has no on-demand input: $cond"
-grep -q "needs.changes.outputs.dart == 'true'" <<<"$cond" || bad "flake-sweep ignores the changes job: $cond"
+grep -q "needs.changes.outputs.sweep == 'true'" <<<"$cond" || bad "flake-sweep ignores the changes job: $cond"
 grep -q '^      flake_sweep:$' "$ci" || bad "dart-ci.yaml has no flake_sweep dispatch input"
 # `push` is limited to main, so the sweep runs there and nowhere else.
 sed -n '/^  push:$/,/^  pull_request:$/p' "$ci" | grep -q 'branches: \[main\]' || bad "dart-ci.yaml push trigger is not limited to main"

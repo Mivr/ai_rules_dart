@@ -142,6 +142,12 @@ repos:
         language: system
         files: ^\.github/workflows/(xeon_route_test\.py|dart-ci\.yaml|dart-full\.yaml|flutter-ci\.yaml|flutter-full\.yaml)$
         pass_filenames: false
+      - id: push-skip-test
+        name: push skip (changes job on a push to main) tests
+        entry: bash .github/workflows/push_skip_test.sh
+        language: system
+        files: ^\.github/(workflows/(push_skip(_test)?\.sh|dart-ci\.yaml|flutter-ci\.yaml)|ci_scope\.sh)$
+        pass_filenames: false
       - id: macos-skip-test
         name: macos skip (dedupe) tests
         entry: bash .github/workflows/macos_skip_test.sh
