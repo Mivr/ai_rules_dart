@@ -44,7 +44,7 @@ versions all need `gtm-session-fetcher` below 4.0.0. `flutter build ios` stops w
 
 `describe_app.sh <Runner.app> <GeneratedPluginRegistrant.m>` writes sections:
 
-1. the Mach-O files under `Frameworks/` (architectures and linked libraries);
+1. the Mach-O files under `Frameworks/` (architectures and the @rpath/@executable_path libraries they link);
 2. the other Mach-O files (`Runner`, `Runner.debug.dylib`, `__preview.dylib`);
 3. the image that defines each class `GeneratedPluginRegistrant.m` registers (a debug build links
    every plugin into `Runner.debug.dylib`);
@@ -56,9 +56,11 @@ versions all need `gtm-session-fetcher` below 4.0.0. `flutter build ios` stops w
 Nothing that differs between two builds is in it: code signatures (`_CodeSignature`) are left out, hashes
 are only of the privacy manifests (copied verbatim from the packages), and the `Info.plist` keys of the
 build machine and Xcode (`BuildMachineOSBuild`, `DT*`) are removed. Two stock builds in a row, with
-`flutter clean` between them, give byte-identical descriptions. The libraries a Mach-O file links come
-from the Xcode and SDK that built it, so a nightly run on a runner with another Xcode can differ in
-those lines: regenerate on that Xcode when the diff is only there.
+`flutter clean` between them, give byte-identical descriptions. Of the libraries a Mach-O file links, only
+the `@rpath` and `@executable_path` ones are kept: system libraries (`/usr/lib`, `/System`) come from the
+SDK of the Xcode that built it, and any other absolute path (`otool -L` of a framework can print the
+build machine's temporary directory as a name) is the machine's. So the description is the same on
+another Xcode.
 
 ## Check a build
 

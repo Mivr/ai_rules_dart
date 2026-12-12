@@ -40,6 +40,16 @@ fails_with moved '+ImagePickerPlugin'"$(printf '\t')"'NOT DEFINED IN ANY IMAGE'
 { cat "$expected"; echo "extra.bundle"; } > "$work/added.txt"
 fails_with added '+extra.bundle'
 
+# keep_links, which describe_app.sh applies to the Mach-O lines: the same app on another Xcode (an
+# extra system library) and on another machine (temporary paths as names) gives the same lines.
+. "$here/keep_links.sh"
+mk() { printf './Runner.debug.dylib\tmacho archs=x86_64,arm64 links=%s\n./Frameworks/Sentry.framework/Sentry\tmacho archs=arm64 links=%s\n./Info.plist\tabc /usr/lib/x\n' "$1" "$2"; }
+want="$(mk '@rpath/Flutter.framework/Flutter @rpath/Runner.debug.dylib' '@rpath/Sentry.framework/Sentry')"
+a="$(mk '/System/Library/Frameworks/CoreMedia.framework/CoreMedia /usr/lib/libSystem.B.dylib /usr/lib/swift/libswiftCoreMedia.dylib @rpath/Flutter.framework/Flutter @rpath/Flutter.framework/Flutter @rpath/Runner.debug.dylib' '/usr/lib/libSystem.B.dylib @rpath/Sentry.framework/Sentry')"
+b="$(mk '/System/Library/Frameworks/CoreMedia.framework/CoreMedia /usr/lib/libSystem.B.dylib @rpath/Flutter.framework/Flutter @rpath/Runner.debug.dylib' '/private/var/folders/ab/cd/T/swbuild.tmp.X/arm64-apple /usr/lib/libSystem.B.dylib @rpath/Sentry.framework/Sentry /private/var/folders/ab/cd/T/swbuild.tmp.Y/arm64-apple')"
+[ "$(keep_links <<<"$a")" = "$want" ] || bad "keep_links: another Xcode's system library is kept"
+[ "$(keep_links <<<"$b")" = "$want" ] || bad "keep_links: a temporary path of the machine is kept"
+
 # Usage errors are not a mismatch.
 rc=0; bash "$check" > /dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || bad "no argument: exit $rc, want 2"

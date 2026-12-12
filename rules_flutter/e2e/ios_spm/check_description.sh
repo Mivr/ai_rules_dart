@@ -28,7 +28,7 @@ else
 check_description: the app is not the one described in $(basename "$expected").
 A line with - is in the checked-in description and not in this build (a plugin, resource bundle or
 framework that is gone); a line with + is in this build only. If stock Flutter or a plugin changed on
-purpose, regenerate the description (README.md, "Regenerate") and check it in.
+purpose, regenerate the description (the "Regenerate" section of this directory's README) and check it in.
 MSG
   exit 1
 fi

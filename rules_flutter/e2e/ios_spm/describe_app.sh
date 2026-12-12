@@ -15,20 +15,16 @@ registrant="$2"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../tools/ios_bundle/listing.sh
 . "$here/../../tools/ios_bundle/listing.sh"
+# shellcheck source=keep_links.sh
+. "$here/keep_links.sh"
 export LC_ALL=C
 
 # Every file, as `listing` writes it. Code signatures differ with the signing identity and the
 # build; the bundle's own Info.plist and the compiled storyboards, nibs and asset catalog differ
 # with the Xcode that built them. Only what holds code is read for what it is.
 all="$(listing "$app" | grep -v -E '^\./(.*/)?_CodeSignature/')"
-# `otool -L` of a universal file names the file once for each architecture and lists the
-# libraries once for each: the names go and each library is listed once.
-all="$(awk -F'\t' -v OFS='\t' '$2 ~ /^macho / {
-  n = split($2, parts, " links="); n = split(parts[2], libs, " "); out = ""; delete seen
-  for (i = 1; i <= n; i++) if (libs[i] !~ /^\.\// && !(libs[i] in seen)) { seen[libs[i]] = 1; out = out libs[i] " " }
-  sub(/ $/, "", out)
-  $2 = parts[1] " links=" out
-} { print }' <<<"$all")"
+# Only the links that say something about the app are kept (keep_links.sh).
+all="$(keep_links <<<"$all")"
 
 echo "## embedded frameworks (Mach-O files under Frameworks/)"
 grep -E '^\./Frameworks/.*[[:space:]]macho ' <<<"$all" || true
