@@ -1,0 +1,53 @@
+"""E2e test: an iOS app that builds firebase_core and firebase_messaging from `swiftpm_model.json`."""
+
+module(name = "rules_flutter_ios_spm_model")
+
+bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
+bazel_dep(name = "ai_rules_dart", version = "0.44.0", repo_name = "rules_dart")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "apple_support", version = "2.9.1")
+bazel_dep(name = "rules_apple", version = "5.2.0")
+bazel_dep(name = "rules_cc", version = "0.2.26")
+bazel_dep(name = "rules_shell", version = "0.8.0")
+bazel_dep(name = "rules_swift", version = "4.1.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+local_path_override(
+    module_name = "ai_rules_flutter",
+    path = "../..",
+)
+
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../../../rules_dart",
+)
+
+flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+flutter.pub(
+    name = "deps",
+    lock = "//:pubspec.lock",
+    # The model's packages stand in for the plugins' SwiftPM dependencies until the hub reads the
+    # model itself (docs/swiftpm-model.md, slice 7).
+    swift_package_product_deps = {
+        "firebase-ios-sdk:FirebaseCore": "@swift_firebase-ios-sdk_a80d06fb907c97a3525c53255f4fc2f7f2cdf57b97fb136f64b7d23982e1dc01//:FirebaseCore",
+        "firebase-ios-sdk:FirebaseInstallations": "@swift_firebase-ios-sdk_a80d06fb907c97a3525c53255f4fc2f7f2cdf57b97fb136f64b7d23982e1dc01//:FirebaseInstallations",
+        "firebase-ios-sdk:FirebaseMessaging": "@swift_firebase-ios-sdk_a80d06fb907c97a3525c53255f4fc2f7f2cdf57b97fb136f64b7d23982e1dc01//:FirebaseMessaging",
+    },
+)
+flutter.toolchain(flutter_version = "3.47.7")
+flutter.swiftpm_model(model = "//:swiftpm_model.json")
+use_repo(
+    flutter,
+    "deps",
+    "deps__firebase_core",
+    "deps__firebase_messaging",
+    "flutter_ios_engine",
+    "flutter_toolchains",
+    "swift_firebase-ios-sdk_a80d06fb907c97a3525c53255f4fc2f7f2cdf57b97fb136f64b7d23982e1dc01",
+    "swift_googledatatransport_f96bff10f55213986db10b0026f50bee13711a2eeb3583e7d29f418d34c3849a",
+    "swift_googleutilities_da3093113899c005ae8d871042379ad21e770221c40ce9808524fe27590a0ec1",
+    "swift_nanopb_fafb2be57e949b79470b03344f016af41b94030d50f06c48cffb3a13a9eff051",
+    "swift_promises_fa6a2e610cb29b6c75529b183635d2f7d27e9f51a7554b2d3a368efa6ac3cdb4",
+)
+
+register_toolchains("@flutter_toolchains//:all")
