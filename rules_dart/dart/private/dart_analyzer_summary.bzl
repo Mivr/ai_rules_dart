@@ -833,8 +833,15 @@ def _summary_sibling_conflicts(deps):
                 seen_pkg_files[pkg_k] = file_map
     return sibling_conflicts
 
-def _summary_split_state(deps, srcs, own_keys, lib_keys, inherited):
-    """Returns (split, redundant) for a target whose package a dependency covers."""
+def _summary_split_state(deps, srcs, own_keys, lib_keys, inherited, add_libraries):
+    """Returns (split, redundant) for a target whose package a dependency covers.
+
+    With `add_libraries`, a target whose own `lib/` files are all new to the
+    package is not `split`: it is summarized from its own files, with its
+    dependencies' summaries beside them, as `dart_analyze` does in summary
+    mode. A `part` listed apart from its library looks the same in Starlark,
+    which is why this is opt-in (`//dart:analyzer_split_summaries`).
+    """
     split = False
     redundant = False
     if srcs and any([k in inherited for k in own_keys]):
@@ -845,8 +852,9 @@ def _summary_split_state(deps, srcs, own_keys, lib_keys, inherited):
         # the target re-lists its dependency's library (a `dart_test_package`
         # over its `test_library`, say) and adds nothing.
         defined = {k: True for k in depset(transitive = _dep_summary_own_files(deps)).to_list()}
-        split = any([k not in defined for k in lib_keys])
-        redundant = not split
+        new = [k for k in lib_keys if k not in defined]
+        split = bool(new) and (not add_libraries or len(new) != len(lib_keys))
+        redundant = not new
     return split, redundant
 
 def _summary_stage_own(info, own_records, srcs, stage_root):
@@ -1317,7 +1325,7 @@ def _dart_analyzer_summary_impl(target, ctx):
     else:
         inherited = _summary_inherited_keys(deps)
         sibling_conflicts = _summary_sibling_conflicts(deps)
-        split, redundant = _summary_split_state(deps, srcs, own_keys, lib_keys, inherited)
+        split, redundant = _summary_split_state(deps, srcs, own_keys, lib_keys, inherited, ctx.attr._split_summaries[BuildSettingInfo].value)
     covered = bool(srcs) or not _has_own_sources(files)
     own = _summary_own_names(own_keys, embedder, split, sibling_conflicts, redundant, covered)
     packages = depset(own, transitive = _dep_summary_packages(deps))
@@ -1381,6 +1389,11 @@ dart_analyzer_summary = aspect(
         "_enabled": attr.label(
             doc = "Build setting gating the aspect: with summary mode off, targets propagate no summaries. Defaults to `//dart:analyzer_summaries`.",
             default = "//dart:analyzer_summaries",
+            providers = [BuildSettingInfo],
+        ),
+        "_split_summaries": attr.label(
+            doc = "Build setting: summarize a target that only adds libraries to a package its dependency covers. Defaults to `//dart:analyzer_split_summaries`.",
+            default = "//dart:analyzer_split_summaries",
             providers = [BuildSettingInfo],
         ),
         "_sdk_summary": attr.label(
