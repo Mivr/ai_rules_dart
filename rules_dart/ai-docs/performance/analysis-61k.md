@@ -95,6 +95,13 @@ misses. Edits inside `core_big` pay 0.1-0.2 s more for the digest reads. So fine
 they halve a dependency's API edit and cut a widely used file's additive API edit by 4x, at more than twice the cold
 open.
 
+Run 48910757763 (commit 8715bf7f, the class hierarchy kept by library) repeated it. The fine-grained cold open is
+41.9 s in the worker (layout to analyze: 1.1, 1.8, 3.7, 19.5 and 15.5 s), against 85.2 s before and 32.6 s for the
+default; the `api_models` edit 17.3 s (16.7-17.3 s) against 30.9 s (30.3-30.9 s); a leaf API edit 0.93 s against
+0.79 s; a body edit 0.82 s against 0.80 s. Of the relink's 11.1-12.0 s in the worker, 4.4-5.1 s is opening the new
+context, most of it building the manifests of `api_models`' 9,166 libraries: all of them reach the edited file, so
+none keeps its manifest.
+
 ### Sessions
 
 The byte store alone left most of a request's cost in work that does not depend on the edit. The analyze worker
