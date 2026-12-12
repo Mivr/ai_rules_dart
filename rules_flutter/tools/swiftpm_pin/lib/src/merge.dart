@@ -66,6 +66,8 @@ Map<String, Object?> packageRecord({
   }
   return {
     'name': name,
+    if (dump['defaultLocalization'] != null)
+      'default_localization': '${dump['defaultLocalization']}',
     'targets': targets,
     'skipped': skipped,
     'products': products,
@@ -529,6 +531,9 @@ Assembled assemble(
       targets[name] = t;
     }
     packages[identity] = {
+      'name': e.displayName,
+      if (e.record['default_localization'] != null)
+        'default_localization': e.record['default_localization'],
       'source': {
         'url': e.url,
         'version': e.version,

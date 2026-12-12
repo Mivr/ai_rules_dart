@@ -1,5 +1,6 @@
 {
   "name": "LibA",
+  "defaultLocalization": "en",
   "toolsVersion": { "_version": "6.2.0" },
   "traits": [{ "name": "default" }, { "name": "Extra" }],
   "products": [

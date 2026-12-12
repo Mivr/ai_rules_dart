@@ -12,6 +12,8 @@
  "overlap_unchecked": [],
  "packages": {
   "liba": {
+   "default_localization": "en",
+   "name": "LibA",
    "products": {
     "LibA": [
      "LibA"
@@ -107,6 +109,7 @@
    ]
   },
   "libb": {
+   "name": "LibB",
    "products": {
     "LibB": [
      "LibBBinary"

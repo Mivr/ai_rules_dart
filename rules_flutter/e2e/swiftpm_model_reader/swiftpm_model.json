@@ -10,6 +10,7 @@
   "overlap_unchecked": [],
   "packages": {
     "binpkg": {
+      "name": "BinPkg",
       "products": {
         "TinyDynamic": ["TinyDynamic"],
         "TinyStatic": ["TinyStatic"],

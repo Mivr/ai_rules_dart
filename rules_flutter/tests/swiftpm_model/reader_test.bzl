@@ -9,8 +9,9 @@ _SHA_A = "a" * 64
 _SHA_B = "b" * 64
 _SHA_C = "c" * 64
 
-def _package(sha, targets, products):
+def _package(sha, targets, products, name = ""):
     return {
+        "name": name or "Pkg" + sha[:1],
         "products": products,
         "source": {"archive": "https://example.com/%s.tar.gz" % sha[:4], "revision": "r", "sha256": sha, "url": "https://example.com/x", "version": "1.0.0"},
         "targets": targets,

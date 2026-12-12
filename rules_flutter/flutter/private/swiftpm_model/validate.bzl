@@ -144,9 +144,9 @@ def _check_packages(problems, file, packages):
         for key in ["url", "version", "revision", "archive", "sha256"]:
             if source != None:
                 _need(problems, file, path + ".source", source, key, "string")
-        for key in ["name", "default_localization"]:
-            if key in package and type(package[key]) != "string":
-                problems.append(_problem(file, "%s.%s" % (path, key), "must be a string."))
+        _need(problems, file, path, package, "name", "string")
+        if "default_localization" in package and type(package["default_localization"]) != "string":
+            problems.append(_problem(file, path + ".default_localization", "must be a string."))
         traits = _need(problems, file, path, package, "traits", "list")
         for i, trait in enumerate(traits or []):
             if type(trait) != "string":

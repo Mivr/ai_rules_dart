@@ -16,6 +16,7 @@ def _target(kind, resources, sources = None):
 
 def _model(targets, **extra):
     package = {
+        "name": "Pkg",
         "products": {"T": ["T"]},
         "source": {"archive": "https://example.com/a.tar.gz", "revision": "r", "sha256": _SHA, "url": "https://example.com/x", "version": "1.0.0"},
         "targets": targets,
@@ -117,11 +118,11 @@ def _clang_build_impl(ctx):
     header = built.files["Sources/T/T_resource_bundle_accessor.h"]
     source = built.files["Sources/T/T_resource_bundle_accessor.m"]
     asserts.true(env, "#define SWIFTPM_MODULE_BUNDLE T_SWIFTPM_MODULE_BUNDLE()" in header, header)
-    asserts.true(env, "@\"pkg_T.bundle\"" in source, source)
+    asserts.true(env, "@\"Pkg_T.bundle\"" in source, source)
     asserts.true(env, "objc_library(" in text, text)
     asserts.true(env, "\"-include\"" in text and "\"T_resource_bundle_accessor.h\"" in text, text)
     asserts.true(env, "data = [\":T_bundle\"]" in text, text)
-    asserts.true(env, "bundle = \"pkg_T.bundle\"" in text, text)
+    asserts.true(env, "bundle = \"Pkg_T.bundle\"" in text, text)
 
     # The accessor header is private: it is a source, not a public header.
     asserts.false(env, "hdrs = [\n        'Sources/T/T_resource_bundle_accessor.h'" in text.replace("\"", "'"), text)

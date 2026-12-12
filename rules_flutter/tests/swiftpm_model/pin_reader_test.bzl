@@ -1,0 +1,60 @@
+"""Tests of the reader on what the pin tool writes: the pin's golden model (`pin_golden.bzl`, a copy
+of tests/swiftpm_pin/testdata/swiftpm_model.golden that `pin_golden_bzl_test` keeps equal), read by
+`validate_model` and `swiftpm_model_package_build`. The golden's package `liba` has the manifest name
+`LibA`, so a bundle named after the identity shows up as a failure."""
+
+load("@bazel_skylib//lib:partial.bzl", "partial")
+load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("//flutter/private:flutter_pub_apple_swiftpm.bzl", "swiftpm_model_package_build")
+load("//flutter/private/swiftpm_model:validate.bzl", "validate_model")
+load(":pin_golden.bzl", "PIN_GOLDEN_JSON")
+
+def _golden():
+    return json.decode(PIN_GOLDEN_JSON)
+
+def _build_liba(model):
+    package = model["packages"]["liba"]
+    package["targets"]["LibA"]["settings"] = []  # `../shared` escapes the target; not what this test is about
+    resource = package["targets"]["LibA"]["resources"][0]
+    listing = {"LibA": {resource["path"]: [resource["path"]]}}
+    return swiftpm_model_package_build("liba", package, {"libb": "swift_libb_x"}, {}, listing)
+
+def _valid_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, [], validate_model(_golden(), "golden"))
+    return unittest.end(env)
+
+_valid_test = unittest.make(_valid_impl)
+
+def _names_impl(ctx):
+    env = unittest.begin(ctx)
+    model = _golden()
+    package = model["packages"]["liba"]
+    asserts.equals(env, "LibA", package.get("name"), "the pin must write the manifest name")
+    asserts.equals(env, "en", package.get("default_localization"), "the pin must write defaultLocalization")
+    built = _build_liba(model)
+    asserts.true(env, built.ok, built.error)
+    asserts.true(env, "LibA_LibA.bundle" in built.text, built.text)
+    asserts.false(env, "liba_LibA.bundle" in built.text, built.text)
+    asserts.true(env, "CFBundleDevelopmentRegion" in built.text and "<string>en</string>" in built.text, built.text)
+    return unittest.end(env)
+
+_names_test = unittest.make(_names_impl)
+
+def _name_required_impl(ctx):
+    env = unittest.begin(ctx)
+    model = _golden()
+    model["packages"]["liba"].pop("name", None)
+    problems = validate_model(model, "golden")
+    asserts.true(env, len(problems) == 1 and "packages.liba" in problems[0] and "name" in problems[0], str(problems))
+    return unittest.end(env)
+
+_name_required_test = unittest.make(_name_required_impl)
+
+def swiftpm_pin_reader_test_suite(name):
+    unittest.suite(
+        name,
+        partial.make(_valid_test, size = "small"),
+        partial.make(_names_test, size = "small"),
+        partial.make(_name_required_test, size = "small"),
+    )

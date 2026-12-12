@@ -165,6 +165,8 @@ for identity in sorted(closure):
         if p["name"] in products_needed.get(identity, ()):
             products[p["name"]] = p["targets"]
     packages[identity] = {
+        "name": dump["name"],
+        **({"default_localization": dump["defaultLocalization"]} if dump.get("defaultLocalization") else {}),
         "source": {
             "url": url,
             "version": version,
