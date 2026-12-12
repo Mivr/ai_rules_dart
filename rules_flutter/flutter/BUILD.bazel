@@ -198,6 +198,8 @@ bzl_library(
         "//flutter/private:flutter_sdk_package",
         "//flutter/private:prebuilt_tools",
         "//flutter/private:pub_lock_sdks",
+        "//flutter/private:swiftpm_binary",
+        "//flutter/private:swiftpm_binary_repo",
         "//flutter/private:swiftpm_package",
         "//flutter/private:swiftpm_resolved",
         "//flutter/private:toolchain_selection",

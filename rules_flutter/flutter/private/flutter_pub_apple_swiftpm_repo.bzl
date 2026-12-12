@@ -48,11 +48,15 @@ def _private_headers(ctx, package):
 def _impl(ctx):
     package = json.decode(ctx.attr.package_json)
     identity = ctx.attr.identity
-    pinned_download_and_extract(ctx, url = package["source"]["archive"], sha256 = package["source"]["sha256"], output = _EXTRACT_DIR)
-    error = swiftpm_hoist_package_root(ctx, identity)
-    if error:
-        fail(error)
-    built = swiftpm_model_package_build(identity, package, ctx.attr.dep_repos, _private_headers(ctx, package))
+    if ctx.attr.source_unused:
+        # Every reached target is binary: the source archive is never fetched.
+        built = swiftpm_model_package_build(identity, package, ctx.attr.dep_repos, {}, ctx.attr.binary_repos, ctx.attr.reached_targets, True)
+    else:
+        pinned_download_and_extract(ctx, url = package["source"]["archive"], sha256 = package["source"]["sha256"], output = _EXTRACT_DIR)
+        error = swiftpm_hoist_package_root(ctx, identity)
+        if error:
+            fail(error)
+        built = swiftpm_model_package_build(identity, package, ctx.attr.dep_repos, _private_headers(ctx, package), ctx.attr.binary_repos)
     if not built.ok:
         fail(built.error)
     for path, content in built.files.items():
@@ -64,8 +68,11 @@ swiftpm_model_package = repository_rule(
     implementation = _impl,
     doc = "One package of `swiftpm_model.json`: its pinned archive and a BUILD file made from the model entry.",
     attrs = {
+        "binary_repos": attr.string_dict(doc = "The name of each reached binary target of the package, to its repository name."),
         "dep_repos": attr.string_dict(doc = "The identity of each package this one depends on, to its repository name."),
         "identity": attr.string(mandatory = True, doc = "The SwiftPM identity."),
         "package_json": attr.string(mandatory = True, doc = "The package's entry of the model, as JSON."),
+        "reached_targets": attr.string_list(doc = "The reached targets of the package; read when `source_unused`."),
+        "source_unused": attr.bool(doc = "True when every reached target is binary, so the source archive is not fetched."),
     },
 )

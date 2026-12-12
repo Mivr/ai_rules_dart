@@ -17,3 +17,24 @@ commands:
       non_zero: true
       output_contains:
         - 'resources are not supported yet (slice 5'
+  # Binary targets (slice 4). `binpkg` holds a dynamic and a static xcframework, each with a device and a
+  # simulator slice. Its source archive is `https://example.invalid/...` and is not served: the build
+  # passing is the proof that a package whose reached targets are all binary fetches no source.
+  - name: binary targets build as xcframework imports, dynamic and static, and fetch no source archive
+    run: bazel build //:uses_binary --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      exit_code: 0
+  - name: only the simulator slice of each xcframework reaches the compile and link actions
+    run: bazel aquery 'mnemonic("Swift.*|CppLink|ObjcLink", //:uses_binary)' --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=. --output=text
+    expect:
+      exit_code: 0
+      output_contains:
+        - 'TinyDynamic.xcframework/ios-arm64-simulator/'
+        - 'TinyStatic.xcframework/ios-arm64-simulator/'
+      output_not_contains: 'xcframework/ios-arm64/'
+  - name: a binary target with a wrong checksum fails, naming the target and the package
+    run: bazel build //:uses_wrong_checksum --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      non_zero: true
+      output_contains:
+        - 'SwiftPM package "binpkg": binary target "TinyWrong" could not be fetched'

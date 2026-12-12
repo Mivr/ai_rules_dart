@@ -30,6 +30,7 @@ flutter.swiftpm_model(model = "//:swiftpm_model.json")
 use_repo(
     flutter,
     "flutter_toolchains",
+    "swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111",
     "swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d",
 )
 

@@ -9,6 +9,38 @@
   },
   "overlap_unchecked": [],
   "packages": {
+    "binpkg": {
+      "products": {
+        "TinyDynamic": ["TinyDynamic"],
+        "TinyStatic": ["TinyStatic"],
+        "TinyWrong": ["TinyWrong"]
+      },
+      "source": {
+        "archive": "https://example.invalid/binpkg-1.0.tar.gz",
+        "revision": "r1",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "url": "https://example.invalid/binpkg",
+        "version": "1.0"
+      },
+      "targets": {
+        "TinyDynamic": {
+          "checksum": "5d1374a9a404fad0551e062a19d8e08fb8637db4dcd39060eb3e08b62ded5b89",
+          "kind": "binary",
+          "url": "https://example.invalid/TinyDynamic.zip"
+        },
+        "TinyStatic": {
+          "checksum": "f436a2ff650a20e0d084f1a24cb322787f80876f1fc3987a8fa92b66922bfaea",
+          "kind": "binary",
+          "url": "https://example.invalid/TinyStatic.zip"
+        },
+        "TinyWrong": {
+          "checksum": "0000000000000000000000000000000000000000000000000000000000000000",
+          "kind": "binary",
+          "url": "https://example.invalid/TinyDynamic.zip"
+        }
+      },
+      "traits": []
+    },
     "pkg": {
       "products": {
         "Native": ["Native"],
@@ -87,6 +119,18 @@
     }
   },
   "plugins": {
+    "bin_plugin": {
+      "products": [
+        {
+          "name": "TinyDynamic",
+          "package": "binpkg"
+        },
+        {
+          "name": "TinyStatic",
+          "package": "binpkg"
+        }
+      ]
+    },
     "native_plugin": {
       "products": [
         {
@@ -96,6 +140,14 @@
         {
           "name": "Swifty",
           "package": "pkg"
+        }
+      ]
+    },
+    "wrong_plugin": {
+      "products": [
+        {
+          "name": "TinyWrong",
+          "package": "binpkg"
         }
       ]
     }

@@ -1,3 +1,4 @@
+load(":binary_test.bzl", "swiftpm_binary_test_suite")
 load(":model_test.bzl", "swiftpm_model_test_suite")
 load(":reader_test.bzl", "swiftpm_reader_test_suite")
 
@@ -7,3 +8,5 @@ load(":reader_test.bzl", "swiftpm_reader_test_suite")
 swiftpm_model_test_suite(name = "swiftpm_model_test")
 
 swiftpm_reader_test_suite(name = "swiftpm_reader_test")
+
+swiftpm_binary_test_suite(name = "swiftpm_binary_test")
