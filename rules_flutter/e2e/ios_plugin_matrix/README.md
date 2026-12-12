@@ -117,3 +117,16 @@ toolchain and the sha256 of every archive.
 This workspace is export-ignored in `.gitattributes`
 (`/e2e/ios_plugin_matrix/ export-ignore`), so it does not ship in the release
 archive.
+
+## The report, and what blocks the model (slice 7)
+
+`run_matrix.py` prints `REPORT <plugin>: repositories=<n> actions=<n>` for each build: the distinct
+repositories Bazel fetched and the actions it ran, read from Bazel's output; `unmeasured` when the build
+failed or printed no summary. The self-test (`bazel test //:run_matrix_test`) asserts the report and the
+`unmeasured` case.
+
+The matrix is not yet on a `swiftpm_model.json`. `swift package resolve` on the package Flutter
+generates for these 12 plugins fails: `google_sign_in_ios` 6.3.8 needs `googlesignin-ios` 9.x, which needs
+`gtm-session-fetcher` 3.x, and `firebase_messaging` 17.0.1 needs `firebase-ios-sdk` 13.1.1, which needs
+`gtm-session-fetcher` 4.x to 5.x. Stock Flutter fails the same way. Without `google_sign_in_ios` the
+other eleven resolve (15 packages), so a model needs the plugin set split in two apps.

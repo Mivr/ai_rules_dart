@@ -4,6 +4,8 @@
 Reads the plugins ``expected.json`` records as ``ok`` and builds each spoke's
 device library for the iOS device platform; ``build_expected.json`` names the
 builds that are gated today, each by ``ok`` or a compile-error substring.
+Each build also prints ``REPORT <plugin>: repositories=<n> actions=<n>``: the repositories it
+fetched and the actions it ran, or ``unmeasured`` where Bazel's output does not say.
 What the Linux side refuses, and where, is asserted by ``e2e.yaml``.
 
 The runner holds no plugin names: it is driven entirely by the JSON data files
@@ -17,6 +19,7 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -111,6 +114,39 @@ def build_command(plugin: str) -> list[str]:
     return ["build", *IOS_BUILD_FLAGS, BUILD_TARGET.format(plugin=plugin)]
 
 
+UNMEASURED = "unmeasured"
+_FETCH_LINE = re.compile(r"Fetching repository (@@?[^\s;]+)")
+_ACTIONS_LINE = re.compile(r"Build completed successfully, (\d+) total actions?")
+
+
+@dataclass(frozen=True)
+class Measurement:
+    """What one build cost: repositories fetched and actions run; `None` when it cannot be measured."""
+
+    repositories: int | None
+    actions: int | None
+
+
+def measure(outcome: Outcome) -> Measurement:
+    """Count the distinct repositories a build fetched and the actions it ran.
+
+    Both come from Bazel's own output and only a build that completed has them: a failed build, or
+    output without the summary line, is `unmeasured` rather than a guess of zero.
+    """
+    summary = _ACTIONS_LINE.search(outcome.output)
+    if outcome.returncode != 0 or summary is None:
+        return Measurement(None, None)
+    fetched = {match.group(1) for match in _FETCH_LINE.finditer(outcome.output)}
+    return Measurement(len(fetched), int(summary.group(1)))
+
+
+def format_measurement(measurement: Measurement) -> str:
+    """The report text of one measurement; a number that cannot be measured is `unmeasured`."""
+    repositories = UNMEASURED if measurement.repositories is None else str(measurement.repositories)
+    actions = UNMEASURED if measurement.actions is None else str(measurement.actions)
+    return f"repositories={repositories} actions={actions}"
+
+
 def print_build_failure(args: list[str], outcome: Outcome) -> None:
     """Print a failing build's command and the tail of its combined output."""
     print(f"build command: {' '.join([*BAZEL, *args])}")
@@ -130,6 +166,7 @@ def run_build(expected: dict[str, str], gated: dict[str, str], runner: Runner) -
     for plugin in plugins:
         args = build_command(plugin)
         outcome = runner(args)
+        print(f"REPORT {plugin}: {format_measurement(measure(outcome))}")
         if outcome.returncode != 0:
             print_build_failure(args, outcome)
         if plugin not in gated:
@@ -212,6 +249,47 @@ def _self_test_build_cases() -> tuple[list[str], int]:
     return errors, len(table) + 1
 
 
+def _self_test_measure_cases() -> tuple[list[str], int]:
+    """Exercise the per-plugin report: repositories fetched and action count, or `unmeasured`."""
+    errors: list[str] = []
+    built = Outcome(
+        0,
+        "Fetching repository @@+flutter+swift_nanopb_abc; starting\n"
+        "Fetching repository @@+flutter+swift_nanopb_abc; starting\n"
+        "Fetching repository @@+flutter+swift_promises_def\n"
+        "INFO: Build completed successfully, 17 total actions\n",
+    )
+    table = [
+        ("a build that fetched and ran", built, "repositories=2 actions=17"),
+        (
+            "a build that fetched nothing",
+            Outcome(0, "INFO: Build completed successfully, 1 total action\n"),
+            "repositories=0 actions=1",
+        ),
+        (
+            "a build that ran no action",
+            Outcome(0, "INFO: Build completed successfully, 0 total actions\n"),
+            "repositories=0 actions=0",
+        ),
+        ("a failed build", Outcome(1, "ERROR: analysis failed"), "repositories=unmeasured actions=unmeasured"),
+        (
+            "a build with no summary line",
+            Outcome(0, "nothing useful"),
+            "repositories=unmeasured actions=unmeasured",
+        ),
+    ]
+    for name, outcome, want in table:
+        got = format_measurement(measure(outcome))
+        if got != want:
+            errors.append(f"measure: {name}: expected {want!r}, got {got!r}")
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        run_build({"alpha_plugin": "ok"}, {}, lambda _args: built)
+    if "REPORT alpha_plugin: repositories=2 actions=17" not in buffer.getvalue():
+        errors.append(f"run_build did not print the per-plugin report: {buffer.getvalue()!r}")
+    return errors, len(table) + 1
+
+
 def self_test() -> int:
     """Exercise the build comparisons with fake outcomes; no Bazel, network or workspace needed."""
     cases = [
@@ -229,6 +307,9 @@ def self_test() -> int:
             failures.append(f"{name}: expected {want}, got {got} ({detail})")
     build_failures, build_case_count = _self_test_build_cases()
     failures.extend(build_failures)
+    measure_failures, measure_case_count = _self_test_measure_cases()
+    failures.extend(measure_failures)
+    build_case_count += measure_case_count
     if failures:
         for failure in failures:
             print(f"SELF-TEST FAIL {failure}")
