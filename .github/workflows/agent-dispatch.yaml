@@ -237,6 +237,13 @@ jobs:
                 core.info(`${title}: already queued or running`);
                 return;
               }
+              // Nor does a commit need a second verdict. An event's job can wait for a runner until a
+              // sweep's review of the same commit has ended; a new one would set the status back to
+              // pending and hold up a merge.
+              if ((await checksOf(pr.head.sha))['Agent review']) {
+                core.info(`${title}: already reviewed`);
+                return;
+              }
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
               await dispatch('agent-review.yaml',
                 { pr: String(pr.number), sha: pr.head.sha, ...((await linuxQueueLong()) && { runs_on: 'hosted-macos' }) });
@@ -267,7 +274,16 @@ jobs:
                 const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: Number(m[1]) });
                 inputs = { ...inputs, macos: has(issue, 'agent:macos'), trusted: !has(issue, 'agent:untrusted') };
               }
+              // A fix of words or formatting needs no Linux, so it does not wait in a long Linux queue
+              // (#260 was about to wait 20 minutes for a blank line in a commit message).
+              if (reason === 'ci' && !inputs.macos && (await onlyTextFailed(pr.head.sha)) && (await linuxQueueLong())) inputs.macos = true;
               await dispatch('agent-run.yaml', inputs);
+            }
+            const TEXT_CHECKS = new Set(['PR commit messages', 'pre-commit']);
+            async function onlyTextFailed(sha) {
+              const runs = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 });
+              const failed = runs.filter((r) => ['failure', 'timed_out'].includes(r.conclusion) && !r.name.endsWith(' CI conclusion'));
+              return failed.length > 0 && failed.every((r) => TEXT_CHECKS.has(r.name));
             }
             // The required checks on a commit, from check runs and commit statuses (`Agent review` is a
             // status): name -> conclusion (null while running or pending).
