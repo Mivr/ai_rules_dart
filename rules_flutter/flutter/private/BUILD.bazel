@@ -1882,3 +1882,36 @@ bzl_library(
         "@rules_dart//dart/pub:pub_scan",
     ],
 )
+
+bzl_library(
+    name = "swiftpm_unsupported",
+    srcs = ["swiftpm_unsupported.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "flutter_pub_apple_swiftpm",
+    srcs = ["flutter_pub_apple_swiftpm.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tests/swiftpm_model:__pkg__",
+    ],
+    deps = [
+        ":swiftpm_clang",
+        ":swiftpm_paths",
+        ":swiftpm_translate",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub_apple_swiftpm_repo",
+    srcs = ["flutter_pub_apple_swiftpm_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":download",
+        ":flutter_pub_apple_swiftpm",
+        ":flutter_pub_walk",
+        ":swiftpm_package",
+        ":swiftpm_paths",
+    ],
+)

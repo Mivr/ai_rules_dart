@@ -237,6 +237,21 @@ The example above is not exhaustive. Slice 1 settled the rest (validated by
 Checks beyond shape: a `deps` target, a product's target, a plugin's product and an `sdk_aliases` key
 must exist in the model. A problem names the file, the key and the fix.
 
+### What the reader (slice 3) takes from the model, and what it adds
+
+`flutter_pub_apple_swiftpm.bzl` builds the translator's structures from the entry's fields. Three things
+did not fit and are decided there:
+
+- **Tools version.** The model has no manifest tools version, which sets the default Swift language mode.
+  The reader uses Swift 5 unless a `swift_language_mode` setting names one.
+- **Private headers.** `public_header_files` lists the public headers only. The repository rule lists the
+  other headers under the target's own directory (a bounded walk of that directory) so they are inputs.
+- **Conditions.** A `when` with `traits` holds when the package's resolved `traits` hold one of them; a
+  `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, resources and `binary` targets become a
+  rule that fails at analysis, so only a build that reaches the target fails.
+
+`module_map.path` and `public_header_files` are read relative to the target `path` and to `public_headers`.
+
 ### Staleness check on Linux
 
 `swiftpm_pin -- --check` evaluates nothing and needs no Swift toolchain, as `apple_pin -- --check` needs

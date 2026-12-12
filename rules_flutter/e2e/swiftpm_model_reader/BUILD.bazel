@@ -1,0 +1,29 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+exports_files(["swiftpm_model.json"])
+
+# A plugin target that links against the model's Swift and Objective-C targets.
+swift_library(
+    name = "plugin",
+    srcs = ["Plugin.swift"],
+    module_name = "Plugin",
+    deps = [
+        "@swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d//:Native",
+        "@swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d//:Swifty",
+    ],
+)
+
+# A target no Apple target reaches: it must load without any `@swift_*` repository.
+filegroup(
+    name = "plain",
+    srcs = ["Plugin.swift"],
+)
+
+# Reaches the target with resources, which fails at analysis.
+swift_library(
+    name = "reaches_resources",
+    srcs = ["Plugin.swift"],
+    module_name = "ReachesResources",
+    tags = ["manual"],
+    deps = ["@swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d//:Resourceful"],
+)
