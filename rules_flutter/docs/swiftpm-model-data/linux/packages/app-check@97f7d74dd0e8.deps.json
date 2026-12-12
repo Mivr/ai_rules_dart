@@ -1,0 +1,37 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "promises",
+      "name": "Promises",
+      "path": "<root>/app-check@97f7d74dd0e8/.build/checkouts/promises",
+      "traits": ["default"],
+      "url": "https://github.com/google/promises.git",
+      "version": "2.4.1"
+    },
+    {
+      "dependencies": [],
+      "identity": "googleutilities",
+      "name": "GoogleUtilities",
+      "path": "<root>/app-check@97f7d74dd0e8/.build/checkouts/GoogleUtilities",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "version": "8.1.6"
+    },
+    {
+      "dependencies": [],
+      "identity": "interop-ios-for-google-sdks",
+      "name": "InteropForGoogle",
+      "path": "<root>/app-check@97f7d74dd0e8/.build/checkouts/interop-ios-for-google-sdks",
+      "traits": ["default"],
+      "url": "https://github.com/google/interop-ios-for-google-sdks.git",
+      "version": "101.0.0"
+    }
+  ],
+  "identity": "app-check@97f7d74dd0e8",
+  "name": "AppCheck",
+  "path": "<root>/app-check@97f7d74dd0e8",
+  "traits": ["default"],
+  "url": "<root>/app-check@97f7d74dd0e8",
+  "version": "unspecified"
+}

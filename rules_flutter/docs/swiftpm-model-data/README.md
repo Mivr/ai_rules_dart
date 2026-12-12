@@ -11,6 +11,7 @@ machine are replaced by `<root>`.
 | `packages/<name>@<rev>.{dump,describe,deps}.json` | `dump-package`, `describe --type json` and `show-dependencies --format json` of each of the 20 package checkouts those plugins reach (`<rev>` is the first 12 hex digits of the checked-out commit) |
 | `parser_plugins.json`, `parser_packages.json` | the result of `parse_swiftpm_package` (strict, the entry point package spokes use) and `parse_swiftpm_plugin_package` (lenient, the plugin spoke's) for each manifest |
 | `tally.json` | counts over the files above |
+| `linux/` | the same 20 packages run with the `swift:6.4.2` image on Linux, compared with the files above, with wall times (`linux/RESULTS.md`, `linux/reproduce.sh`) |
 
 ## How it was made
 

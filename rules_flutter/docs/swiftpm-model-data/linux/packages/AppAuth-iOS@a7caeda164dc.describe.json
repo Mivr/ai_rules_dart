@@ -1,0 +1,130 @@
+{
+  "dependencies": [],
+  "manifest_display_name": "AppAuth",
+  "name": "AppAuth",
+  "path": "<root>/AppAuth-iOS@a7caeda164dc",
+  "platforms": [
+    {
+      "name": "macos",
+      "version": "10.12"
+    },
+    {
+      "name": "ios",
+      "version": "12.0"
+    },
+    {
+      "name": "tvos",
+      "version": "9.0"
+    },
+    {
+      "name": "watchos",
+      "version": "2.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "AppAuthCore",
+      "targets": ["AppAuthCore"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "AppAuth",
+      "targets": ["AppAuth"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "AppAuthTV",
+      "targets": ["AppAuthTV"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "targets": [
+    {
+      "c99name": "AppAuthTVTests",
+      "module_type": "ClangTarget",
+      "name": "AppAuthTVTests",
+      "path": "UnitTests/AppAuthTV",
+      "sources_count": 3,
+      "target_dependencies": ["AppAuthTV"],
+      "type": "test"
+    },
+    {
+      "c99name": "AppAuthTV",
+      "module_type": "ClangTarget",
+      "name": "AppAuthTV",
+      "path": "Sources/AppAuthTV",
+      "product_memberships": ["AppAuthTV"],
+      "resources": [
+        {
+          "path": "<root>/AppAuth-iOS@a7caeda164dc/Sources/AppAuthTV/Resources/PrivacyInfo.xcprivacy",
+          "rule": {
+            "copy": {}
+          }
+        }
+      ],
+      "sources_count": 5,
+      "target_dependencies": ["AppAuthCore"],
+      "type": "library"
+    },
+    {
+      "c99name": "AppAuthCoreTests",
+      "module_type": "ClangTarget",
+      "name": "AppAuthCoreTests",
+      "path": "UnitTests",
+      "sources_count": 18,
+      "target_dependencies": ["AppAuthCore"],
+      "type": "test"
+    },
+    {
+      "c99name": "AppAuthCoreSwiftTests",
+      "module_type": "SwiftTarget",
+      "name": "AppAuthCoreSwiftTests",
+      "path": "UnitTests",
+      "sources_count": 1,
+      "target_dependencies": ["AppAuthCore"],
+      "type": "test"
+    },
+    {
+      "c99name": "AppAuthCore",
+      "module_type": "ClangTarget",
+      "name": "AppAuthCore",
+      "path": "Sources/AppAuthCore",
+      "product_memberships": ["AppAuthCore", "AppAuth", "AppAuthTV"],
+      "resources": [
+        {
+          "path": "<root>/AppAuth-iOS@a7caeda164dc/Sources/AppAuthCore/Resources/PrivacyInfo.xcprivacy",
+          "rule": {
+            "copy": {}
+          }
+        }
+      ],
+      "sources_count": 24,
+      "type": "library"
+    },
+    {
+      "c99name": "AppAuth",
+      "module_type": "ClangTarget",
+      "name": "AppAuth",
+      "path": "Sources/AppAuth",
+      "product_memberships": ["AppAuth"],
+      "resources": [
+        {
+          "path": "<root>/AppAuth-iOS@a7caeda164dc/Sources/AppAuth/Resources/PrivacyInfo.xcprivacy",
+          "rule": {
+            "copy": {}
+          }
+        }
+      ],
+      "sources_count": 10,
+      "target_dependencies": ["AppAuthCore"],
+      "type": "library"
+    }
+  ],
+  "tools_version": "5.3"
+}

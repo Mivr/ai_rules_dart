@@ -1,0 +1,37 @@
+{
+  "cxx_language_standard": "gnu++14",
+  "dependencies": [],
+  "manifest_display_name": "leveldb",
+  "name": "leveldb",
+  "path": "<root>/leveldb@a0bc79961d7b",
+  "platforms": [],
+  "products": [
+    {
+      "name": "leveldb",
+      "targets": ["leveldb"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "targets": [
+    {
+      "c99name": "leveldb",
+      "module_type": "ClangTarget",
+      "name": "leveldb",
+      "path": ".",
+      "product_memberships": ["leveldb"],
+      "resources": [
+        {
+          "path": "<root>/leveldb@a0bc79961d7b/Resources/PrivacyInfo.xcprivacy",
+          "rule": {
+            "process": {}
+          }
+        }
+      ],
+      "sources_count": 38,
+      "type": "library"
+    }
+  ],
+  "tools_version": "5.3"
+}
