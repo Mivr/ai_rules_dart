@@ -152,6 +152,24 @@ reset
 pr_run "$(tree_of "$c5")" 25
 echo fork/r >"$work/data/from"
 case_ same_tree_from_a_fork false "no pull request run tested tree" "$c5" push
+# The same proof with the job names each workflow really has: its `changes` job, and the first job its
+# PROOF_JOB names (`name:` up to the first expression, which is what a run shows before the matrix values).
+job_name() { # job_name <workflow> <job id>
+  awk -v j="  $2:" '$0 == j { on = 1; next } /^  [A-Za-z0-9_-]+:$/ { on = 0 } on && /^    name: / { sub(/^    name: /, ""); print; exit }' "$here/$1"
+}
+for spec in dart:dart-ci.yaml flutter:flutter-ci.yaml; do
+  mod="${spec%%:*}" wf="${spec#*:}"
+  changes="$(job_name "$wf" changes)"
+  proof="$(sed -n "s/.*PROOF_JOB='\([^']*\)'.*/\1/p" "$here/$wf" | head -n 1)"
+  real="$(grep -E '^    name: ' "$here/$wf" | sed 's/^    name: //' | grep -F -m1 -- "$proof" || true)"
+  case "$real" in "$proof"*) ok ;; *) bad "$wf: no job is named '$proof...' (PROOF_JOB)" ;; esac
+  [ -n "$changes" ] || bad "$wf: the changes job has no name"
+  reset
+  printf '[{"databaseId": 40, "headBranch": "claude/x", "conclusion": "success"}]\n' >"$work/data/list.pull_request"
+  jq -n --arg c "$changes" --arg t "tested-tree $(tree_of "$c3")" --arg p "${real%%\$*}" \
+    '{jobs: [{name: $c, conclusion: "success", steps: [{name: $t, conclusion: "success"}]}, {name: $p, conclusion: "success"}]}' >"$work/data/jobs.40"
+  case_ "same_tree_real_names_$mod" true "actions/runs/40" "$c3" push MODULE="$mod" WORKFLOW="$wf" PROOF_JOB="$proof"
+done
 # A run of another workflow is not listed by `--workflow`, so no data: run.
 reset
 case_ same_tree_other_workflow false "no pull request run tested tree" "$c5" push

@@ -206,7 +206,8 @@ fi
 ids="$(list_runs pull_request --limit "$pr_runs")" || doubt "listing the pull request runs failed"
 for id in $ids; do
   jobs="$(gh run view "$id" --repo "$REPO" --json jobs)" || doubt "reading pull request run $id failed"
-  tree="$(jq -r '[.jobs[] | select(.name | startswith("changes")) | .steps[]? | select((.name | startswith("tested-tree ")) and .conclusion == "success") | .name | ltrimstr("tested-tree ")] | first // empty' <<<"$jobs")"
+  # Any job: only a `changes` job has the step, and the two workflows name that job differently.
+  tree="$(jq -r '[.jobs[] | .steps[]? | select((.name | startswith("tested-tree ")) and .conclusion == "success") | .name | ltrimstr("tested-tree ")] | first // empty' <<<"$jobs")"
   [ -n "$tree" ] && [ "$tree" = "$head_tree" ] || continue
   rc=0
   proof_job_passed "$id" || rc=$?
