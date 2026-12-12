@@ -1136,6 +1136,15 @@ jobs:
             build --experimental_disk_cache_gc_max_size=4G
             build --experimental_disk_cache_gc_max_age=7d
             build --experimental_disk_cache_gc_idle_delay=5m
+      # Job-local disk cache, shared by the folders of this shard (never saved
+      # with actions/cache). The e2e runner keeps test actions out of it.
+      # The leading newline: setup-bazel leaves ~/.bazelrc without a final one.
+      - name: Point Bazel at a job-local disk cache
+        if: github.event_name != 'schedule' && !inputs.uncached
+        shell: bash
+        run: |
+          mkdir -p "${RUNNER_TEMP}/floor-disk-cache"
+          printf '\n%s\n' "build --disk_cache=${RUNNER_TEMP}/floor-disk-cache" >> ~/.bazelrc
       # Xeon runners only (CI-17), as in the `test` job.
       - name: Point Bazel at the Xeon remote cache
         if: runner.environment != 'github-hosted'
@@ -1201,11 +1210,35 @@ jobs:
           # or the Go proxy: three `e2e-floor` shard-3 jobs in the 3-day survey, docs/ci-flakes.md) runs the folder once more; see the script for the
           # exact signatures. Any other failure fails the folder at once.
           source "$GITHUB_WORKSPACE/.github/scripts/ci_retry_on_fetch_failure.sh"
+          # Build the e2e runner once, on one shared output base, instead of once
+          # per folder. Each folder's own Bazel runs (and stages) under the
+          # runner's per-folder output bases, as before.
+          runner_base="$outbasedir/_e2e_runner"
+          runner_log="$logdir/_e2e_runner.log"
+          # shellcheck disable=SC2329 # called through retry_on_fetch_failure
+          build_runner() {
+            ( cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" build //e2e_runner:e2e_runner )
+          }
+          : >"$runner_log"
+          if ! retry_on_fetch_failure "$runner_log" build_runner; then
+            cat "$runner_log"
+            echo "::error::building the e2e runner failed"
+            exit 1
+          fi
+          runner_bin="$(cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' //e2e_runner:e2e_runner 2>>"$runner_log")" || runner_bin=""
+          if [ -z "$runner_bin" ] || [ ! -f "$ws/tools/$runner_bin" ] || [ ! -x "$ws/tools/$runner_bin" ]; then
+            cat "$runner_log"
+            echo "::error::the built e2e runner is not at '$runner_bin' under $ws/tools"
+            exit 1
+          fi
+          runner_bin="$ws/tools/$runner_bin"
+          ( cd "$ws/tools" && bazel --output_base="$runner_base" shutdown ) >>"$runner_log" 2>&1 ||
+            echo "::warning::bazel shutdown failed for the e2e runner server"
           # shellcheck disable=SC2329 # called through retry_on_fetch_failure
           floor_cmd() {
             (
               cd "$ws/tools" &&
-              bazel --max_idle_secs=60 --output_base="$outbasedir/$1" run //e2e_runner:e2e_runner -- --workspace="../$2" --bazel=bazel
+              "$runner_bin" --workspace="../$2" --bazel=bazel
             )
           }
           run_one() {
@@ -1213,8 +1246,6 @@ jobs:
             rc=0
             : >"$logdir/$slug.log"
             retry_on_fetch_failure "$logdir/$slug.log" floor_cmd "$slug" "$1" || rc=1
-            (cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$outbasedir/$slug" shutdown) >>"$logdir/$slug.log" 2>&1 ||
-              echo "::warning::bazel shutdown failed for $1" >>"$logdir/$slug.log"
             echo "$rc" >"$logdir/$slug.status"
             { echo "===== $1 (exit $rc) ====="; cat "$logdir/$slug.log"; }
           }
