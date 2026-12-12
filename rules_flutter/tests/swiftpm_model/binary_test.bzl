@@ -35,6 +35,7 @@ def _model(products = None):
         "inputs": {"Package.resolved": "sha256:0", "host_inputs": {"env": [], "files": {}}, "manifests": {}},
         "overlap_unchecked": [],
         "packages": {"sentry-cocoa": {
+            "name": "Sentry",
             "products": {"Sentry": ["Bin2"], "Both": ["Bin2", "Bin3"], "Mixed": ["Bin2", "Source"], "Src": ["Source"]},
             "source": {"archive": "https://example.com/s.tar.gz", "revision": "r", "sha256": _SUM_B, "url": "https://example.com/s", "version": "1"},
             "targets": targets,

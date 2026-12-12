@@ -19,7 +19,7 @@ visibility(["//flutter/...", "//tests/..."])
 
 # Files `process` compiles or converts for a platform in stock SwiftPM. Nothing here does that, so a
 # target with one is refused instead of getting the raw file in its bundle.
-_PROCESSED_SUFFIXES = [".xcassets", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel", ".xcmappingmodel", ".intentdefinition", ".metal", ".mlmodel", ".mlpackage"]
+_PROCESSED_SUFFIXES = [".xcassets", ".storyboard", ".xib", ".xcdatamodeld", ".xcdatamodel", ".xcmappingmodel", ".intentdefinition", ".xcstrings", ".metal", ".mlmodel", ".mlpackage"]
 
 _C99_OK = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 
@@ -100,7 +100,8 @@ def swiftpm_resource_plan(package_name, target_name, root, resources, listing, d
         package_name: The manifest's `name:` (the identity when the model has none).
         target_name: The target name.
         root: The target's directory, relative to the package root.
-        resources: The model target's `resources` (`path` and `rule`; paths relative to `root`).
+        resources: The model target's `resources` (`path`, `rule` and, for `process`, the `localization` the
+            pin resolved; paths relative to `root`).
         listing: What `swiftpm_list_resource_files` returned.
         default_localization: The package's `defaultLocalization`, or "".
 
@@ -130,7 +131,10 @@ def swiftpm_resource_plan(package_name, target_name, root, resources, listing, d
                     for suffix in _PROCESSED_SUFFIXES:
                         if part.endswith(suffix):
                             return _refuse("resource {path} has {part}, which `process` compiles in stock SwiftPM and this build does not (slice 5 of docs/swiftpm-model.md); use `copy` or leave it out".format(path = repr(resource["path"]), part = repr(part)))
-                dest = _lproj_suffix(parts) or parts[-1]
+
+                # A file outside an `<lang>.lproj` directory that the manifest localizes goes in one.
+                localization = resource.get("localization", "")
+                dest = _lproj_suffix(parts) or (localization + ".lproj/" + parts[-1] if localization else parts[-1])
             else:
                 # `copy`: a directory keeps its name, a file is put at the root.
                 below = file[len(top) + 1:] if file != top else ""
@@ -229,13 +233,10 @@ def _clang_accessor_source(function, header, bundle):
         "    static NSBundle *found = nil;",
         "    static dispatch_once_t once;",
         "    dispatch_once(&once, ^{",
-        "        NSArray<NSURL *> *candidates = @[",
-        "            [NSBundle mainBundle].resourceURL ?: [NSNull null],",
-        "            [NSBundle mainBundle].bundleURL ?: [NSNull null],",
-        "        ];",
-        "        for (id candidate in candidates) {",
-        "            if (![candidate isKindOfClass:[NSURL class]]) continue;",
-        "            NSBundle *bundle = [NSBundle bundleWithURL:[(NSURL *)candidate URLByAppendingPathComponent:@\"{bundle}\"]];".replace("{bundle}", bundle),
+        "        NSURL *candidates[] = {[NSBundle mainBundle].resourceURL, [NSBundle mainBundle].bundleURL};",
+        "        for (NSUInteger i = 0; i < 2; i++) {",
+        "            if (candidates[i] == nil) continue;",
+        "            NSBundle *bundle = [NSBundle bundleWithURL:[candidates[i] URLByAppendingPathComponent:@\"{bundle}\"]];".replace("{bundle}", bundle),
         "            if (bundle) { found = bundle; break; }",
         "        }",
         "    });",
@@ -249,7 +250,7 @@ def _clang_accessor_source(function, header, bundle):
 
 def _embed_cmd(kind, embeds):
     """The shell text of the `genrule` that writes the embedded-resources source."""
-    lines = ["("]
+    lines = []
     if kind == "swift":
         lines.append("echo 'enum PackageResources {'")
     for embed in embeds:
@@ -257,14 +258,13 @@ def _embed_cmd(kind, embeds):
             lines.append("echo -n '    static let {name}: [UInt8] = ['".format(name = embed.name))
         else:
             lines.append("echo -n 'const unsigned char PackageResources_{name}[] = {{'".format(name = embed.name))
-        lines.append("od -An -v -tu1 \"$(location {src})\" | tr -s ' \\n' ',' | sed 's/^,//;s/,$//' | tr -d '\\n'".format(src = embed.src))
+        lines.append("od -An -v -tu1 \"$(location {src})\" | tr -s ' \\n' ',' | sed 's/^,//;s/,$$//' | tr -d '\\n'".format(src = embed.src))
         lines.append("echo ']'" if kind == "swift" else "echo '};'")
         if kind != "swift":
             lines.append("echo 'const unsigned long PackageResources_{name}_length = sizeof(PackageResources_{name});'".format(name = embed.name))
     if kind == "swift":
         lines.append("echo '}'")
-    lines.append(") > $@")
-    return "; ".join(lines)
+    return "( " + "; ".join(lines) + " ) > $@"
 
 def swiftpm_resource_contribution(target_name, kind, root, plan):
     """The files, labels and BUILD text one target's resources add to its library.
@@ -296,13 +296,16 @@ def swiftpm_resource_contribution(target_name, kind, root, plan):
             files[path] = _swift_accessor(bundle)
             srcs.append(path)
         else:
+            # The accessor lives in a directory of its own, the only include directory this adds, so a
+            # dependent does not see the target's private headers.
+            private = swiftpm_join_path(root, "_swiftpm_resources")
             header = target_name + "_resource_bundle_accessor.h"
-            source = swiftpm_join_path(root, target_name + "_resource_bundle_accessor.m")
-            files[swiftpm_join_path(root, header)] = _clang_accessor_header(function)
+            source = swiftpm_join_path(private, target_name + "_resource_bundle_accessor.m")
+            files[swiftpm_join_path(private, header)] = _clang_accessor_header(function)
             files[source] = _clang_accessor_source(function, header, bundle)
             srcs.append(source)
-            hdrs.append(swiftpm_join_path(root, header))
-            includes.append(root if root else ".")
+            hdrs.append(swiftpm_join_path(private, header))
+            includes.append(private)
             copts += ["-include", header]
         blocks.append("swiftpm_resource_bundle(\n    name = {name},\n    bundle = {bundle},\n    files = [{files}],\n    dests = [{dests}],\n    info = {info},\n    tags = [\"manual\"],\n)".format(
             name = repr(target_name + "_resources"),

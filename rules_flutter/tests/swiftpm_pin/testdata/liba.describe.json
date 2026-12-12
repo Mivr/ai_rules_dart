@@ -11,8 +11,16 @@
       "sources": ["b.m", "a.m"],
       "resources": [
         {
+          "path": "@CHECKOUT@/Sources/LibA/Resources/de.lproj/Localizable.strings",
+          "rule": { "process": { "localization": "de" } }
+        },
+        {
           "path": "@CHECKOUT@/Sources/LibA/Resources/PrivacyInfo.xcprivacy",
           "rule": { "process": {} }
+        },
+        {
+          "path": "@CHECKOUT@/Sources/LibA/Resources/Intro.txt",
+          "rule": { "process": { "localization": "Base" } }
         }
       ]
     },

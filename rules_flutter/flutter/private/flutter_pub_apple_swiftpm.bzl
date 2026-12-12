@@ -317,7 +317,7 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
         contribution = swiftpm_resource_contribution(name, target["kind"], "", struct(bundle = "", embeds = [], entries = [], info = ""))
         if target.get("resources"):
             root = swiftpm_normalize_relative_path(target["path"]).path
-            plan = swiftpm_resource_plan(package.get("name", identity), name, root, target["resources"], resource_files.get(name, {}), package.get("default_localization", ""))
+            plan = swiftpm_resource_plan(package["name"], name, root, target["resources"], resource_files.get(name, {}), package.get("default_localization", ""))
             if not plan.ok:
                 unsupported[name] = _who(identity, name) + " has " + plan.error
                 continue

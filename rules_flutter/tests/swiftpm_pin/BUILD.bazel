@@ -4,7 +4,10 @@
 
 exports_files(
     ["testdata/swiftpm_model.golden"],
-    visibility = ["//tools/swiftpm_pin:__pkg__"],
+    visibility = [
+        "//tests/swiftpm_model:__pkg__",
+        "//tools/swiftpm_pin:__pkg__",
+    ],
 )
 
 filegroup(

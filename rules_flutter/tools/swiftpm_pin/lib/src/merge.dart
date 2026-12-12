@@ -66,6 +66,8 @@ Map<String, Object?> packageRecord({
   }
   return {
     'name': name,
+    if (dump['defaultLocalization'] != null)
+      'default_localization': '${dump['defaultLocalization']}',
     'targets': targets,
     'skipped': skipped,
     'products': products,
@@ -136,10 +138,13 @@ Map<String, Object?> _target(
       for (final Object? dep in t['dependencies'] as List? ?? const [])
         _dependency(package, name, dep, own),
     ],
+    // What `describe` resolved, not what the manifest declares: it lists the files SwiftPM finds by
+    // itself (`.lproj` directories, a privacy manifest), expands a `process` directory to its files,
+    // leaves out what `exclude` names, and gives each file its localization.
     'resources': [
-      for (final Object? r in t['resources'] as List? ?? const [])
-        _resource(package, name, r),
-    ],
+      for (final Object? r in d['resources'] as List? ?? const [])
+        _resource(package, name, r, p.join(packageDir, path)),
+    ]..sort((a, b) => '${a['path']}'.compareTo('${b['path']}')),
   };
   if (kind == 'clang') {
     final headers = '${t['publicHeadersPath'] ?? 'include'}';
@@ -323,17 +328,30 @@ Map<String, Object?> _dependency(
   return {...entry, ..._condition(package, target, condition)};
 }
 
-Map<String, Object?> _resource(String package, String target, Object? raw) {
+Map<String, Object?> _resource(
+  String package,
+  String target,
+  Object? raw,
+  String targetDir,
+) {
   if (raw is! Map || raw['rule'] is! Map || (raw['rule'] as Map).length != 1) {
     throw PinException(
       'package $package, target $target: unreadable resource $raw',
     );
   }
-  final String rule = switch ('${(raw['rule'] as Map).keys.single}') {
-    'embedInCode' => 'embed_in_code',
+  final rule = raw['rule'] as Map<Object?, Object?>;
+  final String kind = switch ('${rule.keys.single}') {
+    'embedInCode' || 'embed_in_code' => 'embed_in_code',
     final String other => other,
   };
-  return {'path': '${raw['path']}', 'rule': rule};
+  final Object? body = rule.values.single;
+  final Object? localization = body is Map ? body['localization'] : null;
+  return {
+    'path': _relative('${raw['path']}', targetDir, package, target),
+    'rule': kind,
+    if (kind == 'process' && localization != null)
+      'localization': '$localization',
+  };
 }
 
 /// A package of the model under construction.
@@ -530,6 +548,9 @@ Assembled assemble(
       targets[name] = t;
     }
     packages[identity] = {
+      'name': e.displayName,
+      if (e.record['default_localization'] != null)
+        'default_localization': e.record['default_localization'],
       'source': {
         'url': e.url,
         'version': e.version,

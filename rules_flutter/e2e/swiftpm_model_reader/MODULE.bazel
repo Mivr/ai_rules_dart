@@ -35,6 +35,7 @@ use_repo(
     "flutter_toolchains",
     "swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111",
     "swift_importer_ddc2820307aab04eef6eafafa5982b060492048af67ace320a5bfd3602a5aed1",
+    "swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520",
     "swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a",
     "swift_second_b646ce4742dac2ceff6369b433daf007e3ee72ce1d487d4c8db421c6bd1be800",
 )

@@ -151,6 +151,31 @@ void main() {
     expect(File(f.model).readAsStringSync(), contains('cccccccc'));
   });
 
+  test(
+    'the same revision from another URL evaluates again, with its archive',
+    () async {
+      expect((await f.run([])).code, 0);
+      final String before = File(f.model).readAsStringSync();
+      File(f.log).writeAsStringSync('');
+      final resolved = File(f.resolved);
+      resolved.writeAsStringSync(
+        resolved.readAsStringSync().replaceAll(
+          'https://github.com/example/LibB',
+          'https://github.com/fork/LibB',
+        ),
+      );
+      expect((await f.run([])).code, 0);
+      expect(f.packageEvaluations(), hasLength(1));
+      final String after = File(f.model).readAsStringSync();
+      expect(after, contains('https://github.com/fork/LibB/archive/'));
+      expect(
+        after,
+        isNot(contains('https://github.com/example/LibB/archive/')),
+      );
+      expect(after, isNot(equals(before)));
+    },
+  );
+
   test('a declared host input is hashed into the model and recorded', () async {
     File(p.join(f.app, 'ios/Host.txt')).createSync(recursive: true);
     File(p.join(f.app, 'ios/Host.txt')).writeAsStringSync('one');

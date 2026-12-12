@@ -172,7 +172,7 @@ class Pin {
       final key = sha256
           .convert(
             utf8.encode(
-              'v3|$toolVersion|$identity|$revision|${traits.join(',')}|$manifests|$hostKey',
+              'v3|$toolVersion|$identity|$url|$revision|${traits.join(',')}|$manifests|$hostKey',
             ),
           )
           .toString();

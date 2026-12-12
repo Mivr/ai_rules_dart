@@ -1,6 +1,8 @@
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
 load(":binary_test.bzl", "swiftpm_binary_test_suite")
 load(":header_reach_test.bzl", "swiftpm_header_reach_test_suite")
 load(":model_test.bzl", "swiftpm_model_test_suite")
+load(":pin_reader_test.bzl", "swiftpm_pin_reader_test_suite")
 load(":reader_test.bzl", "swiftpm_reader_test_suite")
 load(":resources_test.bzl", "swiftpm_resources_test_suite")
 
@@ -16,3 +18,20 @@ swiftpm_binary_test_suite(name = "swiftpm_binary_test")
 swiftpm_resources_test_suite(name = "swiftpm_resources_test")
 
 swiftpm_header_reach_test_suite(name = "swiftpm_header_reach_test")
+swiftpm_pin_reader_test_suite(name = "swiftpm_pin_reader_test")
+
+# The golden model of the pin tool (tests/swiftpm_pin), as a .bzl the reader tests load. The pin's own
+# test compares its output with the golden; this one compares the copy, so the reader is tested on
+# what the pin writes, not on a model written by hand.
+genrule(
+    name = "pin_golden_bzl_gen",
+    srcs = ["//tests/swiftpm_pin:testdata/swiftpm_model.golden"],
+    outs = ["pin_golden_generated.bzl"],
+    cmd = "(echo \"\\\"\\\"\\\"The golden model of the pin tool, copied by pin_golden_bzl_gen.\\\"\\\"\\\"\"; echo \"PIN_GOLDEN_JSON = r\\\"\\\"\\\"\"; cat $<; echo \"\\\"\\\"\\\"\") > $@",
+)
+
+diff_test(
+    name = "pin_golden_bzl_test",
+    file1 = "pin_golden.bzl",
+    file2 = ":pin_golden_generated.bzl",
+)
