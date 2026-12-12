@@ -18,6 +18,7 @@ swiftpm_binary_test_suite(name = "swiftpm_binary_test")
 swiftpm_resources_test_suite(name = "swiftpm_resources_test")
 
 swiftpm_header_reach_test_suite(name = "swiftpm_header_reach_test")
+
 swiftpm_pin_reader_test_suite(name = "swiftpm_pin_reader_test")
 
 # The golden model of the pin tool (tests/swiftpm_pin), as a .bzl the reader tests load. The pin's own
