@@ -1174,7 +1174,7 @@ jobs:
             echo "::error::building the e2e runner failed"
             exit 1
           fi
-          runner_bin="$(cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" cquery --output=files //e2e_runner:e2e_runner 2>>"$logdir/_e2e_runner.log")"
+          runner_bin="$(cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' //e2e_runner:e2e_runner 2>>"$logdir/_e2e_runner.log")"
           runner_bin="$ws/tools/$runner_bin"
           if [ ! -x "$runner_bin" ]; then
             echo "::error::the built e2e runner is not at $runner_bin"
