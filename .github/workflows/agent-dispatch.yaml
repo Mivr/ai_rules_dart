@@ -260,7 +260,7 @@ jobs:
               const { data: combined } = await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: sha, per_page: 100 });
               for (const st of combined.statuses) {
                 if (REQUIRED.includes(st.context)) {
-                  out[st.context] = { conclusion: { success: 'success', pending: null }[st.state] ?? 'failure' };
+                  out[st.context] = { conclusion: st.state === 'pending' ? null : st.state === 'success' ? 'success' : 'failure' };
                 }
               }
               return out;
