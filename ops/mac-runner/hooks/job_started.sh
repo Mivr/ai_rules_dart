@@ -34,7 +34,14 @@ fi
 mkdir -p "$TMPDIR"
 # Xcode keeps DerivedData where the account's Xcode settings say (the SSD), not
 # under $HOME, and a job's stock `flutter build ios` (project "Runner") leaves
-# Clang modules keyed by paths the next job reuses with other files.
+# Clang modules keyed by paths the next job reuses with other files. So an Xcode
+# job starts without them. But every runner instance (and the person at the Mac)
+# shares that one folder: deleted while another instance builds, it fails that
+# build (#226: a dispatcher sweep on the second instance, every 2 minutes). Only
+# the instance that takes Xcode jobs (label ai-rules-mac; install.sh writes
+# owns-xcode beside this hook) cleans it, and never for a sweep, which runs no Xcode.
+[ -f "$(dirname "$0")/owns-xcode" ] || exit 0
+case "$file" in */agent-dispatch.yaml) exit 0 ;; esac
 dd="$(defaults read com.apple.dt.Xcode IDECustomDerivedDataLocation 2>/dev/null)"
 [ -n "$dd" ] || dd="$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | awk '{print $2}')/Library/Developer/Xcode/DerivedData"
 rm -rf "$dd/ModuleCache.noindex" "$dd"/Runner-* 2>/dev/null
