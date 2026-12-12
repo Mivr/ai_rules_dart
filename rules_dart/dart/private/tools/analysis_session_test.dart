@@ -90,6 +90,49 @@ void main() {
       ].join('\n'),
   };
 
+  /// Writes [text] as package `dep`'s library in [dep] and summarizes it
+  /// to `dep.sum` there.
+  Future<void> summarizeDep(Directory dep, String text) async {
+    File(p.join(dep.path, 'lib', 'd.dart'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(text);
+    File(p.join(dep.path, 'package_config.json')).writeAsStringSync(
+      jsonEncode({
+        'configVersion': 2,
+        'packages': [
+          {
+            'name': 'dep',
+            'rootUri': p.toUri(dep.path).toString(),
+            'packageUri': 'lib/',
+            'languageVersion': '3.0',
+          },
+        ],
+      }),
+    );
+    final out = StringBuffer();
+    final int code = await runSingleRequest(
+      [
+        'summarize',
+        '--sdk',
+        _sdkDir.path,
+        '--sdk-summary',
+        sdkSummary.path,
+        '--packages',
+        p.join(dep.path, 'package_config.json'),
+        '--source',
+        p.join(dep.path, 'lib', 'd.dart'),
+        '--uri',
+        'package:dep/d.dart',
+        '--out',
+        p.join(dep.path, 'dep.sum'),
+      ],
+      outSink: out,
+      errSink: out,
+      resourceProvider: PhysicalResourceProvider.INSTANCE,
+    );
+    expect(code, 0, reason: '$out');
+  }
+
   AnalysisCache newCache() =>
       AnalysisCache(maxBytes: 256 << 20, sessionMinFiles: 1);
 
@@ -223,6 +266,68 @@ void main() {
     expect(back.timing, contains('session=hit'));
   });
 
+  test("with fine-grained dependencies, a session answers a dependency's "
+      'API edits as an uncached run does, and keeps what they did not '
+      'reach', () async {
+    final cache = AnalysisCache(
+      maxBytes: 256 << 20,
+      sessionMinFiles: 1,
+      fineDependencies: true,
+    );
+    addTearDown(cache.clear);
+    final dep = Directory(p.join(tmp.path, 'fdep'))
+      ..createSync(recursive: true);
+    const first =
+        'int answer() => 42;\n'
+        'class Box {\n  int get v => 1;\n}\n';
+    await summarizeDep(dep, first);
+    final _Target t = target('fuser')
+      ..files.addAll(chain('n', 12))
+      ..files['u0.dart'] =
+          "import 'package:dep/d.dart';\nint uAnswer() => answer();\n"
+      ..files['u1.dart'] =
+          "import 'package:dep/d.dart';\nint uBox() => Box().v;\n"
+      ..files['own.dart'] = 'int other() => 0;\n'
+      ..files['u2.dart'] =
+          "import 'package:dep/d.dart';\nimport 'own.dart';\n"
+          'int uOther() => other() + answer();\n'
+      ..summaries.add(p.join(dep.path, 'dep.sum'));
+    expect((await runBoth(t, cache)).code, 0);
+
+    // An added declaration no library uses: no library is linked or
+    // analyzed again, those that import the dependency included.
+    await summarizeDep(dep, '${first}int unused() => 1;\n');
+    final _Run added = await runBoth(t, cache);
+    expect(added.code, 0, reason: added.printed);
+    expect(added.timing, contains('session=relinked'));
+    expect(_count(added.timing, 'misses'), 0, reason: added.timing);
+
+    // A changed return type a library uses.
+    await summarizeDep(
+      dep,
+      first.replaceFirst('int answer() => 42', "String answer() => '42'"),
+    );
+    final _Run retyped = await runBoth(t, cache);
+    expect(retyped.code, isNot(0));
+    expect(retyped.printed, contains('u0.dart'));
+
+    // A renamed member a library uses.
+    await summarizeDep(dep, first.replaceFirst('get v', 'get w'));
+    final _Run renamed = await runBoth(t, cache);
+    expect(renamed.code, isNot(0));
+    expect(renamed.printed, contains('u1.dart'));
+
+    // An added declaration that makes a library's imports ambiguous.
+    await summarizeDep(dep, '${first}int other() => 1;\n');
+    final _Run ambiguous = await runBoth(t, cache);
+    expect(ambiguous.code, isNot(0));
+    expect(ambiguous.printed, contains('ambiguous_import'));
+
+    await summarizeDep(dep, first);
+    final _Run back = await runBoth(t, cache);
+    expect(back.code, 0, reason: back.printed);
+  });
+
   test('a session reuses the findings of libraries an edit did not reach, '
       'and only those', () async {
     final AnalysisCache cache = newCache();
@@ -337,46 +442,7 @@ void main() {
       addTearDown(cache.clear);
       final dep = Directory(p.join(tmp.path, 'dep'))
         ..createSync(recursive: true);
-      Future<void> summarize(String text) async {
-        File(p.join(dep.path, 'lib', 'd.dart'))
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync(text);
-        File(p.join(dep.path, 'package_config.json')).writeAsStringSync(
-          jsonEncode({
-            'configVersion': 2,
-            'packages': [
-              {
-                'name': 'dep',
-                'rootUri': p.toUri(dep.path).toString(),
-                'packageUri': 'lib/',
-                'languageVersion': '3.0',
-              },
-            ],
-          }),
-        );
-        final out = StringBuffer();
-        final int code = await runSingleRequest(
-          [
-            'summarize',
-            '--sdk',
-            _sdkDir.path,
-            '--sdk-summary',
-            sdkSummary.path,
-            '--packages',
-            p.join(dep.path, 'package_config.json'),
-            '--source',
-            p.join(dep.path, 'lib', 'd.dart'),
-            '--uri',
-            'package:dep/d.dart',
-            '--out',
-            p.join(dep.path, 'dep.sum'),
-          ],
-          outSink: out,
-          errSink: out,
-          resourceProvider: PhysicalResourceProvider.INSTANCE,
-        );
-        expect(code, 0, reason: '$out');
-      }
+      Future<void> summarize(String text) => summarizeDep(dep, text);
 
       await summarize('int answer() => 42;\n');
       final _Target t = target('user')
@@ -603,3 +669,7 @@ final class _Fake implements AnalysisSession {
   @override
   Future<void> dispose() async => disposed = true;
 }
+
+/// The number after `[name]=` in a worker timing [line].
+int _count(String line, String name) =>
+    int.parse(RegExp('\\b$name=(\\d+)').firstMatch(line)!.group(1)!);

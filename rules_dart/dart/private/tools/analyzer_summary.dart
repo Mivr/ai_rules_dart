@@ -1880,20 +1880,29 @@ Future<int> _analyze(
     restrictedRoot: allowedSrcPaths != null ? srcRoot : null,
     allowedUnderRestrictedRoot: summaryPaths.isEmpty ? null : allowedSrcPaths,
   );
+  final bool fine = cache.cache?.fineDependencies ?? false;
+  String salt({bool summaryDigests = true}) =>
+      requestSalt(
+        sdkPath: sdkPath,
+        sdkSummaryPath: sdkSummaryPath,
+        summaryPaths: summaryPaths,
+        packageConfigPath: packagesPath,
+        inputDigests: cache.inputDigests,
+        summaryDigests: summaryDigests,
+      ) +
+      // Entries written with fine-grained dependencies carry the
+      // requirements they were checked against; kept apart.
+      (fine ? '/fine' : '');
   final SaltedByteStore? store = cache.cache == null
       ? null
       : SaltedByteStore(
           cache.cache!.store,
-          // Entries written with fine-grained dependencies carry the
-          // requirements they were checked against; kept apart.
-          requestSalt(
-                sdkPath: sdkPath,
-                sdkSummaryPath: sdkSummaryPath,
-                summaryPaths: summaryPaths,
-                packageConfigPath: packagesPath,
-                inputDigests: cache.inputDigests,
-              ) +
-              (cache.cache!.fineDependencies ? '/fine' : ''),
+          salt(),
+          // With fine-grained dependencies, the entries the analyzer checks
+          // against the manifests of the summaries' libraries outlive a
+          // dependency's edit: those whose requirements the edit does not
+          // touch are still used.
+          requirementsSalt: fine ? salt(summaryDigests: false) : null,
         );
   final AnalysisContextCollectionImpl collection = _openAnalyzeCollection(
     boundedProvider: boundedProvider,
@@ -2594,16 +2603,12 @@ void _ensureBundleManifests(AnalysisDriver driver) {
   if (store != null) _writeBundleManifests(store, manifests);
 }
 
-/// The store key of the bundle libraries' manifests. The store's salt
-/// names the summaries, so the key need not.
-const String _bundleManifestsKey = 'rules_dart.bundle_manifests.1';
-
 /// The bundle manifests an earlier session of the same summaries built,
 /// given to the builder so the declarations it finds unchanged keep their
 /// IDs: the stored entries an earlier session wrote check requirements
 /// against those IDs.
 Map<Uri, LibraryManifest> _readBundleManifests(ByteStore store) {
-  final Uint8List? bytes = store.get(_bundleManifestsKey);
+  final Uint8List? bytes = store.get(bundleManifestsKey);
   if (bytes == null) return {};
   try {
     final reader = BinaryReader(bytes)..initFromTableTrailer();
@@ -2618,7 +2623,7 @@ Map<Uri, LibraryManifest> _readBundleManifests(ByteStore store) {
     // Unreadable: the manifests are built anew, with new IDs.
     return {};
   } finally {
-    store.release([_bundleManifestsKey]);
+    store.release([bundleManifestsKey]);
   }
 }
 
@@ -2634,7 +2639,7 @@ void _writeBundleManifests(
       writeValue: (LibraryManifestHandle handle) => handle.write(writer),
     )
     ..writeTableTrailer();
-  store.putGet(_bundleManifestsKey, writer.takeBytes());
+  store.putGet(bundleManifestsKey, writer.takeBytes());
 }
 
 final Uri _dartCoreUri = Uri.parse('dart:core');

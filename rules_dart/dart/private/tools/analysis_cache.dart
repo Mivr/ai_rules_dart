@@ -295,14 +295,26 @@ enum CacheReads {
 
 /// One request's view of an [AnalysisByteCache]: its keys under its salt.
 final class SaltedByteStore implements ByteStore {
-  SaltedByteStore(this._cache, this.salt, {this.reads = CacheReads.all})
-    : _prefix = '$salt/';
+  SaltedByteStore(
+    this._cache,
+    this.salt, {
+    this.reads = CacheReads.all,
+    String? requirementsSalt,
+  }) : _prefix = '$salt/',
+       _requirementsPrefix = requirementsSalt == null
+           ? null
+           : '$requirementsSalt/';
 
   final AnalysisByteCache _cache;
 
   /// The request's salt (see [requestSalt]).
   final String salt;
   final String _prefix;
+
+  /// The prefix of the keys whose entries carry the fine-grained
+  /// requirements the analyzer checks them against before use (see
+  /// [checksRequirements]), when it is not [_prefix].
+  final String? _requirementsPrefix;
 
   /// What [get] may return; may change during the request.
   CacheReads reads;
@@ -323,6 +335,10 @@ final class SaltedByteStore implements ByteStore {
 
   String _key(String key) {
     if (key.endsWith(_unlinkedSuffix)) return key;
+    final String? requirements = _requirementsPrefix;
+    if (requirements != null && checksRequirements(key)) {
+      return '$requirements$key';
+    }
     if (library.isNotEmpty && key.endsWith(_resolvedSuffix)) {
       return '$_prefix$key/$library';
     }
@@ -356,6 +372,25 @@ final class SaltedByteStore implements ByteStore {
 }
 
 const String _resolvedSuffix = '.resolved';
+
+/// The key the bundle libraries' manifests are kept under, so that a new
+/// context gives the declarations that did not change their old IDs.
+const String bundleManifestsKey = 'rules_dart.bundle_manifests.1';
+
+/// Whether the analyzer with fine-grained dependencies uses the entry of
+/// [key] only once the requirements it carries are met by the manifests of
+/// the libraries it was resolved against (the bundle libraries' among
+/// them): a linked library cycle, a library's diagnostics, the digest of
+/// either, and [bundleManifestsKey], whose entry only gives IDs back.
+///
+/// A file's resolved unit (`.resolved`), which such an analyzer still reads
+/// when a library's diagnostics do not meet their requirements, is keyed by
+/// API signatures that do not cover summaries, so it is not one.
+bool checksRequirements(String key) =>
+    key.endsWith('.linked') ||
+    key.endsWith('.resolved2') ||
+    key.endsWith('.digest') ||
+    key == bundleManifestsKey;
 
 /// The salt of the diagnostics of a library of [files], each a path and a
 /// content hash: empty for a library of one file.
@@ -724,6 +759,7 @@ String requestSalt({
   required List<String> summaryPaths,
   required String packageConfigPath,
   required Map<String, Uint8List> inputDigests,
+  bool summaryDigests = true,
 }) {
   final lines = <String>[
     _saltFormat,
@@ -732,7 +768,10 @@ String requestSalt({
     for (final String s in ([
       for (final String path in summaryPaths) p.normalize(p.absolute(path)),
     ]..sort()))
-      'summary\t$s\t${inputDigest(s, inputDigests)}',
+      if (summaryDigests)
+        'summary\t$s\t${inputDigest(s, inputDigests)}'
+      else
+        'summary\t$s',
   ];
   final config = File(packageConfigPath);
   lines.add(
