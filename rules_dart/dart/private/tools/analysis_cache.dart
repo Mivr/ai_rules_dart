@@ -297,10 +297,11 @@ enum CacheReads {
 final class SaltedByteStore implements ByteStore {
   SaltedByteStore(
     this._cache,
-    this.salt, {
+    String salt, {
     this.reads = CacheReads.all,
     String? requirementsSalt,
-  }) : _prefix = '$salt/',
+  }) : _salt = salt,
+       _prefix = '$salt/',
        _requirementsPrefix = requirementsSalt == null
            ? null
            : '$requirementsSalt/';
@@ -308,8 +309,16 @@ final class SaltedByteStore implements ByteStore {
   final AnalysisByteCache _cache;
 
   /// The request's salt (see [requestSalt]).
-  final String salt;
-  final String _prefix;
+  String get salt => _salt;
+  String _salt;
+  String _prefix;
+
+  /// Keys the entries the analyzer reads and writes from now on by [salt]:
+  /// a session whose dependency summaries changed under it.
+  void resalt(String salt) {
+    _salt = salt;
+    _prefix = '$salt/';
+  }
 
   /// The prefix of the keys whose entries carry the fine-grained
   /// requirements the analyzer checks them against before use (see

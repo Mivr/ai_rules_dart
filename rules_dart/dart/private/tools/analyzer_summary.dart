@@ -48,6 +48,8 @@ import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
 import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
 import 'package:analyzer/src/dart/analysis/file_state.dart'
     show LibraryFileKind;
+import 'package:analyzer/src/dart/analysis/library_context.dart'
+    show LibraryContext;
 import 'package:analyzer/src/dart/analysis/session.dart'
     show AnalysisSessionImpl;
 import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart'
@@ -66,6 +68,7 @@ import 'package:analyzer/src/summary/api_signature.dart' show ApiSignature;
 // ignore: implementation_imports
 import 'package:analyzer/src/summary/package_bundle_reader.dart'
     show InSummaryUriResolver;
+import 'package:analyzer/src/summary2/bundle_reader.dart' show BundleReader;
 import 'package:analyzer/src/summary2/bundle_writer.dart' show BundleWriter;
 import 'package:analyzer/src/summary2/linked_element_factory.dart'
     show LinkedElementFactory;
@@ -1898,18 +1901,13 @@ Future<int> _analyze(
   final FileContentCache contents =
       knownContents ?? FileContentCache(boundedProvider);
   final bool fine = cache.cache?.fineDependencies ?? false;
-  String salt({bool summaryDigests = true}) =>
-      requestSalt(
-        sdkPath: sdkPath,
-        sdkSummaryPath: sdkSummaryPath,
-        summaryPaths: summaryPaths,
-        packageConfigPath: packagesPath,
-        inputDigests: cache.inputDigests,
-        summaryDigests: summaryDigests,
-      ) +
-      // Entries written with fine-grained dependencies carry the
-      // requirements they were checked against; kept apart.
-      (fine ? '/fine' : '');
+  String salt({bool summaryDigests = true}) => _analyzeSalt(
+    args,
+    project,
+    cache.inputDigests,
+    fine: fine,
+    summaryDigests: summaryDigests,
+  );
   final SaltedByteStore? store = cache.cache == null
       ? null
       : SaltedByteStore(
@@ -2008,6 +2006,30 @@ Future<int> _analyze(
   }
 }
 
+/// The salt of an analyze request's store entries (see [requestSalt]); with
+/// [summaryDigests] false, of the entries the analyzer checks against the
+/// manifests of the summaries' libraries, which outlive a dependency's edit.
+String _analyzeSalt(
+  AnalyzerArgs args,
+  String project,
+  Map<String, Uint8List> inputDigests, {
+  required bool fine,
+  bool summaryDigests = true,
+}) =>
+    requestSalt(
+      sdkPath: p.normalize(p.absolute(args.single('sdk'))),
+      sdkSummaryPath: _absNorm(args.single('sdk-summary')),
+      summaryPaths: [
+        for (final s in args.all('summary')) p.normalize(p.absolute(s)),
+      ],
+      packageConfigPath: p.normalize(p.join(project, _packageConfig)),
+      inputDigests: inputDigests,
+      summaryDigests: summaryDigests,
+    ) +
+    // Entries written with fine-grained dependencies carry the requirements
+    // they were checked against; kept apart.
+    (fine ? '/fine' : '');
+
 /// What an analyze request opened, for a session to keep.
 typedef _Opened = ({
   AnalysisContextCollectionImpl collection,
@@ -2047,6 +2069,7 @@ final class _AnalyzeSession implements AnalysisSession {
     required this.digests,
     required this.staged,
     required this.linked,
+    required this.bundleUris,
   });
 
   /// The arguments (but the stamp), the layout manifest and the working
@@ -2066,6 +2089,19 @@ final class _AnalyzeSession implements AnalysisSession {
 
   /// Every input the laid-out tree links to, by normalized path.
   final Set<String> linked;
+
+  /// The library and part URIs of each `--summary` bundle the context
+  /// read, by normalized path (see [_summaryBundleUris]).
+  final Map<String, List<String>> bundleUris;
+
+  /// The `--summary` bundles that changed since the context was opened,
+  /// by normalized path: its driver keeps the ones it read, and every
+  /// library context it makes is given these in their place.
+  final Map<String, Uint8List> swapped = {};
+
+  /// The library context last given [swapped]; one the driver made since
+  /// has the bundles it was opened with.
+  LibraryContext? swappedInto;
 
   /// The guard's findings, by staged file, for the files that have any.
   final Map<String, List<String>> violations = {};
@@ -2198,6 +2234,39 @@ Future<int?> _analyzeInSession(
           : (changed: null, relink: false, why: 'key');
       final List<String>? changed = check.changed;
       if (changed == null) cache.timing?.fact('reopen', check.why!);
+      if (changed != null &&
+          check.relink &&
+          _swapSummaries(session, digests, baseline, parsed)) {
+        cache.timing?.fact('swap', check.why!);
+        final int? code = await _answerFromSession(
+          session,
+          changed,
+          parsed,
+          sessions: sessions,
+          requestProject: project,
+          digests: digests,
+          outSink: out,
+          errSink: err,
+          timing: cache.timing,
+          reloadAll: true,
+        );
+        if (code != null) return code;
+        out.clear();
+        err.clear();
+        cache.timing?.fact('reopen', 'stale');
+        return await _openSession(
+          parsed,
+          key: key,
+          manifestText: manifestText,
+          sessionProject: sessionProject,
+          requestProject: project,
+          sessions: sessions,
+          outSink: out,
+          errSink: err,
+          resourceProvider: resourceProvider,
+          cache: cache,
+        );
+      }
       if (changed != null && check.relink) {
         cache.timing?.fact('relink', check.why!);
         return await _relinkSession(
@@ -2213,7 +2282,7 @@ Future<int?> _analyzeInSession(
         );
       }
       if (changed != null) {
-        return await _answerFromSession(
+        final int? code = await _answerFromSession(
           session,
           changed,
           parsed,
@@ -2224,8 +2293,13 @@ Future<int?> _analyzeInSession(
           errSink: err,
           timing: cache.timing,
         );
+        if (code != null) return code;
+        out.clear();
+        err.clear();
+        cache.timing?.fact('reopen', 'stale');
+      } else {
+        await session.dispose();
       }
-      await session.dispose();
     }
     return await _openSession(
       parsed,
@@ -2312,6 +2386,7 @@ Future<int> _openSession(
       digests: cache.inputDigests,
       staged: staged,
       linked: linked,
+      bundleUris: _summaryBundleUris(parsed, kept.provider),
     ),
   );
   cache.timing?.fact('session', 'new');
@@ -2380,6 +2455,7 @@ Future<int> _relinkSession(
           digests: cache.inputDigests,
           staged: session.staged,
           linked: session.linked,
+          bundleUris: _summaryBundleUris(parsed, kept.provider),
         ),
       );
       cache.timing?.fact('session', 'relinked');
@@ -2389,6 +2465,105 @@ Future<int> _relinkSession(
     if (opened == null) removeLayout(session.project);
   }
 }
+
+/// The library and part URIs of each of [args]' `--summary` bundles, by
+/// normalized path, as [provider] reads them; a bundle it cannot read is
+/// left out, and never swapped.
+Map<String, List<String>> _summaryBundleUris(
+  AnalyzerArgs args,
+  fs.ResourceProvider provider,
+) {
+  final uris = <String, List<String>>{};
+  for (final String s in args.all('summary')) {
+    final String path = _absNorm(s);
+    try {
+      uris[path] = _bundleUris(
+        PackageBundleReader(provider.getFile(path).readAsBytesSync()),
+      );
+    } on Object {
+      continue;
+    }
+  }
+  return uris;
+}
+
+List<String> _bundleUris(PackageBundleReader bundle) => [
+  for (final library in bundle.libraries) ...[
+    'library\t${library.uriStr}',
+    for (final unit in library.units) 'unit\t${unit.uriStr}',
+  ],
+];
+
+/// Gives [session]'s driver the `--summary` bundles that changed since it
+/// last answered in a new library context, keeping its files, their
+/// parsed units and library cycles, which no summary changes: true when
+/// only those bundles and staged Dart files changed, and each bundle has
+/// the library and part URIs the driver knows it by. Else a new context
+/// must be opened on the tree, and nothing changed.
+bool _swapSummaries(
+  _AnalyzeSession session,
+  Map<String, Uint8List> now,
+  String? baseline,
+  AnalyzerArgs parsed,
+) {
+  final bundles = <String, Uint8List>{};
+  for (final MapEntry<String, Uint8List> e in now.entries) {
+    final Uint8List? was = session.digests[e.key];
+    if (was == null) return false;
+    if (_sameDigest(was, e.value) ||
+        e.key == baseline ||
+        session.staged.containsKey(e.key)) {
+      continue;
+    }
+    final List<String>? uris = session.bundleUris[e.key];
+    if (uris == null) return false;
+    final Uint8List bytes;
+    try {
+      bytes = session.opened.provider.getFile(e.key).readAsBytesSync();
+    } on Object {
+      return false;
+    }
+    final List<String> read = _bundleUris(PackageBundleReader(bytes));
+    if (read.length != uris.length) return false;
+    for (var i = 0; i < read.length; i++) {
+      if (read[i] != uris[i]) return false;
+    }
+    bundles[e.key] = bytes;
+  }
+  if (bundles.isEmpty) return false;
+  final AnalysisDriver driver = session.opened.context.driver;
+  session.swapped.addAll(bundles);
+  session.opened.store.resalt(
+    _analyzeSalt(
+      parsed,
+      session.opened.prepared.project,
+      now,
+      fine: driver.withFineDependencies,
+    ),
+  );
+  driver.clearLibraryContext();
+  final LibraryContext context = driver.libraryContext;
+  final LinkedElementFactory factory = context.elementFactory;
+  // Nothing is loaded yet: the new readers replace the old by URI.
+  for (final Uint8List bytes in session.swapped.values) {
+    factory.addBundle(
+      BundleReader(
+        elementFactory: factory,
+        resolutionBytes: PackageBundleReader(bytes).resolutionBytes,
+        unitsInformativeBytes: {},
+        libraryManifests: {},
+      ),
+    );
+  }
+  session.swappedInto = context;
+  _indexClassHierarchy(driver);
+  if (driver.withFineDependencies) _ensureBundleManifests(driver);
+  return true;
+}
+
+/// Called in a session's answer before it checks for a library context
+/// the driver made during the request; tests make one.
+void Function(AnalysisDriver driver)? beforeSwapCheckForTesting;
 
 /// Tells [session]'s guard findings about the staged files of the [changed]
 /// inputs.
@@ -2427,7 +2602,13 @@ void _writeViolations(_AnalyzeSession session, StringSink errSink) {
 
 /// Answers a request from [session], after telling its analyzer that the
 /// staged files of the [changed] inputs changed and checking them again.
-Future<int> _answerFromSession(
+///
+/// With [reloadAll], after [_swapSummaries] gave the driver a new library
+/// context: every library is loaded and checked again. Null, having
+/// written nothing and dropped the session, when the driver made a library
+/// context of its own during the request: it read the bundles the context
+/// was opened with, not [_AnalyzeSession.swapped].
+Future<int?> _answerFromSession(
   _AnalyzeSession session,
   List<String> changed,
   AnalyzerArgs parsed, {
@@ -2437,6 +2618,7 @@ Future<int> _answerFromSession(
   required StringSink outSink,
   required StringSink errSink,
   required WorkerTiming? timing,
+  bool reloadAll = false,
 }) async {
   var keep = false;
   try {
@@ -2458,8 +2640,15 @@ Future<int> _answerFromSession(
     session.digests = digests;
     timing
       ?..lap('session')
-      ..fact('session', 'hit')
+      ..fact('session', reloadAll ? 'swapped' : 'hit')
       ..fact('changed', changed.length);
+    if (reloadAll) {
+      for (final String path in o.analyzed) {
+        if (path.endsWith('.dart')) await driver.getUnitElement(path);
+      }
+      session.dirty.addAll(o.analyzed);
+      timing?.lap('load');
+    }
     // An API edit unloads every library that depends on it, and they are all
     // linked again: as on a new context, faster before resolving than during.
     // A body edit relinks nothing, so it loads nothing ahead.
@@ -2475,7 +2664,9 @@ Future<int> _answerFromSession(
     // signatures of its library cycle and their dependencies: an edit that
     // changed no API signature changes the findings of its own libraries'
     // files only.
-    if (apiChanged) {
+    if (reloadAll) {
+      // Loaded above.
+    } else if (apiChanged) {
       session.dirty.addAll(affected);
     } else {
       for (final path in changedFiles) {
@@ -2489,7 +2680,7 @@ Future<int> _answerFromSession(
         }
       }
     }
-    if (apiChanged) {
+    if (apiChanged && !reloadAll) {
       final Set<String> analyzed = o.analyzed.toSet();
       for (final path in affected) {
         if (path.endsWith('.dart') && analyzed.contains(path)) {
@@ -2535,6 +2726,12 @@ Future<int> _answerFromSession(
         return library;
       },
     );
+    beforeSwapCheckForTesting?.call(driver);
+    if (session.swapped.isNotEmpty &&
+        !identical(driver.libraryContext, session.swappedInto)) {
+      keep = false;
+      return null;
+    }
     if (findings != null) session.dirty.clear();
     timing
       ?..lap('analyze')

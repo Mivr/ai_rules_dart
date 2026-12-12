@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:analyzer/src/dart/analysis/driver.dart' show AnalysisDriver;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -90,12 +91,15 @@ void main() {
       ].join('\n'),
   };
 
-  /// Writes [text] as package `dep`'s library in [dep] and summarizes it
-  /// to `dep.sum` there.
-  Future<void> summarizeDep(Directory dep, String text) async {
+  /// Writes [text] as package `dep`'s library in [dep], and [extra], if
+  /// any, as a second, and summarizes them to `dep.sum` there.
+  Future<void> summarizeDep(Directory dep, String text, {String? extra}) async {
     File(p.join(dep.path, 'lib', 'd.dart'))
       ..parent.createSync(recursive: true)
       ..writeAsStringSync(text);
+    if (extra != null) {
+      File(p.join(dep.path, 'lib', 'e.dart')).writeAsStringSync(extra);
+    }
     File(p.join(dep.path, 'package_config.json')).writeAsStringSync(
       jsonEncode({
         'configVersion': 2,
@@ -123,6 +127,12 @@ void main() {
         p.join(dep.path, 'lib', 'd.dart'),
         '--uri',
         'package:dep/d.dart',
+        if (extra != null) ...[
+          '--source',
+          p.join(dep.path, 'lib', 'e.dart'),
+          '--uri',
+          'package:dep/e.dart',
+        ],
         '--out',
         p.join(dep.path, 'dep.sum'),
       ],
@@ -299,7 +309,7 @@ void main() {
     await summarizeDep(dep, '${first}int unused() => 1;\n');
     final _Run added = await runBoth(t, cache);
     expect(added.code, 0, reason: added.printed);
-    expect(added.timing, contains('session=relinked'));
+    expect(added.timing, contains('session=swapped'));
     expect(_count(added.timing, 'misses'), 0, reason: added.timing);
 
     // A changed return type a library uses.
@@ -496,62 +506,102 @@ void main() {
     },
   );
 
-  test(
-    'a changed dependency summary opens a new context on the same tree',
-    () async {
-      final AnalysisCache cache = newCache();
-      addTearDown(cache.clear);
-      final dep = Directory(p.join(tmp.path, 'dep'))
-        ..createSync(recursive: true);
-      Future<void> summarize(String text) => summarizeDep(dep, text);
+  test('a changed dependency summary is swapped into the session, or opens a '
+      'new context on the same tree when its libraries changed', () async {
+    final AnalysisCache cache = newCache();
+    addTearDown(cache.clear);
+    final dep = Directory(p.join(tmp.path, 'dep'))..createSync(recursive: true);
+    Future<void> summarize(String text) => summarizeDep(dep, text);
 
-      await summarize('int answer() => 42;\n');
-      final _Target t = target('user')
-        ..files['u.dart'] =
-            "import 'package:dep/d.dart';\nint use() => answer();\n"
-        ..summaries.add(p.join(dep.path, 'dep.sum'));
-      expect((await runBoth(t, cache)).code, 0);
+    await summarize('int answer() => 42;\n');
+    final _Target t = target('user')
+      ..files['u.dart'] =
+          "import 'package:dep/d.dart';\nint use() => answer();\n"
+      ..summaries.add(p.join(dep.path, 'dep.sum'));
+    expect((await runBoth(t, cache)).code, 0);
 
-      await summarize('int question() => 42;\n');
-      final _Run after = await runBoth(t, cache);
-      expect(after.code, isNot(0));
-      expect(after.printed, contains('undefined_function'));
-      expect(after.timing, contains('relink=changed:dep.sum'));
-      expect(after.timing, contains('session=relinked'));
+    await summarize('int question() => 42;\n');
+    final _Run after = await runBoth(t, cache);
+    expect(after.code, isNot(0));
+    expect(after.printed, contains('undefined_function'));
+    expect(after.timing, contains('swap=changed:dep.sum'));
+    expect(after.timing, contains('session=swapped'));
 
-      // The relinked session answers the next edit.
-      t.files['u.dart'] =
-          "import 'package:dep/d.dart';\nint use() => question();\n";
-      final _Run fixed = await runBoth(t, cache);
-      expect(fixed.code, 0, reason: fixed.printed);
-      expect(fixed.timing, contains('session=hit'));
+    // The session answers the next edit.
+    t.files['u.dart'] =
+        "import 'package:dep/d.dart';\nint use() => question();\n";
+    final _Run fixed = await runBoth(t, cache);
+    expect(fixed.code, 0, reason: fixed.printed);
+    expect(fixed.timing, contains('session=hit'));
 
-      // A summary and an own file change together: the new context reads
-      // the own file again, not what the session read before.
-      await summarize('int question() => 42;\nint answer() => 7;\n');
-      t.files['u.dart'] =
-          "import 'package:dep/d.dart';\n"
-          'int use() => answer() + question();\n'
-          'String bad() => use();\n';
-      final _Run both = await runBoth(t, cache);
-      expect(both.printed, contains('return_of_invalid_type'));
-      expect(both.timing, contains('session=relinked'));
+    // A summary and an own file change together: the new context reads
+    // the own file again, not what the session read before.
+    await summarize('int question() => 42;\nint answer() => 7;\n');
+    t.files['u.dart'] =
+        "import 'package:dep/d.dart';\n"
+        'int use() => answer() + question();\n'
+        'String bad() => use();\n';
+    final _Run both = await runBoth(t, cache);
+    expect(both.printed, contains('return_of_invalid_type'));
+    expect(both.timing, contains('session=swapped'));
 
-      // A summary and an own file change together; the own file is refused.
-      await summarize('int answer() => 42;\n');
-      t.files['u.dart'] =
-          "import '../../../../../../host.dart';\n"
-          "import 'package:dep/d.dart';\nint use() => answer();\n";
-      final _Run refused = await runBoth(t, cache);
-      expect(refused.code, isNot(0));
-      expect(refused.printed, contains('is not a declared input'));
-      expect(cache.sessions!.length, 0);
+    // A summary and an own file change together; the own file is refused.
+    await summarize('int answer() => 42;\n');
+    t.files['u.dart'] =
+        "import '../../../../../../host.dart';\n"
+        "import 'package:dep/d.dart';\nint use() => answer();\n";
+    final _Run refused = await runBoth(t, cache);
+    expect(refused.code, isNot(0));
+    expect(refused.printed, contains('is not a declared input'));
 
-      t.files['u.dart'] =
-          "import 'package:dep/d.dart';\nint use() => answer();\n";
-      expect((await runBoth(t, cache)).code, 0);
-    },
-  );
+    t.files['u.dart'] =
+        "import 'package:dep/d.dart';\nint use() => answer();\n";
+    expect((await runBoth(t, cache)).code, 0);
+
+    // A summary that gained a library opens a new context, which resolves
+    // an import of it.
+    await summarizeDep(
+      dep,
+      'int answer() => 7;\n',
+      extra: 'int more() => 1;\n',
+    );
+    t.files['u.dart'] =
+        "import 'package:dep/d.dart';\nimport 'package:dep/e.dart';\n"
+        'int use() => answer() + more();\n';
+    final _Run grown = await runBoth(t, cache);
+    expect(grown.code, 0, reason: grown.printed);
+    expect(grown.timing, contains('relink=changed:dep.sum'));
+    expect(grown.timing, contains('session=relinked'));
+
+    // A library context the driver makes itself during a request reads
+    // the bundles it was opened with: the request is answered anew.
+    await summarizeDep(
+      dep,
+      'String answer() => "7";\n',
+      extra: 'int more() => 1;\n',
+    );
+    final _Run swapped = await runBoth(t, cache);
+    expect(swapped.printed, contains('return_of_invalid_type'));
+    expect(swapped.timing, contains('session=swapped'));
+    beforeSwapCheckForTesting = (AnalysisDriver driver) {
+      beforeSwapCheckForTesting = null;
+      driver.clearLibraryContext();
+    };
+    addTearDown(() => beforeSwapCheckForTesting = null);
+    t.files['u.dart'] =
+        "import 'package:dep/d.dart';\nint use() => answer() + 1;\n";
+    final _Run stale = await runBoth(t, cache);
+    expect(stale.printed, contains('argument_type_not_assignable'));
+    expect(stale.timing, contains('reopen=stale'));
+    expect(stale.timing, contains('session=new'));
+
+    // The new session reads the bundle as it is now.
+    t.files['u.dart'] =
+        "import 'package:dep/d.dart';\nint use() => answer().length;\n";
+    final _Run next = await runBoth(t, cache);
+    expect(next.code, 0, reason: next.printed);
+    expect(next.timing, contains('session=hit'));
+  });
 
   test('a request without input digests uses no session', () async {
     final AnalysisCache cache = newCache();

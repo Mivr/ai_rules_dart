@@ -257,9 +257,22 @@ the `api_models` method each: the relink in the worker 2.92-3.06 s to **2.49-2.5
 s), wall 4.1 s to **3.4-3.7 s**. The sources stay in memory, 11 MB for `core_big`. A relink also keeps the
 session's resource provider, whose bounds the same arguments give: built anew, the allowed paths of 20,000 files took
 0.13 s (relink 2.33-2.48 s; wall 3.3-3.7 s). Giving the new context the old one's bundle manifests in place of the
-stored ones saved nothing: they are read as lazily as the store's. What is left is the new context:
-the manifests of `api_models`' 9,166 libraries (about 0.5 s), loading the 18,000 libraries of the project again with
-their requirements checked (1.0 s), and the summary relinking `api_models` (about 1 s).
+stored ones saved nothing: they are read as lazily as the store's.
+
+A new context also builds its file states, parsed units and library cycles again, none of which a summary changes.
+A kept driver that drops only its library context answered in 1.5 s against the relink's 2.4 s (load 0.4 s against
+1.0-1.1 s). The driver keeps its summary store private, but the element factory of a new library context takes a
+bundle's library readers by URI, and none is read before the first request. A session now swaps instead of relinking
+when only `--summary` bundles and staged Dart files changed and each bundle has the library and part URIs the session
+opened with: the store takes the new salt, the driver a new library context, and the new bundles replace the old
+there; every library is loaded and checked again. A bundle that gained or lost a library or part, the SDK summary or
+any other input still opens a new context. A library context the driver would make by itself (after an exception in
+the analyzer) reads the bundles it was opened with, so a request that finds one at its end writes nothing, drops the
+session and is answered by a new one. At 61k the `api_models` method edit: **1.45-1.55 s** in the worker (no misses),
+wall **2.3-2.7 s**, against 2.3-2.5 s and 3.3-3.7 s relinking; the same as an uncached run in verify mode. What is
+left is the manifests of `api_models`' 9,166 libraries (0.9 s with the bundle readers and the type providers), the
+project's 18,000 libraries loaded with their requirements checked (0.4 s), and the summary relinking `api_models`
+(0.7-1.0 s).
 
 ### Summary replay
 
