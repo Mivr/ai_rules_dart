@@ -254,13 +254,28 @@ where nothing is kept. Design D helps `core_big`, not those. What would:
 - **Keep small modules.** Not worth it: a front-end state per small module is
   the memory cost the pool split avoided.
 
+## A kernel of an import cycle
+
+A group the seed did not invalidate is meant to be copied from the last bytes. The seed recorded each such group
+under the first of its libraries **by position in the seed's component**, and `Compiler._write` looked it up under
+the first by position in the **final** component. For a library alone in its group the two are the same library.
+For the libraries of an import cycle the seed's state (loaded from kernels) and the final state order the libraries
+differently, so the lookup missed whenever the first by position differed: the group was serialized again from
+libraries read back from a kernel, which is not what a compile from scratch writes (27 of the 442 multi-library
+groups of `core_big` at 61k, 56 or 64 bytes shorter; 165 groups were serialized again though no library was
+invalidated). Now both sides key a group by its first library by file, and a kept group a seed copied
+(`_Kept.anyOrder`) fits the libraries of the group in any order, so the last bytes are written as they were. The
+regression test ("... for modules of import cycles") fails on the lookup alone: a seeded request may serialize no
+more kernels than it recompiled libraries. The copy relies on every member of the group being unaffected, and on the order of the own libraries in a compile being independent of the dependency outlines (`--verify-dep-edit` compares the result with a compile from scratch). The randomized series' fixture has rings of 2 to 10 libraries (a part
+file and a re-export in some) and the edits `ringBody` and `ringDep`.
+
 ## Open
 
 - The 61k measurement of `models_api` with `--dep-edit-seed` is in
   `docs/perf-tier-61k.md` ("`--dep-edit-seed` at 61k"): 60.4 s to 48.6 s on the
   v3 structure (and `models_name` 63.2 s to 47.5 s), but `--verify-dep-edit`
-  fails there: 27 multi-library SCC groups of `core_big` differ from a compile
-  from scratch. Fix that before anything else here.
+  failed there: 27 multi-library SCC groups of `core_big` differed from a
+  compile from scratch. Cause and fix: "A kernel of an import cycle" above.
 - Reuse verbatim outline pieces (the outline is serialized again from the
   libraries; byte-identical in the series, but a cost at 20,000 libraries).
 - |A| and the importer closure on gen v3 (#162): the series' modules reach 17%

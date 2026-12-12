@@ -2073,8 +2073,15 @@ class Compiler {
             byUri[library.importUri]!,
         ];
         if (!now.every(unaffected.contains)) continue;
-        now.sort((a, b) => position[a]!.compareTo(position[b]!));
-        written.groups[now.first] = _Kept(now, const [], bytes: kept.bytes);
+        // Keyed by the first library by file, as [_write] looks a group up:
+        // the order of the component is not the order of the seed's.
+        now.sort(_byFile);
+        written.groups[now.first] = _Kept(
+          now,
+          const [],
+          bytes: kept.bytes,
+          anyOrder: true,
+        );
       }
       final Set<Uri?> needed = {
         for (final Uri? dill in from.needed)
@@ -3093,7 +3100,7 @@ class Compiler {
     bool keep = false,
     _ClosureRequest? closure,
   }) async {
-    own.sort((a, b) => '${a.fileUri}'.compareTo('${b.fileUri}'));
+    own.sort(_byFile);
     final List<Uri> ownFiles = own.expand(_filesOf).toList();
     final String output = r.output!;
     Directory(output).createSync(recursive: true);
@@ -3177,7 +3184,7 @@ class Compiler {
           for (final (int i, List<Library> group) in groups.indexed) {
             final List<Library> sorted = group.toList()
               ..sort((a, b) => position[a]!.compareTo(position[b]!));
-            _Kept? kept = keptGroups[sorted.first];
+            _Kept? kept = keptGroups[group.first];
             if (kept == null ||
                 !kept.fits(sorted, reused, component.uriToSource)) {
               final List<_SourceEntry>? seen = written == null ? null : [];
@@ -3188,7 +3195,10 @@ class Compiler {
               );
               serialized++;
             }
-            written?.groups[sorted.first] = kept;
+            // A copy of a seed fits in any order for this write only: the
+            // next write needs the order the bytes were written in.
+            if (kept.anyOrder) kept = kept.ordered();
+            written?.groups[group.first] = kept;
             bytesOf.add(kept.bytes!);
           }
         } finally {
@@ -3776,6 +3786,12 @@ String posixPath(String path) => path.replaceAll(r'\', '/');
 String _key(Uri file, Request r) =>
     file.isScheme(r.scheme) ? file.path.substring(1) : '$file';
 
+/// Orders libraries by file, and by import URI when two share one.
+int _byFile(Library a, Library b) {
+  final int byFile = '${a.fileUri}'.compareTo('${b.fileUri}');
+  return byFile != 0 ? byFile : '${a.importUri}'.compareTo('${b.importUri}');
+}
+
 /// The strongly connected components of [own]'s import graph, each sorted,
 /// every component after the components it reaches (Tarjan's algorithm).
 /// [own] is sorted, and so are the successors, so the same libraries always
@@ -3787,7 +3803,7 @@ List<List<Library>> _stronglyConnected(List<Library> own) {
   final stack = <Library>[];
   final onStack = <Library>{};
   final out = <List<Library>>[];
-  int byFile(Library a, Library b) => '${a.fileUri}'.compareTo('${b.fileUri}');
+  const byFile = _byFile;
   void visit(Library v) {
     index[v] = low[v] = index.length;
     stack.add(v);
@@ -4202,6 +4218,7 @@ class _Kept {
     this.bytes,
     this.digest,
     this.whole = false,
+    this.anyOrder = false,
   }) : problems = digest != null
            ? null
            : [
@@ -4223,17 +4240,38 @@ class _Kept {
   /// Whether the digest is of a library that keeps offsets and sources.
   final bool whole;
 
+  /// Whether [libraries] are the members of a group a seed copied from the
+  /// last kernels, in file order: the bytes keep the order the component of
+  /// the compile that wrote them had, and a component of the seed's state
+  /// orders a cycle's libraries differently, so [fits] takes the members in
+  /// any order.
+  final bool anyOrder;
+
+  /// This kernel as a kept group of a normal write: [fits] then takes
+  /// its libraries in the order [libraries] holds only.
+  _Kept ordered() =>
+      _Kept(libraries, sources, bytes: bytes, digest: digest, whole: whole);
+
   /// Whether [now], the libraries of a kernel to write, write this one,
   /// with the source table [table].
   bool fits(List<Library> now, Set<Library> reused, Map<Uri, Source> table) {
     final List<_SourceEntry>? sources = this.sources;
     final List<List<String>?>? problems = this.problems;
     if (sources == null || now.length != libraries.length) return false;
+    // Each library of the kernel, with the problems it had.
+    final byNode = Map<Library, int>.identity();
+    if (anyOrder) {
+      for (final (int i, Library library) in libraries.indexed) {
+        byNode[library] = i;
+      }
+    }
     for (final (int i, Library library) in now.indexed) {
-      if (!identical(library, libraries[i]) ||
+      final int? at = anyOrder ? byNode[library] : i;
+      if (at == null ||
+          (!anyOrder && !identical(library, libraries[i])) ||
           !reused.contains(library) ||
           (problems != null &&
-              !_sameObjects(library.problemsAsJson, problems[i]))) {
+              !_sameObjects(library.problemsAsJson, problems[at]))) {
         return false;
       }
     }
