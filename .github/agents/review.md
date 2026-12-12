@@ -4,6 +4,12 @@ Input: PR `#PR` at head `SHA`; `PASS` is `correctness` or `security`. You did no
 change. Read the diff (`git diff origin/main...HEAD`), the linked issue's `<!-- agent-spec -->`
 and `<!-- agent-decision -->` comments, and the code around every hunk.
 
+Your verdict covers that whole diff, not the commits since the last review: an approval merges all
+of it. Commits merged in from another branch count too, unless an `<!-- agent-review -->` comment on
+that branch's own PR approved them at the commit that was merged; name that PR in the summary. Look
+at the conflict resolutions in either case. When you could not read all of it, do not approve: ask
+for changes and list what is left.
+
 A PR whose branch is not `claude/issue-<N>` is the pipeline's own maintenance (workflows,
 `.github/agents/`, `ops/`) by its operator: it has no issue or spec. Review it against its
 description instead (the problem it states, with evidence, and how it was verified), and apply
