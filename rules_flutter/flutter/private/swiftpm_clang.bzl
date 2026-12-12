@@ -233,7 +233,13 @@ def swiftpm_render_clang_library(lib):
         lines.append("    enable_modules = True,")
         if lib.module_name:
             lines.append("    module_name = {name},".format(name = repr(lib.module_name)))
-    lists = swiftpm_render_list_attr("copts", [], lib.c_only)
+    maps_copt = ["@$(execpath :{name}_module_maps)".format(name = lib.library_name)] if lib.deps else []
+    if getattr(lib, "enable_modules", False) and lib.rule == "objc_library":
+        # SwiftPM compiles with modules, whose `link` lines autolink what a source imports
+        # (`#import <sqlite3.h>` links `-lsqlite3`); Apple's toolchain passes `-fno-autolink` for
+        # Bazel's explicit link line, so the model's targets turn it back on.
+        maps_copt = ["-fautolink"] + maps_copt
+    lists = swiftpm_render_list_attr("copts", maps_copt, lib.c_only)
     if lists:
         lines.append(lists)
     lists = swiftpm_render_list_attr("cxxopts", [], lib.cxx)
@@ -249,13 +255,26 @@ def swiftpm_render_clang_library(lib):
         lines.append("    data = [{items}],".format(items = ", ".join([repr(label) for label in lib.data])))
     if lib.module_name:
         lines.append("    aspect_hints = [\":{name}_interop_hint\"],".format(name = lib.library_name))
-    if lib.private_includes:
-        lines.append("    implementation_deps = [\":{name}_private_headers\"],".format(name = lib.library_name))
-    lists = swiftpm_render_list_attr("deps", [], lib.deps)
-    if lists:
-        lines.append(lists)
+
+    # The module maps of the dependencies, for `@import` of their modules (`swiftpm_module_maps.bzl`):
+    # the target's headers are inputs of the compile, and `copts` names its response file.
+    implementation_deps = ([":{name}_private_headers".format(name = lib.library_name)] if lib.private_includes else []) + (
+        [":{name}_module_maps".format(name = lib.library_name)] if lib.deps else []
+    )
+    if implementation_deps:
+        lines.append("    implementation_deps = [{items}],".format(items = ", ".join([repr(item) for item in implementation_deps])))
+    deps = swiftpm_render_list_attr("deps", [], lib.deps)
+    if deps:
+        lines.append(deps)
     lines.append("    tags = [{tags}],".format(tags = ", ".join([repr(tag) for tag in lib.tags])))
     lines.append(")")
+    if deps:
+        lines.append("")
+        lines.append("swiftpm_module_maps(")
+        lines.append("    name = \"{name}_module_maps\",".format(name = lib.library_name))
+        lines.append(deps)
+        lines.append("    tags = [{tags}],".format(tags = ", ".join([repr(tag) for tag in lib.tags])))
+        lines.append(")")
     if lib.private_includes:
         lines.append("")
         lines.extend(_swiftpm_render_private_headers_library(lib))

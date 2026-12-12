@@ -4,6 +4,9 @@
 under its sha256) holds a Swift target and an Objective-C target with a `headerSearchPath`, a `define`
 and a `when` condition. A plugin target links against both. The package also has a target with
 resources, which must fail at analysis, and only when it is reached.
+
+Two more packages, `importer` and `second`: the Objective-C target `Importer` of the first
+`@import`s an Objective-C module and a Swift module of the second.
 """
 
 module(name = "rules_flutter_swiftpm_model_reader")
@@ -30,7 +33,9 @@ flutter.swiftpm_model(model = "//:swiftpm_model.json")
 use_repo(
     flutter,
     "flutter_toolchains",
+    "swift_importer_ddc2820307aab04eef6eafafa5982b060492048af67ace320a5bfd3602a5aed1",
     "swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a",
+    "swift_second_b646ce4742dac2ceff6369b433daf007e3ee72ce1d487d4c8db421c6bd1be800",
 )
 
 register_toolchains("@flutter_toolchains//:all")

@@ -1921,6 +1921,12 @@ bzl_library(
 )
 
 bzl_library(
+    name = "swiftpm_module_maps",
+    srcs = ["swiftpm_module_maps.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
     name = "swiftpm_resource_bundle",
     srcs = ["swiftpm_resource_bundle.bzl"],
     visibility = ["//visibility:public"],

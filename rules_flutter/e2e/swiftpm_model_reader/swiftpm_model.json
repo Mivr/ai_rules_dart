@@ -9,6 +9,43 @@
   },
   "overlap_unchecked": [],
   "packages": {
+    "importer": {
+      "default_localization": "en",
+      "name": "Importer",
+      "products": {
+        "Importer": ["Importer"]
+      },
+      "source": {
+        "archive": "https://example.invalid/importer-1.0.tar.gz",
+        "revision": "r1",
+        "sha256": "ddc2820307aab04eef6eafafa5982b060492048af67ace320a5bfd3602a5aed1",
+        "url": "https://example.invalid/importer",
+        "version": "1.0"
+      },
+      "targets": {
+        "Importer": {
+          "c99name": "Importer",
+          "deps": [
+            {
+              "package": "second",
+              "product": "SecondC"
+            },
+            {
+              "package": "second",
+              "product": "SecondSwift"
+            }
+          ],
+          "kind": "clang",
+          "path": "Sources/Importer",
+          "public_header_files": ["Importer.h"],
+          "public_headers": "include",
+          "resources": [],
+          "settings": [],
+          "sources": ["Importer.m"]
+        }
+      },
+      "traits": []
+    },
     "pkg": {
       "default_localization": "en",
       "name": "Pkg",
@@ -111,9 +148,55 @@
         }
       },
       "traits": []
+    },
+    "second": {
+      "default_localization": "en",
+      "name": "Second",
+      "products": {
+        "SecondC": ["SecondC"],
+        "SecondSwift": ["SecondSwift"]
+      },
+      "source": {
+        "archive": "https://example.invalid/second-1.0.tar.gz",
+        "revision": "r1",
+        "sha256": "b646ce4742dac2ceff6369b433daf007e3ee72ce1d487d4c8db421c6bd1be800",
+        "url": "https://example.invalid/second",
+        "version": "1.0"
+      },
+      "targets": {
+        "SecondC": {
+          "c99name": "SecondC",
+          "deps": [],
+          "kind": "clang",
+          "path": "Sources/SecondC",
+          "public_header_files": ["SecondC.h"],
+          "public_headers": "include",
+          "resources": [],
+          "settings": [],
+          "sources": ["SecondC.m"]
+        },
+        "SecondSwift": {
+          "c99name": "SecondSwift",
+          "deps": [],
+          "kind": "swift",
+          "path": "Sources/SecondSwift",
+          "resources": [],
+          "settings": [],
+          "sources": ["SecondSwift.swift"]
+        }
+      },
+      "traits": []
     }
   },
   "plugins": {
+    "importer_plugin": {
+      "products": [
+        {
+          "name": "Importer",
+          "package": "importer"
+        }
+      ]
+    },
     "native_plugin": {
       "products": [
         {

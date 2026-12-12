@@ -1138,7 +1138,7 @@ def _with_apple_swiftpm_platform_deps(content, package_name, platform, labels):
     """Splice one platform's labels into its device and xtool blocks.
 
     Each `flutter_apple_plugin_library` block gains a `deps = [...]`
-    entry before its `visibility`. Both blocks must be present: labels
+    entry and a `dep_modules = True` before its `visibility`. Both blocks must be present: labels
     only exist when the platform built sources, which always renders
     the device + xtool pair.
 
@@ -1155,6 +1155,9 @@ def _with_apple_swiftpm_platform_deps(content, package_name, platform, labels):
     for label in sorted(labels):
         deps_block += "        " + starlark_string_literal(label) + ",\n"
     deps_block += "    ],\n"
+
+    # The plugin's Objective-C sources may `@import` the modules of those packages.
+    deps_block += "    dep_modules = True,\n"
     for suffix in ["", "_xtool"]:
         target = "{name}_apple_{platform}{suffix}".format(name = package_name, platform = platform, suffix = suffix)
         marker = '    name = "{target}",\n'.format(target = target)

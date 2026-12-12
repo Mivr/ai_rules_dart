@@ -108,8 +108,22 @@ def _build_text_impl(ctx):
     for part in ["objc_library(", "swift_library(", "\"Native_lib\"", "-DFLAG=1", "-DMAC_ONLY", "@platforms//os:macos", "-framework", "Sources/Native/private", "Sources/Native/private/Native_private.h", "@swift_lib_" + _SHA_B + "//:Lib", "swift_interop_hint"]:
         asserts.true(env, part in text, "%r is not in\n%s" % (part, text))
 
-    # The tvOS-only dependency never holds on an Apple platform build.
-    asserts.equals(env, 1, text.count("@swift_lib_"), text)
+    # The tvOS-only dependency never holds on an Apple platform build: the library's `deps` and the
+    # `deps` of its module maps name it once each.
+    asserts.equals(env, 2, text.count("@swift_lib_"), text)
+
+    # A C-family target with dependencies is given their module maps, as a response file plus
+    # inputs, so an `@import` of another package's module resolves; one rule, no module named.
+    for part in [
+        "load(\"@rules_flutter//flutter/private:swiftpm_module_maps.bzl\", \"swiftpm_module_maps\")",
+        "swiftpm_module_maps(\n    name = \"Native_lib_module_maps\"",
+        "\"@$(execpath :Native_lib_module_maps)\"",
+        "implementation_deps = [\":Native_lib_private_headers\", \":Native_lib_module_maps\"]",
+        "\"-fautolink\"",
+        "generates_header = True,",
+        "generated_header_name = \"Swifty-Swift.h\"",
+    ]:
+        asserts.true(env, part in text, "%r is not in\n%s" % (part, text))
     asserts.equals(env, ["Sources/Native/include/module.modulemap"], built.files.keys())
     asserts.true(env, "header \"Native.h\"" in built.files["Sources/Native/include/module.modulemap"])
 

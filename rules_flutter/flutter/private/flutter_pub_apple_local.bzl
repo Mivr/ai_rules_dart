@@ -526,7 +526,7 @@ def _local_primary_dir(manifest_dir, srcs_dirs):
             return src_dir
     return ""
 
-def render_local_target_blocks(plugin, platform, targets, files_by_target, plugin_defines = []):
+def render_local_target_blocks(plugin, platform, targets, files_by_target, plugin_defines = [], product_labels = []):
     """Render one library per reached plugin-local target.
 
     Args:
@@ -535,11 +535,13 @@ def render_local_target_blocks(plugin, platform, targets, files_by_target, plugi
         targets: The `plugin_local_targets(...).targets` list.
         files_by_target: Dict of target name to the selector's result.
         plugin_defines: The plugin's `ios_plugin_defines` entries.
+        product_labels: The SwiftPM product labels the primary target links, which every
+            reached sibling gets too.
 
     Returns:
         `struct(ok, error, text, labels, xtool_files)`.
     """
-    return _render_local_target_blocks(plugin, platform, targets, files_by_target, plugin_defines)
+    return _render_local_target_blocks(plugin, platform, targets, files_by_target, plugin_defines, product_labels)
 
 def _local_other_source_dirs(ctx, manifest_dir, primary_dir):
     """List the directories under a manifest's `Sources` besides the primary.
@@ -558,7 +560,7 @@ def _local_other_source_dirs(ctx, manifest_dir, primary_dir):
     primary = str(ctx.path(primary_dir))
     return [str(e) for e in sources.readdir() if e.is_dir and str(e) != primary]
 
-def _detect_platform_local_targets(ctx, plugin, platform, srcs_dirs, podspec_defines, errors = None):
+def _detect_platform_local_targets(ctx, plugin, platform, srcs_dirs, podspec_defines, errors = None, product_labels = []):
     """Read and render one platform's plugin-local targets.
 
     Args:
@@ -569,6 +571,7 @@ def _detect_platform_local_targets(ctx, plugin, platform, srcs_dirs, podspec_def
         podspec_defines: The platform podspec's static `GCC_PREPROCESSOR_DEFINITIONS`.
         errors: None to fail on a `Package.swift` refusal, or a dict that
             receives it under `platform` (the platform then renders nothing).
+        product_labels: The SwiftPM product labels the primary target links.
 
     Returns:
         `struct(ok, error, text, labels, xtool_files)`.
@@ -612,6 +615,7 @@ def _detect_platform_local_targets(ctx, plugin, platform, srcs_dirs, podspec_def
             locals.targets,
             files.files,
             plugin_defines = plugin_defines,
+            product_labels = product_labels,
         )
         if not rendered.ok:
             apple_refused(errors, platform, rendered.error)
@@ -619,7 +623,7 @@ def _detect_platform_local_targets(ctx, plugin, platform, srcs_dirs, podspec_def
         return rendered
     return empty
 
-def detect_apple_local_targets(ctx, plugin, apple, errors = None):
+def detect_apple_local_targets(ctx, plugin, apple, errors = None, product_labels = None):
     """Detect and render the plugin-local targets of both Apple platforms.
 
     Args:
@@ -628,6 +632,8 @@ def detect_apple_local_targets(ctx, plugin, apple, errors = None):
         apple: The `detect_apple_plugin_sources` struct.
         errors: None to fail on a `Package.swift` refusal, or a dict that
             receives it under the platform.
+        product_labels: `struct(macos, ios)` of the SwiftPM product labels the primary target
+            links on each platform, which the plugin's sibling targets get too.
 
     Returns:
         `struct(macos, ios)`: each platform's rendered local targets.
@@ -643,6 +649,7 @@ def detect_apple_local_targets(ctx, plugin, apple, errors = None):
             apple.macos_srcs,
             active_podspec_defines(apple, "macos"),
             errors,
+            product_labels.macos if product_labels else [],
         ),
         ios = _detect_platform_local_targets(
             ctx,
@@ -651,6 +658,7 @@ def detect_apple_local_targets(ctx, plugin, apple, errors = None):
             apple.ios_srcs,
             active_podspec_defines(apple, "ios"),
             errors,
+            product_labels.ios if product_labels else [],
         ),
     )
 
@@ -746,7 +754,7 @@ def apply_apple_native_deps(ctx, plugin, apple, content):
     content = splice_apple_podspec_link_settings(content, plugin, apple)
     reachable = _apple_without(apple, list(errors))
     swiftpm = detect_apple_swiftpm_deps(ctx, plugin, reachable, errors)
-    local = detect_apple_local_targets(ctx, plugin, reachable, errors)
+    local = detect_apple_local_targets(ctx, plugin, reachable, errors, swiftpm)
     content = with_apple_swiftpm_deps(
         content,
         plugin,

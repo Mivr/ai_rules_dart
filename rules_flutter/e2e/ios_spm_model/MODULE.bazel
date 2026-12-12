@@ -25,6 +25,15 @@ local_path_override(
 flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
 flutter.pub(
     name = "deps",
+    # The `cSettings` defines of the plugin's own target (`.define("LIBRARY_VERSION", ...)`): the
+    # Starlark reader of a plugin manifest does not read them for the primary target, only for its
+    # siblings (`firebase_core_objc`). The hub reads them from the model (slice 7).
+    ios_plugin_defines = {
+        "firebase_messaging": [
+            "LIBRARY_VERSION=\"17.0.1\"",
+            "LIBRARY_NAME=\"flutter-fire-fcm\"",
+        ],
+    },
     lock = "//:pubspec.lock",
     # The model's packages stand in for the plugins' SwiftPM dependencies until the hub reads the
     # model itself (docs/swiftpm-model.md, slice 7).

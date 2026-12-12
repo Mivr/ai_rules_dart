@@ -222,6 +222,23 @@ def _render_src_list(name, paths):
     items = ["        %s," % starlark_string_literal(p) for p in paths]
     return "    %s = [\n%s\n    ]," % (name, "\n".join(items))
 
+def _local_deps(target, product_labels):
+    """The dependency entries of one local target: its siblings and the plugin's SwiftPM products.
+
+    A sibling target of a plugin's manifest (`firebase_core_objc` of `firebase_core`) links products of
+    its own, which the reader resolves only for the primary target. A sibling gets the primary's
+    products: a superset of what it links, which is harmless (a product of a package builds no more
+    than it is reached by) and keeps its `@import`s and `#import <Package/Header.h>` resolvable.
+
+    Args:
+        target: The local target struct from `plugin_local_targets`.
+        product_labels: The SwiftPM product labels the primary target links.
+
+    Returns:
+        The `struct(text, platforms)` entries.
+    """
+    return target.edges + [struct(text = label, platforms = None) for label in product_labels]
+
 def _render_plugin_defines(plugin_defines):
     """Render the `plugin_defines = [...]` attribute, or "" when it is empty.
 
@@ -236,7 +253,7 @@ def _render_plugin_defines(plugin_defines):
     items = ", ".join([starlark_string_literal(entry) for entry in plugin_defines])
     return "    plugin_defines = [%s]," % items
 
-def _render_swift_local(plugin, platform, target, selected, settings, plugin_defines):
+def _render_swift_local(plugin, platform, target, selected, settings, plugin_defines, product_labels):
     """Render one reached Swift target as a `flutter_apple_plugin_library`.
 
     Args:
@@ -246,6 +263,7 @@ def _render_swift_local(plugin, platform, target, selected, settings, plugin_def
         selected: The selector's `struct(srcs, ...)` for the target.
         settings: The Swift setting entries.
         plugin_defines: The plugin's `ios_plugin_defines` entries.
+        product_labels: The SwiftPM product labels the plugin's primary target links.
 
     Returns:
         The text of the `swift_library` rule that is emitted for the local target.
@@ -258,7 +276,7 @@ def _render_swift_local(plugin, platform, target, selected, settings, plugin_def
         "    platform = %s," % starlark_string_literal(platform),
     ]
     spec = (
-        ("deps", target.edges),
+        ("deps", _local_deps(target, product_labels)),
         ("copts", getattr(settings, "copts", [])),
         ("linkopts", getattr(settings, "linkopts", [])),
     )
@@ -312,7 +330,7 @@ def _local_public_includes(target, selected):
     public_path = getattr(target.target, "public_headers_path", "")
     return [target.dir + "/" + (public_path if public_path else "include")]
 
-def _render_objc_local(plugin, platform, target, selected, settings, plugin_defines):
+def _render_objc_local(plugin, platform, target, selected, settings, plugin_defines, product_labels):
     """Render one reached C-family target as an ObjC-only library.
 
     Args:
@@ -322,6 +340,7 @@ def _render_objc_local(plugin, platform, target, selected, settings, plugin_defi
         selected: The selector's file struct.
         settings: The clang setting entries.
         plugin_defines: The plugin's `ios_plugin_defines` entries.
+        product_labels: The SwiftPM product labels the plugin's primary target links.
 
     Returns:
         The macro-call text.
@@ -335,9 +354,11 @@ def _render_objc_local(plugin, platform, target, selected, settings, plugin_defi
         "    module_name = %s," % starlark_string_literal(target.module_name),
         "    platform = %s," % starlark_string_literal(platform),
     ]
-    deps = swiftpm_render_list_attr("deps", [], target.edges)
+    deps = swiftpm_render_list_attr("deps", [], _local_deps(target, product_labels))
     if deps:
         lines.append(deps)
+    if product_labels:
+        lines.append("    dep_modules = True,")
     defines = _render_plugin_defines(plugin_defines)
     if defines:
         lines.append(defines)
@@ -380,7 +401,7 @@ def _settings_for(target, selected):
     s = getattr(target, "clang_settings", None)
     return s if s != None else apple_local_target_settings(target.target, target.dir, "clang")
 
-def _render_target_library(plugin, platform, target, selected, plugin_defines):
+def _render_target_library(plugin, platform, target, selected, plugin_defines, product_labels):
     """Render one reached target by its selected source language.
 
     Args:
@@ -389,6 +410,7 @@ def _render_target_library(plugin, platform, target, selected, plugin_defines):
         target: The local target struct.
         selected: The selector's file struct.
         plugin_defines: The plugin's `ios_plugin_defines` entries.
+        product_labels: The SwiftPM product labels the primary target links.
 
     Returns:
         `struct(ok, error, text)`.
@@ -401,12 +423,12 @@ def _render_target_library(plugin, platform, target, selected, plugin_defines):
             text = "",
         )
     if getattr(selected, "srcs", []):
-        rendered_swift = _render_swift_local(plugin, platform, target, selected, settings, plugin_defines)
+        rendered_swift = _render_swift_local(plugin, platform, target, selected, settings, plugin_defines, product_labels)
         return struct(ok = True, error = "", text = rendered_swift)
-    rendered_objc = _render_objc_local(plugin, platform, target, selected, settings, plugin_defines)
+    rendered_objc = _render_objc_local(plugin, platform, target, selected, settings, plugin_defines, product_labels)
     return struct(ok = True, error = "", text = rendered_objc)
 
-def render_local_target_blocks(plugin, platform, targets, files_by_target, plugin_defines = []):
+def render_local_target_blocks(plugin, platform, targets, files_by_target, plugin_defines = [], product_labels = []):
     """Render one library per reached plugin-local target.
 
     Args:
@@ -417,6 +439,8 @@ def render_local_target_blocks(plugin, platform, targets, files_by_target, plugi
         plugin_defines: The plugin's `ios_plugin_defines` entries, forwarded to
             every rendered target so a reached sibling compiles like the
             primary target.
+        product_labels: The SwiftPM product labels the primary target links, which every
+            reached sibling gets too.
 
     Returns:
         `struct(ok, error, text, labels, xtool_files)`.
@@ -435,7 +459,7 @@ def render_local_target_blocks(plugin, platform, targets, files_by_target, plugi
         if getattr(selected, "srcs", []) and getattr(selected, "c_srcs", []):
             err = "Flutter plugin %r: local target %r mixes Swift and C-family sources." % (plugin, target.name)
             return struct(ok = False, error = err, text = "", labels = [], xtool_files = [])
-        rendered = _render_target_library(plugin, platform, target, selected, plugin_defines)
+        rendered = _render_target_library(plugin, platform, target, selected, plugin_defines, product_labels)
         if not rendered.ok:
             return rendered
         blocks.append(rendered.text)

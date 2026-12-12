@@ -44,3 +44,7 @@ commands:
       exit_code: 0
       output_contains:
         - '0'
+  - name: an Objective-C target of one package @imports an Objective-C module and a Swift module of another
+    run: bazel build //:importer --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      exit_code: 0
