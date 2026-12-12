@@ -102,6 +102,11 @@ default; the `api_models` edit 17.3 s (16.7-17.3 s) against 30.9 s (30.3-30.9 s)
 context, most of it building the manifests of `api_models`' 9,166 libraries: all of them reach the edited file, so
 none keeps its manifest.
 
+Run 48914485732 (commit aa9f8e7c, file contents and the resource provider kept across a relink): the `api_models` edit
+**15.9 s** (15.6-15.9 s) against 29.8 s for the default, from 17.3 s; the relink in the worker 10.0-10.4 s (open
+4.3-4.4 s, load 4.6-5.0 s, analyze 0.9-1.1 s), from 11.1-12.0 s. A leaf API edit 0.87 s against 0.78 s, a body edit
+0.82 s against 0.75 s.
+
 ### Sessions
 
 The byte store alone left most of a request's cost in work that does not depend on the edit. The analyze worker
