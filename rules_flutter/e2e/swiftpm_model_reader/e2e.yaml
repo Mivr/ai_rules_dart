@@ -88,3 +88,22 @@ commands:
       non_zero: true
       output_contains:
         - 'SwiftPM package "binpkg": binary target "TinyWrong" could not be fetched'
+  # `embedInCode` (slice 5): the resource becomes a generated source. The package's manifest name
+  # (`EmbedPkg`) differs from its identity (`embpkg`), and the bundle takes the manifest's.
+  - name: a target with embedInCode resources, Swift and C, builds
+    os: [macos]
+    run: bazel build //:uses_embedded --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      exit_code: 0
+  - name: the generated sources and the bundle are named after the manifest name, not the identity
+    os: [macos]
+    run: >-
+      bazel cquery '@swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbS_embedded_resources + @swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbC_embedded_resources + @swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbS_resources' --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=. --output=files
+    expect:
+      exit_code: 0
+      output_contains:
+        - 'EmbS_embedded_resources.swift'
+        - 'EmbC_embedded_resources.c'
+        - 'EmbedPkg_EmbS.bundle/data.json'
+        - 'EmbedPkg_EmbS.bundle/Info.plist'
+      output_not_contains: 'embpkg_EmbS.bundle'

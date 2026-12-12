@@ -42,6 +42,58 @@
       },
       "traits": []
     },
+    "embpkg": {
+      "default_localization": "en",
+      "name": "EmbedPkg",
+      "products": {
+        "EmbC": ["EmbC"],
+        "EmbS": ["EmbS"]
+      },
+      "source": {
+        "archive": "https://example.invalid/embpkg-1.0.tar.gz",
+        "revision": "r1",
+        "sha256": "18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520",
+        "url": "https://example.invalid/embpkg",
+        "version": "1.0"
+      },
+      "targets": {
+        "EmbC": {
+          "c99name": "EmbC",
+          "deps": [],
+          "kind": "clang",
+          "path": "Sources/EmbC",
+          "public_header_files": ["EmbC.h"],
+          "public_headers": "include",
+          "resources": [
+            {
+              "path": "blob.bin",
+              "rule": "embed_in_code"
+            }
+          ],
+          "settings": [],
+          "sources": ["EmbC.c"]
+        },
+        "EmbS": {
+          "c99name": "EmbS",
+          "deps": [],
+          "kind": "swift",
+          "path": "Sources/EmbS",
+          "resources": [
+            {
+              "path": "data.json",
+              "rule": "process"
+            },
+            {
+              "path": "blob.bin",
+              "rule": "embed_in_code"
+            }
+          ],
+          "settings": [],
+          "sources": ["EmbS.swift"]
+        }
+      },
+      "traits": []
+    },
     "pkg": {
       "default_localization": "en",
       "name": "Pkg",
@@ -156,6 +208,18 @@
         {
           "name": "TinyStatic",
           "package": "binpkg"
+        }
+      ]
+    },
+    "embed_plugin": {
+      "products": [
+        {
+          "name": "EmbS",
+          "package": "embpkg"
+        },
+        {
+          "name": "EmbC",
+          "package": "embpkg"
         }
       ]
     },

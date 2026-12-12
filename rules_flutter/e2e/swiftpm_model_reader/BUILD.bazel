@@ -51,3 +51,16 @@ swift_library(
     tags = ["manual"],
     deps = ["@swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111//:TinyWrong"],
 )
+
+# Targets with `embedInCode` resources, a Swift one (that also has a bundle, named after the manifest's
+# `EmbedPkg`, not the identity `embpkg`) and a C one.
+swift_library(
+    name = "uses_embedded",
+    srcs = ["UsesEmbedded.swift"],
+    module_name = "UsesEmbedded",
+    tags = ["manual"],
+    deps = [
+        "@swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbC",
+        "@swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520//:EmbS",
+    ],
+)
