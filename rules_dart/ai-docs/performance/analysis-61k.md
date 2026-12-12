@@ -107,6 +107,12 @@ Run 48914485732 (commit aa9f8e7c, file contents and the resource provider kept a
 4.3-4.4 s, load 4.6-5.0 s, analyze 0.9-1.1 s), from 11.1-12.0 s. A leaf API edit 0.87 s against 0.78 s, a body edit
 0.82 s against 0.75 s.
 
+Run 48917977240 (commit 3a94ad7b, changed summaries swapped into the session's driver): the `api_models` edit
+**12.7 s** (12.6-12.7 s) in fine mode, from 15.9 s; the answer in the worker 6.7-7.1 s, from 10.0-10.4 s, of which
+4.1-4.3 s is the bundle manifests. The default 27.2 s (26.4-31.0 s), from 29.8 s: its answer is 21 s, nearly all of
+it resolving `core_big` again, since a summary's digest is in every key. A leaf API edit 0.88 s against 0.76 s, a body
+edit 0.78 s against 0.74 s.
+
 ### Sessions
 
 The byte store alone left most of a request's cost in work that does not depend on the edit. The analyze worker
@@ -269,10 +275,14 @@ there; every library is loaded and checked again. A bundle that gained or lost a
 any other input still opens a new context. A library context the driver would make by itself (after an exception in
 the analyzer) reads the bundles it was opened with, so a request that finds one at its end writes nothing, drops the
 session and is answered by a new one. At 61k the `api_models` method edit: **1.45-1.55 s** in the worker (no misses),
-wall **2.3-2.7 s**, against 2.3-2.5 s and 3.3-3.7 s relinking; the same as an uncached run in verify mode. What is
-left is the manifests of `api_models`' 9,166 libraries (0.9 s with the bundle readers and the type providers), the
-project's 18,000 libraries loaded with their requirements checked (0.4 s), and the summary relinking `api_models`
-(0.7-1.0 s).
+wall **2.3-2.7 s**, against 2.3-2.5 s and 3.3-3.7 s relinking; the same as an uncached run in verify mode.
+
+The SDK summary does not change in a swap (it opens a new context), and its libraries refer only to each other, so
+their manifests are kept from the library context before, set on the new context's SDK library elements, and the
+other bundles' are built against them: the swap's manifests 0.89-0.95 s to 0.66-0.77 s, the answer **1.24-1.41 s**,
+wall **2.1-2.6 s**; verified the same. A swap that throws part way drops the session and opens a new one. What is
+left is the manifests of `api_models`' 9,166 libraries, the project's 18,000 libraries loaded with their requirements
+checked (0.4 s), and the summary relinking `api_models` (0.7-1.0 s).
 
 ### Summary replay
 

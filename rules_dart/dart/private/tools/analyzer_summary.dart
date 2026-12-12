@@ -2234,13 +2234,33 @@ Future<int?> _analyzeInSession(
           : (changed: null, relink: false, why: 'key');
       final List<String>? changed = check.changed;
       if (changed == null) cache.timing?.fact('reopen', check.why!);
-      if (changed != null &&
-          check.relink &&
-          _swapSummaries(session, digests, baseline, parsed)) {
+      var swapped = false;
+      if (changed != null && check.relink) {
+        try {
+          swapped = _swapSummaries(session, digests, baseline, parsed);
+        } on Object catch (e) {
+          // Failed part way, it may have left the driver half changed.
+          cache.timing?.fact('reopen', 'swap:${e.runtimeType}');
+          await session.dispose();
+          return await _openSession(
+            parsed,
+            key: key,
+            manifestText: manifestText,
+            sessionProject: sessionProject,
+            requestProject: project,
+            sessions: sessions,
+            outSink: out,
+            errSink: err,
+            resourceProvider: resourceProvider,
+            cache: cache,
+          );
+        }
+      }
+      if (swapped) {
         cache.timing?.fact('swap', check.why!);
         final int? code = await _answerFromSession(
           session,
-          changed,
+          changed!,
           parsed,
           sessions: sessions,
           requestProject: project,
@@ -2532,6 +2552,14 @@ bool _swapSummaries(
   }
   if (bundles.isEmpty) return false;
   final AnalysisDriver driver = session.opened.context.driver;
+  // The SDK summary did not change, and its libraries refer only to each
+  // other: their manifests are what they were.
+  final Map<Uri, LibraryManifestHandle> sdkManifests = {
+    if (driver.withFineDependencies)
+      for (final MapEntry(:key, :value)
+          in driver.libraryContext.elementFactory.libraryManifests.entries)
+        if (key.isScheme('dart')) key: value,
+  };
   session.swapped.addAll(bundles);
   session.opened.store.resalt(
     _analyzeSalt(
@@ -2557,7 +2585,9 @@ bool _swapSummaries(
   }
   session.swappedInto = context;
   _indexClassHierarchy(driver);
-  if (driver.withFineDependencies) _ensureBundleManifests(driver);
+  if (driver.withFineDependencies) {
+    _ensureBundleManifests(driver, kept: sdkManifests);
+  }
   return true;
 }
 
@@ -2813,7 +2843,14 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
 /// since a bundle library refers only to other bundle libraries; 9,266
 /// libraries take about 0.65 s. A library context the driver makes anew
 /// has none, so every request in a session asks again.
-void _ensureBundleManifests(AnalysisDriver driver) {
+///
+/// [kept] are manifests built before of libraries whose bundle did not
+/// change and refers to none that did: they are given as they are, and the
+/// others built against them.
+void _ensureBundleManifests(
+  AnalysisDriver driver, {
+  Map<Uri, LibraryManifestHandle> kept = const {},
+}) {
   final LinkedElementFactory factory = driver.libraryContext.elementFactory;
   if (factory.libraryManifests.containsKey(_dartCoreUri)) return;
   final ({List<Uri> uris, ByteStore? store})? bundles = _bundleUrisOf[driver];
@@ -2824,15 +2861,20 @@ void _ensureBundleManifests(AnalysisDriver driver) {
     factory.dartAsyncElement,
   );
   final List<LibraryElementImpl> libraries = [
-    for (final Uri uri in uris) factory.libraryOfUri2(uri),
+    for (final Uri uri in uris)
+      if (!kept.containsKey(uri)) factory.libraryOfUri2(uri),
   ];
+  for (final MapEntry(:key, :value) in kept.entries) {
+    factory.libraryOfUri2(key).manifest = value;
+  }
+  factory.libraryManifests.addAll(kept);
   final Map<Uri, LibraryManifestHandle> manifests = _BundleManifestBuilder(
     factory,
     libraries,
     store == null ? {} : _readBundleManifests(store),
   ).computeManifests(performance: OperationPerformanceImpl('manifests'));
   factory.libraryManifests.addAll(manifests);
-  if (store != null) _writeBundleManifests(store, manifests);
+  if (store != null) _writeBundleManifests(store, {...kept, ...manifests});
 }
 
 /// The bundle manifests an earlier session of the same summaries built,
