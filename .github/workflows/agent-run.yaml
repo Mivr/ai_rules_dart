@@ -166,6 +166,42 @@ jobs:
           claude_args: >-
             --max-turns ${{ fromJSON('{"triage":120,"design":120,"design-review":80,"implement":400,"fix":250,"supervisor":150}')[env.ROLE] }}
             --allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,WebFetch
+      # An agent can end its turn with its work committed and not pushed, for example while a check it
+      # put in the background still ran (#248: 15 minutes of work and no pull request, as a green
+      # run). The same session is told so and goes on, once. Not when a commit touches
+      # .github/workflows/: the Claude App cannot push that, and the next step keeps it.
+      - name: Did the agent end before it pushed
+        id: ended
+        if: steps.wanted.outputs.skip != 'true' && (env.ROLE == 'implement' || env.ROLE == 'fix')
+        run: |
+          git fetch -q --prune origin || exit 0
+          n="$(git rev-list --count HEAD --not --remotes=origin)"
+          dirty="$(git status --porcelain --untracked-files=no | wc -l | tr -d ' ')"
+          echo "$n commit(s) not pushed, $dirty file(s) changed and not committed"
+          [ "$n" -gt 0 ] || [ "$dirty" -gt 0 ] || exit 0
+          if [ -n "$(git log --format= --name-only HEAD --not --remotes=origin -- .github/workflows)" ]; then
+            echo "a commit touches .github/workflows: left to policy.md section 6"
+            exit 0
+          fi
+          echo "resume=true" >> "$GITHUB_OUTPUT"
+      - name: Let it finish
+        if: steps.ended.outputs.resume == 'true' && steps.claude.outputs.session_id != ''
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: github-actions
+          additional_permissions: |
+            actions: read
+          prompt: |
+            You ended your turn with work that is not pushed: `git status` and
+            `git log HEAD --not --remotes=origin` show it. Nothing you left in the background is
+            running for you any more. Finish the role as .github/agents/${{ env.ROLE }}.md says, in the
+            foreground: the checks that are still open, the push, and the pull request or its comment.
+            If the work must not be pushed, say why in a comment on the issue or pull request.
+          claude_args: >-
+            --resume ${{ steps.claude.outputs.session_id }}
+            --max-turns 120
+            --allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,WebFetch
       # The Claude App may not push a change under .github/workflows/, and a run that stops early
       # pushes nothing. The workspace goes away with the runner, so keep the commits that are on no
       # branch of origin: as a git bundle (with its base commit, `git fetch <file> HEAD`) and as

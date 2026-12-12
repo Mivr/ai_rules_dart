@@ -15,7 +15,9 @@ jobs:
     defaults:
       run:
         working-directory: rules_dart
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: GitHub serves the labels' queues side by side, and behind the heavy jobs there
+    # this required check of 80 seconds waited 11 to 21 minutes (2026-12-12).
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

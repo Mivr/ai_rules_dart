@@ -42,7 +42,7 @@ on:
 permissions: {}
 jobs:
   route:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     # To read the run's creation time and the jobs of active runs (the caller's route job must
     # grant `actions: read`).

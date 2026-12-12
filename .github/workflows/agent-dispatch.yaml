@@ -56,7 +56,9 @@ jobs:
     # here every 2 minutes with on_mac, which runs on the Mac mini (main's copy: the runner
     # takes nothing else). Every event still runs on hosted as before, so nothing waits for
     # the Mac mini: when it is off, its sweeps simply stop.
-    runs-on: ${{ inputs.on_mac && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]') || 'ubuntu-latest' }}
+    # `ubuntu-slim`: GitHub serves the labels' queues side by side, and behind the heavy jobs on
+    # ubuntu-latest this job waited 15 minutes (2026-12-12).
+    runs-on: ${{ inputs.on_mac && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]') || 'ubuntu-slim' }}
     timeout-minutes: 10
     permissions:
       actions: write
