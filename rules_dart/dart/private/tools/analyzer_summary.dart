@@ -45,6 +45,7 @@ import 'package:analyzer/src/dart/analysis/byte_store.dart' show ByteStore;
 import 'package:analyzer/src/dart/analysis/driver.dart';
 // ignore: implementation_imports
 import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
+import 'package:analyzer/src/dart/analysis/file_content_cache.dart';
 import 'package:analyzer/src/dart/analysis/file_state.dart'
     show LibraryFileKind;
 import 'package:analyzer/src/dart/analysis/session.dart'
@@ -1857,6 +1858,7 @@ Future<int> _analyze(
   void Function(_Opened opened)? keep,
   _Prepared? known,
   List<String>? knownAnalyzed,
+  FileContentCache? knownContents,
 }) async {
   final _Prepared? prepared = known ?? _prepareProject(args, errSink: errSink);
   cache.timing?.lap('prepare');
@@ -1886,6 +1888,10 @@ Future<int> _analyze(
     restrictedRoot: allowedSrcPaths != null ? srcRoot : null,
     allowedUnderRestrictedRoot: summaryPaths.isEmpty ? null : allowedSrcPaths,
   );
+  // Kept by a session, the contents of the files it read: a relink reads
+  // again only what changed.
+  final FileContentCache contents =
+      knownContents ?? FileContentCache(boundedProvider);
   final bool fine = cache.cache?.fineDependencies ?? false;
   String salt({bool summaryDigests = true}) =>
       requestSalt(
@@ -1918,6 +1924,7 @@ Future<int> _analyze(
     packagesPath: packagesPath,
     summaryPaths: summaryPaths,
     byteStore: store,
+    fileContentCache: contents,
     fineDependencies: store != null && cache.cache!.fineDependencies,
   );
   cache.timing?.lap('open');
@@ -1972,6 +1979,7 @@ Future<int> _analyze(
         collection: collection,
         context: context,
         provider: boundedProvider,
+        contents: contents,
         store: store,
         analyzed: analyzed,
         roots: projectStagedRoots(project),
@@ -2000,6 +2008,7 @@ typedef _Opened = ({
   AnalysisContextCollectionImpl collection,
   DriverBasedAnalysisContext context,
   BoundedResourceProvider provider,
+  FileContentCache contents,
   SaltedByteStore store,
   List<String> analyzed,
   List<String> roots,
@@ -2329,6 +2338,10 @@ Future<int> _relinkSession(
     final _BaselineRead baseline = _readBaseline(parsed, errSink: errSink);
     if (baseline.failed) return _failed;
     final _Prepared was = session.opened.prepared;
+    final FileContentCache contents = session.opened.contents;
+    for (final input in changed) {
+      session.staged[input]?.map(p.normalize).forEach(contents.invalidate);
+    }
     cache.timing?.lap('session');
     final int code = await _analyze(
       parsed,
@@ -2345,6 +2358,7 @@ Future<int> _relinkSession(
         baseline: baseline.value,
       ),
       knownAnalyzed: session.opened.analyzed,
+      knownContents: contents,
       keep: (o) => opened = o,
     );
     final kept = opened;
@@ -2552,10 +2566,12 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
   required String packagesPath,
   required List<String> summaryPaths,
   ByteStore? byteStore,
+  FileContentCache? fileContentCache,
   bool fineDependencies = false,
 }) {
   final collection = AnalysisContextCollectionImpl(
     byteStore: byteStore,
+    fileContentCache: fileContentCache,
     resourceProvider: boundedProvider,
     includedPaths: [project],
     sdkPath: sdkPath,

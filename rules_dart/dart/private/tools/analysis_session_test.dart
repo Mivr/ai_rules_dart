@@ -525,6 +525,17 @@ void main() {
       expect(fixed.code, 0, reason: fixed.printed);
       expect(fixed.timing, contains('session=hit'));
 
+      // A summary and an own file change together: the new context reads
+      // the own file again, not what the session read before.
+      await summarize('int question() => 42;\nint answer() => 7;\n');
+      t.files['u.dart'] =
+          "import 'package:dep/d.dart';\n"
+          "int use() => answer() + question();\n"
+          "String bad() => use();\n";
+      final _Run both = await runBoth(t, cache);
+      expect(both.printed, contains('return_of_invalid_type'));
+      expect(both.timing, contains('session=relinked'));
+
       // A summary and an own file change together; the own file is refused.
       await summarize('int answer() => 42;\n');
       t.files['u.dart'] =

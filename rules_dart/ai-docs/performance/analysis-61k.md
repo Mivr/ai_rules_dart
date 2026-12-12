@@ -244,6 +244,15 @@ added to `api_models` relinks with no misses (4.3 s; 3.1 s in the worker, 1.2 s 
 changed return type `core_big` calls re-analyzes the one library that calls it (`misses=1`, two errors); verified the
 same, and so are their reverts.
 
+A relink also read every one of the project's 20,000 files again: the analyzer's default content cache keeps nothing,
+and the new context has a new one. A session now keeps one content cache for its contexts, and a relink drops from it
+only the staged files of the inputs whose digests changed (the analyzer drops a file it is told changed itself). A
+CPU profile of the relink put 0.3 s in reading and hashing them. Measured A/B at 61k, three edit-and-revert cycles of
+the `api_models` method each: the relink in the worker 2.92-3.06 s to **2.49-2.55 s** (load 1.45-1.55 s to 1.02-1.11
+s), wall 4.1 s to **3.4-3.7 s**. The sources stay in memory, 11 MB for `core_big`. What is left is the new context:
+the manifests of `api_models`' 9,166 libraries (about 0.5 s), loading the 18,000 libraries of the project again with
+their requirements checked (1.0 s), and the summary relinking `api_models` (about 1 s).
+
 ### Summary replay
 
 Linting any dependent of `core_big` after a body edit in it first re-summarizes `core_big`: 5.2 s of staging,
