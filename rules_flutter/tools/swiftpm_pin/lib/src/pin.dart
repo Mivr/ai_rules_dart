@@ -66,6 +66,24 @@ class Pin {
   /// Where progress goes.
   final void Function(String) log;
 
+  /// A digest of the declared host inputs, sorted: file hashes, variable names and values.
+  Future<String> _hostKey() async {
+    final parts = <String>[];
+    for (final String entry in hostInputs.toSet().toList()..sort()) {
+      final String? hash = fileSha(
+        app.hostFile(entry, app.iosPlugins()),
+      );
+      parts.add('file:$entry=${hash ?? 'missing'}');
+    }
+    for (final String name in hostEnv.toSet().toList()..sort()) {
+      final String? value = swift.environment[name];
+      parts.add(
+        'env:$name=${value == null ? 'unset' : sha256.convert(utf8.encode(value))}',
+      );
+    }
+    return sha256.convert(utf8.encode(parts.join('\n'))).toString();
+  }
+
   /// Pins and returns the model; writes nothing but the cache.
   Future<PinResult> run() async {
     final Map<String, String> pluginDirs = app.iosPlugins();
@@ -95,6 +113,10 @@ class Pin {
       );
     }
     final String toolVersion = await swift.version();
+    // Declared host inputs can change what a manifest evaluates to, so they are part of every
+    // evaluation key: the digest of each file and each variable's name and value. A value is
+    // hashed, never written anywhere.
+    final String hostKey = await _hostKey();
     final evalDir = Directory(p.join(cacheDir, 'eval'))
       ..createSync(recursive: true);
     final String scratch = p.join(cacheDir, 'scratch');
@@ -150,7 +172,7 @@ class Pin {
       final key = sha256
           .convert(
             utf8.encode(
-              'v1|$toolVersion|$identity|$revision|${traits.join(',')}|$manifests',
+              'v2|$toolVersion|$identity|$revision|${traits.join(',')}|$manifests|$hostKey',
             ),
           )
           .toString();
@@ -226,7 +248,7 @@ class Pin {
       final key = sha256
           .convert(
             utf8.encode(
-              'plugin|v1|$toolVersion|$name|${files.map((f) => '$f=${fileSha(p.join(dir, f))}').join(',')}',
+              'plugin|v2|$toolVersion|$name|${files.map((f) => '$f=${fileSha(p.join(dir, f))}').join(',')}|$hostKey',
             ),
           )
           .toString();

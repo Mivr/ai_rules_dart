@@ -171,6 +171,50 @@ void main() {
     ]);
   });
 
+  test(
+    'a changed host file or variable evaluates again; no change evaluates 0',
+    () async {
+      final host = File(p.join(f.app, 'ios/Host.txt'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('one');
+      final args = ['--host-input', 'app:ios/Host.txt', '--host-env', 'HOST_X'];
+      Future<void> pin(Map<String, String> env) async {
+        File(f.log).writeAsStringSync('');
+        final RunResult r = await f.run(args, env: env);
+        expect(r.code, 0, reason: r.err);
+        expect(r.err, isNot(contains('secret')));
+      }
+
+      await pin({'HOST_X': 'secret-1'});
+      expect(f.packageEvaluations(), hasLength(2));
+
+      await pin({'HOST_X': 'secret-1'});
+      expect(f.packageEvaluations(), isEmpty);
+      expect(f.calls('dump-package'), isEmpty);
+
+      host.writeAsStringSync('two');
+      await pin({'HOST_X': 'secret-1'});
+      expect(
+        f.packageEvaluations(),
+        hasLength(2),
+        reason: 'a host file changed',
+      );
+      expect(f.calls('dump-package'), hasLength(3), reason: 'the plugin too');
+
+      await pin({'HOST_X': 'secret-2'});
+      expect(
+        f.packageEvaluations(),
+        hasLength(2),
+        reason: 'a variable changed',
+      );
+      expect(f.calls('dump-package'), hasLength(3), reason: 'the plugin too');
+
+      await pin({});
+      expect(f.packageEvaluations(), hasLength(2), reason: 'a variable unset');
+      expect(File(f.model).readAsStringSync(), isNot(contains('secret')));
+    },
+  );
+
   test('a host input outside its root, or missing, is refused', () async {
     final RunResult r = await f.run(['--host-input', 'app:../x']);
     expect(r.code, 1);

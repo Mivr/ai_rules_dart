@@ -147,8 +147,12 @@ class Fixture {
   String get pluginManifest =>
       p.join(app, 'plugin/ios/fake_plugin/Package.swift');
 
-  Map<String, String> environment({bool swift = true}) => {
+  Map<String, String> environment({
+    bool swift = true,
+    Map<String, String> extra = const {},
+  }) => {
     ...Platform.environment,
+    ...extra,
     'BUILD_WORKSPACE_DIRECTORY': root.path,
     'SWIFTPM_PIN_SWIFT': swift
         ? p.join(root.path, 'bin/swift')
@@ -165,12 +169,13 @@ class Fixture {
   Future<RunResult> run(
     List<String> args, {
     bool swift = true,
+    Map<String, String> env = const {},
   }) async {
     final out = StringBuffer();
     final err = StringBuffer();
     final int code = await swiftpmPin(
       ['--app', 'app', ...args],
-      environment: environment(swift: swift),
+      environment: environment(swift: swift, extra: env),
       out: out,
       err: err,
     );
