@@ -56,7 +56,8 @@ versions all need `gtm-session-fetcher` below 4.0.0. `flutter build ios` stops w
 Nothing that differs between two builds is in it: code signatures (`_CodeSignature`) are left out, hashes
 are only of the privacy manifests (copied verbatim from the packages), and the `Info.plist` keys of the
 build machine and Xcode (`BuildMachineOSBuild`, `DT*`) are removed. Two stock builds in a row, with
-`flutter clean` between them, give byte-identical descriptions. Of the libraries a Mach-O file links, only
+`flutter clean` between them, give byte-identical descriptions. An image's own install name (`otool -D`, every architecture) is not a link (a hosted Xcode gives some
+frameworks a temporary path for it). Of the libraries a Mach-O file links, only
 the `@rpath` and `@executable_path` ones are kept: system libraries (`/usr/lib`, `/System`) come from the
 SDK of the Xcode that built it, and any other absolute path (`otool -L` of a framework can print the
 build machine's temporary directory as a name) is the machine's. So the description is the same on

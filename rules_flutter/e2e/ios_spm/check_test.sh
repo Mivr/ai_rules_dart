@@ -50,6 +50,19 @@ b="$(mk '/System/Library/Frameworks/CoreMedia.framework/CoreMedia /usr/lib/libSy
 [ "$(keep_links <<<"$a")" = "$want" ] || bad "keep_links: another Xcode's system library is kept"
 [ "$(keep_links <<<"$b")" = "$want" ] || bad "keep_links: a temporary path of the machine is kept"
 
+# links_of, which listing applies to every Mach-O file: an image's own install name is no link, be it
+# an @rpath name or a temporary path of the build machine. Needs a Mac's otool and a C compiler.
+if command -v otool > /dev/null && command -v cc > /dev/null && [ "$(uname)" = Darwin ]; then
+  . "$here/../../tools/ios_bundle/listing.sh"
+  echo 'int f(void) { return 1; }' > "$work/f.c"
+  cc -dynamiclib -o "$work/a.dylib" -install_name @rpath/Sentry.framework/Sentry "$work/f.c" -lSystem 2> /dev/null || bad "links_of: cannot build the fixture"
+  cc -dynamiclib -o "$work/b.dylib" -install_name /private/var/folders/ab/cd/T/swbuild.tmp.X/arm64-apple "$work/f.c" -lSystem 2> /dev/null || bad "links_of: cannot build the fixture"
+  la="$(links_of "$work/a.dylib")"; lb="$(links_of "$work/b.dylib")"
+  [ "$la" = "$lb" ] || bad "links_of: an install name changes the links ('$la' and '$lb')"
+  case "$la$lb" in *Sentry* | *swbuild*) bad "links_of: the install name is listed ('$la' '$lb')" ;; esac
+  [ "$(links_of "$work/a.dylib")" = "/usr/lib/libSystem.B.dylib " ] || bad "links_of: libSystem is lost ('$la')"
+fi
+
 # Usage errors are not a mismatch.
 rc=0; bash "$check" > /dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || bad "no argument: exit $rc, want 2"
