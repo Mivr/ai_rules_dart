@@ -816,8 +816,11 @@ jobs:
   # the release, publish and Flutter pipelines) skips every job below except
   # `pre-commit`: the hosted runners are shared by every open pull request and a
   # Flutter-only change queued the whole Dart suite behind it for nothing.
-  # Pushes to main, tag runs, the nightly and dispatches always run everything,
-  # so a path missing from the inert list reaches main's own CI, never a release.
+  # Tag runs, the nightly and dispatches always run everything, so a path
+  # missing from the inert list reaches main's own CI, never a release. A push
+  # to main skips only on a proof (.github/workflows/push_skip.sh, tested by
+  # push_skip_test.sh): the diff since the newest green push run is inert, or a
+  # passed pull request run tested the same tree. Anything else runs everything.
   # The list is default-deny: a path it does not name runs the jobs. A skipped
   # job counts as passing in `conclusion` (only `failure` and `cancelled` fail
   # it), and a failed `changes` fails it. `windows` is the same answer: the
@@ -830,35 +833,77 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # actions: read lists the earlier runs of this workflow (push_skip.sh).
+      actions: read
       contents: read
     outputs:
       dart: ${{ steps.classify.outputs.dart }}
       windows: ${{ steps.classify.outputs.dart }}
       lint: ${{ steps.classify.outputs.lint }}
       ops: ${{ steps.classify.outputs.ops }}
+      # The flake sweep has no pull request run to prove it: only an inert diff since green skips it.
+      sweep: ${{ steps.classify.outputs.sweep }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
-          # The checkout is the merge commit: parent 1 is the base, so the
-          # diff of HEAD^1 and HEAD is the pull request's own. Trees only.
-          fetch-depth: 2
+          # A pull request: the checkout is the merge commit, parent 1 is the base, so the
+          # diff of HEAD^1 and HEAD is the pull request's own. A push walks main's history
+          # (push_skip.sh). Trees only.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }} # not `push && 0 || 2`: 0 is false there
           filter: blob:none
           sparse-checkout: .github
+      # The tree this pull request run tests, for the push run of the merge commit to find
+      # (push_skip.sh reads it from the name of this step).
+      - id: tree
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: tested-tree ${{ steps.tree.outputs.tree }}
+        if: github.event_name == 'pull_request'
+        run: echo "this run tests tree ${{ steps.tree.outputs.tree }}"
       - id: classify
         env:
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          # The files hashed into this workflow's cache keys (`hashFiles` below): only main saves
+          # the caches, so a push that changes one never skips. push_skip_test.sh checks this
+          # list against every `hashFiles` call of the file.
+          PUSH_SKIP_CACHE_KEYS: |
+            rules_dart/MODULE.bazel
+            rules_dart/MODULE.bazel.lock
         shell: bash
         run: |
           dart=true
           lint=true
           ops=true
+          sweep=true
+          # The ops pattern, shared by a pull request and a push that skips on an inert diff.
+          OPS_RE='^(ops/ci-runner/|\.github/(scripts/|workflows/)|rules_flutter/\.github/actions/)'
+          if [ "$EVENT" = push ]; then
+            # Skips only on a proof (see the header of push_skip.sh); every doubt runs everything.
+            # push_skip.sh is this commit's own: it decides nothing about the classifier, which it
+            # reads at the proof commit.
+            out="$RUNNER_TEMP/push_skip.out"
+            : > "$out"
+            MODULE=dart WORKFLOW=dart-ci.yaml PROOF_JOB='test (' PUSH_SKIP_LINT=1 OPS_RE="$OPS_RE" \
+              GITHUB_OUTPUT="$out" bash .github/workflows/push_skip.sh
+            if grep -qx 'skip=true' "$out"; then
+              dart=false
+              lint="$(sed -n 's/^lint=//p' "$out" | tail -n 1)"
+              ops="$(sed -n 's/^ops=//p' "$out" | tail -n 1)"
+              sweep="$(if grep -qx 'inert-since-green=true' "$out"; then echo false; else echo true; fi)"
+            fi
+          fi
           if [ "$EVENT" = pull_request ]; then
             git rev-parse --verify -q 'HEAD^2' > /dev/null || { echo "::error::no merge commit to diff"; exit 1; }
             # The classifier is the BASE commit's copy, not the merge commit's: a pull request that edits
             # .github/ci_scope.sh must not decide which jobs it runs. The base copy calls the classifier
-            # itself relevant, so such a change runs everything. (Pushes, tags, the nightly and dispatches
-            # never classify: they run everything.)
+            # itself relevant, so such a change runs everything. (Tags, the nightly and dispatches
+            # never classify: they run everything; a push classifies in push_skip.sh, with the copy
+            # at the proof commit.)
             scope="$RUNNER_TEMP/ci_scope.sh"
             git show HEAD^1:.github/ci_scope.sh > "$scope" \
               || { echo "::error::the base commit has no .github/ci_scope.sh; cannot classify this pull request"; exit 1; }
@@ -887,13 +932,13 @@ jobs:
             # Flutter composite actions. ci_scope_test.sh derives the repository paths the tests open and
             # checks each matches this pattern. It is here, not in ci_scope.sh, so that the base commit's
             # copy of the classifier does not have to know it. ci_scope.sh itself is not read by the tests.
-            OPS_RE='^(ops/ci-runner/|\.github/(scripts/|workflows/)|rules_flutter/\.github/actions/)'
             if printf '%s\n' "$files" | grep -Eq "$OPS_RE"; then ops=true; else ops=false; fi
             echo "ops: $ops"
           fi
           echo "dart=$dart" | tee -a "$GITHUB_OUTPUT"
           echo "lint=$lint" | tee -a "$GITHUB_OUTPUT"
           echo "ops=$ops" | tee -a "$GITHUB_OUTPUT"
+          echo "sweep=$sweep" | tee -a "$GITHUB_OUTPUT"
   test-windows:
     defaults:
       run:
@@ -1091,6 +1136,15 @@ jobs:
             build --experimental_disk_cache_gc_max_size=4G
             build --experimental_disk_cache_gc_max_age=7d
             build --experimental_disk_cache_gc_idle_delay=5m
+      # Job-local disk cache, shared by the folders of this shard (never saved
+      # with actions/cache). The e2e runner keeps test actions out of it.
+      # The leading newline: setup-bazel leaves ~/.bazelrc without a final one.
+      - name: Point Bazel at a job-local disk cache
+        if: github.event_name != 'schedule' && !inputs.uncached
+        shell: bash
+        run: |
+          mkdir -p "${RUNNER_TEMP}/floor-disk-cache"
+          printf '\n%s\n' "build --disk_cache=${RUNNER_TEMP}/floor-disk-cache" >> ~/.bazelrc
       # Xeon runners only (CI-17), as in the `test` job.
       - name: Point Bazel at the Xeon remote cache
         if: runner.environment != 'github-hosted'
@@ -1156,11 +1210,35 @@ jobs:
           # or the Go proxy: three `e2e-floor` shard-3 jobs in the 3-day survey, docs/ci-flakes.md) runs the folder once more; see the script for the
           # exact signatures. Any other failure fails the folder at once.
           source "$GITHUB_WORKSPACE/.github/scripts/ci_retry_on_fetch_failure.sh"
+          # Build the e2e runner once, on one shared output base, instead of once
+          # per folder. Each folder's own Bazel runs (and stages) under the
+          # runner's per-folder output bases, as before.
+          runner_base="$outbasedir/_e2e_runner"
+          runner_log="$logdir/_e2e_runner.log"
+          # shellcheck disable=SC2329 # called through retry_on_fetch_failure
+          build_runner() {
+            ( cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" build //e2e_runner:e2e_runner )
+          }
+          : >"$runner_log"
+          if ! retry_on_fetch_failure "$runner_log" build_runner; then
+            cat "$runner_log"
+            echo "::error::building the e2e runner failed"
+            exit 1
+          fi
+          runner_bin="$(cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' //e2e_runner:e2e_runner 2>>"$runner_log")" || runner_bin=""
+          if [ -z "$runner_bin" ] || [ ! -f "$ws/tools/$runner_bin" ] || [ ! -x "$ws/tools/$runner_bin" ]; then
+            cat "$runner_log"
+            echo "::error::the built e2e runner is not at '$runner_bin' under $ws/tools"
+            exit 1
+          fi
+          runner_bin="$ws/tools/$runner_bin"
+          ( cd "$ws/tools" && bazel --output_base="$runner_base" shutdown ) >>"$runner_log" 2>&1 ||
+            echo "::warning::bazel shutdown failed for the e2e runner server"
           # shellcheck disable=SC2329 # called through retry_on_fetch_failure
           floor_cmd() {
             (
               cd "$ws/tools" &&
-              bazel --max_idle_secs=60 --output_base="$outbasedir/$1" run //e2e_runner:e2e_runner -- --workspace="../$2" --bazel=bazel
+              "$runner_bin" --workspace="../$2" --bazel=bazel
             )
           }
           run_one() {
@@ -1168,8 +1246,6 @@ jobs:
             rc=0
             : >"$logdir/$slug.log"
             retry_on_fetch_failure "$logdir/$slug.log" floor_cmd "$slug" "$1" || rc=1
-            (cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$outbasedir/$slug" shutdown) >>"$logdir/$slug.log" 2>&1 ||
-              echo "::warning::bazel shutdown failed for $1" >>"$logdir/$slug.log"
             echo "$rc" >"$logdir/$slug.status"
             { echo "===== $1 (exit $rc) ====="; cat "$logdir/$slug.log"; }
           }
@@ -2519,7 +2595,7 @@ jobs:
       run:
         working-directory: rules_dart
     needs: changes
-    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.flake_sweep)) && needs.changes.outputs.dart == 'true'
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.flake_sweep)) && needs.changes.outputs.sweep == 'true'
     # Pushes to main and dispatches run it on the hosted runner (the `CI_PR_RUNNER` branch of `runs-on` below applies to pull requests, which no longer run it).
     # Dead since #165: this job no longer runs on pull requests, so the Xeon branch is never
     # taken; xeon_route_test.py allows the missing `matrix.xeon` for this job only.

@@ -1,0 +1,222 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "promises",
+      "name": "Promises",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/promises",
+      "traits": ["default"],
+      "url": "https://github.com/google/promises.git",
+      "version": "2.4.1"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "googleutilities",
+          "name": "GoogleUtilities",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GoogleUtilities",
+          "traits": ["default"],
+          "url": "https://github.com/google/GoogleUtilities.git",
+          "version": "8.1.6"
+        },
+        {
+          "dependencies": [],
+          "identity": "nanopb",
+          "name": "nanopb",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/nanopb",
+          "traits": ["default"],
+          "url": "https://github.com/firebase/nanopb.git",
+          "version": "2.30910.1"
+        },
+        {
+          "dependencies": [
+            {
+              "dependencies": [],
+              "identity": "googleutilities",
+              "name": "GoogleUtilities",
+              "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GoogleUtilities",
+              "traits": ["default"],
+              "url": "https://github.com/google/GoogleUtilities.git",
+              "version": "8.1.6"
+            },
+            {
+              "dependencies": [],
+              "identity": "nanopb",
+              "name": "nanopb",
+              "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/nanopb",
+              "traits": ["default"],
+              "url": "https://github.com/firebase/nanopb.git",
+              "version": "2.30910.1"
+            }
+          ],
+          "identity": "google-ads-on-device-conversion-ios-sdk",
+          "name": "GoogleAdsOnDeviceConversion",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/google-ads-on-device-conversion-ios-sdk",
+          "traits": ["default"],
+          "url": "https://github.com/googleads/google-ads-on-device-conversion-ios-sdk",
+          "version": "3.7.0"
+        }
+      ],
+      "identity": "googleappmeasurement",
+      "name": "GoogleAppMeasurement",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GoogleAppMeasurement",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleAppMeasurement.git",
+      "version": "13.0.1"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "nanopb",
+          "name": "nanopb",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/nanopb",
+          "traits": ["default"],
+          "url": "https://github.com/firebase/nanopb.git",
+          "version": "2.30910.1"
+        },
+        {
+          "dependencies": [],
+          "identity": "promises",
+          "name": "Promises",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/promises",
+          "traits": ["default"],
+          "url": "https://github.com/google/promises.git",
+          "version": "2.4.1"
+        }
+      ],
+      "identity": "googledatatransport",
+      "name": "GoogleDataTransport",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GoogleDataTransport",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleDataTransport.git",
+      "version": "10.1.1"
+    },
+    {
+      "dependencies": [],
+      "identity": "googleutilities",
+      "name": "GoogleUtilities",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GoogleUtilities",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "version": "8.1.6"
+    },
+    {
+      "dependencies": [],
+      "identity": "gtm-session-fetcher",
+      "name": "GTMSessionFetcher",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/gtm-session-fetcher",
+      "traits": ["default"],
+      "url": "https://github.com/google/gtm-session-fetcher.git",
+      "version": "5.3.1"
+    },
+    {
+      "dependencies": [],
+      "identity": "nanopb",
+      "name": "nanopb",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/nanopb",
+      "traits": ["default"],
+      "url": "https://github.com/firebase/nanopb.git",
+      "version": "2.30910.1"
+    },
+    {
+      "dependencies": [],
+      "identity": "abseil-cpp-binary",
+      "name": "abseil",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/abseil-cpp-binary",
+      "traits": ["default"],
+      "url": "https://github.com/google/abseil-cpp-binary.git",
+      "version": "1.2025051202.0"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "abseil-cpp-binary",
+          "name": "abseil",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/abseil-cpp-binary",
+          "traits": ["default"],
+          "url": "https://github.com/google/abseil-cpp-binary.git",
+          "version": "1.2025051202.0"
+        }
+      ],
+      "identity": "grpc-binary",
+      "name": "gRPC",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/grpc-binary",
+      "traits": ["default"],
+      "url": "https://github.com/google/grpc-binary.git",
+      "version": "1.83.1"
+    },
+    {
+      "dependencies": [],
+      "identity": "ocmock",
+      "name": "OCMock",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/ocmock",
+      "traits": ["default"],
+      "url": "https://github.com/erikdoe/ocmock.git",
+      "version": "unspecified"
+    },
+    {
+      "dependencies": [],
+      "identity": "leveldb",
+      "name": "leveldb",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/leveldb",
+      "traits": ["default"],
+      "url": "https://github.com/firebase/leveldb.git",
+      "version": "1.22.5"
+    },
+    {
+      "dependencies": [],
+      "identity": "gcdwebserver",
+      "name": "GCDWebServer",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GCDWebServer",
+      "traits": ["default"],
+      "url": "https://github.com/SlaunchaMan/GCDWebServer.git",
+      "version": "unspecified"
+    },
+    {
+      "dependencies": [],
+      "identity": "interop-ios-for-google-sdks",
+      "name": "InteropForGoogle",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/interop-ios-for-google-sdks",
+      "traits": ["default"],
+      "url": "https://github.com/google/interop-ios-for-google-sdks.git",
+      "version": "101.0.0"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "googleutilities",
+          "name": "GoogleUtilities",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/GoogleUtilities",
+          "traits": ["default"],
+          "url": "https://github.com/google/GoogleUtilities.git",
+          "version": "8.1.6"
+        },
+        {
+          "dependencies": [],
+          "identity": "interop-ios-for-google-sdks",
+          "name": "InteropForGoogle",
+          "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/interop-ios-for-google-sdks",
+          "traits": ["default"],
+          "url": "https://github.com/google/interop-ios-for-google-sdks.git",
+          "version": "101.0.0"
+        }
+      ],
+      "identity": "app-check",
+      "name": "AppCheck",
+      "path": "<root>/firebase-ios-sdk@dc6dfd442b1f/.build/checkouts/app-check",
+      "traits": ["default"],
+      "url": "https://github.com/google/app-check.git",
+      "version": "12.1.0"
+    }
+  ],
+  "identity": "firebase-ios-sdk@dc6dfd442b1f",
+  "name": "Firebase",
+  "path": "<root>/firebase-ios-sdk@dc6dfd442b1f",
+  "traits": ["Firestore"],
+  "url": "<root>/firebase-ios-sdk@dc6dfd442b1f",
+  "version": "unspecified"
+}

@@ -1,0 +1,41 @@
+load("//dart:defs.bzl", "dart_library")
+load(
+    "//dart/tests:analyzer_summary_test.bzl",
+    "split_summary_file_test",
+    "summary_file_test",
+)
+
+# One package over two targets: `kit_b` depends on `kit_a` and adds a library
+# no dependency defines. With `//dart:analyzer_split_summaries` it gets a
+# summary of its own files, and a dependent that sees only `kit_b` is analyzed
+# from summaries. Without it, `kit_b` is marked `conflict:` (a `part` listed
+# apart from its library cannot be told from a new library).
+dart_library(
+    name = "kit_a",
+    package_name = "split_kit",
+    srcs = ["lib/a.dart"],
+    language_version = "3.11",
+)
+
+dart_library(
+    name = "kit_b",
+    package_name = "split_kit",
+    srcs = ["lib/b.dart"],
+    language_version = "3.11",
+    visibility = ["//dart/tests/analyzer_summary_fixture/split/user:__pkg__"],
+    deps = [":kit_a"],
+)
+
+split_summary_file_test(
+    name = "kit_b_summary_file_test",
+    size = "small",
+    expect_summary = True,
+    target_under_test = ":kit_b",
+)
+
+summary_file_test(
+    name = "kit_b_default_no_summary_test",
+    size = "small",
+    expect_summary = False,
+    target_under_test = ":kit_b",
+)

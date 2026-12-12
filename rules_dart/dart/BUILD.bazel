@@ -181,6 +181,20 @@ bool_flag(
     visibility = ["//visibility:public"],
 )
 
+# Opt-in: with summaries on, a `dart_library` that only adds libraries to a
+# package its dependency already summarizes (one package split over several
+# targets) gets a summary of its own files, so its dependents stay in summary
+# mode instead of falling back to source. Off by default because a `part`
+# listed in a different target than its library cannot be told from such a
+# library in Starlark: it is in neither summary, and a dependent that uses what
+# it declares gets an error that source analysis would not give.
+#   common --@rules_dart//dart:analyzer_split_summaries=true
+bool_flag(
+    name = "analyzer_split_summaries",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
 # The worker `dart_analyze` runs on supported SDKs (3.13 to 3.14, bounded by
 # `ANALYZER_MIN_LANGUAGE_VERSION` and `ANALYZER_MAX_LANGUAGE_VERSION`) in both
 # summary and full-source modes. A `label_flag` (rather than a direct label)

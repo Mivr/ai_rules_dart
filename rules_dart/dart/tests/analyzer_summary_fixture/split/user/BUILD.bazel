@@ -1,0 +1,32 @@
+load("//dart:defs.bzl", "dart_analysis_test", "dart_library")
+load("//dart/tests:analyzer_summary_test.bzl", "split_summaries_mode_test", "summaries_on_mode_test")
+
+# Sees only `kit_b`, the second target of the package `split_kit`.
+dart_library(
+    name = "uses_split",
+    package_name = "split_user",
+    srcs = ["lib/use.dart"],
+    language_version = "3.11",
+    deps = ["//dart/tests/analyzer_summary_fixture/split:kit_b"],
+)
+
+split_summaries_mode_test(
+    name = "uses_split_mode_test",
+    size = "small",
+    expect_summaries = True,
+    target_under_test = ":uses_split",
+)
+
+# Without the opt-in the package is marked `conflict:` and is analyzed from source.
+summaries_on_mode_test(
+    name = "uses_split_default_mode_test",
+    size = "small",
+    expect_summaries = False,
+    target_under_test = ":uses_split",
+)
+
+dart_analysis_test(
+    name = "uses_split_analysis_test",
+    size = "small",
+    targets = [":uses_split"],
+)

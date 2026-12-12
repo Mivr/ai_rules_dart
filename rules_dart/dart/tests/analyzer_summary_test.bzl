@@ -35,6 +35,8 @@ load(
 
 visibility(["//dart/..."])
 
+SPLIT_FLAG = str(Label("//dart:analyzer_split_summaries"))
+
 def _summary_packages_test_impl(ctx):
     """Checks which package names are covered by `DartAnalyzerSummaryInfo`."""
     env = analysistest.begin(ctx)
@@ -116,6 +118,19 @@ summary_file_test = analysistest.make(
     extra_target_under_test_aspects = [dart_analyzer_summary],
 )
 
+# The same, with `//dart:analyzer_split_summaries` on.
+split_summary_file_test = analysistest.make(
+    _summary_file_test_impl,
+    attrs = {
+        "expect_summary": attr.bool(
+            doc = "Whether `DartAnalyzerSummaryInfo.summary` must be non-None.",
+            mandatory = True,
+        ),
+    },
+    config_settings = {SUMMARIES_FLAG: True, SPLIT_FLAG: True},
+    extra_target_under_test_aspects = [dart_analyzer_summary],
+)
+
 def _analysis_mode_test_impl(ctx):
     """Checks `DartAnalysisModeInfo.summaries` against the expected mode."""
     env = analysistest.begin(ctx)
@@ -148,6 +163,12 @@ def _analysis_mode_test(flag, use_flag = False):
 default_mode_test = _analysis_mode_test(None, use_flag = True)
 summaries_on_mode_test = _analysis_mode_test(True)
 summaries_off_mode_test = _analysis_mode_test(False)
+
+_split_mode_kwargs = summaries_flag_test_kwargs(True, dart_analyze)
+_split_mode_kwargs["config_settings"] = {SUMMARIES_FLAG: True, SPLIT_FLAG: True}
+
+# With `//dart:analyzer_split_summaries` on as well.
+split_summaries_mode_test = analysistest.make(_analysis_mode_test_impl, **_split_mode_kwargs)
 
 def _version_gate_test_impl(ctx):
     """Verifies `analyzer_summaries_supported` across SDK version strings."""

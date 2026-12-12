@@ -71,7 +71,8 @@ alias map, empty by default. 3.5: names follow `apple_pin` and `apple_model`.
 
 ## Limits
 
-- Linux against macOS for writing the model is **unmeasured** (no container runtime in the run that
-  wrote this); slice 0b measures it first.
+- Linux against macOS for writing the model was measured by slice 0b: 19 of the 20 packages give equal
+  output, `firebase-ios-sdk` differs (`canImport(FoundationModels)`), so `swiftpm_pin` writes the model on
+  macOS only (design page, "Linux against macOS for writing the model").
 - A manifest that reads the host without a declared input (see the design page) is not detected.
 - Performance against stock is not measured here: it is slice 11.

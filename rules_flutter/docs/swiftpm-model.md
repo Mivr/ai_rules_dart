@@ -137,8 +137,12 @@ absolute paths, and no settings and no conditions. **Neither alone is enough.** 
 
 ### `swift package` evaluation: cost and reproducibility
 
-`resolve` needs the network (it checked out 13 repositories for `firebase_core`; durations were not
-timed here). The outputs of
+`resolve` needs the network (it checked out 13 repositories for `firebase_core`). Wall time on a 4-CPU
+Linux runner, `swift:6.4.2` container, one run, summed over the 20 package checkouts (`linux/RESULTS.md`
+has each): `resolve` 167.9 s cold (empty cache, no checkouts; 46 s for `firebase-ios-sdk` and
+`sentry-cocoa`, 34 s for `grpc-binary`) and 2.8 s warm; `dump-package` 20.7 s cold and 2.6 s warm;
+`describe` 21.8 s cold (it resolves too) and 3.7 s warm. So 0.13 to 0.5 s per package once checkouts exist; the cold cost is
+the network. macOS was not timed. The outputs of
 `describe` and `show-dependencies` carry absolute paths of the checkout (701 values in the 20
 packages), so a model **must be built from named roots** as `apple_model.json` is, and no absolute
 path may be written.
@@ -311,14 +315,30 @@ cannot evaluate; the writer does.
 
 ### Linux against macOS for writing the model
 
-**Unmeasured in this run**: there is no container runtime on the runner (`docker` is not installed)
-and no Linux Swift toolchain. It is a part of slice 0b, the first slice (below), which runs the
-official `swift` image on the same 20 packages and compares `dump-package` and `describe` byte for
-byte after path normalisation. Manifests can branch on `#if os(...)` and `ProcessInfo`, so the output *can* differ; one of
-the 11 plugin manifests does (`permission_handler_apple`, which reads the app's Xcode project to find
-its `Info.plist`, and the environment variable `PERMISSION_HANDLER_VERBOSE`; see "A manifest that reads the host"), and among the 20 reached packages only `app-check@97f7` has an `#if`
-(on the Swift version). That the 20 packages do not branch on the OS proves nothing about Linux output. "macOS only" is not accepted without a measured
-reason: if slice 0b finds a difference, the writer is macOS-only and the finding is the reason.
+**Measured** (slice 0b, 2026-12-12; `swiftpm-model-data/linux/`, results in `RESULTS.md`,
+reproduced by `reproduce.sh`): the official `swift:6.4.2` image (Swift 6.4.2, the macOS data's
+version) on a 4-CPU Linux x86_64 runner, the 20 package checkouts at the macOS commits,
+`dump-package`, `describe --type json` and `show-dependencies --format json` normalised the same way
+(paths to `<root>`, `sources` to `sources_count`) and compared as parsed JSON with the saved macOS files.
+
+- **58 of 60 files are equal**, among them `app-check@97f7` (its `#if` on the Swift version) and
+  `sentry-cocoa` (6.4.2 picks the same `Package@swift-6.2.swift` on both).
+- **`firebase-ios-sdk@dc6dfd442b1f` differs** in `dump` and `describe`: its `Package.swift` has
+  `#if compiler(>=6.4) && canImport(FoundationModels)`, and `FoundationModels` is an Apple framework.
+  Linux has 85 targets, macOS 91: `GeminiAPIClient`, `GeminiAPIClientTests`, `GeminiAPIDataModels`,
+  `GeminiLanguageModel`, `GeminiLanguageModelTests` and `GeminiTestUtilities` are missing, and so is the
+  `GeminiLanguageModel` dependency of `FirebaseAILogic`. This corrects the earlier statement that only
+  `app-check@97f7` among the 20 has an `#if`: it is the only one on the Swift version, and
+  `firebase-ios-sdk` has one on the platform.
+
+**Consequence: `swiftpm_pin` writes the model on macOS only.** A manifest can branch on what the host
+can import, and the one that does is a package that a real plugin (`firebase_core`) reaches; a model
+written on Linux would silently lack targets that an iOS build has. Linux keeps `--check`, which needs
+no toolchain (above). The macOS-only rule rests on this measured difference, not on a guess.
+
+**Still unmeasured**: the 11 plugin manifests were not run on Linux, so `permission_handler_apple`
+(reads the Xcode project and `PERMISSION_HANDLER_VERBOSE`; "A manifest that reads the host") has no
+Linux result, and neither has any Swift version other than 6.4.2.
 
 ## Mixed mode: both models in one app
 
@@ -365,7 +385,7 @@ files only that slice edits.
 | # | Slice | Acceptance (fails first) | macOS | Owns | Waits for |
 |---|---|---|---|---|---|
 | 0 | this PR | doc lint, changelog check, prek | yes (measured) | `docs/adr/0008-*`, `docs/swiftpm-model.md`, `docs/swiftpm-model-data/` | |
-| 0b | **Linux against macOS measurement**: official `swift` image, same 20 packages | a report of `dump-package`/`describe` equality after path normalisation, saved under `docs/swiftpm-model-data/linux/` | no (container) | `docs/swiftpm-model-data/linux/*`, a section of this page | 0 |
+| 0b (done) | **Linux against macOS measurement**: official `swift` image, same 20 packages | a report of `dump-package`/`describe` equality after path normalisation, saved under `docs/swiftpm-model-data/linux/` | no (container) | `docs/swiftpm-model-data/linux/*`, a section of this page | 0 |
 | 1 | schema, validator, split rule, conflict errors, `sdk_aliases` | analysis tests: 4 overlap fixtures, split rule per pinned line, unknown schema | no | `flutter/private/swiftpm_model/*`, `tests/swiftpm_model/*` | 0 |
 | 2 | pin tool `swiftpm_pin` and `--check` | `--check` passes on a clean model and names the stale file on a changed `Package.swift`, on Linux without Swift; write test against `describe` of a fixture; no value in the model starts with `/` | write: yes; check: no | `flutter/private/swiftpm_pin*`, `tests/swiftpm_pin/*` | 1 |
 | 3 | model reader in the spoke, lazy per package, extension tag | the Loading and Fetching assertions (below) | no | `flutter/private/flutter_pub_apple_swiftpm*`, `extensions.bzl` tag | 1 |

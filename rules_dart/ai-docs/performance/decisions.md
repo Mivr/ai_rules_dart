@@ -154,3 +154,5 @@ codegen on summaries, and multi-root in the fallback compile.
 are not hermetic and reproducible in the builds." The runner snapshot must be
 reproducible. The audit that followed found every compiled output was
 non-reproducible already, so the fix covers all compile modes (`findings.md`).
+
+**A split package is summarized per target, on request (#237).** A `dart_library` that only adds libraries to a package its dependency covers is marked `conflict:`, which sends every dependent to source analysis. `--//dart:analyzer_split_summaries=true` builds it a summary from its own files with its dependencies' summaries beside them. It is opt-in because a `part` listed apart from its library cannot be told from a new library in Starlark, the summary tool cannot refuse it without breaking builds that compile (`dart/tests/part_sources_fixture`), and the part would be in neither summary, so dependents would get errors that source analysis does not give. A library defined by two targets keeps the marker either way.

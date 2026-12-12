@@ -56,7 +56,9 @@ jobs:
     # here every 2 minutes with on_mac, which runs on the Mac mini (main's copy: the runner
     # takes nothing else). Every event still runs on hosted as before, so nothing waits for
     # the Mac mini: when it is off, its sweeps simply stop.
-    runs-on: ${{ inputs.on_mac && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]') || 'ubuntu-latest' }}
+    # `ubuntu-slim`: GitHub serves the labels' queues side by side, and behind the heavy jobs on
+    # ubuntu-latest this job waited 15 minutes (2026-12-12).
+    runs-on: ${{ inputs.on_mac && fromJSON('["self-hosted","macOS","ARM64","ai-rules-agent"]') || 'ubuntu-slim' }}
     timeout-minutes: 10
     permissions:
       actions: write
@@ -141,6 +143,25 @@ jobs:
               }
               return inputs.macos === true ? 'hosted-macos' : '';
             }
+            // Is the hosted Linux queue long? Yes when a job of an unfinished CI run has waited
+            // QUEUE_LIMIT minutes for an ubuntu runner. Read from the jobs: a run's own status does not
+            // say whether some of its jobs still wait. An API error counts as no: Linux is the default.
+            const QUEUE_LIMIT = 4;
+            let linuxFull;
+            async function linuxQueueLong() {
+              if (linuxFull !== undefined) return linuxFull;
+              try {
+                const runs = (await Promise.all(['dart-ci.yaml', 'flutter-ci.yaml'].map(unfinished))).flat();
+                const jobs = await Promise.all(runs.map((r) =>
+                  github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: r.id, per_page: 100 })));
+                linuxFull = jobs.flat().some((j) => j.status === 'queued' && j.labels.includes('ubuntu-latest')
+                  && Date.now() - Date.parse(j.created_at) > QUEUE_LIMIT * 60e3);
+              } catch (e) {
+                core.warning(`cannot read the Linux queue: ${e.message}`);
+                linuxFull = false;
+              }
+              return linuxFull;
+            }
             async function dispatch(workflow, inputs, ref = 'main') {
               if (workflow === 'agent-run.yaml') inputs = { ...inputs, runs_on: await runnerFor(inputs) };
               core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
@@ -218,8 +239,16 @@ jobs:
                 core.info(`${title}: already queued or running`);
                 return;
               }
+              // Nor does a commit need a second verdict. An event's job can wait for a runner until a
+              // sweep's review of the same commit has ended; a new one would set the status back to
+              // pending and hold up a merge.
+              if ((await checksOf(pr.head.sha))['Agent review']) {
+                core.info(`${title}: already reviewed`);
+                return;
+              }
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
-              await dispatch('agent-review.yaml', { pr: String(pr.number), sha: pr.head.sha });
+              await dispatch('agent-review.yaml',
+                { pr: String(pr.number), sha: pr.head.sha, ...((await linuxQueueLong()) && { runs_on: 'hosted-macos' }) });
             }
             // Runs of agent-run.yaml started in the last 14 days, by title. A cancelled run did not do its
             // role (a duplicate, or one stopped because the issue changed), so it is no failed attempt.
@@ -247,7 +276,16 @@ jobs:
                 const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: Number(m[1]) });
                 inputs = { ...inputs, macos: has(issue, 'agent:macos'), trusted: !has(issue, 'agent:untrusted') };
               }
+              // A fix of words or formatting needs no Linux, so it does not wait in a long Linux queue
+              // (#260 was about to wait 20 minutes for a blank line in a commit message).
+              if (reason === 'ci' && !inputs.macos && (await onlyTextFailed(pr.head.sha)) && (await linuxQueueLong())) inputs.macos = true;
               await dispatch('agent-run.yaml', inputs);
+            }
+            const TEXT_CHECKS = new Set(['PR commit messages', 'pre-commit']);
+            async function onlyTextFailed(sha) {
+              const runs = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 });
+              const failed = runs.filter((r) => ['failure', 'timed_out'].includes(r.conclusion) && !r.name.endsWith(' CI conclusion'));
+              return failed.length > 0 && failed.every((r) => TEXT_CHECKS.has(r.name));
             }
             // The required checks on a commit, from check runs and commit statuses (`Agent review` is a
             // status): name -> conclusion (null while running or pending).

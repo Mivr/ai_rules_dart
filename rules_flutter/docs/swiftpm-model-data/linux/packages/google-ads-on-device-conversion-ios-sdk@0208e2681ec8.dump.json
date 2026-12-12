@@ -1,0 +1,161 @@
+{
+  "cLanguageStandard": "c99",
+  "cxxLanguageStandard": "gnu++14",
+  "defaultLocalization": null,
+  "dependencies": [
+    {
+      "sourceControl": [
+        {
+          "identity": "googleutilities",
+          "location": {
+            "remote": [
+              {
+                "urlString": "https://github.com/google/GoogleUtilities.git"
+              }
+            ]
+          },
+          "nameForTargetDependencyResolutionOnly": "GoogleUtilities",
+          "productFilter": null,
+          "requirement": {
+            "range": [
+              {
+                "lowerBound": "8.1.0",
+                "upperBound": "9.0.0"
+              }
+            ]
+          },
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sourceControl": [
+        {
+          "identity": "nanopb",
+          "location": {
+            "remote": [
+              {
+                "urlString": "https://github.com/firebase/nanopb.git"
+              }
+            ]
+          },
+          "nameForTargetDependencyResolutionOnly": "nanopb",
+          "productFilter": null,
+          "requirement": {
+            "range": [
+              {
+                "lowerBound": "2.30910.0",
+                "upperBound": "2.30911.0"
+              }
+            ]
+          },
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "name": "GoogleAdsOnDeviceConversion",
+  "packageKind": {
+    "root": ["<root>/google-ads-on-device-conversion-ios-sdk@0208e2681ec8"]
+  },
+  "pkgConfig": null,
+  "platforms": [
+    {
+      "options": [],
+      "platformName": "ios",
+      "version": "12.0"
+    },
+    {
+      "options": [],
+      "platformName": "macos",
+      "version": "10.15"
+    },
+    {
+      "options": [],
+      "platformName": "tvos",
+      "version": "13.0"
+    },
+    {
+      "options": [],
+      "platformName": "watchos",
+      "version": "7.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "GoogleAdsOnDeviceConversion",
+      "settings": [],
+      "targets": ["GoogleAdsOnDeviceConversionTarget"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "providers": null,
+  "swiftLanguageVersions": null,
+  "targets": [
+    {
+      "dependencies": [
+        {
+          "target": [
+            "GoogleAdsOnDeviceConversion",
+            {
+              "platformNames": ["ios"]
+            }
+          ]
+        },
+        {
+          "product": ["GULEnvironment", "GoogleUtilities", null, null]
+        },
+        {
+          "product": ["GULLogger", "GoogleUtilities", null, null]
+        },
+        {
+          "product": ["GULNetwork", "GoogleUtilities", null, null]
+        },
+        {
+          "product": ["nanopb", "nanopb", null, null]
+        }
+      ],
+      "exclude": [],
+      "name": "GoogleAdsOnDeviceConversionTarget",
+      "packageAccess": false,
+      "path": "GoogleAdsOnDeviceConversionWrapper",
+      "resources": [],
+      "settings": [
+        {
+          "kind": {
+            "linkedLibrary": {
+              "_0": "c++"
+            }
+          },
+          "tool": "linker"
+        }
+      ],
+      "type": "regular"
+    },
+    {
+      "checksum": "d829c3a6461ce78ae178cfadc136d544152d3629b4034a7c10860e15a7b285f9",
+      "dependencies": [],
+      "exclude": [],
+      "name": "GoogleAdsOnDeviceConversion",
+      "packageAccess": false,
+      "resources": [],
+      "settings": [],
+      "type": "binary",
+      "url": "https://dl.google.com/firebase/ios/appads/3.7.0/GoogleAdsOnDeviceConversion.zip"
+    }
+  ],
+  "toolsVersion": {
+    "_version": "5.3.0"
+  },
+  "traits": []
+}

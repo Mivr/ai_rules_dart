@@ -79,7 +79,11 @@ String expandWorkspacePlaceholders(String text, String stagedDir) {
 ///
 /// A `bazel` command becomes `<client> --output_base=<outputBase> <args...>`
 /// and, for `bazel test`, gains `--build_event_json_file=<bepPath>` so the
-/// executed-test count can be read. Non-`bazel` commands run as-is.
+/// executed-test count can be read, plus `--nocache_test_results` and
+/// `--modify_execution_info=TestRunner=+no-cache`: a disk or remote cache
+/// shared between folders (the CI floor job has one) must not replay a test
+/// result, or `min_tests_executed` would count tests that did not run. Build
+/// actions may still hit the cache. Non-`bazel` commands run as-is.
 List<String> resolveArgv(
   List<String> command, {
   required String client,
@@ -89,7 +93,11 @@ List<String> resolveArgv(
   if (!isBazelCommand(command)) return command;
   final result = [client, '--output_base=$outputBase', ...command.sublist(1)];
   if (isBazelTestCommand(command)) {
-    result.add('--build_event_json_file=$bepPath');
+    result.addAll([
+      '--nocache_test_results',
+      '--modify_execution_info=TestRunner=+no-cache',
+      '--build_event_json_file=$bepPath',
+    ]);
   }
   return result;
 }

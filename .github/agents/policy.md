@@ -54,6 +54,8 @@ Your runner has 4 CPUs, 16 GB and no display. CI runs everything else.
   `cd rules_dart/tools && bazel run @multitool//tools/prek -- -C "$(git rev-parse --show-toplevel)" run --from-ref origin/main --to-ref HEAD`.
   Commit what it fixes. A formatting failure found by CI costs a whole CI round, about 30
   minutes.
+- Run checks in the foreground. Your run is over when you end your turn, and its machine is gone
+  with everything that was not pushed: never end a turn to wait for a command.
 - Never: `bazel clean`; ignoring a failure that was there before you (fix it or file an issue
   with the evidence).
 - The checks in `rules_flutter/CLAUDE.md` that need a person or a desktop (seeing the UI render,
@@ -78,6 +80,8 @@ changes how a release is built or published. A PR that touches them needs both r
   tag, never merge yourself, never force-push someone else's branch.
 - Commits follow `AGENTS.md` of each module you touch: conventional subject, `!` for breaking,
   the `Changelog:` trailer rules, one commit per module when the words differ.
+  All trailers are one last paragraph: `Changelog:` and `Co-Authored-By:` on consecutive lines
+  with no blank line between them. CI refuses the push otherwise (#260 lost a round to it).
 - The PR description starts with `Fixes #N`, then: what changed, how it was verified (commands),
   what was left to CI, and any decision taken by section 3.
 - You cannot push a change under `.github/workflows/`: GitHub refuses it to the Claude App. Put

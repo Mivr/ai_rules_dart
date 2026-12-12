@@ -1,0 +1,111 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "appauth-ios",
+      "name": "AppAuth",
+      "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/AppAuth-iOS",
+      "traits": ["default"],
+      "url": "https://github.com/openid/AppAuth-iOS.git",
+      "version": "2.1.0"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "promises",
+          "name": "Promises",
+          "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/promises",
+          "traits": ["default"],
+          "url": "https://github.com/google/promises.git",
+          "version": "2.4.1"
+        },
+        {
+          "dependencies": [],
+          "identity": "googleutilities",
+          "name": "GoogleUtilities",
+          "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/GoogleUtilities",
+          "traits": ["default"],
+          "url": "https://github.com/google/GoogleUtilities.git",
+          "version": "8.1.6"
+        },
+        {
+          "dependencies": [],
+          "identity": "interop-ios-for-google-sdks",
+          "name": "InteropForGoogle",
+          "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/interop-ios-for-google-sdks",
+          "traits": ["default"],
+          "url": "https://github.com/google/interop-ios-for-google-sdks.git",
+          "version": "101.0.0"
+        }
+      ],
+      "identity": "app-check",
+      "name": "AppCheck",
+      "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/app-check",
+      "traits": ["default"],
+      "url": "https://github.com/google/app-check.git",
+      "version": "11.3.2"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "gtm-session-fetcher",
+          "name": "GTMSessionFetcher",
+          "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/gtm-session-fetcher",
+          "traits": ["default"],
+          "url": "https://github.com/google/gtm-session-fetcher.git",
+          "version": "3.5.0"
+        },
+        {
+          "dependencies": [],
+          "identity": "appauth-ios",
+          "name": "AppAuth",
+          "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/AppAuth-iOS",
+          "traits": ["default"],
+          "url": "https://github.com/openid/AppAuth-iOS.git",
+          "version": "2.1.0"
+        }
+      ],
+      "identity": "gtmappauth",
+      "name": "GTMAppAuth",
+      "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/GTMAppAuth",
+      "traits": ["default"],
+      "url": "https://github.com/google/GTMAppAuth.git",
+      "version": "5.0.0"
+    },
+    {
+      "dependencies": [],
+      "identity": "gtm-session-fetcher",
+      "name": "GTMSessionFetcher",
+      "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/gtm-session-fetcher",
+      "traits": ["default"],
+      "url": "https://github.com/google/gtm-session-fetcher.git",
+      "version": "3.5.0"
+    },
+    {
+      "dependencies": [],
+      "identity": "ocmock",
+      "name": "OCMock",
+      "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/ocmock",
+      "traits": ["default"],
+      "url": "https://github.com/firebase/ocmock.git",
+      "version": "unspecified"
+    },
+    {
+      "dependencies": [],
+      "identity": "googleutilities",
+      "name": "GoogleUtilities",
+      "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5/.build/checkouts/GoogleUtilities",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "version": "8.1.6"
+    }
+  ],
+  "identity": "googlesignin-ios@08d8dcecafb5",
+  "name": "GoogleSignIn",
+  "path": "<root>/GoogleSignIn-iOS@08d8dcecafb5",
+  "traits": ["default"],
+  "url": "<root>/GoogleSignIn-iOS@08d8dcecafb5",
+  "version": "unspecified"
+}

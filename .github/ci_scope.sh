@@ -20,11 +20,13 @@
 # workflow or a renamed file runs the module's jobs until a line is added with its
 # evidence. Patterns are bash `case` patterns over the path; `*` also matches `/`.
 #
-# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml (the base commit's copy of this file, read
-# lazily from a blob-less sparse checkout), which skip the module's
-# jobs on a pull request that is inert for it. Push, nightly, dispatch and tag runs never
-# call it: they run everything. Editing this file, its test or the two CI workflows is
-# never inert, so a change to the classifier runs both modules in full.
+# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml (read lazily from a blob-less
+# sparse checkout), which skip the module's jobs when the diff is inert for it:
+#   - on a pull request: the base commit's copy of this file;
+#   - on a push to main: push_skip.sh classifies the whole diff from the newest ancestor whose push
+#     run passed, with the copy of this file AT THAT ANCESTOR (never the pushed commits' own).
+# Nightly, dispatch and tag runs never call it: they run everything. Editing this file, its test
+# or the two CI workflows is never inert, so a change to the classifier runs both modules in full.
 set -o errexit -o nounset -o pipefail
 
 die() {
@@ -47,6 +49,7 @@ inert_both() {
     .github/workflows/dart-floor-pr.yaml | .github/workflows/floor_pr.sh | .github/workflows/floor_pr_test.sh) return 0 ;;
     .github/workflows/release_prep.sh | .github/workflows/release_prep_test.sh) return 0 ;;
     .github/workflows/macos_skip.sh | .github/workflows/macos_skip_test.sh) return 0 ;;
+    .github/workflows/push_skip.sh | .github/workflows/push_skip_test.sh) return 0 ;;
     .github/workflows/xeon_route_test.py) return 0 ;;
     # The agent pipeline (.github/agents/README.md): the dispatcher, the agent run, the reviewer,
     # the Mac mini route they and the Full workflows call, and the instructions they hand to a
@@ -118,6 +121,26 @@ inert_flutter() {
   return 1
 }
 
+# The legs of flutter-ci.yaml that build no Apple code and load none of these files' features:
+# Android, the examples, web and Linux integration, Windows. Unit tests, the quick checks, the small
+# legs (they hold the Apple workspaces that Linux can analyse) and the app leg (it loads every
+# extension, so a file that does not load still fails) run for any relevant file.
+# Listed: workspaces and tools only Apple jobs run, and the SwiftPM model's own files, which an app
+# reaches only through a `swiftpm_model.json` that no workspace of those legs has. NOT listed:
+# flutter/private/swiftpm_{manifest,package,translate,...}.bzl and flutter_pub_apple*.bzl (but for the
+# model's), which every plugin repository of every platform loads and runs, and extensions.bzl.
+inert_flutter_others() {
+  ! inert_flutter "$1" || return 0
+  case "$1" in
+    rules_flutter/e2e/ios_*/* | rules_flutter/e2e/macos_example/* | rules_flutter/e2e/apple_pin/*) return 0 ;;
+    rules_flutter/tools/ios_bundle/* | rules_flutter/tools/apple_pin/* | rules_flutter/tools/swiftpm_pin/*) return 0 ;;
+    rules_flutter/flutter/private/apple_pin.bzl | rules_flutter/flutter/private/swiftpm_pin*.bzl) return 0 ;;
+    rules_flutter/flutter/private/swiftpm_model/* | rules_flutter/tests/swiftpm_*/*) return 0 ;;
+    rules_flutter/docs/swiftpm-model-data/*) return 0 ;;
+  esac
+  return 1
+}
+
 # The ban-list lint (rules_dart/tools/inventory/lib/lint.dart) reads rules_flutter's flutter/
 # sources, flutter/tests/dependency_floors.json and its Maven locks, and counts every file
 # with a source extension (subsystems.json: dart bzl bazel py sh kt java swift m mm h c cc cpp)
@@ -132,11 +155,11 @@ inert_lint() {
   return 1
 }
 
-[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter|lint < changed-paths"
+[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter|flutter-others|lint < changed-paths"
 module="$1"
 case "$module" in
-  dart | flutter | lint) ;;
-  *) die "module '$module' is not dart, flutter or lint" ;;
+  dart | flutter | flutter-others | lint) ;;
+  *) die "module '$module' is not dart, flutter, flutter-others or lint" ;;
 esac
 
 seen=0
@@ -145,7 +168,7 @@ while IFS= read -r path || [ -n "$path" ]; do
   seen=$((seen + 1))
   if [ "$module" = lint ]; then
     ! inert_lint "$path" || continue
-  elif inert_both "$path" || "inert_$module" "$path"; then
+  elif inert_both "$path" || "inert_${module//-/_}" "$path"; then
     continue
   fi
   echo "relevant $path"

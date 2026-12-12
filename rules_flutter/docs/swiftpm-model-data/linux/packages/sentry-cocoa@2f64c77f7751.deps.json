@@ -1,0 +1,19 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "sentrytestutilsdynamic",
+      "name": "SentryTestUtilsDynamic",
+      "path": "<root>/sentry-cocoa@2f64c77f7751/SentryTestUtilsDynamic",
+      "traits": [],
+      "url": "<root>/sentry-cocoa@2f64c77f7751/SentryTestUtilsDynamic",
+      "version": "unspecified"
+    }
+  ],
+  "identity": "sentry-cocoa@2f64c77f7751",
+  "name": "Sentry",
+  "path": "<root>/sentry-cocoa@2f64c77f7751",
+  "traits": [],
+  "url": "<root>/sentry-cocoa@2f64c77f7751",
+  "version": "unspecified"
+}

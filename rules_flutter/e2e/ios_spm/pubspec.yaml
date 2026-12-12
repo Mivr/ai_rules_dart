@@ -1,0 +1,21 @@
+name: ios_spm
+description: "The stock iOS build in its default Swift Package Manager mode, as a reference."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+# The plugins of e2e/ios_plugin_matrix this reference covers, at its versions. There is no
+# `flutter: config: enable-swift-package-manager: false`: stock builds in its default mode.
+dependencies:
+  flutter:
+    sdk: flutter
+  url_launcher_ios: 6.4.2
+  image_picker_ios: 0.8.13+14
+  sentry_flutter: 10.2.0
+  firebase_core: 5.1.0
+  firebase_messaging: 17.0.1
+
+flutter:
+  uses-material-design: true

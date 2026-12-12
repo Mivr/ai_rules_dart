@@ -1,0 +1,28 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "googleutilities",
+      "name": "GoogleUtilities",
+      "path": "<root>/google-ads-on-device-conversion-ios-sdk@0208e2681ec8/.build/checkouts/GoogleUtilities",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "version": "8.1.6"
+    },
+    {
+      "dependencies": [],
+      "identity": "nanopb",
+      "name": "nanopb",
+      "path": "<root>/google-ads-on-device-conversion-ios-sdk@0208e2681ec8/.build/checkouts/nanopb",
+      "traits": ["default"],
+      "url": "https://github.com/firebase/nanopb.git",
+      "version": "2.30910.1"
+    }
+  ],
+  "identity": "google-ads-on-device-conversion-ios-sdk@0208e2681ec8",
+  "name": "GoogleAdsOnDeviceConversion",
+  "path": "<root>/google-ads-on-device-conversion-ios-sdk@0208e2681ec8",
+  "traits": ["default"],
+  "url": "<root>/google-ads-on-device-conversion-ios-sdk@0208e2681ec8",
+  "version": "unspecified"
+}

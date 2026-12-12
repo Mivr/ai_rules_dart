@@ -204,6 +204,7 @@ jobs:
           {"tier":"core","id":"plugin_example","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
           {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, oldest_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line oldest_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
+          {"tier":"nightly","name":"ios_spm, Flutter 3.47.7 (stock SwiftPM build against its description)","flutter":"3.47.7","named":" ios_spm ","generic":"","timeout":75},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.44.8 (all stages)","flutter":"3.44.8","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"drive_ios, ios_example","named":" drive_ios ","generic":"drive_ios:all ios_example:all","timeout":150},
@@ -815,17 +816,9 @@ jobs:
           # executable_of <.app directory>: its main binary.
           executable_of() { echo "$1/$(plutil -extract CFBundleExecutable raw "$1/Info.plist")"; }
 
-          # listing <.app directory>: a line per file, `path<TAB>contents`; a Mach-O file by its
-          # architectures and what it links.
-          listing() (
-            cd "$1" && find . -type f | LC_ALL=C sort | while read -r f; do
-              if file -b "$f" | grep -q 'Mach-O'; then
-                printf '%s\tmacho archs=%s links=%s\n' "$f" "$(lipo -archs "$f" 2> /dev/null | tr ' ' ',')" "$(otool -L "$f" | tail -n +2 | awk '{print $1}' | LC_ALL=C sort | tr '\n' ' ')"
-              else
-                printf '%s\t%s\n' "$f" "$(shasum -a 256 "$f" | cut -d' ' -f1)"
-              fi
-            done
-          )
+          # listing <.app directory>, shared with e2e/ios_spm (describe_app.sh).
+          # shellcheck source=/dev/null
+          . "$GITHUB_WORKSPACE/rules_flutter/tools/ios_bundle/listing.sh"
 
           # one_image <name> <target> <.app directory> <simulator|device> <flags...>: whether the code
           # of each pod is in exactly one image of the bundle. A pod's code is the defined external
@@ -1731,6 +1724,70 @@ jobs:
             echo "a stage failed, see stages.txt"
             exit 1
           fi
+      # ---- ios_spm: stock Flutter's default Swift Package Manager build of e2e/ios_spm against the
+      # description checked in next to it (expected_description.txt). Nightly only. No Bazel: the
+      # workspace has no rule, it is the reference. The check fails on the app without a resource
+      # bundle and without a plugin's class, shown on copies of this build.
+      - name: A stock build for the simulator, in SwiftPM mode (e2e/ios_spm)
+        if: contains(matrix.named, ' ios_spm ')
+        working-directory: rules_flutter/e2e/ios_spm
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          bash check_test.sh 2>&1 | tee "$OUT/check-test.txt"
+          # The scripts run from the checkout: describe_app.sh sources ../../tools/ios_bundle.
+          SPM="$PWD"
+          cp -R . "$RUNNER_TEMP/spm"
+          cd "$RUNNER_TEMP/spm"
+          flutter precache --ios && flutter pub get
+          flutter config | grep -i 'swift-package-manager' || true
+          flutter build ios --simulator --debug 2>&1 | tee "$OUT/spm-build.log"
+          app=build/ios/iphonesimulator/Runner.app
+          "$SPM/describe_app.sh" "$app" ios/Runner/GeneratedPluginRegistrant.m > "$OUT/spm-description.txt"
+          # What the stock build resolved against what is checked in.
+          diff -r "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_spm/ios/Runner.xcworkspace/xcshareddata/swiftpm" ios/Runner.xcworkspace/xcshareddata/swiftpm | tee "$OUT/package-resolved.diff" || true
+          diff "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_spm/pubspec.lock" pubspec.lock | tee "$OUT/pubspec-lock.diff" || true
+      - name: The app against the description checked in (e2e/ios_spm)
+        if: contains(matrix.named, ' ios_spm ')
+        working-directory: rules_flutter/e2e/ios_spm
+        run: |
+          set -o pipefail
+          bash check_description.sh "$OUT/spm-description.txt" 2>&1 | tee "$OUT/spm-check.txt"
+      - name: The check fails when a resource bundle or a plugin is gone (e2e/ios_spm)
+        if: contains(matrix.named, ' ios_spm ')
+        working-directory: rules_flutter/e2e/ios_spm
+        run: |
+          SPM="$PWD"
+          cd "$RUNNER_TEMP/spm"
+          # A copy of the built app without one resource bundle.
+          rm -rf "$RUNNER_TEMP/spm-negative" && mkdir "$RUNNER_TEMP/spm-negative"
+          cp -R build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/spm-negative/Runner.app"
+          rm -rf "$RUNNER_TEMP/spm-negative/Runner.app/url_launcher_ios_url_launcher_ios.bundle"
+          "$SPM/describe_app.sh" "$RUNNER_TEMP/spm-negative/Runner.app" ios/Runner/GeneratedPluginRegistrant.m > "$RUNNER_TEMP/spm-negative/bundle.txt"
+          # The same app whose registrant no longer registers one plugin.
+          grep -v 'URLLauncherPlugin' ios/Runner/GeneratedPluginRegistrant.m > "$RUNNER_TEMP/spm-negative/Registrant.m"
+          "$SPM/describe_app.sh" build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/spm-negative/Registrant.m" > "$RUNNER_TEMP/spm-negative/plugin.txt"
+          for what in bundle plugin; do
+            if "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_spm/check_description.sh" "$RUNNER_TEMP/spm-negative/$what.txt" "$GITHUB_WORKSPACE/rules_flutter/e2e/ios_spm/expected_description.txt" > "$OUT/spm-negative-$what.txt" 2>&1; then
+              echo "the check passed on the app without its $what"
+              exit 1
+            fi
+            cat "$OUT/spm-negative-$what.txt"
+          done
+          grep -q '^-url_launcher_ios_url_launcher_ios.bundle' "$OUT/spm-negative-bundle.txt"
+          grep -q '^-URLLauncherPlugin' "$OUT/spm-negative-plugin.txt"
+      - name: The ios_spm verdict
+        if: always() && contains(matrix.named, ' ios_spm ')
+        run: |
+          {
+            echo "## ios_spm on Flutter $FLUTTER_VERSION"
+            for f in check-test.txt spm-check.txt package-resolved.diff pubspec-lock.diff spm-negative-bundle.txt spm-negative-plugin.txt; do
+              echo "### $f"
+              echo '```'
+              if [ -f "$OUT/$f" ]; then head -80 "$OUT/$f" | cut -c1-300; else echo "(no $f)"; fi
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       # ---- ios_path_plugin: a plugin of the workspace (taken by `path:`) whose pod is built from the
       # pinned model in its own package, beside a hosted plugin (docs/apple-model.md). Stages: A the
       # stock build; B every pod compiles; C1, C2 the app unsigned and signed ad hoc, C3 with every

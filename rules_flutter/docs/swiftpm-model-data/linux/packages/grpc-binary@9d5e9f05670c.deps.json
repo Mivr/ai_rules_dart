@@ -1,0 +1,19 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "abseil-cpp-binary",
+      "name": "abseil",
+      "path": "<root>/grpc-binary@9d5e9f05670c/.build/checkouts/abseil-cpp-binary",
+      "traits": ["default"],
+      "url": "https://github.com/google/abseil-cpp-binary.git",
+      "version": "1.2025051202.0"
+    }
+  ],
+  "identity": "grpc-binary@9d5e9f05670c",
+  "name": "gRPC",
+  "path": "<root>/grpc-binary@9d5e9f05670c",
+  "traits": ["default"],
+  "url": "<root>/grpc-binary@9d5e9f05670c",
+  "version": "unspecified"
+}
