@@ -55,14 +55,58 @@ commands:
     expect:
       exit_code: 0
       output_contains: 'within actions_budget.txt'
-  # `--output_base` is a new, empty one: nothing analysed or executed before, only the downloads (the
-  # repository cache). The second build changes nothing.
-  - name: a build from nothing runs its actions, and the same build again runs one
+  # A new, empty output base: nothing analysed or executed before, only the downloads (the repository
+  # cache). The second build changes nothing.
+  - name: a build from nothing runs its actions, and the same build again runs none
     os: [macos]
-    run: >-
-      out="$(mktemp -d)" && bazel --output_base="$out/base" build //:app -c dbg --ios_multi_cpus=sim_arm64 2>&1 | grep -E 'Elapsed time|total actions' ;
-      bazel --output_base="$out/base" build //:app -c dbg --ios_multi_cpus=sim_arm64 2>&1 | grep -E 'Elapsed time|total action' ;
-      bazel --output_base="$out/base" shutdown ; chmod -R u+w "$out" ; rm -rf "$out"
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- fresh
     expect:
       exit_code: 0
-      output_contains: 'Build completed successfully, 1 total action'
+      output_contains: 'the same build again: 0 actions ran'
+  # The action tests of the model's build (docs/swiftpm-model.md, slice 8), `tests/swiftpm_actions`:
+  # each is a measurement of this app, and `tests/swiftpm_actions/test` shows each assertion fail when
+  # its property is broken.
+  - name: a second build runs no action
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- nochange
+    expect:
+      exit_code: 0
+      output_contains: 'nothing changed: 0 actions ran'
+  - name: an edit of one Swift file of a plugin recompiles that module, importers only if its interface changed, no package
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- edit
+    expect:
+      exit_code: 0
+      output_contains:
+        - 'edit of a body: 1 actions ran'
+        - 'ok: edit'
+  - name: new sources of one package run that package and its dependents only
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- package
+    expect:
+      exit_code: 0
+      output_contains: 'ok: package'
+  - name: the action count of each mnemonic is within 5 % of the first measurement (tests/swiftpm_actions/lib/shape_budget.dart)
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- shape
+    expect:
+      exit_code: 0
+      output_contains: 'ok: shape'
+  - name: the app from two directories has equal action keys and no checkout path, home or host name
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- cache
+    expect:
+      exit_code: 0
+      output_contains: 'ok: cache'
+  - name: no compile of a package of the model is kept from the remote cache
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- requirements
+    expect:
+      exit_code: 0
+      output_contains: 'ok: requirements'
+  - name: an app without a model has the action counts it had on main
+    os: [macos]
+    run: bazel run @rules_flutter//tests/swiftpm_actions:actions_check -- no-model --app=e2e/ios_path_plugin --base=origin/main
+    expect:
+      exit_code: 0
+      output_contains: 'ok: no-model'

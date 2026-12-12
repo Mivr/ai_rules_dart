@@ -25,3 +25,9 @@ An iOS app with `firebase_core` 5.1.0 and `firebase_messaging` 17.0.1, built thr
 | `check_app.sh closure` | every compile, archive and link action of the packages belongs to a target the plugins reach (16 targets of 5 packages) |
 | `check_app.sh actions` | the action count of each mnemonic is within `actions_budget.txt` |
 | the last command | a build from an empty output base, then the same build again: 1 action |
+
+The commands after `check_app.sh actions` in `e2e.yaml` run `//tests/swiftpm_actions:actions_check`
+(slice 8): a second build runs no action, an edit of a plugin's Swift file and new sources of one package
+rerun only what depends on them, the action count of each mnemonic is within 5 % of its first measurement,
+the app from two directories has equal action keys and no host text, no package compile is kept from the
+remote cache, and an app without a model has the action count it had on `main`.

@@ -1,0 +1,38 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_test")
+
+# Tests of the SwiftPM model's build (docs/swiftpm-model.md, slice 8): is it incremental, does it keep a
+# shape, can it be cached remotely. `lib/checks.dart` holds the assertions and `test/checks_test.dart`
+# shows each fail when its property is broken; `actions_check` runs them against a real build of
+# `e2e/ios_spm_model` (macOS, Xcode), from that fixture's `e2e.yaml`.
+
+_SRCS = glob(["lib/**/*.dart"])
+
+_DEPS = ["@tool_deps//:path"]
+
+dart_library(
+    name = "lib",
+    package_name = "swiftpm_actions",
+    srcs = _SRCS,
+    visibility = ["//visibility:private"],
+    deps = _DEPS,
+)
+
+dart_binary(
+    name = "actions_check",
+    package_name = "swiftpm_actions",
+    srcs = _SRCS,
+    compile_mode = "exe",
+    main = "bin/actions_check.dart",
+    visibility = ["//visibility:public"],
+    deps = _DEPS,
+)
+
+dart_test(
+    name = "checks_test",
+    size = "small",
+    main = "test/checks_test.dart",
+    deps = [
+        ":lib",
+        "@tool_deps//:test",
+    ],
+)

@@ -474,13 +474,26 @@ packages whose manifest is plain.
 - **Fetching** (3, 4): each repository name contains its sha256; two workspaces sharing
   `--repository_cache` fetch once; a package whose reached targets are all binary downloads no source archive (its repository
   rule is created with `source_unused`; `e2e/swiftpm_model_reader` points its source archive at an unserved URL and builds).
-- **Incremental** (8): touching one Swift file of the workspace plugin changes the action keys of that
-  module and its importers only (compare key sets before and after), and none with mnemonic
-  `SwiftCompile` of an `@swift_*` label; changing one package's version in the model changes that
-  package's and its dependents' actions.
+- **Incremental** (8): the content of a source file is not part of Bazel's action key (a digest of
+  the command line, environment and requirements), so `aquery` cannot show an edit; the tests read the
+  execution log of the build after the edit (`actions_check edit`, `package`). Editing one Swift file of
+  a plugin (`firebase_core`, by `--override_repository` to an edited copy) ran 1 action (the plugin's
+  `SwiftCompile`) for an edit that does not change the module's interface, because the compile produces
+  the same module and nothing after it runs (the toolchain can do it); an edit of its public interface
+  ran 8: the plugin's and `firebase_messaging`'s `SwiftCompile`, the runner's, the plugin archive, the link,
+  the bundle and signing. No action of an `@swift_*` label ran in either. New sources and header of one
+  package (`promises`) ran that package and, of the others, `firebase-ios-sdk` and `googledatatransport`,
+  which depend on it in the model; `googleutilities` and `nanopb` did not. A second build ran 0 actions.
 - **Shape** (8): `aquery` of the `firebase_core`+`firebase_messaging` app counts actions per mnemonic;
-  the first measurement is the budget (later changes: at most +5 %); the actions cover only targets in
-  `deps` of reached products.
-- **Remote cache** (8): the same workspace built from `/tmp/a` and `/tmp/b` has equal action digests
-  after normalising only the checkout's own label root; the checkout path, home directory and host
-  name occur in no command line or environment.
+  the first measurement is the budget (`tests/swiftpm_actions/lib/shape_budget.dart`, 691 actions of the
+  app's configuration, 147 `ObjcCompile`, 4 `SwiftCompile`, 9 `CppCompile`, 21 `CppArchive`); a count
+  more than 5 % from it, up or down, fails. `e2e/ios_spm_model/actions_budget.txt` is the looser upper
+  bound on seven mnemonics.
+- **Remote cache** (8): the same workspace built from two directories has equal action keys, and the
+  checkout path, home directory and host name occur in no command line or environment (`actions_check
+  cache`, on `aquery` from two copies with their own output bases). The one exception is Bazel's own
+  `SymlinkTree` and `SourceSymlinkManifest` of `//:app`, which link the runfiles to the checkout's
+  files: they run on no executor and are never cached, and their key holds the checkout's path. No compile
+  of an `@swift_*` package has `no-cache`, `local` or `no-remote` (`actions_check requirements`); no
+  mnemonic has a reason written down, because none needs one. An app without `swiftpm_model.json`
+  (`e2e/ios_path_plugin`) has the same action count, 495, as at `origin/main` (`actions_check no-model`).
