@@ -1,0 +1,33 @@
+load("@rules_flutter//flutter:defs.bzl", "flutter_application")
+load("@rules_flutter//flutter:ios.bzl", "flutter_ios_app", "flutter_swiftpm_pin")
+
+exports_files([
+    "pubspec.lock",
+    "swiftpm_model.json",
+])
+
+# `bazel run //:swiftpm_pin` writes swiftpm_model.json; `-- --check` says whether it is stale.
+flutter_swiftpm_pin(name = "swiftpm_pin")
+
+flutter_application(
+    name = "app_flutter",
+    package_name = "ios_spm_model",
+    main = "lib/main.dart",
+    pub_packages = "@deps//packages",
+    tags = ["manual"],
+    deps = [
+        "@deps//:firebase_core",
+        "@deps//:firebase_messaging",
+        "@deps//:flutter",
+    ],
+)
+
+# The app as `flutter_ios_app` makes it: the stock runner of `ios/Runner`, and the registrant the
+# rules generate from the plugins of the Dart graph. The plugins' SwiftPM packages come from
+# swiftpm_model.json (see MODULE.bazel).
+flutter_ios_app(
+    name = "app",
+    application = ":app_flutter",
+    bundle_id = "dev.rdf.iosSpmModel",
+    resources = ["ios/Flutter/AppFrameworkInfo.plist"],
+)

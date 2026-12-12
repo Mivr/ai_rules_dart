@@ -47,6 +47,7 @@ load(
 )
 load(":flutter_apple_plugins_aggregator.bzl", _flutter_apple_plugin_bundle = "flutter_apple_plugin_bundle")
 load(":flutter_xtool_bundle.bzl", "flutter_darwin_xcframework_import")
+load(":swiftpm_module_maps.bzl", "swiftpm_module_maps")
 
 visibility(["//flutter/..."])
 
@@ -166,12 +167,44 @@ def _engine_framework_dep(platform, engine):
         _emit_apple_engine_framework(name, platform, [engine], ["//visibility:private"])
     return ":" + name
 
+def _emit_module_maps(name, deps, dep_modules, target_compatible_with, tags):
+    """Emit the module maps of `deps` for the compile of one `objc_library`.
+
+    A source `@import`s the module of a dependency (`@import FirebaseCore;`) only when the compile is
+    told that module's map (`swiftpm_module_maps.bzl`). A library without dependencies, or of a plugin
+    that imports no module, needs none.
+
+    Args:
+        name: The `objc_library`'s name.
+        deps: The `objc_library`'s dependencies.
+        dep_modules: Whether the plugin's sources import modules of its dependencies.
+        target_compatible_with: Its platform constraint.
+        tags: Its tags.
+
+    Returns:
+        `struct(implementation_deps, copts)`: what the library adds to the attributes of the same
+        name; both empty without dependencies.
+    """
+    if not deps or not dep_modules:
+        return struct(implementation_deps = [], copts = [])
+    maps = name + "_module_maps"
+    swiftpm_module_maps(
+        name = maps,
+        deps = deps,
+        tags = tags,
+        target_compatible_with = target_compatible_with,
+        visibility = ["//visibility:private"],
+    )
+    return struct(implementation_deps = [":" + maps], copts = ["@$(execpath :%s)" % maps])
+
 def _emit_plugin_objc_target(spec, objc_files, layout):
     """Emit the inner `objc_library`; return `(objc_module_name, dep_label_or_None)`."""
     if not objc_files:
         return "", None
     objc_target = "_%s__objc" % spec.name
     objc_module_name = "%s_objc" % spec.module_name
+    deps = [spec.framework_dep] + list(spec.deps)
+    maps = _emit_module_maps(objc_target, list(spec.deps), spec.dep_modules, spec.target_compatible_with, spec.internal_tags)
     objc_library(
         name = objc_target,
         srcs = objc_files + layout.private,
@@ -180,9 +213,9 @@ def _emit_plugin_objc_target(spec, objc_files, layout):
         linkopts = _sdk_link_opts(spec.sdk_frameworks, spec.weak_sdk_frameworks, spec.sdk_dylibs),
         module_name = objc_module_name,
         enable_modules = True,
-        copts = plugin_objc_copts(spec.copts, spec.objc_copts, spec.plugin_defines),
-        deps = [spec.framework_dep] + list(spec.deps),
-        implementation_deps = emit_plugin_private_header_dirs(spec, layout.search),
+        copts = plugin_objc_copts(spec.copts, spec.objc_copts, spec.plugin_defines) + maps.copts,
+        deps = deps,
+        implementation_deps = emit_plugin_private_header_dirs(spec, layout.search) + maps.implementation_deps,
         tags = spec.internal_tags,
         target_compatible_with = spec.target_compatible_with,
         visibility = ["//visibility:private"],
@@ -203,7 +236,9 @@ def _emit_plugin_objc_module_target(spec, headers):
         includes = spec.includes,
         module_name = "%s_objc" % spec.module_name,
         enable_modules = True,
-        deps = [spec.framework_dep],
+        # The public headers may include a header of a dependency (`FLTFirebasePlugin.h` includes
+        # `<FirebaseCore/FirebaseCore.h>`), so the module sees the same dependencies as the library.
+        deps = [spec.framework_dep] + list(spec.deps),
         tags = spec.internal_tags,
         target_compatible_with = spec.target_compatible_with,
         visibility = ["//visibility:private"],
@@ -222,6 +257,7 @@ def _emit_plugin_mixed_objc_target(spec, objc_files, layout, swift_deps):
     Swift half imports, and two targets cannot publish the same module name.
     """
     target = "_%s__objc" % spec.name
+    maps = _emit_module_maps(target, list(spec.deps), spec.dep_modules, spec.target_compatible_with, spec.internal_tags)
     objc_library(
         name = target,
         srcs = objc_files + layout.private,
@@ -229,9 +265,9 @@ def _emit_plugin_mixed_objc_target(spec, objc_files, layout, swift_deps):
         includes = spec.includes,
         linkopts = _sdk_link_opts(spec.sdk_frameworks, spec.weak_sdk_frameworks, spec.sdk_dylibs),
         enable_modules = True,
-        copts = plugin_objc_copts(spec.copts, spec.objc_copts, spec.plugin_defines),
-        deps = [spec.framework_dep] + swift_deps,
-        implementation_deps = emit_plugin_private_header_dirs(spec, layout.search),
+        copts = plugin_objc_copts(spec.copts, spec.objc_copts, spec.plugin_defines) + maps.copts,
+        deps = [spec.framework_dep] + swift_deps + (list(spec.deps) if spec.dep_modules else []),
+        implementation_deps = emit_plugin_private_header_dirs(spec, layout.search) + maps.implementation_deps,
         tags = spec.internal_tags,
         target_compatible_with = spec.target_compatible_with,
         visibility = ["//visibility:private"],
@@ -422,6 +458,7 @@ def flutter_apple_plugin_objc_library(
         deps = [],
         settings = None,
         plugin_defines = [],
+        dep_modules = False,
         visibility = None):
     """Build a plugin-local C-family target as an ObjC-only library.
 
@@ -447,6 +484,8 @@ def flutter_apple_plugin_objc_library(
         plugin_defines: Preprocessor defines for that plugin's Apple
             libraries, each `NAME` or `NAME=VALUE`, appended to `copts`
             after the target's own settings so they stay target-local.
+        dep_modules: Whether the sources `@import` modules of `deps`: the compile is then given their
+            module maps (`swiftpm_module_maps.bzl`).
         visibility: Visibility of the named target; the inner library stays private to the package.
     """
     if platform not in ("macos", "ios"):
@@ -469,12 +508,14 @@ def flutter_apple_plugin_objc_library(
             visibility = ["//visibility:private"],
         )
         implementation_deps.append(":" + private_target)
+    maps = _emit_module_maps("_%s__objc" % name, deps, dep_modules, target_compatible_with, ["manual"])
+    implementation_deps = implementation_deps + maps.implementation_deps
     objc_library(
         name = "_%s__objc" % name,
         srcs = srcs,
         hdrs = hdrs,
         includes = settings.includes,
-        copts = plugin_objc_copts(getattr(settings, "copts", []), [], plugin_defines),
+        copts = plugin_objc_copts(getattr(settings, "copts", []), [], plugin_defines) + maps.copts,
         cxxopts = settings.cxxopts,
         linkopts = settings.linkopts + _sdk_link_opts(
             settings.sdk_frameworks,
@@ -576,6 +617,7 @@ def flutter_apple_plugin_library(
         sdk_dylibs = [],
         engine = None,
         backend = "rules_apple",
+        dep_modules = False,
         visibility = None,
         tags = None,
         **kwargs):
@@ -612,6 +654,9 @@ def flutter_apple_plugin_library(
         engine: Optional override for the Flutter engine framework label.
         backend: Apple bundling backend: `"rules_apple"` (default) or
             `"xtool"` (explicit opt-in).
+        dep_modules: Whether the Objective-C sources `@import` modules of `deps` (the SwiftPM packages
+            the plugin links): the compile is then given their module maps
+            (`swiftpm_module_maps.bzl`). The `xtool` backend ignores it.
         visibility: Visibility of the generated target; defaults to the package default.
         tags: Bazel tags. Defaults to `["manual"]` so the spoke target
             is only built when something depends on it.
@@ -653,6 +698,7 @@ def flutter_apple_plugin_library(
         target_compatible_with = target_compatible_with,
         visibility = visibility,
         tags = tags,
+        dep_modules = dep_modules,
     )
 
     if xtool:

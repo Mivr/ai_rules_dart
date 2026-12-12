@@ -454,6 +454,11 @@ def _swiftpm_emit_swift_library(identity, model, target, edges, files, mode):
         lines.append("        {src},".format(src = repr(src)))
     lines.append("    ],")
     lines.append("    module_name = {module},".format(module = repr(swiftpm_c99name(target.name))))
+
+    # `<Module>-Swift.h` and its module map, as SwiftPM writes them for every Swift target: an
+    # Objective-C source `@import`s the module through the map (see `swiftpm_module_maps.bzl`).
+    lines.append("    generates_header = True,")
+    lines.append("    generated_header_name = {name},".format(name = repr(swiftpm_c99name(target.name) + "-Swift.h")))
     if model.tools_major > 5 or (model.tools_major == 5 and model.tools_minor >= 9):
         lines.append("    package_name = {package},".format(package = repr(identity)))
     gated_copts = [entry for entry in settings.copts if entry.platforms != None and sorted(entry.platforms) != ["ios", "macos"]]
@@ -467,6 +472,9 @@ def _swiftpm_emit_swift_library(identity, model, target, edges, files, mode):
         lists = swiftpm_render_list_attr(attr, [], values)
         if lists:
             lines.append(lists)
+    data = getattr(files, "data", [])
+    if data:
+        lines.append("    data = [{items}],".format(items = ", ".join([repr(label) for label in data])))
     lines.append("    visibility = [\"//visibility:public\"],")
     lines.append(")")
     return struct(ok = True, error = "", text = "\n".join(lines))
@@ -534,6 +542,8 @@ def _swiftpm_emit_clang_library(identity, target, edges, files):
         # SwiftPM compiles such targets. This directory is public, so it
         # propagates.
         includes = [struct(text = spec.include_dir, platforms = None)] + includes
+    includes = includes + [struct(text = text, platforms = None) for text in getattr(files, "resource_includes", [])]
+    c_only = settings.c_only + [struct(text = text, platforms = None) for text in getattr(files, "resource_copts", [])]
     text = swiftpm_render_clang_library(struct(
         library_name = target.name + "_lib",
         rule = rule,
@@ -542,8 +552,10 @@ def _swiftpm_emit_clang_library(identity, target, edges, files):
         private_headers = sorted(getattr(files, "private_hdrs", [])),
         module_name = module_name if spec.module_map != None else "",
         module_map = spec.module_map,
+        enable_modules = getattr(files, "enable_modules", False),
         explicit_map = explicit_map,
-        c_only = settings.c_only,
+        c_only = c_only,
+        data = getattr(files, "data", []),
         cxx = settings.cxx,
         linkopts = settings.linkopts,
         includes = includes,
@@ -552,6 +564,8 @@ def _swiftpm_emit_clang_library(identity, target, edges, files):
         tags = ["manual"],
     ))
     return struct(ok = True, error = "", text = text, rule = rule, needs_hint = spec.module_map != None)
+
+_SWIFTPM_MODULE_MAPS_LOAD = "load(\"@rules_flutter//flutter/private:swiftpm_module_maps.bzl\", \"swiftpm_module_maps\")"
 
 def _swiftpm_clang_load_for(rule):
     """The Bazel load line one C-family rule needs, if any.
@@ -652,6 +666,8 @@ def swiftpm_emit_build(identity, model, names, edges, files_by_target):
         rule_load = _swiftpm_clang_load_for(emitted.rule)
         if rule_load and rule_load not in loads:
             loads.append(rule_load)
+        if emitted.rule and _SWIFTPM_MODULE_MAPS_LOAD not in loads:
+            loads.append(_SWIFTPM_MODULE_MAPS_LOAD)
         if emitted.needs_hint and not "swift_interop_hint" in loads[0]:
             loads[0] = "load(\"@rules_swift//swift:swift.bzl\", \"swift_interop_hint\", \"swift_library\", \"swift_library_group\")"
         blocks.append(emitted.text)

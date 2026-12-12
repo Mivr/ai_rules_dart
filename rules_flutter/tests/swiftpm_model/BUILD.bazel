@@ -1,0 +1,15 @@
+load(":header_reach_test.bzl", "swiftpm_header_reach_test_suite")
+load(":model_test.bzl", "swiftpm_model_test_suite")
+load(":reader_test.bzl", "swiftpm_reader_test_suite")
+load(":resources_test.bzl", "swiftpm_resources_test_suite")
+
+# Tests of flutter/private/swiftpm_model. `firebase_core_model.bzl` is the fixture, written by
+# `generate_fixture.py` from docs/swiftpm-model-data/.
+
+swiftpm_model_test_suite(name = "swiftpm_model_test")
+
+swiftpm_reader_test_suite(name = "swiftpm_reader_test")
+
+swiftpm_resources_test_suite(name = "swiftpm_resources_test")
+
+swiftpm_header_reach_test_suite(name = "swiftpm_header_reach_test")

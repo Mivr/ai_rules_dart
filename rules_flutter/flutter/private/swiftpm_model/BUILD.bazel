@@ -1,0 +1,32 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
+# The SwiftPM model (`swiftpm_model.json`): its schema, the split between it and the pods model,
+# and the one-SDK-through-both-models check. Pure Starlark: see docs/swiftpm-model.md.
+
+bzl_library(
+    name = "validate",
+    srcs = ["validate.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tests/swiftpm_model:__pkg__",
+    ],
+)
+
+bzl_library(
+    name = "overlap",
+    srcs = ["overlap.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tests/swiftpm_model:__pkg__",
+    ],
+)
+
+bzl_library(
+    name = "split",
+    srcs = ["split.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tests/swiftpm_model:__pkg__",
+    ],
+    deps = ["//flutter/private:versions"],
+)

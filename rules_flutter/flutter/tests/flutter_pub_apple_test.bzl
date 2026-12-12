@@ -785,7 +785,12 @@ def _apply_apple_native_deps_byname_product_test_impl(ctx):
     apple = struct(macos_srcs = [], ios_srcs = srcs, macos_podspec = None, ios_podspec = None)
     base = apple_plugin_targets("spm_bigint_plugin", srcs, [], "ios")
     rendered = apply_apple_native_deps(fake, "spm_bigint_plugin", apple, base)
-    asserts.equals(env, 2, len(rendered.split("@deps__swiftpm-bigint//:BigInt")) - 1)
+
+    # The device and xtool primaries link it, and so does the sibling `Helper`.
+    asserts.equals(env, 3, len(rendered.split("@deps__swiftpm-bigint//:BigInt")) - 1)
+
+    # The primaries are told their sources may `@import` those packages' modules (a Swift sibling needs no map).
+    asserts.equals(env, 2, rendered.count("dep_modules = True,"), rendered)
     asserts.true(env, '":spm_bigint_plugin_apple_ios__Helper",' in rendered)
     asserts.true(env, '"ios/spm_bigint_plugin/Sources/Helper/Helper.swift",' in rendered)
     return unittest.end(env)
@@ -893,7 +898,9 @@ def _linked_sibling_product_renders_as_base_test_impl(ctx):
     for primary in ['.product(name: "BigInt", package: "BigInt"), "Helper"', '"BigInt", "Helper"']:
         rendered = _helper_spoke(primary, '"BigInt"')
         asserts.equals(env, _helper_spoke(primary, ""), rendered)
-        asserts.equals(env, 2, len(rendered.split("@deps__swiftpm-bigint//:BigInt")) - 1)
+
+        # The primary of each platform links it, and so does the sibling `Helper` (it gets the plugin's products).
+        asserts.equals(env, 3, len(rendered.split("@deps__swiftpm-bigint//:BigInt")) - 1)
         asserts.true(env, '":spm_bigint_plugin_apple_ios__Helper",' in rendered)
     return unittest.end(env)
 

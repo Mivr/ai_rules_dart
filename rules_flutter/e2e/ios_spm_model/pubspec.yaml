@@ -1,0 +1,16 @@
+name: ios_spm_model
+description: "A Flutter iOS app with firebase_core and firebase_messaging, built from swiftpm_model.json."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: 5.1.0
+  firebase_messaging: 17.0.1
+
+flutter:
+  uses-material-design: true

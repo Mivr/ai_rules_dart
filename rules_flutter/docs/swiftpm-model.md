@@ -79,8 +79,9 @@ Binary targets (16, all `url`+`checksum`, none `path`): `GoogleAppMeasurement`,
 (`Sentry`, `Sentry-Dynamic`, `Sentry-Dynamic-WithARM64e`, `Sentry-WithoutUIKitOrAppKit`,
 `Sentry-WithoutUIKitOrAppKit-WithARM64e`, `SentryObjC-Dynamic`, `SentryObjC-Static`).
 **`firebase_core` itself reaches none** (its closure in `firebase-ios-sdk` is `Firebase`, `FirebaseCore`,
-`FirebaseCoreInternal`, `FirebaseInstallations`, plus `GoogleUtilities`, `promises`, `nanopb`,
-`GoogleDataTransport` - all source), but `cloud_firestore` reaches `FirebaseFirestoreInternal`, `grpc`,
+`FirebaseCoreInternal`, `FirebaseInstallations`, plus `GoogleUtilities` and `promises`; `nanopb` and
+`GoogleDataTransport` are package dependencies of `firebase-ios-sdk` that no target of that closure
+names (found when slice 1 built the fixture) - all source), but `cloud_firestore` reaches `FirebaseFirestoreInternal`, `grpc`,
 `abseil` and `leveldb`, and `sentry_flutter` reaches `sentry-cocoa`, whose products are the `Sentry` xcframeworks, and
 the closure of `firebase_messaging` inside `firebase-ios-sdk` (5 targets) holds none. Binary
 targets are therefore first needed by `cloud_firestore` and `sentry_flutter`, not by `firebase_core`.
@@ -208,6 +209,101 @@ Rules: every path is relative to a named root (the package's archive root, or a 
 `roots`); no value starts with `/`. `--check` compares the `inputs` hashes with the files, and nothing
 else. Keys are sorted; the output is canonical JSON, so equal inputs give equal bytes.
 
+### Field shapes
+
+The example above is not exhaustive. Slice 1 settled the rest (validated by
+`flutter/private/swiftpm_model/validate.bzl`, with the checked-in fixture
+`tests/swiftpm_model/firebase_core_model.bzl` as a worked example):
+
+- **Required at the top level:** `schema`, `toolchain` (`swift`, `manifest_choice`), `inputs`, `roots`,
+  `packages`, `plugins`, `sdk_aliases`, `overlap_unchecked`. `inputs` holds `Package.resolved`,
+  `manifests` and `host_inputs`.
+- **`inputs.host_inputs`:** `{"env": ["<environment variable>", ...], "files": {"<root>:<path>": "sha256:..."}}`,
+  both empty for a manifest that reads nothing outside its package. `--check` hashes the files.
+- **Package:** `source` (`url`, `version`, `revision`, `archive`, `sha256`, all strings), `traits` (the
+  resolved set), `targets`, `products` (product to target names).
+- **Target, all kinds:** `kind` (`clang`, `swift` or `binary`). A `binary` target has `url` and
+  `checksum` and nothing else. A `clang` or `swift` target has `c99name`, `path` (relative to the
+  package root), `sources` (relative to `path`), `settings`, `deps`, `resources`.
+- **`clang` only:** `public_headers` (the directory, relative to `path`) and `public_header_files` (the
+  files under it, listed by the pin), and optionally `module_map`: `{"path": "<file>"}` for a module
+  map the package has, or `{"umbrella": "<header>"}` for the umbrella header one is generated for. Left
+  out, it is generated from the public headers.
+- **`settings[]`:** `tool` (`c`, `cxx`, `swift`, `linker`), `kind`, and the value under a key the kind
+  fixes: `define` (`name`, optional `value`), `header_search_path` (`path`), `unsafe_flags` (`flags`, a
+  list), `linked_framework`, `linked_library`, `enable_upcoming_feature`, `swift_language_mode` (`name`).
+- **Conditions** (`settings[]` and `deps[]`): an optional `when`, `{"platforms": [...], "traits": [...]}`,
+  each a non-empty list; absent means always.
+- **`deps[]`:** `{"target": "<name in this package>"}` or `{"product": "<name>", "package": "<identity>"}`.
+- **`resources[]`:** `path` (relative to the target `path`) and `rule` (`process`, `copy` or `embed_in_code`).
+- **Package, optional:** `name` (the manifest's `name:`, the bundle prefix; the identity when left out) and
+  `default_localization` (the manifest's `defaultLocalization`).
+- **Package keys** are SwiftPM identities (lower case): `googleutilities`, not `GoogleUtilities`.
+
+Checks beyond shape: a `deps` target, a product's target, a plugin's product and an `sdk_aliases` key
+must exist in the model. A problem names the file, the key and the fix.
+
+### What the reader (slice 3) takes from the model, and what it adds
+
+`flutter_pub_apple_swiftpm.bzl` builds the translator's structures from the entry's fields. Three things
+did not fit and are decided there:
+
+- **Tools version.** The model has no manifest tools version, which sets the default Swift language mode.
+  The reader uses Swift 5 unless a `swift_language_mode` setting names one.
+- **Private headers.** `public_header_files` lists the public headers only. The repository rule lists the
+  other headers under the target's own directory (a bounded walk of that directory) so they are inputs.
+- **Conditions.** A `when` with `traits` holds when the package's resolved `traits` hold one of them; a
+  `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, a `binary` target and resources that cannot be bundled (below) become a
+  rule that fails at analysis, so only a build that reaches the target fails.
+
+`module_map.path` and `public_header_files` are read relative to the target `path` and to `public_headers`.
+
+### Resources (slice 5)
+
+`swiftpm_resources.bzl`. A target with resources gets `<Package>_<Target>.bundle` (`<Package>` is the
+package `name`), built by `swiftpm_resource_bundle`: one symlink per file and an `Info.plist` (with
+`CFBundleDevelopmentRegion` when `default_localization` is set). `process` puts a file at the bundle root,
+and keeps its `<lang>.lproj` directory; `copy` keeps the directory name. `PrivacyInfo.xcprivacy` is a
+`process`ed file. The repository rule lists the files of a resource directory (like the private headers).
+The bundle reaches an app through `data` on the library (`apple_bundle_import`), which no compile action
+reads: a resource that changes runs no `SwiftCompile`/`ObjcCompile`, and a source that changes copies no
+resource. The accessor (`Bundle.module`; for a Clang target `SWIFTPM_MODULE_BUNDLE` through a header
+included with `-include`, and an `.m`) is written by the repository rule from names only, and is a source
+of the library. `embed_in_code` files are not in the bundle: a `genrule` writes them as a source
+(`PackageResources`), so a change to one recompiles, by design.
+
+Refused (the target fails at analysis, naming the file): a `process`ed `.xcassets`, `.storyboard`,
+`.xib`, Core Data models, `.metal` and similar, which stock SwiftPM compiles and this does not do yet;
+a resource that does not exist; two resources that go to the same place. SwiftPM's automatic resources
+(files it finds without a `resources:` entry) are not read: the model lists the declared ones.
+
+### The pin step (slice 2)
+
+`flutter_swiftpm_pin` (`@rules_flutter//flutter:ios.bzl`, tool `tools/swiftpm_pin`) is the writer.
+What it does, in order: reads the plugins of `.flutter-plugins-dependencies`; those with a
+`Package.swift` under `ios/<name>` or `darwin/<name>` are the model's plugins (the others are pods).
+It resolves Flutter's generated aggregate package
+(`ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage`) with the app's `Package.resolved`
+(`ios/Runner.xcworkspace/xcshareddata/swiftpm/`, or `resolved =`), reads the graph with
+`show-dependencies`, then runs `dump-package` and `describe --type json` once per remote package, in
+parallel (`--jobs`, default 4), and `dump-package` for each plugin. The two outputs are merged as the
+table above says; targets, products and packages the plugins do not reach are left out; the sha256 of
+`<url>/archive/<revision>.tar.gz` is computed by the pin (`curl`).
+
+- **Cache.** An evaluated package is cached by the toolchain version, identity, revision, resolved
+  traits and the bytes of its manifests (`--cache-dir`, `SWIFTPM_PIN_CACHE_DIR`). Pinning again
+  evaluates and downloads nothing; after one package changed, only that package. `resolve` and
+  `show-dependencies` still run each time (a no-op when the checkouts are there).
+- **Roots.** `app` is the app's directory, `flutter_pub:<plugin>` a plugin's. `inputs.manifests` keys
+  are `<root>/<path>`; `host_inputs.files` keys are `<root>:<path>` (`app:ios/x`,
+  `flutter_pub:<plugin>:<path>`), declared with `host_inputs =` and hashed by the pin and `--check`.
+- **`module_map`** (`path` or `umbrella`) is relative to the target's `path`.
+- **Refused, not guessed:** a build-configuration condition (`.when(configuration:)`), a setting kind or
+  target kind schema 1 cannot hold when a plugin reaches it, a package pinned from a local path, an
+  absolute path or the checkout/cache/plugin directory anywhere in the output.
+- **Limits.** The plugins' own targets are not in the model (only the products they ask of packages);
+  `describe` of a checkout can resolve that package's own dependencies once, on a cold cache.
+
 ### Staleness check on Linux
 
 `swiftpm_pin -- --check` evaluates nothing and needs no Swift toolchain, as `apple_pin -- --check` needs
@@ -306,6 +402,19 @@ files only that slice edits.
 `firebase_core` has a resource target (`firebase_core` with `Resources`, and `PrivacyInfo.xcprivacy`
 in `FirebaseCore`), and not for binary targets (4), which the measurements show it does not reach (within `firebase-ios-sdk`).
 This moves 6 earlier than the first decision's order (4, 5, then 6), and runs it in parallel with 4.
+
+**What slice 6 found (`e2e/ios_spm_model`).** The pin and the model of `firebase_core` + `firebase_messaging`
+work (5 packages; 5 of the 55 non-test targets of `firebase-ios-sdk`), and the packages analyse, but the app
+does not build yet. Fixed in that slice: a plugin that depends on another plugin's package by path
+(`firebase_messaging` on `firebase_core`) made the pin fail; a public header that is a symlink
+(`nanopb`'s `spm_headers/nanopb/pb.h`) was not listed; the reader refused `.headerSearchPath("../..")`
+(every Firebase target uses one: it may leave the target's directory and stay in the package); headers
+a search path reaches outside the target's directory were not inputs; `SWIFT_PACKAGE` was not defined;
+`module_map.umbrella` was taken relative to the public headers, the model writes it relative to the
+target. **Open**: an Objective-C source that `@import`s a module of another package or of a Swift target
+(`@import FirebaseCore;`, `@import FirebaseCoreInternal;`) does not find it: clang loads a
+`module.modulemap` of an `-I` directory only when a header of that directory is included, and the
+library gets no `-fmodule-map-file` for the module maps of its dependencies.
 
 Parser-first alternative, not taken: if the Starlark parser were extended with `resources` and
 `defaultLocalization` it would accept at most 17 of the 20 package manifests (the first refusal of the other 3 is not translatable), but not `firebase-ios-sdk`,

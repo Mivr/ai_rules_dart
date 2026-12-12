@@ -1,0 +1,41 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+exports_files(["swiftpm_model.json"])
+
+# A plugin target that links against the model's Swift and Objective-C targets.
+swift_library(
+    name = "plugin",
+    srcs = ["Plugin.swift"],
+    module_name = "Plugin",
+    deps = [
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:Native",
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:Swifty",
+    ],
+)
+
+# A target no Apple target reaches: it must load without any `@swift_*` repository.
+filegroup(
+    name = "plain",
+    srcs = ["Plugin.swift"],
+)
+
+# Reach the targets with resources: a Swift one (`Bundle.module`) and an Objective-C one
+# (`SWIFTPM_MODULE_BUNDLE`). Each gets a `Pkg_<Target>.bundle`.
+swift_library(
+    name = "reaches_resources",
+    srcs = ["Reaches.swift"],
+    module_name = "ReachesResources",
+    tags = ["manual"],
+    deps = [
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:Resourceful",
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:ResourcefulC",
+    ],
+)
+
+# An Objective-C target of one package that `@import`s an Objective-C module and a Swift module of
+# another: the compile needs a module map of each, which no `-I` finds.
+alias(
+    name = "importer",
+    actual = "@swift_importer_ddc2820307aab04eef6eafafa5982b060492048af67ace320a5bfd3602a5aed1//:Importer",
+    tags = ["manual"],
+)
