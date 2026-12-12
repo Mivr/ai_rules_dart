@@ -80,6 +80,13 @@ changes how a release is built or published. A PR that touches them needs both r
   the `Changelog:` trailer rules, one commit per module when the words differ.
 - The PR description starts with `Fixes #N`, then: what changed, how it was verified (commands),
   what was left to CI, and any decision taken by section 3.
+- You cannot push a change under `.github/workflows/`: GitHub refuses it to the Claude App. Put
+  such changes in a commit of their own, last on the branch, so that everything else can be
+  pushed and tested without it. If the rest is useful alone, push it and open the PR with `Part of
+  #N` in place of `Fixes #N`. Then, on your local branch, commit the workflow change, do not try
+  to get around the refusal, and say in a comment on the issue what the commit does and how you
+  checked it. The run keeps unpushed commits as its artifact `unpushed-<role>-<N>`; label the
+  issue `agent:stuck`, and the session that controls the pipeline pushes them.
 - Read GitHub with `gh api` (GraphQL calls may be refused); write with `gh` as yourself.
 
 ## 7. Cost

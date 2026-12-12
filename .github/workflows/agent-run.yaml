@@ -155,6 +155,30 @@ jobs:
           claude_args: >-
             --max-turns ${{ fromJSON('{"triage":120,"design":120,"design-review":80,"implement":400,"fix":250,"supervisor":150}')[env.ROLE] }}
             --allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,WebFetch
+      # The Claude App may not push a change under .github/workflows/, and a run that stops early
+      # pushes nothing. The workspace goes away with the runner, so keep the commits that are on no
+      # branch of origin: as a git bundle (with its base commit, `git fetch <file> HEAD`) and as
+      # patches to read. policy.md section 6 says what happens to them.
+      - name: Collect commits that were not pushed
+        id: unpushed
+        if: always() && steps.wanted.outputs.skip != 'true' && (env.ROLE == 'implement' || env.ROLE == 'fix')
+        run: |
+          out="$RUNNER_TEMP/unpushed"
+          rm -rf "$out" && mkdir -p "$out"
+          git fetch -q --prune origin || true
+          n="$(git rev-list --count HEAD --not --remotes=origin)"
+          echo "$n commit(s) on no branch of origin"
+          [ "$n" -gt 0 ] || exit 0
+          git bundle create "$out/commits.bundle" HEAD --not --remotes=origin
+          git format-patch -q -o "$out/patches" "$(git merge-base HEAD origin/main)..HEAD"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+      - name: Keep them as an artifact
+        if: always() && steps.unpushed.outputs.found == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unpushed-${{ env.ROLE }}-${{ inputs.issue || inputs.pr }}
+          path: ${{ runner.temp }}/unpushed
+          retention-days: 14
       # The action hides the model's output; on a failure, print only the final result message
       # (an auth, usage-limit or API error says why there), never the conversation.
       - name: Why the agent run failed
