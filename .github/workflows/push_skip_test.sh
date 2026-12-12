@@ -217,6 +217,11 @@ reset
 green "$c10" 37
 case_ lint_inert true "proof-of: $c10" "$c11" push PUSH_SKIP_LINT=1 OPS_RE='^ops/ci-runner/'
 want_out lint_inert_output "lint=false"
+# The two legs that save main's disk caches run on the `caches` output, and only an inert diff stops them.
+flutter_ci="$here/flutter-ci.yaml"
+for leg in $(awk '/^  [a-z0-9-]+:$/ { job = $1; sub(":", "", job) } /actions\/disk-cache-save$/ { print job }' "$flutter_ci"); do
+  if awk -v j="  $leg:" '$0 == j { on = 1; next } /^  [a-z0-9-]+:$/ { on = 0 } on && /^    if:/' "$flutter_ci" | grep -qF "needs.changes.outputs.caches == 'true'"; then ok; else bad "caches: $leg saves a disk cache but does not run on the caches output"; fi
+done
 # Run answers lint and ops true.
 reset
 case_ run_all_lint false "no ancestor" "$c11" push PUSH_SKIP_LINT=1 OPS_RE='^x' PUSH_SKIP_ANCESTORS=1
@@ -235,5 +240,12 @@ for wf in dart-ci flutter-ci; do
 done
 : "$repo_root"
 
+# A doubt after the module's own verdict leaves skip=false as the only answer: the classifier calls the
+# diff inert for dart and fails for lint.
+d0="$(commit_at .github/ci_scope.sh 'cat >/dev/null; [ "$1" != lint ] || exit 2; echo inert')"
+green "$d0" 900
+d1="$(commit_at README.md late)"
+case_ late_doubt false "ci_scope.sh lint failed" "$d1" push PUSH_SKIP_LINT=1 OPS_RE='^x'
+if grep -qx 'skip=true' "$out"; then bad "late_doubt: skip=true left behind"; else ok; fi
 echo "push_skip_test: $PASS passed, $FAILS failed"
 [ "$FAILS" -eq 0 ]

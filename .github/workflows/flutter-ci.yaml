@@ -637,7 +637,8 @@ jobs:
           fi
   e2e-linux-app:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    # `caches`, not `flutter`: on main this leg also saves the disk cache every pull request restores.
+    if: needs.changes.outputs.caches == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -999,7 +1000,8 @@ jobs:
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-integration:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    # `caches`, not `flutter`: on main this leg also saves the disk cache every pull request restores.
+    if: needs.changes.outputs.caches == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1413,6 +1415,10 @@ jobs:
     outputs:
       windows: ${{ steps.diff.outputs.windows }}
       flutter: ${{ steps.diff.outputs.flutter }}
+      # The two legs that save a disk cache on main. Same as `flutter`, except on a push whose tree a
+      # pull request run already tested: they still run there, because nothing else refreshes the
+      # caches (a miss costs a pull request 10.6 min instead of 4.9, see the save step).
+      caches: ${{ steps.diff.outputs.caches || steps.diff.outputs.flutter }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -1455,6 +1461,7 @@ jobs:
             if grep -qx 'skip=true' "$out"; then
               echo "windows=false" >> "$GITHUB_OUTPUT"
               echo "flutter=false" >> "$GITHUB_OUTPUT"
+              if ! grep -qx 'inert-since-green=true' "$out"; then echo "caches=true" >> "$GITHUB_OUTPUT"; fi
             else
               echo "windows=true" >> "$GITHUB_OUTPUT"
               echo "flutter=true" >> "$GITHUB_OUTPUT"

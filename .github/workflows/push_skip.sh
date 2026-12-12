@@ -4,7 +4,8 @@
 #
 # Writes to $GITHUB_OUTPUT: `skip=true|false`; `proof-of=<sha>` (rule 1) or `proof-run=<url>`
 # (rule 2) when it skips; `inert-since-green=true|false` (rule 1 alone: a same-tree match proves
-# nothing for a job no pull request runs, e.g. the Dart `flake-sweep`); and, with PUSH_SKIP_LINT=1,
+# nothing for a job no pull request runs, e.g. the Dart `flake-sweep`, and saves none of the disk
+# caches that only main's Flutter legs write); and, with PUSH_SKIP_LINT=1,
 # `lint=` and `ops=` (the other answers of dart-ci's `changes` job). Every skip writes its proof to
 # $GITHUB_STEP_SUMMARY. Never exits non-zero for "run": every doubt (shallow checkout, API failure,
 # classifier error, no proof within the bound) says so on stderr and answers `skip=false`.
@@ -39,6 +40,7 @@ set -o errexit -o nounset -o pipefail
 : "${REPO:?push_skip: REPO is required}"
 lint_mode="${PUSH_SKIP_LINT:-}"
 cache_keys="${PUSH_SKIP_CACHE_KEYS:-}"
+[ -z "$lint_mode" ] || : "${OPS_RE:?push_skip: OPS_RE is required with PUSH_SKIP_LINT}"
 max="${PUSH_SKIP_ANCESTORS:-50}"
 pr_runs="${PUSH_SKIP_PR_RUNS:-30}"
 server="${GITHUB_SERVER_URL:-https://github.com}"
@@ -121,18 +123,20 @@ classify() {
 
 # finish_skip <how> <proof text> <paths for lint/ops, or "" for none>
 finish_skip() {
+  # `skip=true` is written last: a doubt below must leave `skip=false` as the only answer.
   local lint=false ops=false
-  emit skip true
   if [ -n "$lint_mode" ]; then
     if [ "$1" = inert ]; then
       local rc=0
       classify "$scope" lint "$files" >/dev/null || rc=$?
       case "$rc" in 0) ;; 1) lint=true ;; *) doubt "ci_scope.sh lint failed (exit $rc)" ;; esac
-      if printf '%s\n' "$files" | grep -Eq "${OPS_RE:?push_skip: OPS_RE is required with PUSH_SKIP_LINT}"; then ops=true; fi
+      if printf '%s\n' "$files" | grep -Eq "$OPS_RE"; then ops=true; fi
     fi
     emit lint "$lint"
     emit ops "$ops"
   fi
+  emit inert-since-green "$([ "$1" = inert ] && echo true || echo false)"
+  emit skip true
   exit 0
 }
 
@@ -182,9 +186,9 @@ if [ -n "$proof1" ]; then
   fi
   summary "$MODULE jobs skipped, proof-of: $s ($server/$REPO/actions/runs/$id passed $PROOF_JOB there; the diff to $SHA is inert, $n commits back; the nightly still runs everything)"
   emit proof-of "$s"
-  emit inert-since-green true
   # An empty diff is the same tree: nothing is relevant to lint or ops.
   if [ -z "$files" ]; then
+    emit inert-since-green true
     emit skip true
     if [ -n "$lint_mode" ]; then emit lint false; emit ops false; fi
     exit 0
@@ -209,7 +213,6 @@ for id in $ids; do
   [ "$rc" -eq 0 ] || continue
   summary "$MODULE jobs skipped, proof-of tree $head_tree: pull request run $server/$REPO/actions/runs/$id tested this exact tree and passed $PROOF_JOB (the nightly still runs everything)"
   emit proof-run "$server/$REPO/actions/runs/$id"
-  emit inert-since-green false
   finish_skip tree
 done
 run_all "${why1:-no ancestor within $n commits is green and inert}, and no pull request run tested tree $head_tree"
