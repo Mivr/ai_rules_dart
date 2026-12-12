@@ -1,0 +1,10 @@
+{
+  "originHash": "x",
+  "pins": [
+    {"identity": "liba", "kind": "remoteSourceControl", "location": "https://github.com/example/LibA.git",
+     "state": {"revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "version": "1.2.3"}},
+    {"identity": "libb", "kind": "remoteSourceControl", "location": "https://github.com/example/LibB",
+     "state": {"revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "version": "0.4.0"}}
+  ],
+  "version": 3
+}

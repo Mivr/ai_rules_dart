@@ -288,6 +288,33 @@ Refused (the target fails at analysis, naming the file): a `process`ed `.xcasset
 a resource that does not exist; two resources that go to the same place. SwiftPM's automatic resources
 (files it finds without a `resources:` entry) are not read: the model lists the declared ones.
 
+### The pin step (slice 2)
+
+`flutter_swiftpm_pin` (`@rules_flutter//flutter:ios.bzl`, tool `tools/swiftpm_pin`) is the writer.
+What it does, in order: reads the plugins of `.flutter-plugins-dependencies`; those with a
+`Package.swift` under `ios/<name>` or `darwin/<name>` are the model's plugins (the others are pods).
+It resolves Flutter's generated aggregate package
+(`ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage`) with the app's `Package.resolved`
+(`ios/Runner.xcworkspace/xcshareddata/swiftpm/`, or `resolved =`), reads the graph with
+`show-dependencies`, then runs `dump-package` and `describe --type json` once per remote package, in
+parallel (`--jobs`, default 4), and `dump-package` for each plugin. The two outputs are merged as the
+table above says; targets, products and packages the plugins do not reach are left out; the sha256 of
+`<url>/archive/<revision>.tar.gz` is computed by the pin (`curl`).
+
+- **Cache.** An evaluated package is cached by the toolchain version, identity, revision, resolved
+  traits and the bytes of its manifests (`--cache-dir`, `SWIFTPM_PIN_CACHE_DIR`). Pinning again
+  evaluates and downloads nothing; after one package changed, only that package. `resolve` and
+  `show-dependencies` still run each time (a no-op when the checkouts are there).
+- **Roots.** `app` is the app's directory, `flutter_pub:<plugin>` a plugin's. `inputs.manifests` keys
+  are `<root>/<path>`; `host_inputs.files` keys are `<root>:<path>` (`app:ios/x`,
+  `flutter_pub:<plugin>:<path>`), declared with `host_inputs =` and hashed by the pin and `--check`.
+- **`module_map`** (`path` or `umbrella`) is relative to the target's `path`.
+- **Refused, not guessed:** a build-configuration condition (`.when(configuration:)`), a setting kind or
+  target kind schema 1 cannot hold when a plugin reaches it, a package pinned from a local path, an
+  absolute path or the checkout/cache/plugin directory anywhere in the output.
+- **Limits.** The plugins' own targets are not in the model (only the products they ask of packages);
+  `describe` of a checkout can resolve that package's own dependencies once, on a cold cache.
+
 ### Staleness check on Linux
 
 `swiftpm_pin -- --check` evaluates nothing and needs no Swift toolchain, as `apple_pin -- --check` needs
