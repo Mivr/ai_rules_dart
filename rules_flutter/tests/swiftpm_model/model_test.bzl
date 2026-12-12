@@ -239,6 +239,7 @@ def _big_model(packages, targets_per_package):
             target["sources"] = ["s%d.m" % i for i in range(5)]
             targets["t%d" % t] = target
         model["packages"]["p%d" % p] = {
+            "name": "P%d" % p,
             "source": {"url": "https://github.com/x/p%d" % p, "version": "1.0.0", "revision": "0" * 40, "archive": "https://github.com/x/p%d/archive/0.tar.gz" % p, "sha256": "0" * 64},
             "traits": [],
             "targets": targets,

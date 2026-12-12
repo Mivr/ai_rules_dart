@@ -467,6 +467,9 @@ def _swiftpm_emit_swift_library(identity, model, target, edges, files, mode):
         lists = swiftpm_render_list_attr(attr, [], values)
         if lists:
             lines.append(lists)
+    data = getattr(files, "data", [])
+    if data:
+        lines.append("    data = [{items}],".format(items = ", ".join([repr(label) for label in data])))
     lines.append("    visibility = [\"//visibility:public\"],")
     lines.append(")")
     return struct(ok = True, error = "", text = "\n".join(lines))
@@ -534,6 +537,8 @@ def _swiftpm_emit_clang_library(identity, target, edges, files):
         # SwiftPM compiles such targets. This directory is public, so it
         # propagates.
         includes = [struct(text = spec.include_dir, platforms = None)] + includes
+    includes = includes + [struct(text = text, platforms = None) for text in getattr(files, "resource_includes", [])]
+    c_only = settings.c_only + [struct(text = text, platforms = None) for text in getattr(files, "resource_copts", [])]
     text = swiftpm_render_clang_library(struct(
         library_name = target.name + "_lib",
         rule = rule,
@@ -543,7 +548,8 @@ def _swiftpm_emit_clang_library(identity, target, edges, files):
         module_name = module_name if spec.module_map != None else "",
         module_map = spec.module_map,
         explicit_map = explicit_map,
-        c_only = settings.c_only,
+        c_only = c_only,
+        data = getattr(files, "data", []),
         cxx = settings.cxx,
         linkopts = settings.linkopts,
         includes = includes,

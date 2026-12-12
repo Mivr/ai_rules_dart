@@ -128,6 +128,8 @@ def _check_target(problems, file, path, target, packages, own):
             problems.append(_problem(file, res_path + ".path", "missing field (a string)."))
         elif resource.get("rule") not in _RESOURCE_RULES:
             problems.append(_problem(file, res_path + ".rule", "unknown rule %r (one of %s)." % (resource.get("rule"), ", ".join(_RESOURCE_RULES))))
+        elif "localization" in resource and type(resource["localization"]) != "string":
+            problems.append(_problem(file, res_path + ".localization", "must be a string."))
 
 def _check_packages(problems, file, packages):
     # The index of what every package offers, built once: a dependency on a product is a lookup.
@@ -144,6 +146,9 @@ def _check_packages(problems, file, packages):
         for key in ["url", "version", "revision", "archive", "sha256"]:
             if source != None:
                 _need(problems, file, path + ".source", source, key, "string")
+        _need(problems, file, path, package, "name", "string")
+        if "default_localization" in package and type(package["default_localization"]) != "string":
+            problems.append(_problem(file, path + ".default_localization", "must be a string."))
         traits = _need(problems, file, path, package, "traits", "list")
         for i, trait in enumerate(traits or []):
             if type(trait) != "string":

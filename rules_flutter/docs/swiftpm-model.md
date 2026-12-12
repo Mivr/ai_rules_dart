@@ -235,11 +235,97 @@ The example above is not exhaustive. Slice 1 settled the rest (validated by
 - **Conditions** (`settings[]` and `deps[]`): an optional `when`, `{"platforms": [...], "traits": [...]}`,
   each a non-empty list; absent means always.
 - **`deps[]`:** `{"target": "<name in this package>"}` or `{"product": "<name>", "package": "<identity>"}`.
-- **`resources[]`:** `path` and `rule` (`process`, `copy` or `embed_in_code`).
+- **`resources[]`:** `path` (relative to the target `path`), `rule` (`process`, `copy` or `embed_in_code`)
+  and, for `process`, the `localization` SwiftPM resolved for the file (`de`, `Base`), when it has one. It is
+  `describe`'s resolved list, not the manifest's: it holds the files SwiftPM finds by itself (a
+  `.lproj` directory, a privacy manifest), a `process` directory as its files, nothing `exclude` names.
+- **Package:** `name` (the manifest's `name:`, the bundle prefix; required, there is no fallback to the
+  identity: `firebase-ios-sdk` is `Firebase` in stock) and, optional, `default_localization` (the
+  manifest's `defaultLocalization`).
 - **Package keys** are SwiftPM identities (lower case): `googleutilities`, not `GoogleUtilities`.
 
 Checks beyond shape: a `deps` target, a product's target, a plugin's product and an `sdk_aliases` key
 must exist in the model. A problem names the file, the key and the fix.
+
+### What the reader (slice 3) takes from the model, and what it adds
+
+`flutter_pub_apple_swiftpm.bzl` builds the translator's structures from the entry's fields. Three things
+did not fit and are decided there:
+
+- **Tools version.** The model has no manifest tools version, which sets the default Swift language mode.
+  The reader uses Swift 5 unless a `swift_language_mode` setting names one.
+- **Private headers.** `public_header_files` lists the public headers only. The repository rule lists the
+  other headers under the target's own directory (a bounded walk of that directory) so they are inputs.
+- **Conditions.** A `when` with `traits` holds when the package's resolved `traits` hold one of them; a
+  `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, a `binary` target that no plugin reaches and resources that cannot be bundled (below) become a
+  rule that fails at analysis, so only a build that reaches the target fails.
+
+`module_map.path` and `public_header_files` are read relative to the target `path` and to `public_headers`.
+
+### Binary targets (slice 4)
+
+`flutter/private/swiftpm_binary*.bzl`. Each binary target a plugin reaches is its own repository,
+`swift_binary_<identity>_<target>_<checksum>`, fetched by `url` with the manifest `checksum` as the sha256
+(SwiftPM's checksum is the sha256 of the zip), so the repository cache serves it. The repository rule finds the
+`.xcframework` in the zip, reads whether a slice's binary is a static archive or a dynamic library from its first
+bytes (`ar` magic or the Mach-O file type, through a universal header; no Xcode tool, so it works under xtool too)
+and writes one `flutter_apple_xcframework_import` named like the target. The package repository aliases
+`<target>_lib` to it, the name the translator's product blocks and edges use for a source target. A binary target no
+plugin reaches keeps a `swiftpm_unsupported` rule. A package whose reached targets are all binary gets
+`source_unused`: its repository downloads no source archive and holds the aliases, and the products made of binary
+targets only. A fetch that fails (including a wrong `checksum`) fails with a message naming the package, the target,
+the URL and the checksum. Only the slice the platform needs reaches an action: `rules_apple`'s xcframework imports
+select it, and `e2e/swiftpm_model_reader` checks it with `aquery` for a dynamic and a static framework.
+
+### Resources (slice 5)
+
+`swiftpm_resources.bzl`. A target with resources gets `<Package>_<Target>.bundle` (`<Package>` is the
+package `name`), built by `swiftpm_resource_bundle`: one symlink per file and an `Info.plist` (with
+`CFBundleDevelopmentRegion` when `default_localization` is set). `process` puts a file at the bundle root,
+and keeps its `<lang>.lproj` directory (a file with a `localization` outside one goes in
+`<localization>.lproj`); `copy` keeps the directory name. `PrivacyInfo.xcprivacy` is a
+`process`ed file. The repository rule lists the files of a resource directory (like the private headers).
+The bundle reaches an app through `data` on the library (`apple_bundle_import`), which no compile action
+reads: a resource that changes runs no `SwiftCompile`/`ObjcCompile`, and a source that changes copies no
+resource. The accessor (`Bundle.module`; for a Clang target `SWIFTPM_MODULE_BUNDLE` through a header
+included with `-include`, and an `.m`) is written by the repository rule from names only, and is a source
+of the library. `embed_in_code` files are not in the bundle: a `genrule` writes them as a source
+(`PackageResources`), so a change to one recompiles, by design.
+
+Refused (the target fails at analysis, naming the file): a `process`ed `.xcassets`, `.storyboard`,
+`.xib`, `.xcstrings`, Core Data models, `.metal` and similar, which stock SwiftPM compiles and this does
+not do yet; a resource that does not exist; two resources that go to the same place. The files SwiftPM
+finds without a `resources:` entry are in the model, because the pin writes `describe`'s list.
+
+### The pin step (slice 2)
+
+`flutter_swiftpm_pin` (`@rules_flutter//flutter:ios.bzl`, tool `tools/swiftpm_pin`) is the writer.
+What it does, in order: reads the plugins of `.flutter-plugins-dependencies`; those with a
+`Package.swift` under `ios/<name>` or `darwin/<name>` are the model's plugins (the others are pods).
+It resolves Flutter's generated aggregate package
+(`ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage`) with the app's `Package.resolved`
+(`ios/Runner.xcworkspace/xcshareddata/swiftpm/`, or `resolved =`), reads the graph with
+`show-dependencies`, then runs `dump-package` and `describe --type json` once per remote package, in
+parallel (`--jobs`, default 4), and `dump-package` for each plugin. The two outputs are merged as the
+table above says; targets, products and packages the plugins do not reach are left out; the sha256 of
+`<url>/archive/<revision>.tar.gz` is computed by the pin (`curl`).
+
+- **Cache.** An evaluated package is cached by the key version, the toolchain version, identity, URL,
+  revision, resolved traits, the bytes of its manifests and the host inputs (`--cache-dir`, `SWIFTPM_PIN_CACHE_DIR`). Pinning again
+  evaluates and downloads nothing; after one package changed, only that package. `resolve` and
+  `show-dependencies` still run each time (a no-op when the checkouts are there).
+- **Roots.** `app` is the app's directory, `flutter_pub:<plugin>` a plugin's. `inputs.manifests` keys
+  are `<root>/<path>`; `host_inputs.files` keys are `<root>:<path>` (`app:ios/x`,
+  `flutter_pub:<plugin>:<path>`), declared with `host_inputs =` and hashed by the pin and `--check`.
+- **`module_map`** (`path` or `umbrella`) is relative to the target's `path`.
+- **Refused, not guessed:** a build-configuration condition (`.when(configuration:)`), a setting kind or
+  target kind schema 1 cannot hold when a plugin reaches it, a package pinned from a local path, an
+  absolute path or the checkout/cache/plugin directory anywhere in the output.
+- **Limits.** The plugins' own targets are not in the model (only the products they ask of packages);
+  `describe` of a checkout can resolve that package's own dependencies once, on a cold cache.
+  A target with a resource that `process` compiles in stock (asset catalogs, storyboards, `.xcstrings`, Core Data
+  models, `.metal`) is refused by name, not built without it. The cache key does not hold the Swift
+  toolchain's other state (SDK, Xcode build); a pin on another Xcode with the same Swift version reuses the record.
 
 ### Staleness check on Linux
 
@@ -352,8 +438,8 @@ packages whose manifest is plain.
   `swift_*` repository; the build runs under a `PATH` without `swift`. Adding a plugin to the model
   changes the set of `@swift_*` repositories by exactly the packages it adds.
 - **Fetching** (3, 4): each repository name contains its sha256; two workspaces sharing
-  `--repository_cache` fetch once; a package whose binary target is used has no source archive in
-  `query 'kind(http_archive, @swift_*//...)'`.
+  `--repository_cache` fetch once; a package whose reached targets are all binary downloads no source archive (its repository
+  rule is created with `source_unused`; `e2e/swiftpm_model_reader` points its source archive at an unserved URL and builds).
 - **Incremental** (8): touching one Swift file of the workspace plugin changes the action keys of that
   module and its importers only (compare key sets before and after), and none with mnemonic
   `SwiftCompile` of an `@swift_*` label; changing one package's version in the model changes that

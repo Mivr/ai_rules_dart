@@ -36,6 +36,8 @@ load("//flutter/private:flutter_assets_tool_repo.bzl", "flutter_assets_tool_repo
 load("//flutter/private:flutter_l10n_repo.bzl", "register_l10n_repos")
 load("//flutter/private:flutter_pub_apple_pods.bzl", "hub_cocoapods_attrs")
 load("//flutter/private:flutter_pub_apple_pods_hub.bzl", "hub_podfile_lock")
+load("//flutter/private:flutter_pub_apple_swiftpm.bzl", "swiftpm_model_dep_packages", "swiftpm_model_reached_packages", "swiftpm_model_repo_name")
+load("//flutter/private:flutter_pub_apple_swiftpm_repo.bzl", "swiftpm_model_package")
 load("//flutter/private:flutter_pub_cycle_breaks.bzl", "apply_cycle_breaks", "cycle_breaks_lock_error")
 load("//flutter/private:flutter_pub_git.bzl", "git_package_subdir")
 load("//flutter/private:flutter_pub_hubs.bzl", "register_pub_hubs_index")
@@ -54,11 +56,14 @@ load("//flutter/private:flutter_pub_tag.bzl", "flutter_pub_tag", "validate_swift
 load("//flutter/private:flutter_sdk_package.bzl", "declare_sdk_source", "declare_sdk_spokes", "flutter_sdk_local_source_repo")
 load("//flutter/private:prebuilt_tools.bzl", "flutter_prebuilt_tools")
 load("//flutter/private:pub_lock_sdks.bzl", "hosted_package_sha256", "lock_flutter_constraint", "version_below_lower_bound")
+load("//flutter/private:swiftpm_binary.bzl", "swiftpm_binary_repos", "swiftpm_binary_source_unused")
+load("//flutter/private:swiftpm_binary_repo.bzl", "swiftpm_binary_target")
 load("//flutter/private:swiftpm_package.bzl", "swiftpm_package")
 load("//flutter/private:swiftpm_resolved.bzl", "check_swiftpm_config_present", "check_swiftpm_dicts", "classify_swiftpm_pin", "pub_spoke_swiftpm_attrs", "read_swiftpm_pins", "swiftpm_spoke_attrs")
 load("//flutter/private:toolchain_selection.bzl", "select_toolchain_source")
 load("//flutter/private:versions.bzl", "custom_engine_base_url", "custom_source_url", "flutter_source_sha256", "merge_custom_versions", "unknown_version_message")
 load("//flutter/private:xtool_darwin_sdk_repo.bzl", "resolve_darwin_sdk_from_modules")
+load("//flutter/private/swiftpm_model:validate.bzl", "check_model")
 load(":repositories.bzl", "flutter_register_toolchains")
 
 visibility("public")
@@ -152,6 +157,19 @@ flutter_version = tag_class(
     doc = "Registers a custom Flutter release missing from the built-in " +
           "version table, so `flutter.toolchain` can download it by tag. " +
           "Root-module-only.",
+)
+
+_flutter_swiftpm_model = tag_class(
+    attrs = {
+        "model": attr.label(
+            doc = "The checked-in `swiftpm_model.json` written by `bazel run //:swiftpm_pin`. Each package the " +
+                  "model's plugins reach becomes one lazily fetched repository `swift_<identity>_<sha256>`; " +
+                  "a build that reaches no Apple target fetches none. Root-module-only.",
+            allow_single_file = True,
+            mandatory = True,
+        ),
+    },
+    doc = "Declares the SwiftPM packages of a `swiftpm_model.json`, one repository per package.",
 )
 
 _flutter_plugin_overlays = tag_class(
@@ -966,7 +984,38 @@ def _overlay_roots_of_module(mod):
         roots.extend(tag.roots)
     return roots
 
+def _declare_swiftpm_model_repos(module_ctx):
+    """Declares one lazy `swift_<identity>_<sha256>` repository per package the model's plugins reach."""
+    for mod in module_ctx.modules:
+        if not mod.is_root:
+            continue
+        for tag in mod.tags.swiftpm_model:
+            model = json.decode(module_ctx.read(tag.model))
+            check_model(model, str(tag.model))
+            packages = model["packages"]
+            reached = swiftpm_model_reached_packages(model)
+
+            # A dependency's repository name is a function of the model, declared or not: a target no plugin
+            # reaches may name a package that gets no repository, and fails only if something analyses it.
+            repos = {identity: swiftpm_model_repo_name(identity, package["source"]["sha256"]) for identity, package in packages.items()}
+            binary = swiftpm_binary_repos(model, reached)
+            for identity in sorted(binary.keys()):
+                for target, repo in sorted(binary[identity].items()):
+                    entry = packages[identity]["targets"][target]
+                    swiftpm_binary_target(name = repo, identity = identity, target = target, url = entry["url"], checksum = entry["checksum"])
+            for identity in sorted(reached.keys()):
+                swiftpm_model_package(
+                    binary_repos = binary.get(identity, {}),
+                    reached_targets = reached[identity],
+                    source_unused = swiftpm_binary_source_unused(packages[identity], reached[identity]),
+                    name = repos[identity],
+                    identity = identity,
+                    package_json = json.encode(packages[identity]),
+                    dep_repos = {dep: repos[dep] for dep in swiftpm_model_dep_packages(packages[identity])},
+                )
+
 def _toolchain_extension(module_ctx):
+    _declare_swiftpm_model_repos(module_ctx)
     darwin_sdk = resolve_darwin_sdk_from_modules(module_ctx.modules)
 
     # Custom versions first: every later lookup resolves against the merged
@@ -1025,6 +1074,7 @@ flutter = module_extension(
         "version": flutter_version,
         "pub": flutter_pub_tag,
         "plugin_overlays": _flutter_plugin_overlays,
+        "swiftpm_model": _flutter_swiftpm_model,
         "darwin_sdk": _flutter_darwin_sdk,
     },
     doc = "Installs a Flutter SDK toolchain and optionally resolves pub dependencies including Flutter SDK packages.",

@@ -1,0 +1,38 @@
+"""E2e test: the `flutter.swiftpm_model` tag declares one lazy repository per package of the model.
+
+`swiftpm_model.json` names one package, `pkg`, whose archive (`pkg-1.0.tar.gz`, served from `--distdir`
+under its sha256) holds a Swift target and an Objective-C target with a `headerSearchPath`, a `define`
+and a `when` condition. A plugin target links against both. The package also has a target with
+resources, which must fail at analysis, and only when it is reached.
+"""
+
+module(name = "rules_flutter_swiftpm_model_reader")
+
+bazel_dep(name = "ai_rules_flutter", version = "0.0.0", repo_name = "rules_flutter")
+bazel_dep(name = "ai_rules_dart", version = "0.44.0", repo_name = "rules_dart")
+bazel_dep(name = "rules_swift", version = "3.5.0")
+bazel_dep(name = "apple_support", version = "2.2.0")
+bazel_dep(name = "platforms", version = "1.0.0")
+
+local_path_override(
+    module_name = "ai_rules_flutter",
+    path = "../..",
+)
+
+local_path_override(
+    module_name = "ai_rules_dart",
+    path = "../../../rules_dart",
+)
+
+flutter = use_extension("@rules_flutter//flutter:extensions.bzl", "flutter")
+flutter.toolchain(flutter_version = "3.47.7")
+flutter.swiftpm_model(model = "//:swiftpm_model.json")
+use_repo(
+    flutter,
+    "flutter_toolchains",
+    "swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111",
+    "swift_embpkg_18239d9bb527e469003d51de3a14e6ee873be512fb1a3a5c44b1e0cdbaa12520",
+    "swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a",
+)
+
+register_toolchains("@flutter_toolchains//:all")
