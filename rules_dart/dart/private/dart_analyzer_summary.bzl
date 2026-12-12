@@ -233,6 +233,7 @@ DartAnalyzerSummaryInfo = provider(
         "summary": "File or None: the summary of this target's own libraries. None when it has none, or the flag is off.",
         "digest": "File or None: the per-library digests of `summary`'s public API (`<uri> TAB <sha256>` lines, sorted by URI), written by the action that writes `summary`. Changes when a library's summary does, and not for a body edit.",
         "transitive_summaries": "depset[File]: the summaries of this target and of every target it depends on.",
+        "transitive_digests": "depset[File]: the `digest` of every summary in `transitive_summaries` that has one.",
         "packaged_summaries": "depset[(str, File)]: the same summaries as `transitive_summaries`, each paired with the name of the package it summarizes. A consumer drops the pairs of its own package, which it reads from source.",
         "embedder_sdk_summaries": "depset[File]: embedder SDK summaries built from `sky_engine`'s `lib/_embedder.yaml` in this target's closure. When a single one is present, `summarize` and `analyze` read it instead of the plain SDK summary so `dart:ui` resolves.",
         "packages": "depset[str]: the keys (see `package_key`) of this target's own package and of every package its dependencies carry. A package in a closure that is missing here has no summary, so its dependents are analyzed from source.",
@@ -649,6 +650,7 @@ def _empty_summary_info():
         summary = None,
         digest = None,
         transitive_summaries = depset(),
+        transitive_digests = depset(),
         packaged_summaries = depset(),
         embedder_sdk_summaries = depset(),
         packages = depset(),
@@ -659,7 +661,7 @@ def _empty_summary_info():
     )
 
 def _summary_closure_sets(deps, walked):
-    """Returns (dependencies, inherited_embedder_sdks, packaged) from the closure.
+    """Returns (dependencies, digests, inherited_embedder_sdks, packaged) from the closure.
 
     Args:
       deps: The dependencies `summary_closure_deps` keeps.
@@ -674,6 +676,11 @@ def _summary_closure_sets(deps, walked):
         for d in deps
         if DartAnalyzerSummaryInfo in d
     ])
+    digests = depset(transitive = [
+        d[DartAnalyzerSummaryInfo].transitive_digests
+        for d in deps
+        if DartAnalyzerSummaryInfo in d
+    ])
     inherited_embedder_sdks = depset(transitive = [
         d[DartAnalyzerSummaryInfo].embedder_sdk_summaries
         for d in walked
@@ -682,7 +689,7 @@ def _summary_closure_sets(deps, walked):
     packaged = depset(
         transitive = [d[DartAnalyzerSummaryInfo].packaged_summaries for d in deps if DartAnalyzerSummaryInfo in d],
     )
-    return dependencies, inherited_embedder_sdks, packaged
+    return dependencies, digests, inherited_embedder_sdks, packaged
 
 def _summary_key_by_path(own_records, srcs):
     """Maps each own source path to its member package's key."""
@@ -745,8 +752,8 @@ def _summary_embedder_info(ctx, info, deps, files, sums, own, state):
       info: The target's `DartInfo`.
       deps: The closure targets.
       files: The target's `DefaultInfo` files.
-      sums: `struct(dependencies, packaged, inherited_embedder_sdks,
-        embedder_yaml)`: the closure summary sets and the own embedder yaml.
+      sums: `struct(dependencies, digests, packaged,
+        inherited_embedder_sdks, embedder_yaml)`: the closure summary sets and the own embedder yaml.
       own: `struct(own_files, own_keys)`: the own-files depset and own package
         keys.
       state: The `_summary_state` the provider carries.
@@ -760,6 +767,7 @@ def _summary_embedder_info(ctx, info, deps, files, sums, own, state):
         summary = None,
         digest = None,
         transitive_summaries = sums.dependencies,
+        transitive_digests = sums.digests,
         packaged_summaries = sums.packaged,
         embedder_sdk_summaries = depset([embedder_sdk], transitive = [sums.inherited_embedder_sdks]),
         packages = depset(own.own_keys, transitive = _dep_summary_packages(deps)),
@@ -791,6 +799,7 @@ def _summary_disabled_info(ctx, info, files, embedder_yaml, inherited_embedder_s
         summary = None,
         digest = None,
         transitive_summaries = depset(),
+        transitive_digests = depset(),
         packaged_summaries = depset(),
         embedder_sdk_summaries = depset(own_embedder_sdk, transitive = [inherited_embedder_sdks]),
         packages = depset(),
@@ -978,8 +987,8 @@ def _summary_run_action(ctx, info, own_records, action, closure):
       action: `struct(srcs, staged, uncovered_inputs, uncovered_staged,
         uncovered_dirs, name, stage)`: the action's sources, the paths they are
         laid out at, and the directory it lays them out in.
-      closure: `struct(roots, packaged, dependencies, conflicted_names,
-        inherited_embedder_sdks, embedder_sdk_summary, packages, own_files,
+      closure: `struct(roots, packaged, dependencies, digests,
+        conflicted_names, inherited_embedder_sdks, embedder_sdk_summary, packages, own_files,
         stage_root, own_roots)`: the closure-wide summary inputs, built once by
         `_dart_analyzer_summary_impl`.
 
@@ -1061,6 +1070,7 @@ def _summary_run_action(ctx, info, own_records, action, closure):
         summary = summary,
         digest = digest,
         transitive_summaries = depset([summary], transitive = [closure.dependencies]),
+        transitive_digests = depset([digest], transitive = [closure.digests]),
         packaged_summaries = depset(
             [(record.package_name, summary) for record in own_records] or [(info.package_name, summary)],
             transitive = [closure.packaged],
@@ -1073,12 +1083,13 @@ def _summary_run_action(ctx, info, own_records, action, closure):
         deps_complete = closure.state.deps_complete,
     )
 
-def _summary_uncovered_info(dependencies, packaged, inherited_embedder_sdks, packages, own_files, state):
+def _summary_uncovered_info(dependencies, digests, packaged, inherited_embedder_sdks, packages, own_files, state):
     """Returns the summary provider for a target that builds no summary of its own."""
     return DartAnalyzerSummaryInfo(
         summary = None,
         digest = None,
         transitive_summaries = dependencies,
+        transitive_digests = digests,
         packaged_summaries = packaged,
         embedder_sdk_summaries = inherited_embedder_sdks,
         packages = packages,
@@ -1215,6 +1226,7 @@ def _summary_forwarded_info(forwarded, inherited_embedder_sdks):
         summary = None,
         digest = None,
         transitive_summaries = dep.transitive_summaries,
+        transitive_digests = dep.transitive_digests,
         packaged_summaries = dep.packaged_summaries,
         embedder_sdk_summaries = inherited_embedder_sdks,
         packages = dep.packages,
@@ -1234,7 +1246,7 @@ def _dart_analyzer_summary_impl(target, ctx):
     # analysis-only edge adds its embedder SDK summaries alone.
     closure = summary_closure_deps(target, walked)
     deps = closure.deps
-    dependencies, inherited_embedder_sdks, packaged = _summary_closure_sets(deps, walked)
+    dependencies, digests, inherited_embedder_sdks, packaged = _summary_closure_sets(deps, walked)
     info = target[DartInfo]
     sdk_version = ctx.toolchains[_TOOLCHAIN].dart_sdk_info.version
     if not analyzer_summaries_supported(sdk_version):
@@ -1284,6 +1296,7 @@ def _dart_analyzer_summary_impl(target, ctx):
             files,
             struct(
                 dependencies = dependencies,
+                digests = digests,
                 packaged = packaged,
                 inherited_embedder_sdks = inherited_embedder_sdks,
                 embedder_yaml = embedder_yaml,
@@ -1327,7 +1340,7 @@ def _dart_analyzer_summary_impl(target, ctx):
         deps_complete = deps_complete,
     )
     if not srcs or embedder or split or sibling_conflicts or redundant:
-        return [_summary_uncovered_info(dependencies, packaged, inherited_embedder_sdks, packages, own_files, state)]
+        return [_summary_uncovered_info(dependencies, digests, packaged, inherited_embedder_sdks, packages, own_files, state)]
 
     name = ctx.label.name + ".dart_analyzer_summary"
 
@@ -1361,6 +1374,7 @@ def _dart_analyzer_summary_impl(target, ctx):
             roots = stage.roots,
             packaged = packaged,
             dependencies = dependencies,
+            digests = digests,
             conflicted_names = stage.conflicted_names,
             inherited_embedder_sdks = inherited_embedder_sdks,
             embedder_sdk_summary = embedder_sdk_summary,

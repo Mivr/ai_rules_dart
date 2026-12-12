@@ -384,13 +384,18 @@ const String _resolvedSuffix = '.resolved';
 
 /// The key the bundle libraries' manifests are kept under, so that a new
 /// context gives the declarations that did not change their old IDs.
-const String bundleManifestsKey = 'rules_dart.bundle_manifests.1';
+const String bundleManifestsKey = 'rules_dart.bundle_manifests.2';
+
+/// The key of the manifests that replaced some of [bundleManifestsKey]'s
+/// since, after dependency summaries changed under a session.
+const String bundleManifestChangesKey = 'rules_dart.bundle_manifests.2.changes';
 
 /// Whether the analyzer with fine-grained dependencies uses the entry of
 /// [key] only once the requirements it carries are met by the manifests of
 /// the libraries it was resolved against (the bundle libraries' among
 /// them): a linked library cycle, a library's diagnostics, the digest of
-/// either, and [bundleManifestsKey], whose entry only gives IDs back.
+/// either, and [bundleManifestsKey] and [bundleManifestChangesKey], whose
+/// entries only give IDs back.
 ///
 /// A file's resolved unit (`.resolved`), which such an analyzer still reads
 /// when a library's diagnostics do not meet their requirements, is keyed by
@@ -399,7 +404,8 @@ bool checksRequirements(String key) =>
     key.endsWith('.linked') ||
     key.endsWith('.resolved2') ||
     key.endsWith('.digest') ||
-    key == bundleManifestsKey;
+    key == bundleManifestsKey ||
+    key == bundleManifestChangesKey;
 
 /// The salt of the diagnostics of a library of [files], each a path and a
 /// content hash: empty for a library of one file.

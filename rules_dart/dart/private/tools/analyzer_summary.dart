@@ -34,8 +34,6 @@ import 'package:analyzer/source/line_info.dart';
 import 'package:analyzer/source/source.dart';
 // ignore: implementation_imports
 import 'package:analyzer/src/analysis_options/analysis_options_parser.dart';
-import 'package:analyzer/src/binary/binary_reader.dart' show BinaryReader;
-import 'package:analyzer/src/binary/binary_writer.dart' show BinaryWriter;
 // ignore: implementation_imports
 import 'package:analyzer/src/context/source.dart' show SourceFactoryImpl;
 // ignore: implementation_imports
@@ -59,8 +57,6 @@ import 'package:analyzer/src/dart/element/class_hierarchy.dart';
 import 'package:analyzer/src/dart/element/element.dart'
     show InterfaceElementImpl, LibraryElementImpl;
 import 'package:analyzer/src/dart/element/type.dart' show InterfaceTypeImpl;
-import 'package:analyzer/src/fine/library_manifest.dart'
-    show LibraryManifest, LibraryManifestBuilder, LibraryManifestHandle;
 // ignore: implementation_imports
 import 'package:analyzer/src/generated/source.dart'
     show SourceFactory, UriResolver;
@@ -75,8 +71,6 @@ import 'package:analyzer/src/summary2/linked_element_factory.dart'
 // ignore: implementation_imports
 import 'package:analyzer/src/summary2/package_bundle_format.dart'
     show PackageBundleReader;
-import 'package:analyzer/src/util/performance/operation_performance.dart'
-    show OperationPerformanceImpl;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart' show Version;
@@ -89,6 +83,7 @@ import 'analysis_baseline.dart';
 import 'analysis_cache.dart';
 import 'analysis_model.dart';
 import 'analyzer_summary_lints.dart';
+import 'bundle_manifests.dart';
 import 'lib/worker_timing.dart';
 import 'project_layout.dart';
 
@@ -2070,6 +2065,7 @@ final class _AnalyzeSession implements AnalysisSession {
     required this.staged,
     required this.linked,
     required this.bundleUris,
+    required this.libraryDigests,
   });
 
   /// The arguments (but the stamp), the layout manifest and the working
@@ -2093,6 +2089,9 @@ final class _AnalyzeSession implements AnalysisSession {
   /// The library and part URIs of each `--summary` bundle the context
   /// read, by normalized path (see [_summaryBundleUris]).
   final Map<String, List<String>> bundleUris;
+
+  /// The digests of the bundles' libraries, as the context last read them.
+  _LibraryDigests libraryDigests;
 
   /// The `--summary` bundles that changed since the context was opened,
   /// by normalized path: its driver keeps the ones it read, and every
@@ -2407,6 +2406,7 @@ Future<int> _openSession(
       staged: staged,
       linked: linked,
       bundleUris: _summaryBundleUris(parsed, kept.provider),
+      libraryDigests: _sessionLibraryDigests(parsed, kept),
     ),
   );
   cache.timing?.fact('session', 'new');
@@ -2476,6 +2476,7 @@ Future<int> _relinkSession(
           staged: session.staged,
           linked: session.linked,
           bundleUris: _summaryBundleUris(parsed, kept.provider),
+          libraryDigests: _sessionLibraryDigests(parsed, kept),
         ),
       );
       cache.timing?.fact('session', 'relinked');
@@ -2507,9 +2508,11 @@ Map<String, List<String>> _summaryBundleUris(
   return uris;
 }
 
+const String _libraryUri = 'library\t';
+
 List<String> _bundleUris(PackageBundleReader bundle) => [
   for (final library in bundle.libraries) ...[
-    'library\t${library.uriStr}',
+    '$_libraryUri${library.uriStr}',
     for (final unit in library.units) 'unit\t${unit.uriStr}',
   ],
 ];
@@ -2536,7 +2539,10 @@ bool _swapSummaries(
       continue;
     }
     final List<String>? uris = session.bundleUris[e.key];
-    if (uris == null) return false;
+    if (uris == null) {
+      if (session.libraryDigests.files.containsKey(e.key)) continue;
+      return false;
+    }
     final Uint8List bytes;
     try {
       bytes = session.opened.provider.getFile(e.key).readAsBytesSync();
@@ -2552,14 +2558,6 @@ bool _swapSummaries(
   }
   if (bundles.isEmpty) return false;
   final AnalysisDriver driver = session.opened.context.driver;
-  // The SDK summary did not change, and its libraries refer only to each
-  // other: their manifests are what they were.
-  final Map<Uri, LibraryManifestHandle> sdkManifests = {
-    if (driver.withFineDependencies)
-      for (final MapEntry(:key, :value)
-          in driver.libraryContext.elementFactory.libraryManifests.entries)
-        if (key.isScheme('dart')) key: value,
-  };
   session.swapped.addAll(bundles);
   session.opened.store.resalt(
     _analyzeSalt(
@@ -2586,9 +2584,88 @@ bool _swapSummaries(
   session.swappedInto = context;
   _indexClassHierarchy(driver);
   if (driver.withFineDependencies) {
-    _ensureBundleManifests(driver, kept: sdkManifests);
+    _ensureBundleManifests(
+      driver,
+      changed: _changedLibraries(session, bundles.keys, now),
+    );
   }
   return true;
+}
+
+/// The libraries of the swapped [bundles] whose own declarations may differ
+/// from those [session] last read: all those whose digest (see
+/// [libraryDigests]) is another, or not known before or after.
+Set<Uri> _changedLibraries(
+  _AnalyzeSession session,
+  Iterable<String> bundles,
+  Map<String, Uint8List> now,
+) {
+  final _LibraryDigests was = session.libraryDigests;
+  final _LibraryDigests digests = _readLibraryDigests(
+    was.files.keys,
+    known: {
+      for (final MapEntry(key: path, value: lines) in was.files.entries)
+        if (now[path] != null &&
+            _sameDigest(session.digests[path]!, now[path]!))
+          path: lines,
+    },
+  );
+  session.libraryDigests = digests;
+  return {
+    for (final path in bundles)
+      for (final String uri in session.bundleUris[path]!)
+        if (uri.startsWith(_libraryUri))
+          if (uri.substring(_libraryUri.length) case final String library)
+            if (digests.of[library] == null ||
+                digests.of[library] != was.of[library])
+              Uri.parse(library),
+  };
+}
+
+/// The digest of each library of the dependency summaries that have a
+/// digest file, and the same by that file's normalized path.
+typedef _LibraryDigests = ({
+  Map<String, String> of,
+  Map<String, Map<String, String>> files,
+});
+
+/// The digests of [args]' `--summary-digest` files, which only fine-grained
+/// dependencies read.
+_LibraryDigests _sessionLibraryDigests(AnalyzerArgs args, _Opened opened) =>
+    _readLibraryDigests([
+      if (opened.context.driver.withFineDependencies)
+        for (final String path in args.all('summary-digest')) _absNorm(path),
+    ]);
+
+/// Reads the digest files at [paths], but those [known] already.
+_LibraryDigests _readLibraryDigests(
+  Iterable<String> paths, {
+  Map<String, Map<String, String>> known = const {},
+}) {
+  final files = <String, Map<String, String>>{};
+  for (final path in paths) {
+    files[path] = known[path] ?? _parseLibraryDigests(path);
+  }
+  return (
+    of: {for (final Map<String, String> digests in files.values) ...digests},
+    files: files,
+  );
+}
+
+Map<String, String> _parseLibraryDigests(String path) {
+  final digests = <String, String>{};
+  final String text;
+  try {
+    text = File(path).readAsStringSync();
+  } on Object {
+    // Its libraries have no known digest, so they count as changed.
+    return digests;
+  }
+  for (final String line in const LineSplitter().convert(text)) {
+    final int tab = line.indexOf('\t');
+    if (tab > 0) digests[line.substring(0, tab)] = line.substring(tab + 1);
+  }
+  return digests;
 }
 
 /// Called in a session's answer before it checks for a library context
@@ -2828,7 +2905,10 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
           Uri.parse(library.uriStr),
     ];
     for (final DriverBasedAnalysisContext context in collection.contexts) {
-      _bundleUrisOf[context.driver] = (uris: bundleUris, store: byteStore);
+      bundleManifestsOf[context.driver] = BundleManifests(
+        uris: bundleUris,
+        store: byteStore,
+      );
       _ensureBundleManifests(context.driver);
     }
   }
@@ -2836,87 +2916,16 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
 }
 
 /// Gives the libraries [driver] reads from summary bundles (the SDK's and
-/// the dependencies') the API manifests fine-grained dependencies check
-/// requirements against, unless its library context has them: the analyzer
-/// builds manifests only for libraries it links from source, and reads a
-/// bundle library's with `manifest!`. All of them are built as one cycle,
-/// since a bundle library refers only to other bundle libraries; 9,266
-/// libraries take about 0.65 s. A library context the driver makes anew
-/// has none, so every request in a session asks again.
-///
-/// [kept] are manifests built before of libraries whose bundle did not
-/// change and refers to none that did: they are given as they are, and the
-/// others built against them.
+/// the dependencies') their API manifests, unless its library context has
+/// them: one the driver makes anew has none, so every request in a session
+/// asks again. [changed] are those whose own declarations may have changed.
 void _ensureBundleManifests(
   AnalysisDriver driver, {
-  Map<Uri, LibraryManifestHandle> kept = const {},
-}) {
-  final LinkedElementFactory factory = driver.libraryContext.elementFactory;
-  if (factory.libraryManifests.containsKey(_dartCoreUri)) return;
-  final ({List<Uri> uris, ByteStore? store})? bundles = _bundleUrisOf[driver];
-  final List<Uri> uris = bundles?.uris ?? const [];
-  final ByteStore? store = bundles?.store;
-  factory.createTypeProviders(
-    factory.dartCoreElement,
-    factory.dartAsyncElement,
-  );
-  final List<LibraryElementImpl> libraries = [
-    for (final Uri uri in uris)
-      if (!kept.containsKey(uri)) factory.libraryOfUri2(uri),
-  ];
-  for (final MapEntry(:key, :value) in kept.entries) {
-    factory.libraryOfUri2(key).manifest = value;
-  }
-  factory.libraryManifests.addAll(kept);
-  final Map<Uri, LibraryManifestHandle> manifests = _BundleManifestBuilder(
-    factory,
-    libraries,
-    store == null ? {} : _readBundleManifests(store),
-  ).computeManifests(performance: OperationPerformanceImpl('manifests'));
-  factory.libraryManifests.addAll(manifests);
-  if (store != null) _writeBundleManifests(store, {...kept, ...manifests});
-}
-
-/// The bundle manifests an earlier session of the same summaries built,
-/// given to the builder so the declarations it finds unchanged keep their
-/// IDs: the stored entries an earlier session wrote check requirements
-/// against those IDs.
-Map<Uri, LibraryManifest> _readBundleManifests(ByteStore store) {
-  final Uint8List? bytes = store.get(bundleManifestsKey);
-  if (bytes == null) return {};
-  try {
-    final reader = BinaryReader(bytes)..initFromTableTrailer();
-    final Map<Uri, LibraryManifestHandle> handles = reader.readMap(
-      readKey: reader.readUri,
-      readValue: () => LibraryManifestHandle.read(reader),
-    );
-    return {
-      for (final MapEntry(:key, :value) in handles.entries) key: value.instance,
-    };
-  } on Object {
-    // Unreadable: the manifests are built anew, with new IDs.
-    return {};
-  } finally {
-    store.release([bundleManifestsKey]);
-  }
-}
-
-void _writeBundleManifests(
-  ByteStore store,
-  Map<Uri, LibraryManifestHandle> manifests,
-) {
-  final writer = BinaryWriter();
-  writer
-    ..writeMap(
-      manifests,
-      writeKey: writer.writeUri,
-      writeValue: (LibraryManifestHandle handle) => handle.write(writer),
-    )
-    ..writeTableTrailer();
-  store.putGet(bundleManifestsKey, writer.takeBytes());
-}
-
-final Uri _dartCoreUri = Uri.parse('dart:core');
+  Set<Uri> changed = const {},
+}) => bundleManifestsOf[driver]!.attach(
+  driver.libraryContext.elementFactory,
+  changed: changed,
+);
 
 /// Gives [driver]'s element factory a class hierarchy kept by library.
 ///
@@ -2995,29 +3004,11 @@ final class _LibraryClassHierarchy extends ClassHierarchy {
       : _index.implementedInterfaces(element);
 }
 
-/// The libraries of the SDK summary and the dependency summaries a driver
-/// was opened with, for [_ensureBundleManifests].
-final Expando<({List<Uri> uris, ByteStore? store})> _bundleUrisOf =
-    Expando<({List<Uri> uris, ByteStore? store})>('bundle uris');
-
-/// Builds the manifests of libraries read from summary bundles, which the
-/// analyzer builds only for libraries it links from source.
-final class _BundleManifestBuilder extends LibraryManifestBuilder {
-  _BundleManifestBuilder(
-    LinkedElementFactory factory,
-    this._libraries,
-    Map<Uri, LibraryManifest> inputManifests,
-  ) : super(
-        elementFactory: factory,
-        inputLibraries: [],
-        inputManifests: inputManifests,
-      );
-
-  final List<LibraryElementImpl> _libraries;
-
-  @override
-  List<LibraryElementImpl> get libraryElements => _libraries;
-}
+/// The manifests of the bundle libraries of each driver with fine-grained
+/// dependencies.
+final Expando<BundleManifests> bundleManifestsOf = Expando<BundleManifests>(
+  'bundle manifests',
+);
 
 /// What an analyze request checks: the staged project and its settings.
 typedef _Prepared = ({

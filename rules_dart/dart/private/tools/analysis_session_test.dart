@@ -3,16 +3,23 @@
 // it does, and a change the session cannot follow opens a new one.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:analyzer/src/binary/binary_reader.dart' show BinaryReader;
+import 'package:analyzer/src/binary/binary_writer.dart' show BinaryWriter;
 import 'package:analyzer/src/dart/analysis/driver.dart' show AnalysisDriver;
+import 'package:analyzer/src/fine/library_manifest.dart' show LibraryManifest;
+import 'package:analyzer/src/fine/manifest_id.dart'
+    show ManifestIdTableBuilder, ManifestItemId;
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'analysis_cache.dart';
 import 'analyzer_summary.dart';
+import 'bundle_manifests.dart';
 import 'lib/worker_timing.dart';
 
 final Directory _sdkDir = File(Platform.resolvedExecutable).parent.parent;
@@ -90,6 +97,58 @@ void main() {
         'int ${prefix}F$i() => ${i > 0 ? '${prefix}F${i - 1}() + ' : ''}$body;',
       ].join('\n'),
   };
+
+  /// Writes [libraries], by file name, as package `dep`'s in [dep], and
+  /// summarizes them to `dep.sum` and `dep.digest` there.
+  Future<void> summarizeLibraries(
+    Directory dep,
+    Map<String, String> libraries,
+  ) async {
+    for (final MapEntry(:key, :value) in libraries.entries) {
+      File(p.join(dep.path, 'lib', key))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(value);
+    }
+    File(p.join(dep.path, 'package_config.json')).writeAsStringSync(
+      jsonEncode({
+        'configVersion': 2,
+        'packages': [
+          {
+            'name': 'dep',
+            'rootUri': p.toUri(dep.path).toString(),
+            'packageUri': 'lib/',
+            'languageVersion': '3.3',
+          },
+        ],
+      }),
+    );
+    final out = StringBuffer();
+    final int code = await runSingleRequest(
+      [
+        'summarize',
+        '--sdk',
+        _sdkDir.path,
+        '--sdk-summary',
+        sdkSummary.path,
+        '--packages',
+        p.join(dep.path, 'package_config.json'),
+        for (final String name in libraries.keys) ...[
+          '--source',
+          p.join(dep.path, 'lib', name),
+          '--uri',
+          'package:dep/$name',
+        ],
+        '--out',
+        p.join(dep.path, 'dep.sum'),
+        '--digest-out',
+        p.join(dep.path, 'dep.digest'),
+      ],
+      outSink: out,
+      errSink: out,
+      resourceProvider: PhysicalResourceProvider.INSTANCE,
+    );
+    expect(code, 0, reason: '$out');
+  }
 
   /// Writes [text] as package `dep`'s library in [dep], and [extra], if
   /// any, as a second, and summarizes them to `dep.sum` there.
@@ -337,6 +396,78 @@ void main() {
     final _Run back = await runBoth(t, cache);
     expect(back.code, 0, reason: back.printed);
   });
+
+  for (final seed in [1, 2, 3]) {
+    test('after a dependency edit, the manifests built again and those kept '
+        'are the ones building all gives (seed $seed)', () async {
+      final cache = AnalysisCache(
+        maxBytes: 256 << 20,
+        sessionMinFiles: 1,
+        fineDependencies: true,
+      );
+      addTearDown(cache.clear);
+      final dep = Directory(p.join(tmp.path, 'mdep$seed'))
+        ..createSync(recursive: true);
+      final Map<String, String> now = {
+        for (final MapEntry(:key, :value) in _variants.entries) key: value[0],
+        // Libraries no edit reaches, so that few of all are.
+        for (var i = 0; i < 24; i++) 'z$i.dart': 'class Z$i {}\n',
+      };
+      await summarizeLibraries(dep, now);
+      final _Target t = target('muser$seed')
+        ..files['u.dart'] = _variantsUser
+        ..summaries.add(p.join(dep.path, 'dep.sum'))
+        ..digests.add(p.join(dep.path, 'dep.digest'));
+
+      Map<Uri, Uint8List>? before;
+      var digestBefore = '';
+      var partial = 0;
+      var full = 0;
+      beforeSwapCheckForTesting = (AnalysisDriver driver) {
+        final BundleManifests? manifests = bundleManifestsOf[driver];
+        if (manifests == null) return;
+        final Map<Uri, Uint8List> after = manifests.bytesForTesting;
+        final String digest = File(t.digests.single).readAsStringSync();
+        if (before case final Map<Uri, Uint8List> from?) {
+          if (digest == digestBefore) {
+            expect(after, from);
+            return;
+          }
+          final int built = manifests.lastBuilt;
+          built < _variants.length + 24 ? partial++ : full++;
+          _expectSameManifests(
+            from,
+            after,
+            manifests.buildAllForTesting(
+              driver.libraryContext.elementFactory,
+              from,
+            ),
+          );
+        }
+        before = after;
+        digestBefore = digest;
+      };
+      addTearDown(() => beforeSwapCheckForTesting = null);
+      await runBoth(t, cache);
+
+      final random = Random(seed);
+      final List<String> names = _variants.keys.toList();
+      for (var step = 0; step < 30; step++) {
+        final edits = <String>[];
+        for (var n = random.nextInt(4) == 0 ? 2 : 1; n > 0; n--) {
+          final String name = names[random.nextInt(names.length)];
+          final List<String> variants = _variants[name]!;
+          now[name] = variants[random.nextInt(variants.length)];
+          edits.add('$name: ${now[name]}');
+        }
+        await summarizeLibraries(dep, now);
+        printOnFailure('step $step\n${edits.join('\n')}');
+        await runBoth(t, cache);
+      }
+      expect(partial, greaterThan(5));
+      expect(full, greaterThan(0));
+    });
+  }
 
   for (final fine in [false, true]) {
     test("the class hierarchy kept by library answers as the analyzer's "
@@ -715,6 +846,7 @@ final class _Target {
   final Map<String, String> files = {};
   String options = 'linter:\n  rules:\n    - avoid_print\n';
   final List<String> summaries = [];
+  final List<String> digests = [];
 
   String get project => p.join(dir, 'out', '$name.stage', '$name.proj');
   String get stamp => p.join(dir, 'out', '$name.analyzed');
@@ -724,7 +856,7 @@ final class _Target {
   /// the digest of every input.
   ({List<String> args, Map<String, Uint8List> digests}) write() {
     final String opts = input('analysis_options.yaml');
-    final inputs = <String>[opts, sdkSummary, ...summaries];
+    final inputs = <String>[opts, sdkSummary, ...summaries, ...digests];
     File(opts)
       ..parent.createSync(recursive: true)
       ..writeAsStringSync(options);
@@ -770,6 +902,7 @@ final class _Target {
           'src/pkg/$name/lib/$rel',
         ],
         for (final String s in summaries) ...['--summary', s],
+        for (final String d in digests) ...['--summary-digest', d],
       ],
       digests: {
         for (final String path in inputs)
@@ -795,3 +928,160 @@ final class _Fake implements AnalysisSession {
 /// The number after `[name]=` in a worker timing [line].
 int _count(String line, String name) =>
     int.parse(RegExp('\\b$name=(\\d+)').firstMatch(line)!.group(1)!);
+
+/// Checks that [partial] and [all], each built from [before], differ only in
+/// what the new IDs are: both keep the same old ones, and where one has a
+/// new ID so has the other, the same one wherever the first repeats it.
+void _expectSameManifests(
+  Map<Uri, Uint8List> before,
+  Map<Uri, Uint8List> partial,
+  Map<Uri, Uint8List> all,
+) {
+  final Set<ManifestItemId> old = {
+    for (final Uint8List bytes in before.values) ..._manifestParts(bytes).ids,
+  };
+  final paired = <ManifestItemId, ManifestItemId>{};
+  for (final MapEntry(key: uri, value: bytes) in all.entries) {
+    final ({List<int> body, List<ManifestItemId> ids}) want = _manifestParts(
+      bytes,
+    );
+    final ({List<int> body, List<ManifestItemId> ids}) got = _manifestParts(
+      partial[uri]!,
+    );
+    expect(got.body, want.body, reason: 'the manifest of $uri');
+    expect(got.ids, hasLength(want.ids.length), reason: '$uri');
+    for (var i = 0; i < want.ids.length; i++) {
+      final ManifestItemId wanted = want.ids[i];
+      final ManifestItemId id = got.ids[i];
+      if (old.contains(wanted) || old.contains(id)) {
+        expect(id, wanted, reason: 'an ID of $uri');
+      } else {
+        expect(paired[id] ??= wanted, wanted, reason: 'a new ID of $uri');
+      }
+    }
+  }
+}
+
+/// A manifest's bytes but for its hash, which the IDs change, and its IDs in
+/// the order the bytes name them.
+({List<int> body, List<ManifestItemId> ids}) _manifestParts(Uint8List bytes) {
+  final reader = BinaryReader(bytes)..initFromTableTrailer();
+  final int idsAt = ByteData.sublistView(bytes).getUint32(bytes.length - 8);
+  reader.offset = idsAt;
+  final List<ManifestItemId> ids = ManifestIdTableBuilder.readTable(reader);
+  final hash = BinaryWriter();
+  LibraryManifest.fromBytes(bytes).hashForRequirements.write(hash);
+  return (
+    body: [
+      ...bytes.sublist(0, idsAt - hash.takeBytes().length),
+      ...bytes.sublist(reader.offset, bytes.length - 8),
+    ],
+    ids: ids,
+  );
+}
+
+/// Libraries that depend on each other in every way a manifest records,
+/// each with the texts an edit may give it.
+const Map<String, List<String>> _variants = {
+  'base.dart': [
+    'class Base {\n  int m() => 1;\n  num get g => 1;\n}\n',
+    'class Base {\n  int m() => 1;\n  num get g => 1;\n  int extra() => 1;\n}\n',
+    'class Base {\n  num m() => 1;\n  num get g => 1;\n}\n',
+    'class Base {\n  int m() => 1;\n}\n',
+    'class Base {\n  int m() => 1;\n  num get g => 1;\n  int _p() => 1;\n}\n',
+    'class Base {\n  Base();\n  Base.named(int x);\n  int m() => 1;\n  num g = 1;\n}\n',
+    'abstract class Base {\n  int m() => 1;\n  num get g => 1;\n}\n',
+    'class Top {}\nclass Base extends Top {\n  int m() => 1;\n  num get g => 1;\n}\n',
+  ],
+  'iface.dart': [
+    'abstract class Iface {\n  num m();\n  Object get g;\n}\n',
+    'abstract class Iface {\n  int m();\n  Object get g;\n}\n',
+    'abstract class Iface {\n  num m();\n  num get g;\n  void z() {}\n}\n',
+  ],
+  'mid.dart': [
+    "import 'base.dart';\nclass Mid extends Base {}\n",
+    "import 'base.dart';\nclass Mid extends Base {\n  int own() => 1;\n}\n",
+    "import 'base.dart';\nclass Mid extends Base {\n  int m() => 2;\n}\n",
+    "import 'base.dart';\nclass Mid implements Base {\n  noSuchMethod(i) => null;\n}\n",
+  ],
+  'leaf.dart': [
+    "import 'iface.dart';\nimport 'mid.dart';\nclass Leaf extends Mid implements Iface {}\nabstract class Both implements Mid, Iface {}\n",
+    "import 'iface.dart';\nimport 'mid.dart';\nclass Leaf extends Mid implements Iface {\n  void l() {}\n}\nabstract class Both implements Iface, Mid {}\n",
+  ],
+  'mix.dart': [
+    "import 'base.dart';\nmixin Mx on Base {\n  int x() => 1;\n}\nclass App = Base with Mx;\n",
+    "import 'base.dart';\nmixin Mx on Base {\n  String x() => '';\n}\nclass App = Base with Mx;\n",
+  ],
+  'consts.dart': [
+    'const a = 1;\nclass K {\n  static const k = 1;\n  const K([int v = 0]);\n}\n',
+    'const a = 2;\nclass K {\n  static const k = 1;\n  const K([int v = 0]);\n}\n',
+    "const a = 1;\nclass K {\n  static const k = 'k';\n  const K([int v = 0]);\n}\n",
+    'const a = 1;\nint more() => 1;\nclass K {\n  static const k = 1;\n  const K([int v = 1]);\n}\n',
+  ],
+  'uses.dart': [
+    "import 'consts.dart';\nconst b = a;\nvoid f([Object x = K.k]) {}\n@K(a)\nclass Noted {}\n",
+    "import 'consts.dart';\nconst b = a;\nconst c = b;\nvoid f([Object x = K.k]) {}\n@K()\nclass Noted {}\n",
+  ],
+  'deep.dart': [
+    "import 'uses.dart';\nconst d = b;\nconst e = d;\n",
+    "import 'uses.dart';\nconst e = b;\nconst d = e;\n",
+  ],
+  'barrel.dart': [
+    "export 'base.dart';\nexport 'consts.dart';\nexport 'ext.dart';\n",
+    "export 'base.dart';\nexport 'consts.dart' hide K;\nexport 'ext.dart';\n",
+    "@Deprecated('')\nexport 'base.dart';\nexport 'consts.dart';\n",
+  ],
+  'barrel2.dart': [
+    "export 'barrel.dart';\n",
+    "export 'barrel.dart';\nint own() => 1;\n",
+  ],
+  'ext.dart': [
+    "import 'base.dart';\nextension E on Base {\n  int get e => 1;\n}\n",
+    "import 'base.dart';\nextension E on Base {\n  num get e => 1;\n}\n",
+    "import 'mid.dart';\nextension E on Mid {\n  int get e => 1;\n}\n",
+  ],
+  'etype.dart': [
+    "import 'mid.dart';\nextension type Et(Mid it) implements Mid {}\n",
+    "import 'mid.dart';\nextension type Et(Mid it) implements Mid {\n  int n() => 1;\n}\n",
+  ],
+  'sealed.dart': [
+    "import 'iface.dart';\nsealed class S {}\nfinal class S1 extends S {}\nfinal class S2 extends S implements Iface {\n  noSuchMethod(i) => null;\n}\n",
+    'sealed class S {}\nfinal class S1 extends S {}\n',
+  ],
+  'alias.dart': [
+    "import 'leaf.dart';\ntypedef Fn = Leaf Function(Leaf);\nFn? fn;\n",
+    "import 'leaf.dart';\ntypedef Fn = Leaf? Function(Leaf);\nFn? fn;\n",
+  ],
+  'clash.dart': [
+    "import 'base.dart';\nclass Clash extends Base {}\n",
+    "import 'base.dart';\nclass Clash extends Base {}\nint Clash() => 1;\n",
+  ],
+  'clashed.dart': [
+    "import 'clash.dart';\nclass Clashed extends Clash {}\n",
+    "import 'clash.dart';\nclass Clashed extends Clash {\n  int c = 0;\n}\n",
+  ],
+};
+
+/// A library that uses what [_variants] declare.
+const String _variantsUser = """
+import 'package:dep/alias.dart';
+import 'package:dep/barrel2.dart';
+import 'package:dep/clashed.dart';
+import 'package:dep/deep.dart';
+import 'package:dep/etype.dart';
+import 'package:dep/leaf.dart';
+import 'package:dep/mix.dart';
+import 'package:dep/sealed.dart';
+import 'package:dep/uses.dart';
+
+int useLeaf(Leaf l) => l.m();
+num useBoth(Both b) => b.m();
+int useBase(Base b) => b.e;
+int useMix(App v) => v.x();
+int useConst(K k) => a + b + d;
+int useType(Et t) => t.m();
+int useSealed(S s) => switch (s) { S1() => 1 };
+Leaf useAlias(Leaf l) => fn!(l);
+int useClashed(Clashed c) => c.m();
+void useDefault() => f();
+""";
