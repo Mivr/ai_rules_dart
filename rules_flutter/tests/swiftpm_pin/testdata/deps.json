@@ -5,13 +5,33 @@
   "version": "unspecified",
   "path": "@APP@/ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage",
   "dependencies": [
-    {"identity": "fake_plugin", "name": "fake-plugin", "url": "@APP@/plugin", "version": "unspecified",
-     "path": "@APP@/plugin/ios/fake_plugin", "dependencies": [
-       {"identity": "liba", "name": "LibA", "url": "https://github.com/example/LibA.git", "version": "1.2.3",
-        "path": "@SCRATCH@/checkouts/LibA", "traits": ["default", "Extra"], "dependencies": [
-          {"identity": "libb", "name": "LibB", "url": "https://github.com/example/LibB", "version": "0.4.0",
-           "path": "@SCRATCH@/checkouts/LibB", "traits": ["default"], "dependencies": []}
-        ]}
-     ]}
+    {
+      "identity": "fake_plugin",
+      "name": "fake-plugin",
+      "url": "@APP@/plugin",
+      "version": "unspecified",
+      "path": "@APP@/plugin/ios/fake_plugin",
+      "dependencies": [
+        {
+          "identity": "liba",
+          "name": "LibA",
+          "url": "https://github.com/example/LibA.git",
+          "version": "1.2.3",
+          "path": "@SCRATCH@/checkouts/LibA",
+          "traits": ["default", "Extra"],
+          "dependencies": [
+            {
+              "identity": "libb",
+              "name": "LibB",
+              "url": "https://github.com/example/LibB",
+              "version": "0.4.0",
+              "path": "@SCRATCH@/checkouts/LibB",
+              "traits": ["default"],
+              "dependencies": []
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

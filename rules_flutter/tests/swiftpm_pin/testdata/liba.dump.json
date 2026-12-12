@@ -1,22 +1,48 @@
 {
   "name": "LibA",
-  "toolsVersion": {"_version": "6.2.0"},
-  "traits": [{"name": "default"}, {"name": "Extra"}],
-  "products": [{"name": "LibA", "targets": ["LibA"]}, {"name": "Unused", "targets": ["LibACore"]}],
+  "toolsVersion": { "_version": "6.2.0" },
+  "traits": [{ "name": "default" }, { "name": "Extra" }],
+  "products": [
+    { "name": "LibA", "targets": ["LibA"] },
+    { "name": "Unused", "targets": ["LibACore"] }
+  ],
   "targets": [
-    {"name": "LibA", "type": "regular", "path": "Sources/LibA", "publicHeadersPath": "include",
-     "dependencies": [
-       {"target": ["LibACore", null]},
-       {"product": ["LibB", "LibB", null, {"platformNames": ["ios"]}]}
-     ],
-     "settings": [
-       {"tool": "c", "kind": {"define": {"_0": "FOO=1"}}, "condition": {"platformNames": ["ios"]}},
-       {"tool": "c", "kind": {"define": {"_0": "BAR"}}},
-       {"tool": "c", "kind": {"headerSearchPath": {"_0": "../shared"}}},
-       {"tool": "linker", "kind": {"linkedFramework": {"_0": "UIKit"}}}
-     ],
-     "resources": [{"path": "Resources/PrivacyInfo.xcprivacy", "rule": {"process": {}}}]},
-    {"name": "LibACore", "type": "regular", "dependencies": [], "settings": [], "resources": []},
-    {"name": "LibATests", "type": "test", "dependencies": [{"byName": ["LibA", null]}], "settings": [], "resources": []}
+    {
+      "name": "LibA",
+      "type": "regular",
+      "path": "Sources/LibA",
+      "publicHeadersPath": "include",
+      "dependencies": [
+        { "target": ["LibACore", null] },
+        { "product": ["LibB", "LibB", null, { "platformNames": ["ios"] }] }
+      ],
+      "settings": [
+        {
+          "tool": "c",
+          "kind": { "define": { "_0": "FOO=1" } },
+          "condition": { "platformNames": ["ios"] }
+        },
+        { "tool": "c", "kind": { "define": { "_0": "BAR" } } },
+        { "tool": "c", "kind": { "headerSearchPath": { "_0": "../shared" } } },
+        { "tool": "linker", "kind": { "linkedFramework": { "_0": "UIKit" } } }
+      ],
+      "resources": [
+        { "path": "Resources/PrivacyInfo.xcprivacy", "rule": { "process": {} } }
+      ]
+    },
+    {
+      "name": "LibACore",
+      "type": "regular",
+      "dependencies": [],
+      "settings": [],
+      "resources": []
+    },
+    {
+      "name": "LibATests",
+      "type": "test",
+      "dependencies": [{ "byName": ["LibA", null] }],
+      "settings": [],
+      "resources": []
+    }
   ]
 }

@@ -1,9 +1,21 @@
 {
   "name": "fake-plugin",
-  "toolsVersion": {"_version": "5.9.0"},
+  "toolsVersion": { "_version": "5.9.0" },
   "targets": [
-    {"name": "fake_plugin", "type": "regular", "path": "Sources/fake_plugin",
-     "dependencies": [{"product": ["LibA", "LibA", null, null]}], "settings": [], "resources": []}
+    {
+      "name": "fake_plugin",
+      "type": "regular",
+      "path": "Sources/fake_plugin",
+      "dependencies": [{ "product": ["LibA", "LibA", null, null] }],
+      "settings": [],
+      "resources": []
+    }
   ],
-  "products": [{"name": "fake-plugin", "targets": ["fake_plugin"], "type": {"library": ["automatic"]}}]
+  "products": [
+    {
+      "name": "fake-plugin",
+      "targets": ["fake_plugin"],
+      "type": { "library": ["automatic"] }
+    }
+  ]
 }

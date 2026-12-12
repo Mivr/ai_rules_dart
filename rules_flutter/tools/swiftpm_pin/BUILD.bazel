@@ -33,12 +33,12 @@ dart_binary(
     name = name,
     size = "small",
     srcs = ["test/fixture.dart"],
-    main = "test/%s.dart" % name,
     data = [
         "//tests/swiftpm_pin:testdata",
-        "//tests/swiftpm_pin:testdata/swiftpm_model.json",
+        "//tests/swiftpm_pin:testdata/swiftpm_model.golden",
     ],
-    env = {"SWIFTPM_PIN_GOLDEN": "$(rlocationpath //tests/swiftpm_pin:testdata/swiftpm_model.json)"},
+    env = {"SWIFTPM_PIN_GOLDEN": "$(rlocationpath //tests/swiftpm_pin:testdata/swiftpm_model.golden)"},
+    main = "test/%s.dart" % name,
     deps = [
         ":lib",
         "@tool_deps//:crypto",

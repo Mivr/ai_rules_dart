@@ -21,7 +21,7 @@ void main() {
       if (update != null) File(update).writeAsStringSync(written);
       expect(
         written,
-        File(p.join(testdata(), 'swiftpm_model.json')).readAsStringSync(),
+        File(p.join(testdata(), 'swiftpm_model.golden')).readAsStringSync(),
       );
     },
   );
@@ -187,12 +187,14 @@ void main() {
     for (final File e in Directory(testdata()).listSync().whereType<File>()) {
       e.copySync(p.join(dump.parent.path, p.basename(e.path)));
     }
-    dump.writeAsStringSync(
-      dump.readAsStringSync().replaceFirst(
-        '{"tool": "c", "kind": {"define": {"_0": "BAR"}}}',
-        '{"tool": "c", "kind": {"define": {"_0": "BAR"}}, "condition": {"config": "debug"}}',
-      ),
-    );
+    final decoded = jsonDecode(dump.readAsStringSync()) as Map<String, Object?>;
+    final targets = decoded['targets']! as List<Object?>;
+    final settings =
+        (targets.first! as Map<String, Object?>)['settings']! as List<Object?>;
+    (settings.first! as Map<String, Object?>)['condition'] = {
+      'config': 'debug',
+    };
+    dump.writeAsStringSync(jsonEncode(decoded));
     final out = StringBuffer();
     final err = StringBuffer();
     final Map<String, String> env = f.environment()

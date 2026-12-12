@@ -3,7 +3,7 @@
 # must write from it, byte for byte.
 
 exports_files(
-    ["testdata/swiftpm_model.json"],
+    ["testdata/swiftpm_model.golden"],
     visibility = ["//tools/swiftpm_pin:__pkg__"],
 )
 
