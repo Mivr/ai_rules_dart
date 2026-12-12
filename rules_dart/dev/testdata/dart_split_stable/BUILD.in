@@ -1,0 +1,77 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_package_metadata", "dart_test")
+
+# gazelle:dart_split_limit 3
+
+dart_package_metadata(
+    name = "layered_package",
+    package_name = "layered",
+    language_version = "3.4",
+)
+
+dart_library(
+    name = "layered_core",
+    srcs = [
+        "lib/src/core/a.dart",
+        "lib/src/core/b.dart",
+        "lib/src/core/c.dart",
+    ],
+    package = ":layered_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "layered_models",
+    srcs = [
+        "lib/src/models/item.dart",
+        "lib/src/models/order.dart",
+        "lib/src/models/user.dart",
+    ],
+    package = ":layered_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [":layered_core"],
+)
+
+dart_library(
+    name = "layered_api",
+    srcs = [
+        "lib/layered.dart",
+        "lib/src/api/client.dart",
+        "lib/src/api/server.dart",
+    ],
+    package = ":layered_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":layered_models",
+        "@http",
+    ],
+)
+
+dart_library(
+    name = "layered",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":layered_api",
+        ":layered_core",
+        ":layered_models",
+    ],
+)
+
+dart_binary(
+    name = "main",
+    main = "bin/main.dart",
+    tags = ["dart_split_module"],
+    deps = [":layered_api"],
+)
+
+dart_test(
+    name = "api_test",
+    main = "test/api_test.dart",
+    tags = ["dart_split_module"],
+    deps = [
+        ":layered_models",
+        "@test",
+    ],
+)

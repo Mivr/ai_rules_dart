@@ -1,0 +1,63 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_package_metadata")
+
+# gazelle:dart_split_limit 3
+# gazelle:dart_build_runner off
+
+dart_package_metadata(
+    name = "split_pkg_package",
+    package_name = "split_pkg",
+    language_version = "3.11",
+)
+
+dart_library(
+    name = "split_pkg_core",
+    srcs = [
+        "lib/src/core/ids.dart",
+        "lib/src/core/text.dart",
+    ],
+    package = ":split_pkg_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "split_pkg_model",
+    srcs = [
+        "lib/src/model/order.dart",
+        "lib/src/model/user.dart",
+        "lib/src/model/user_json.dart",
+    ],
+    package = ":split_pkg_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [":split_pkg_core"],
+)
+
+dart_library(
+    name = "split_pkg_service",
+    srcs = [
+        "lib/split_pkg.dart",
+        "lib/src/service/service.dart",
+    ],
+    package = ":split_pkg_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [":split_pkg_model"],
+)
+
+dart_library(
+    name = "split_pkg",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":split_pkg_core",
+        ":split_pkg_model",
+        ":split_pkg_service",
+    ],
+)
+
+dart_binary(
+    name = "main",
+    main = "bin/main.dart",
+    tags = ["dart_split_module"],
+    deps = [":split_pkg_service"],
+)

@@ -1,0 +1,15 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library")
+
+dart_library(
+    name = "split_user",
+    package_name = "split_user",
+    srcs = ["lib/user.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["//split_pkg:split_pkg_core"],
+)
+
+dart_binary(
+    name = "main",
+    main = "bin/main.dart",
+    deps = [":split_user"],
+)

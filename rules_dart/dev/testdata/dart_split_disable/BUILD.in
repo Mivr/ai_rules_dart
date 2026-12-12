@@ -1,0 +1,33 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_package_metadata")
+
+# gazelle:dart_split_limit off
+
+dart_package_metadata(
+    name = "offpkg_package",
+    package_name = "offpkg",
+    language_version = "3.4",
+)
+
+dart_library(
+    name = "offpkg_lib",
+    srcs = [
+        "lib/a.dart",
+        "lib/sub/b.dart",
+    ],
+    package = ":offpkg_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "offpkg",
+    visibility = ["//visibility:public"],
+    deps = [":offpkg_lib"],
+)
+
+dart_binary(
+    name = "main",
+    main = "bin/main.dart",
+    tags = ["dart_split_module"],
+    deps = [":offpkg_lib"],
+)

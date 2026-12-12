@@ -1,0 +1,1 @@
+A layered package at limit 3: the core, models and api directories each fill a module (a module is a union of whole libraries, filled in dependency order), `bin/` and `test/` get their own rules, and `dart_package_metadata` states the name once.

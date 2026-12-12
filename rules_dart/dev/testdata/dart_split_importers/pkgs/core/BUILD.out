@@ -1,0 +1,57 @@
+load("@rules_dart//dart:defs.bzl", "dart_library", "dart_package_metadata")
+
+# gazelle:dart_split_limit 1
+
+dart_package_metadata(
+    name = "core_package",
+    package_name = "core",
+    language_version = "3.4",
+)
+
+dart_library(
+    name = "core_a",
+    srcs = ["lib/a.dart"],
+    package = ":core_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "core_b",
+    srcs = ["lib/b.dart"],
+    package = ":core_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [":core_a"],
+)
+
+dart_library(
+    name = "core_c",
+    srcs = ["lib/c.dart"],
+    package = ":core_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "core_core",
+    srcs = ["lib/core.dart"],
+    package = ":core_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":core_a",
+        ":core_b",
+    ],
+)
+
+dart_library(
+    name = "core",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":core_a",
+        ":core_b",
+        ":core_c",
+        ":core_core",
+    ],
+)

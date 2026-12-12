@@ -1,0 +1,1 @@
+A conditional import and export make an edge to every alternate. Limit 1: each library is a module, the dependencies follow the alternates, and `package:` imports of other packages are `deps` of the module that has them.

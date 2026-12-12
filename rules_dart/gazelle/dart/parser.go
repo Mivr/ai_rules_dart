@@ -23,6 +23,10 @@ var importRe = regexp.MustCompile(`^\s*(?:import|export)\s+['"](.+?)['"]`)
 // URI does not follow `part` directly.
 var partRe = regexp.MustCompile(`^\s*part\s+['"](.+?)['"]`)
 
+// partOfRe matches `part of '<uri>';`. The `part of name;` form names a
+// library, not a file, and does not match.
+var partOfRe = regexp.MustCompile(`^\s*part\s+of\s+['"](.+?)['"]`)
+
 // condLineRe detects continuation lines: indented "if (" clauses.
 var condLineRe = regexp.MustCompile(`^\s+if\s*\(`)
 
@@ -59,16 +63,35 @@ func ParseDartFile(path string) ([]DartImport, error) {
 // parseDartSource returns a Dart file's import and export URIs (as
 // ParseDartFile) and the URIs of its `part` directives.
 func parseDartSource(path string) ([]DartImport, []string, error) {
+	d, err := parseDartDirectives(path)
+	return d.Imports, d.Parts, err
+}
+
+// dartDirectives is what one read of a Dart file yields.
+type dartDirectives struct {
+	Imports []DartImport // imports and exports, with every conditional alternate
+	Parts   []string     // URIs of its `part` directives
+	PartOf  string       // URI of its `part of '<uri>'` directive, "" when it has none
+}
+
+// parseDartDirectives reads a Dart file once for its imports, exports, parts
+// and part-of.
+func parseDartDirectives(path string) (dartDirectives, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, err
+		return dartDirectives{}, err
 	}
 	lines := strings.Split(string(data), "\n")
 	var imports []DartImport
 	var parts []string
+	partOf := ""
 
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
+		if po := partOfRe.FindStringSubmatch(line); po != nil {
+			partOf = po[1]
+			continue
+		}
 		if pm := partRe.FindStringSubmatch(line); pm != nil {
 			parts = append(parts, pm[1])
 			continue
@@ -93,7 +116,7 @@ func parseDartSource(path string) ([]DartImport, []string, error) {
 			}
 		}
 	}
-	return imports, parts, nil
+	return dartDirectives{Imports: imports, Parts: parts, PartOf: partOf}, nil
 }
 
 // ParsePubspecName reads pubspec.yaml in dir and returns the package name,

@@ -45,6 +45,7 @@ func (*dartLang) KnownDirectives() []string {
 		"dart_package_name",
 		"dart_pub_deps_repo",
 		buildRunnerDirective,
+		splitLimitDirective,
 	}
 }
 
@@ -66,6 +67,11 @@ func (*dartLang) Configure(c *config.Config, rel string, f *rule.File) {
 				c.Exts = make(map[string]interface{})
 			}
 			c.Exts["dart_pub_deps_repo"] = d.Value
+		case splitLimitDirective:
+			if c.Exts == nil {
+				c.Exts = make(map[string]interface{})
+			}
+			c.Exts[splitLimitDirective] = parseSplitLimit(d.Value, rel)
 		case buildRunnerDirective:
 			// The hub whose builders apply here, or "off".
 			if c.Exts == nil {
@@ -84,7 +90,7 @@ func (*dartLang) Loads() []rule.LoadInfo {
 	return []rule.LoadInfo{
 		{
 			Name:    "@rules_dart//dart:defs.bzl",
-			Symbols: []string{"dart_library", "dart_binary", "dart_test", "dart_build_runner", "build_runner_sdk_summary", "dart_analysis_options", "dart_analysis_config"},
+			Symbols: []string{"dart_library", "dart_binary", "dart_test", "dart_build_runner", "build_runner_sdk_summary", "dart_analysis_options", "dart_analysis_config", "dart_package_metadata"},
 		},
 	}
 }
@@ -93,7 +99,7 @@ func (*dartLang) ApparentLoads(moduleToApparentName func(string) string) []rule.
 	return []rule.LoadInfo{
 		{
 			Name:    "@rules_dart//dart:defs.bzl",
-			Symbols: []string{"dart_library", "dart_binary", "dart_test", "dart_build_runner", "build_runner_sdk_summary", "dart_analysis_options", "dart_analysis_config"},
+			Symbols: []string{"dart_library", "dart_binary", "dart_test", "dart_build_runner", "build_runner_sdk_summary", "dart_analysis_options", "dart_analysis_config", "dart_package_metadata"},
 		},
 	}
 }

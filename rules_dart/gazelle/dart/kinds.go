@@ -15,6 +15,11 @@ var dartKinds = map[string]rule.KindInfo{
 		},
 		ResolveAttrs: map[string]bool{"deps": true},
 	},
+	// The package's one declaration of its name, in split mode (split.go).
+	"dart_package_metadata": {
+		NonEmptyAttrs:  map[string]bool{"package_name": true},
+		MergeableAttrs: map[string]bool{"package_name": true, "language_version": true},
+	},
 	"dart_binary": {
 		MatchAttrs:    []string{"main"},
 		NonEmptyAttrs: map[string]bool{"main": true},

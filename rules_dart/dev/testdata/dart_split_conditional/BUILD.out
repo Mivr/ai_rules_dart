@@ -1,0 +1,59 @@
+load("@rules_dart//dart:defs.bzl", "dart_library", "dart_package_metadata")
+
+# gazelle:dart_split_limit 1
+
+dart_package_metadata(
+    name = "cond_package",
+    package_name = "cond",
+    language_version = "3.4",
+)
+
+dart_library(
+    name = "cond_io_impl",
+    srcs = ["lib/io_impl.dart"],
+    package = ":cond_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = ["@path"],
+)
+
+dart_library(
+    name = "cond_stub",
+    srcs = ["lib/stub.dart"],
+    package = ":cond_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+)
+
+dart_library(
+    name = "cond_web_impl",
+    srcs = ["lib/web_impl.dart"],
+    package = ":cond_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = ["@web"],
+)
+
+dart_library(
+    name = "cond_client",
+    srcs = ["lib/client.dart"],
+    package = ":cond_package",
+    tags = ["dart_split_module"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":cond_io_impl",
+        ":cond_stub",
+        ":cond_web_impl",
+    ],
+)
+
+dart_library(
+    name = "cond",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":cond_client",
+        ":cond_io_impl",
+        ":cond_stub",
+        ":cond_web_impl",
+    ],
+)

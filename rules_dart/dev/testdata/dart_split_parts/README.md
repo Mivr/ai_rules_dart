@@ -1,0 +1,1 @@
+Parts travel with their library: `model.g.dart` (`part of`) is listed in `model.dart`s module, and an import of the part file by name is an edge to its library. Limit 2 counts a library with its parts.

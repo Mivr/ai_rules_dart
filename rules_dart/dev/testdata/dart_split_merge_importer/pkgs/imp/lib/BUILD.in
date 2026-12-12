@@ -1,0 +1,9 @@
+load("@rules_dart//dart:defs.bzl", "dart_library")
+
+dart_library(
+    name = "imp",
+    package_name = "imp",
+    srcs = ["i.dart"],
+    visibility = ["//visibility:public"],
+    deps = ["//pkgs/st:st_b"],
+)

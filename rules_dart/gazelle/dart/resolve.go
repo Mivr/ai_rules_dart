@@ -20,6 +20,11 @@ func (d *dartLang) Imports(c *config.Config, r *rule.Rule, f *rule.File) []resol
 	if r.Kind() != "dart_library" {
 		return nil
 	}
+	// A split module is found by the libraries it owns, not by its own name,
+	// which could be a pub package's.
+	if hasTag(r, splitTag) {
+		return moduleSpecs(r, f)
+	}
 	specs := []resolve.ImportSpec{
 		{Lang: dartName, Imp: r.Name()},
 	}
@@ -62,6 +67,15 @@ func (d *dartLang) Resolve(c *config.Config, ix *resolve.RuleIndex, rc *repo.Rem
 			continue
 		}
 
+		// A split package (split.go): each import to the module that owns
+		// the library; what no module owns falls through to the package's
+		// own target.
+		modules, missing := resolveModules(c, ix, pkg, is.paths[pkg], from)
+		deps = append(deps, modules...)
+		if len(modules) > 0 && !missing {
+			continue
+		}
+
 		// Try to find in the rule index (first-party deps). Skip exact
 		// self-matches (a rule whose package_name is indexed can match its
 		// own import set) but keep legitimate intra-package cross-target
@@ -90,6 +104,7 @@ func (d *dartLang) Resolve(c *config.Config, ix *resolve.RuleIndex, rc *repo.Rem
 		deps = append(deps, lbl.String())
 	}
 
+	deps = append(deps, is.local...)
 	if len(deps) > 0 {
 		sort.Strings(deps)
 		r.SetAttr("deps", deps)
