@@ -46,6 +46,9 @@ if ! cmp -s "$here/runner-launcher.c" "$bin/runner-launcher.c" || [ ! -x "$bin/r
 fi
 
 install -m 755 "$here/hooks/job_started.sh" "$here/hooks/job_completed.sh" "$state/hooks/"
+# One instance runs the Xcode jobs (the first, with no STATE_DIR of its own; label ai-rules-mac):
+# all instances share Xcode's DerivedData, so only that one may clean it (hooks/job_started.sh).
+if [ -z "${2:-}" ]; then touch "$state/hooks/owns-xcode"; else rm -f "$state/hooks/owns-xcode"; fi
 install -m 755 "$here/heartbeat.sh" "$bin/heartbeat.sh"
 
 # The runner's environment: home, temp and hooks on the SSD, toolchains from Homebrew.

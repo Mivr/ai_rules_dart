@@ -87,6 +87,15 @@ repos:
         language: system
         files: ^rules_dart/\.github/scripts/ci_mem_report(_test)?\.sh$
         pass_filenames: false
+  # The Mac runner's job hook: a fake DerivedData folder, no network, a second.
+  - repo: local
+    hooks:
+      - id: mac-runner-hook-test
+        name: mac runner hook tests
+        entry: bash ops/mac-runner/hooks/job_started_test.sh
+        language: system
+        files: ^ops/mac-runner/hooks/job_started(_test)?\.sh$
+        pass_filenames: false
   # The floor pull request script: a fake gh and release tool, a real git repository with a
   # local origin, no network, seconds.
   - repo: local
