@@ -2,6 +2,10 @@ schema: mivr-e2e-spec/1
 # Needs macOS (the simulator build and start). Not run by a workflow yet: wiring it is a change under
 # `.github/workflows/`, which an agent cannot push. See README.md for what each command shows.
 commands:
+  - name: flutter pub get writes .flutter-plugins-dependencies, which --check reads
+    run: flutter pub get
+    expect:
+      exit_code: 0
   - name: swiftpm_pin --check passes on the committed model (no Swift needed)
     run: bazel run //:swiftpm_pin -- --check
     expect:

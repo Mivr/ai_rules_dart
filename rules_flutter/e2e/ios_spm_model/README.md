@@ -5,7 +5,8 @@ An iOS app with `firebase_core` 5.1.0 and `firebase_messaging` 17.0.1, built thr
 (slice 6 of `../../docs/swiftpm-model.md`).
 
 - `swiftpm_model.json` is what `bazel run //:swiftpm_pin` writes (needs `flutter pub get` and a
-  Swift toolchain). `bazel run //:swiftpm_pin -- --check` needs neither.
+  Swift toolchain). `bazel run //:swiftpm_pin -- --check` needs `flutter pub get` (it reads the
+  gitignored `.flutter-plugins-dependencies`) but no Swift toolchain.
 - `MODULE.bazel` declares `flutter.swiftpm_model(...)` and maps each product the plugins ask of
   `firebase-ios-sdk` to a target of the model's repositories (`swift_package_product_deps`), until
   the hub reads the model itself (slice 7). It also gives `firebase_messaging` the two `cSettings`
