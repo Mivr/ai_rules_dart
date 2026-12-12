@@ -172,7 +172,8 @@ jobs:
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
               await dispatch('agent-review.yaml', { pr: String(pr.number), sha: pr.head.sha });
             }
-            // Runs of agent-run.yaml started in the last 14 days, by title.
+            // Runs of agent-run.yaml started in the last 14 days, by title. A cancelled run did not do its
+            // role (a duplicate, or one stopped because the issue changed), so it is no failed attempt.
             let recent;
             async function pastRuns(title) {
               if (!recent) {
@@ -180,7 +181,7 @@ jobs:
                 recent = await github.paginate(github.rest.actions.listWorkflowRuns,
                   { owner, repo, workflow_id: 'agent-run.yaml', event: 'workflow_dispatch', created: `>=${since}`, per_page: 100 });
               }
-              return recent.filter((r) => r.display_title === title).length;
+              return recent.filter((r) => r.display_title === title && r.conclusion !== 'cancelled').length;
             }
             async function startFix(pr, reason) {
               if (!pr.head.ref.startsWith('claude/') || pr.head.repo?.full_name !== `${owner}/${repo}`) return;
