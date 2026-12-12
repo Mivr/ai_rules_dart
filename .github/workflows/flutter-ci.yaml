@@ -1424,7 +1424,7 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           # A push walks main's history (push_skip.sh); a pull request needs the merge commit and its base.
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }} # not `push && 0 || 2`: 0 is false there
           filter: blob:none
           sparse-checkout: .github
       # The tree this pull request run tests, for the push run of the merge commit to find
