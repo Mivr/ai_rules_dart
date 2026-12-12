@@ -67,6 +67,7 @@ jobs:
     with:
       macos: ${{ inputs.macos == true }}
       self_hosted: ${{ inputs.trusted == true }}
+      when_busy: hosted
   run:
     needs: route
     if: always() && vars.AGENTS_ENABLED == 'true' && (needs.route.result == 'success' || needs.route.result == 'skipped')
