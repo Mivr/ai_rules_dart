@@ -121,6 +121,26 @@ inert_flutter() {
   return 1
 }
 
+# The legs of flutter-ci.yaml that build no Apple code and load none of these files' features:
+# Android, the examples, web and Linux integration, Windows. Unit tests, the quick checks, the small
+# legs (they hold the Apple workspaces that Linux can analyse) and the app leg (it loads every
+# extension, so a file that does not load still fails) run for any relevant file.
+# Listed: workspaces and tools only Apple jobs run, and the SwiftPM model's own files, which an app
+# reaches only through a `swiftpm_model.json` that no workspace of those legs has. NOT listed:
+# flutter/private/swiftpm_{manifest,package,translate,...}.bzl and flutter_pub_apple*.bzl (but for the
+# model's), which every plugin repository of every platform loads and runs, and extensions.bzl.
+inert_flutter_others() {
+  ! inert_flutter "$1" || return 0
+  case "$1" in
+    rules_flutter/e2e/ios_*/* | rules_flutter/e2e/macos_example/* | rules_flutter/e2e/apple_pin/*) return 0 ;;
+    rules_flutter/tools/ios_bundle/* | rules_flutter/tools/apple_pin/* | rules_flutter/tools/swiftpm_pin/*) return 0 ;;
+    rules_flutter/flutter/private/apple_pin.bzl | rules_flutter/flutter/private/swiftpm_pin*.bzl) return 0 ;;
+    rules_flutter/flutter/private/swiftpm_model/* | rules_flutter/tests/swiftpm_*/*) return 0 ;;
+    rules_flutter/docs/swiftpm-model-data/*) return 0 ;;
+  esac
+  return 1
+}
+
 # The ban-list lint (rules_dart/tools/inventory/lib/lint.dart) reads rules_flutter's flutter/
 # sources, flutter/tests/dependency_floors.json and its Maven locks, and counts every file
 # with a source extension (subsystems.json: dart bzl bazel py sh kt java swift m mm h c cc cpp)
@@ -135,11 +155,11 @@ inert_lint() {
   return 1
 }
 
-[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter|lint < changed-paths"
+[ "$#" -eq 1 ] || die "usage: ci_scope.sh dart|flutter|flutter-others|lint < changed-paths"
 module="$1"
 case "$module" in
-  dart | flutter | lint) ;;
-  *) die "module '$module' is not dart, flutter or lint" ;;
+  dart | flutter | flutter-others | lint) ;;
+  *) die "module '$module' is not dart, flutter, flutter-others or lint" ;;
 esac
 
 seen=0
@@ -148,7 +168,7 @@ while IFS= read -r path || [ -n "$path" ]; do
   seen=$((seen + 1))
   if [ "$module" = lint ]; then
     ! inert_lint "$path" || continue
-  elif inert_both "$path" || "inert_$module" "$path"; then
+  elif inert_both "$path" || "inert_${module//-/_}" "$path"; then
     continue
   fi
   echo "relevant $path"

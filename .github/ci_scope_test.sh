@@ -67,6 +67,23 @@ expect "flutter: shared CI scripts" flutter 1 "relevant .github/scripts/ci_cache
 expect "flutter: a new top-level directory" flutter 1 "relevant newdir/file" "newdir/file"
 expect "flutter: pre-commit config" flutter 1 "relevant .pre-commit-config.yaml" ".pre-commit-config.yaml"
 
+# --- flutter-others: what only Apple jobs can see is inert for the Android, example, web and Windows legs ---
+expect "others: the SwiftPM model's files" flutter-others 0 inert $'rules_flutter/flutter/private/swiftpm_model/validate.bzl\nrules_flutter/tests/swiftpm_model/model_test.bzl\nrules_flutter/docs/swiftpm-model.md\nrules_flutter/docs/swiftpm-model-data/linux/compare.py\nrules_flutter/tools/swiftpm_pin/lib/a.dart'
+expect "others: Apple workspaces and tools" flutter-others 0 inert $'rules_flutter/e2e/ios_spm/describe_app.sh\nrules_flutter/tools/ios_bundle/listing.sh\nrules_flutter/e2e/apple_pin/e2e.yaml\n.github/workflows/flutter-full.yaml'
+for f in flutter/private/swiftpm_translate.bzl flutter/private/flutter_pub_apple.bzl flutter/extensions.bzl flutter/BUILD.bazel flutter/ios.bzl e2e/integration_ios/BUILD.bazel e2e/hello_world/BUILD.bazel e2e/_macos_test/a; do
+  expect "others: $f is seen by every platform" flutter-others 1 "relevant rules_flutter/$f" $'rules_flutter/e2e/ios_spm/a\n'"rules_flutter/$f"
+done
+expect "others: an Apple workspace is still relevant for flutter" flutter 1 "relevant rules_flutter/e2e/ios_spm/pubspec.yaml" "rules_flutter/e2e/ios_spm/pubspec.yaml"
+expect "others: the workflow itself" flutter-others 1 "relevant .github/workflows/flutter-ci.yaml" ".github/workflows/flutter-ci.yaml"
+# The evidence: the legs that skip on this answer name none of the listed workspaces.
+if [ -f "$here/workflows/flutter-ci.yaml" ]; then
+  hits="$(awk '/^  [a-z0-9-]+:$/ { job = $1 } job ~ /^e2e-(linux-(android|examples|integration)|windows):$/ && $0 !~ /^ *#/ && /e2e\/(ios_|macos_example|apple_pin)|ios_bundle|swiftpm/ { print job, $0 }' "$here/workflows/flutter-ci.yaml")"
+  if [ -z "$hits" ]; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL a leg that skips for Apple-only changes uses one of their paths: $hits"; fi
+  # And those legs, no others, wait for the answer.
+  legs="$(awk '/^  [a-z0-9-]+:$/ { job = $1 } /^    if: .*outputs\.others != / { print job }' "$here/workflows/flutter-ci.yaml" | sort | tr '\n' ' ')"
+  if [ "$legs" = "e2e-linux-android: e2e-linux-examples: e2e-linux-integration: e2e-windows: " ]; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL the legs gated on outputs.others are: $legs"; fi
+fi
+
 expect "flutter: module compiler unit tests only" flutter 0 inert $'rules_dart/dart/private/tools/module_compiler_test.dart\nrules_dart/dart/private/tools/module_closure_test.dart'
 expect "flutter: runner_training_test.dart trains every runner" flutter 1 "relevant rules_dart/dart/private/tools/runner_training_test.dart" "rules_dart/dart/private/tools/runner_training_test.dart"
 expect "flutter: other dart tests stay relevant" flutter 1 "relevant rules_dart/dart/pub/private/pub_scan_test.dart" "rules_dart/dart/pub/private/pub_scan_test.dart"
