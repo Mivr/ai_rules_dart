@@ -17,6 +17,11 @@ Platform-specific native dependencies use select() in BUILD files:
     )
 """
 
+load("@rules_apple//apple:providers.bzl", "AppleResourceInfo")
+
+# The aspect `ios_application` runs over its deps, run here over the plugin libraries (see `resource_info`).
+# buildifier: disable=bzl-visibility
+load("@rules_apple//apple/internal/aspects:resource_aspect.bzl", "apple_resource_aspect")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_dart//dart:providers.bzl", "DartCodeAssetInfo", "DartInfo")
 load("@rules_dart//dart:utils.bzl", "BUILD_HOOK_ATTRS", "BUILD_HOOK_FRAGMENTS", "MODULAR_KERNEL_TOOLCHAINS", "dart_info", "dart_package_identity", "declare_hooks", "derive_lib_root", "derive_package_name", "native_defines_reset", "register_hook_actions")
@@ -259,6 +264,9 @@ def _collect_extra_apple_libraries(libs, platform, package_name, attr_name):
             sdk_frameworks = tuple(info.sdk_frameworks) if info != None else (),
             sdk_dylibs = tuple(info.sdk_dylibs) if info != None else (),
             framework_infos = getattr(info, "framework_infos", depset()),
+            # The resource bundles the library reaches (a SwiftPM target's `<Package>_<Target>.bundle`
+            # in its `data`): the aggregator hands them to the app, which bundles them.
+            resource_info = lib[AppleResourceInfo] if AppleResourceInfo in lib else None,
             package = package_name,
         ))
     return entries
@@ -543,17 +551,19 @@ flutter_plugin = rule(
         ),
         "apple_libs": attr.label_list(
             doc = "Per-platform Apple plugin libraries (`flutter_apple_plugin_library`) carrying the plugin's macOS / iOS native code and `FlutterApplePluginInfo` provider. Set this via `select()` on the target platform so only one platform's library analyzes per build — both with the same module name in the same configuration would conflict on the produced `<module>.swiftmodule` output.",
-            aspects = [_apple_plugin_aspect],
+            aspects = [_apple_plugin_aspect, apple_resource_aspect],
             providers = [CcInfo],
             cfg = native_defines_reset,
         ),
         "macos_libs": attr.label_list(
             doc = "macOS Apple plugin libraries providing `CcInfo` (and optionally `SwiftInfo`). Routed to the macOS runner aggregator.",
+            aspects = [apple_resource_aspect],
             providers = [CcInfo],
             cfg = native_defines_reset,
         ),
         "ios_libs": attr.label_list(
             doc = "iOS Apple plugin libraries providing `CcInfo` (and optionally `SwiftInfo`). Routed to the iOS runner aggregator.",
+            aspects = [apple_resource_aspect],
             providers = [CcInfo],
             cfg = native_defines_reset,
         ),

@@ -3,6 +3,10 @@ transitive dep graph into a single CcInfo + SwiftInfo target so the
 runner's swift_library or xtool runner compilation can depend on it.
 """
 
+# `resources.merge_providers` is how rules_apple itself merges the `AppleResourceInfo` of its deps; there is no
+# public equivalent.
+# buildifier: disable=bzl-visibility
+load("@rules_apple//apple/internal:resources.bzl", "resources")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_cc//cc/common:objc_info.bzl", "ObjcInfo", "new_objc_provider")
@@ -25,6 +29,7 @@ def _collect_apple_plugin_inputs(entries, target_platform):
     sdk_frameworks = []
     sdk_dylibs = []
     framework_infos = []
+    resource_infos = []
     for entry in entries:
         if entry.platform != target_platform:
             continue
@@ -40,7 +45,10 @@ def _collect_apple_plugin_inputs(entries, target_platform):
             _append_unique(sdk_dylibs, entry.sdk_dylibs)
         if getattr(entry, "framework_infos", None) != None:
             framework_infos.append(entry.framework_infos)
+        if getattr(entry, "resource_info", None) != None:
+            resource_infos.append(entry.resource_info)
     return struct(
+        resource_infos = resource_infos,
         cc_infos = cc_infos,
         swift_infos = swift_infos,
         files = files,
@@ -84,7 +92,11 @@ def _flutter_apple_plugins_aggregator_impl(ctx):
     entries = _runner_provided_entries(entries, target_platform, ctx.attr.runner_provided_plugins, ctx.label)
     collected = _collect_apple_plugin_inputs(entries, target_platform)
 
-    return [
+    # The resource bundles of the plugin libraries (a SwiftPM model target's `<Package>_<Target>.bundle`):
+    # the app bundles what `AppleResourceInfo` of its deps carries, and a library reached only through
+    # this target's `application` attribute is not one of its deps.
+    resource_providers = [resources.merge_providers(providers = collected.resource_infos)] if collected.resource_infos else []
+    return resource_providers + [
         DefaultInfo(files = depset(transitive = collected.files)),
         cc_common.merge_cc_infos(cc_infos = collected.cc_infos),
         SwiftInfo(swift_infos = collected.swift_infos),
