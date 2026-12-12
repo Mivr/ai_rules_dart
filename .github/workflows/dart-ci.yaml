@@ -1169,18 +1169,25 @@ jobs:
           # per folder. Each folder's own Bazel runs (and stages) under the
           # runner's per-folder output bases, as before.
           runner_base="$outbasedir/_e2e_runner"
-          if ! ( cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" build //e2e_runner:e2e_runner ) >"$logdir/_e2e_runner.log" 2>&1; then
-            cat "$logdir/_e2e_runner.log"
+          runner_log="$logdir/_e2e_runner.log"
+          # shellcheck disable=SC2329 # called through retry_on_fetch_failure
+          build_runner() {
+            ( cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" build //e2e_runner:e2e_runner )
+          }
+          : >"$runner_log"
+          if ! retry_on_fetch_failure "$runner_log" build_runner; then
+            cat "$runner_log"
             echo "::error::building the e2e runner failed"
             exit 1
           fi
-          runner_bin="$(cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' //e2e_runner:e2e_runner 2>>"$logdir/_e2e_runner.log")"
-          runner_bin="$ws/tools/$runner_bin"
-          if [ ! -x "$runner_bin" ]; then
-            echo "::error::the built e2e runner is not at $runner_bin"
+          runner_bin="$(cd "$ws/tools" && bazel --max_idle_secs=60 --output_base="$runner_base" cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' //e2e_runner:e2e_runner 2>>"$runner_log")" || runner_bin=""
+          if [ -z "$runner_bin" ] || [ ! -f "$ws/tools/$runner_bin" ] || [ ! -x "$ws/tools/$runner_bin" ]; then
+            cat "$runner_log"
+            echo "::error::the built e2e runner is not at '$runner_bin' under $ws/tools"
             exit 1
           fi
-          ( cd "$ws/tools" && bazel --output_base="$runner_base" shutdown ) >>"$logdir/_e2e_runner.log" 2>&1 ||
+          runner_bin="$ws/tools/$runner_bin"
+          ( cd "$ws/tools" && bazel --output_base="$runner_base" shutdown ) >>"$runner_log" 2>&1 ||
             echo "::warning::bazel shutdown failed for the e2e runner server"
           # shellcheck disable=SC2329 # called through retry_on_fetch_failure
           floor_cmd() {
