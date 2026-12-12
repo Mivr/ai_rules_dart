@@ -431,6 +431,8 @@ These are true of the tree and are not yet fixed. Do not describe them as done.
 
 - [`assets.md`](assets.md): the asset bundle, written by the Flutter tool's
   own code from the pubspec, and the migration from the attribute-based rules.
+- [`swiftpm-model.md`](swiftpm-model.md): the SwiftPM model design and the measurements behind
+  [ADR 0008](adr/0008-swiftpm-model-from-pin.md).
 - [`dependencies.md`](dependencies.md): dependency floors and the Maven lock
   file.
 - [`flutter-sdk-versions.md`](flutter-sdk-versions.md): SDK pins, version

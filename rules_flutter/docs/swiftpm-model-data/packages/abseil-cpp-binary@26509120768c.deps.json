@@ -1,0 +1,9 @@
+{
+  "identity": "abseil-cpp-binary@26509120768c",
+  "name": "abseil",
+  "url": "<root>/abseil-cpp-binary@26509120768c",
+  "version": "unspecified",
+  "path": "<root>/abseil-cpp-binary@26509120768c",
+  "traits": ["default"],
+  "dependencies": []
+}

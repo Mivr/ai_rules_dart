@@ -1,0 +1,90 @@
+{
+  "cLanguageStandard": null,
+  "cxxLanguageStandard": null,
+  "defaultLocalization": null,
+  "dependencies": [
+    {
+      "sourceControl": [
+        {
+          "identity": "googlesignin-ios",
+          "location": {
+            "remote": [
+              {
+                "urlString": "https://github.com/google/GoogleSignIn-iOS.git"
+              }
+            ]
+          },
+          "productFilter": null,
+          "requirement": {
+            "range": [
+              {
+                "lowerBound": "9.0.0",
+                "upperBound": "10.0.0"
+              }
+            ]
+          },
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "name": "google_sign_in_ios",
+  "packageKind": {
+    "root": ["<root>/google_sign_in_ios/darwin/google_sign_in_ios"]
+  },
+  "pkgConfig": null,
+  "platforms": [
+    {
+      "options": [],
+      "platformName": "ios",
+      "version": "13.0"
+    },
+    {
+      "options": [],
+      "platformName": "macos",
+      "version": "10.15"
+    }
+  ],
+  "products": [
+    {
+      "name": "google-sign-in-ios",
+      "settings": [],
+      "targets": ["google_sign_in_ios"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "providers": null,
+  "swiftLanguageVersions": null,
+  "targets": [
+    {
+      "dependencies": [
+        {
+          "product": ["GoogleSignIn", "GoogleSignIn-iOS", null, null]
+        }
+      ],
+      "exclude": [],
+      "name": "google_sign_in_ios",
+      "packageAccess": true,
+      "resources": [
+        {
+          "path": "Resources",
+          "rule": {
+            "process": {}
+          }
+        }
+      ],
+      "settings": [],
+      "type": "regular"
+    }
+  ],
+  "toolsVersion": {
+    "_version": "5.9.0"
+  },
+  "traits": []
+}

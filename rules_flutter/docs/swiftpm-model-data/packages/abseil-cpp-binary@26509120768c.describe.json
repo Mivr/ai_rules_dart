@@ -1,0 +1,46 @@
+{
+  "dependencies": [],
+  "manifest_display_name": "abseil",
+  "name": "abseil",
+  "path": "<root>/abseil-cpp-binary@26509120768c",
+  "platforms": [],
+  "products": [
+    {
+      "name": "abseil",
+      "targets": ["abslWrapper"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "targets": [
+    {
+      "c99name": "abslWrapper",
+      "module_type": "ClangTarget",
+      "name": "abslWrapper",
+      "path": "absl-Wrapper",
+      "product_memberships": ["abseil"],
+      "resources": [
+        {
+          "path": "<root>/abseil-cpp-binary@26509120768c/absl-Wrapper/Resources/PrivacyInfo.xcprivacy",
+          "rule": {
+            "process": {}
+          }
+        }
+      ],
+      "sources_count": 1,
+      "target_dependencies": ["absl"],
+      "type": "library"
+    },
+    {
+      "c99name": "absl",
+      "module_type": "BinaryTarget",
+      "name": "absl",
+      "path": "remote/archive/absl.zip",
+      "product_memberships": ["abseil"],
+      "sources_count": 0,
+      "type": "binary"
+    }
+  ],
+  "tools_version": "5.6"
+}

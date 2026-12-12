@@ -1,0 +1,115 @@
+{
+  "cLanguageStandard": null,
+  "cxxLanguageStandard": null,
+  "defaultLocalization": null,
+  "dependencies": [
+    {
+      "fileSystem": [
+        {
+          "identity": "flutterframework",
+          "nameForTargetDependencyResolutionOnly": "FlutterFramework",
+          "path": "<root>/sentry_flutter/darwin/FlutterFramework",
+          "productFilter": null,
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "sourceControl": [
+        {
+          "identity": "sentry-cocoa",
+          "location": {
+            "remote": [
+              {
+                "urlString": "https://github.com/getsentry/sentry-cocoa"
+              }
+            ]
+          },
+          "productFilter": null,
+          "requirement": {
+            "exact": ["9.31.0"]
+          },
+          "traits": [
+            {
+              "name": "default"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "name": "sentry_flutter",
+  "packageKind": {
+    "root": ["<root>/sentry_flutter/darwin/sentry_flutter"]
+  },
+  "pkgConfig": null,
+  "platforms": [
+    {
+      "options": [],
+      "platformName": "ios",
+      "version": "15.0"
+    },
+    {
+      "options": [],
+      "platformName": "macos",
+      "version": "12.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "sentry-flutter",
+      "settings": [],
+      "targets": ["sentry_flutter", "sentry_flutter_objc"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "providers": null,
+  "swiftLanguageVersions": null,
+  "targets": [
+    {
+      "dependencies": [
+        {
+          "byName": ["sentry_flutter_objc", null]
+        },
+        {
+          "product": ["FlutterFramework", "FlutterFramework", null, null]
+        },
+        {
+          "product": ["Sentry", "sentry-cocoa", null, null]
+        }
+      ],
+      "exclude": [],
+      "name": "sentry_flutter",
+      "packageAccess": true,
+      "resources": [],
+      "settings": [],
+      "type": "regular"
+    },
+    {
+      "dependencies": [
+        {
+          "product": ["FlutterFramework", "FlutterFramework", null, null]
+        },
+        {
+          "product": ["Sentry", "sentry-cocoa", null, null]
+        }
+      ],
+      "exclude": [],
+      "name": "sentry_flutter_objc",
+      "packageAccess": true,
+      "resources": [],
+      "settings": [],
+      "type": "regular"
+    }
+  ],
+  "toolsVersion": {
+    "_version": "5.9.0"
+  },
+  "traits": []
+}
