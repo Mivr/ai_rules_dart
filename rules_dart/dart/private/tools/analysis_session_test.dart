@@ -464,8 +464,9 @@ void main() {
     final _Run refused = await runBoth(t, cache);
     expect(refused.code, isNot(0));
     expect(refused.printed, contains('is not a declared input'));
-    // The message names the request's project, not the session's.
-    expect(refused.printed, contains(t.project));
+    // The message names the request's project, not the session's, spelled
+    // with `/` as guard findings are on every platform.
+    expect(refused.printed, contains(t.project.replaceAll(r'\', '/')));
 
     // Another file changes; the refused one did not.
     t.files['f3.dart'] = t.files['f3.dart']!.replaceFirst('+ 1;', '+ 3;');
@@ -530,8 +531,8 @@ void main() {
       await summarize('int question() => 42;\nint answer() => 7;\n');
       t.files['u.dart'] =
           "import 'package:dep/d.dart';\n"
-          "int use() => answer() + question();\n"
-          "String bad() => use();\n";
+          'int use() => answer() + question();\n'
+          'String bad() => use();\n';
       final _Run both = await runBoth(t, cache);
       expect(both.printed, contains('return_of_invalid_type'));
       expect(both.timing, contains('session=relinked'));
