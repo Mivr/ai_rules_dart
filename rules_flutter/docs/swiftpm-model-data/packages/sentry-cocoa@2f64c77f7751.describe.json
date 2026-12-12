@@ -1,0 +1,507 @@
+{
+  "cxx_language_standard": "c++14",
+  "dependencies": [
+    {
+      "identity": "sentrytestutilsdynamic",
+      "path": "<root>/sentry-cocoa@2f64c77f7751/SentryTestUtilsDynamic",
+      "type": "fileSystem"
+    },
+    {
+      "identity": "kscrash",
+      "requirement": {
+        "revision": ["18a633dec20c265f03386294f9d82d208bb13094"]
+      },
+      "type": "sourceControl",
+      "url": "https://github.com/getsentry/KSCrash.git"
+    }
+  ],
+  "manifest_display_name": "Sentry",
+  "name": "Sentry",
+  "path": "<root>/sentry-cocoa@2f64c77f7751",
+  "platforms": [
+    {
+      "name": "ios",
+      "version": "15.0"
+    },
+    {
+      "name": "macos",
+      "version": "12.0"
+    },
+    {
+      "name": "tvos",
+      "version": "15.0"
+    },
+    {
+      "name": "watchos",
+      "version": "9.0"
+    },
+    {
+      "name": "visionos",
+      "version": "1.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "SentryDistribution",
+      "targets": ["SentryDistribution"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "Sentry",
+      "targets": ["Sentry", "SentryCppHelper"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "Sentry-Dynamic",
+      "targets": ["Sentry-Dynamic"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "Sentry-Dynamic-WithARM64e",
+      "targets": ["Sentry-Dynamic-WithARM64e"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "Sentry-WithoutUIKitOrAppKit",
+      "targets": ["Sentry-WithoutUIKitOrAppKit", "SentryCppHelper"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "Sentry-WithoutUIKitOrAppKit-WithARM64e",
+      "targets": ["Sentry-WithoutUIKitOrAppKit-WithARM64e", "SentryCppHelper"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "SentrySwiftUI",
+      "targets": ["Sentry", "SentrySwiftUI", "SentryCppHelper"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "SentryObjC-Dynamic",
+      "targets": ["SentryObjC-Dynamic"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "SentryObjC-Static",
+      "targets": ["SentryObjC-Static"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "SentrySPM",
+      "targets": ["SentryObjCInternal"],
+      "type": {
+        "library": ["automatic"]
+      }
+    },
+    {
+      "name": "SentryObjC",
+      "targets": ["SentryObjC"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "swift_languages_versions": ["5"],
+  "targets": [
+    {
+      "c99name": "_SentryV10Configuration",
+      "module_type": "ClangTarget",
+      "name": "_SentryV10Configuration",
+      "path": "Sources/SentryV10Configuration",
+      "sources_count": 1,
+      "type": "library"
+    },
+    {
+      "c99name": "_SentryPrivate",
+      "module_type": "ClangTarget",
+      "name": "_SentryPrivate",
+      "path": "Sources/Sentry",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 1,
+      "target_dependencies": ["SentryHeaders", "_SentryCrashV9Headers"],
+      "type": "library"
+    },
+    {
+      "c99name": "_SentryCrashV9Headers",
+      "module_type": "ClangTarget",
+      "name": "_SentryCrashV9Headers",
+      "path": "Sources/SentryCrashV9Headers",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 1,
+      "type": "library"
+    },
+    {
+      "c99name": "SentryTestsObjCpp",
+      "module_type": "ClangTarget",
+      "name": "SentryTestsObjCpp",
+      "path": "Tests/SentryTests/ObjCpp",
+      "sources_count": 3,
+      "target_dependencies": [
+        "SentryObjCInternal",
+        "_SentryPrivate",
+        "SentryTestUtilsObjCpp"
+      ],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryTestsObjC",
+      "module_type": "ClangTarget",
+      "name": "SentryTestsObjC",
+      "path": "Tests/SentryTests/ObjC",
+      "sources_count": 57,
+      "target_dependencies": [
+        "SentryObjCInternal",
+        "SentrySwift",
+        "_SentryPrivate",
+        "SentryTestUtils",
+        "SentryTestUtilsObjC"
+      ],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryTests",
+      "module_type": "SwiftTarget",
+      "name": "SentryTests",
+      "path": "Tests/SentryTests",
+      "product_dependencies": ["SentryTestUtilsDynamic"],
+      "sources_count": 409,
+      "target_dependencies": [
+        "SentrySwift",
+        "_SentryPrivate",
+        "SentryTestUtils",
+        "SentryTestUtilsObjC",
+        "SentryTestUtilsObjCpp",
+        "SentryCrashV9Swift"
+      ],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryTestUtilsTests",
+      "module_type": "SwiftTarget",
+      "name": "SentryTestUtilsTests",
+      "path": "SentryTestUtilsTests/Sources",
+      "sources_count": 13,
+      "target_dependencies": ["SentrySwift", "SentryTestUtils"],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryTestUtilsObjCpp",
+      "module_type": "ClangTarget",
+      "name": "SentryTestUtilsObjCpp",
+      "path": "SentryTestUtils/SourcesObjCpp",
+      "sources_count": 2,
+      "target_dependencies": ["SentryObjCInternal", "_SentryPrivate"],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryTestUtilsObjC",
+      "module_type": "ClangTarget",
+      "name": "SentryTestUtilsObjC",
+      "path": "SentryTestUtils/SourcesObjC",
+      "resources": [
+        {
+          "path": "<root>/sentry-cocoa@2f64c77f7751/Tests/Resources",
+          "rule": {
+            "copy": {}
+          }
+        },
+        {
+          "path": "<root>/sentry-cocoa@2f64c77f7751/Tests/SentryTests/Helper/InfoPlist/TestInfoPlist.plist",
+          "rule": {
+            "copy": {}
+          }
+        }
+      ],
+      "sources_count": 26,
+      "target_dependencies": [
+        "SentryObjCInternal",
+        "SentrySwift",
+        "_SentryPrivate",
+        "SentryHeaders",
+        "SentryTestUtilsObjCpp"
+      ],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryTestUtils",
+      "module_type": "SwiftTarget",
+      "name": "SentryTestUtils",
+      "path": "SentryTestUtils/Sources",
+      "sources_count": 49,
+      "target_dependencies": [
+        "SentryObjCInternal",
+        "SentrySwift",
+        "_SentryPrivate",
+        "SentryTestUtilsObjC",
+        "SentryTestUtilsObjCpp"
+      ],
+      "type": "library"
+    },
+    {
+      "c99name": "SentrySwiftUI",
+      "module_type": "SwiftTarget",
+      "name": "SentrySwiftUI",
+      "path": "Sources/SentrySwiftUI",
+      "product_memberships": ["SentrySwiftUI"],
+      "sources_count": 1,
+      "target_dependencies": ["Sentry"],
+      "type": "library"
+    },
+    {
+      "c99name": "SentrySwift",
+      "module_type": "SwiftTarget",
+      "name": "SentrySwift",
+      "path": "Sources/Swift",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 410,
+      "target_dependencies": [
+        "_SentryPrivate",
+        "SentryHeaders",
+        "_SentryCrashV9Headers"
+      ],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryProfilerTestsObjC",
+      "module_type": "ClangTarget",
+      "name": "SentryProfilerTestsObjC",
+      "path": "Tests/SentryProfilerTests/ObjC",
+      "sources_count": 8,
+      "target_dependencies": ["SentryObjCInternal", "SentryTestUtilsObjCpp"],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryProfilerTests",
+      "module_type": "SwiftTarget",
+      "name": "SentryProfilerTests",
+      "path": "Tests/SentryProfilerTests",
+      "sources_count": 10,
+      "target_dependencies": [
+        "SentrySwift",
+        "SentryTestUtils",
+        "SentryTestUtilsObjC",
+        "SentryTestUtilsObjCpp"
+      ],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryObjCTestsSwift",
+      "module_type": "SwiftTarget",
+      "name": "SentryObjCTestsSwift",
+      "path": "Tests/SentryObjCTests/Swift",
+      "sources_count": 1,
+      "target_dependencies": ["SentryObjC", "SentryTestUtils"],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryObjCTests",
+      "module_type": "ClangTarget",
+      "name": "SentryObjCTests",
+      "path": "Tests/SentryObjCTests",
+      "sources_count": 73,
+      "target_dependencies": ["SentryObjC"],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryObjCInternal",
+      "module_type": "ClangTarget",
+      "name": "SentryObjCInternal",
+      "path": "Sources",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 129,
+      "target_dependencies": [
+        "SentrySwift",
+        "SentryCrashV9",
+        "_SentryCrashV9Headers"
+      ],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryObjCCompatTests",
+      "module_type": "SwiftTarget",
+      "name": "SentryObjCCompatTests",
+      "path": "Tests/SentryObjCCompatTests",
+      "sources_count": 8,
+      "target_dependencies": [
+        "SentryObjCCompat",
+        "SentrySwift",
+        "SentryTestUtils"
+      ],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryObjCCompat",
+      "module_type": "SwiftTarget",
+      "name": "SentryObjCCompat",
+      "path": "Sources/SentryObjCCompat",
+      "product_memberships": ["SentryObjC"],
+      "sources_count": 91,
+      "target_dependencies": ["SentryObjCInternal"],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryObjC_Static",
+      "module_type": "BinaryTarget",
+      "name": "SentryObjC-Static",
+      "path": "remote/archive/SentryObjC-Static.xcframework.zip",
+      "product_memberships": ["SentryObjC-Static"],
+      "sources_count": 0,
+      "type": "binary"
+    },
+    {
+      "c99name": "SentryObjC_Dynamic",
+      "module_type": "BinaryTarget",
+      "name": "SentryObjC-Dynamic",
+      "path": "remote/archive/SentryObjC-Dynamic.xcframework.zip",
+      "product_memberships": ["SentryObjC-Dynamic"],
+      "sources_count": 0,
+      "type": "binary"
+    },
+    {
+      "c99name": "SentryObjC",
+      "module_type": "ClangTarget",
+      "name": "SentryObjC",
+      "path": "Sources/SentryObjC",
+      "product_memberships": ["SentryObjC"],
+      "sources_count": 2,
+      "target_dependencies": ["SentryObjCCompat"],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryHeaders",
+      "module_type": "ClangTarget",
+      "name": "SentryHeaders",
+      "path": "Sources/Sentry",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 1,
+      "type": "library"
+    },
+    {
+      "c99name": "SentryDistributionTests",
+      "module_type": "SwiftTarget",
+      "name": "SentryDistributionTests",
+      "path": "Sources/SentryDistributionTests",
+      "sources_count": 5,
+      "target_dependencies": ["SentryDistribution"],
+      "type": "test"
+    },
+    {
+      "c99name": "SentryDistribution",
+      "module_type": "SwiftTarget",
+      "name": "SentryDistribution",
+      "path": "Sources/SentryDistribution",
+      "product_memberships": ["SentryDistribution"],
+      "sources_count": 8,
+      "type": "library"
+    },
+    {
+      "c99name": "SentryCrashV9Swift",
+      "module_type": "SwiftTarget",
+      "name": "SentryCrashV9Swift",
+      "path": "Sources/SentryCrashV9Swift",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 6,
+      "target_dependencies": [
+        "SentrySwift",
+        "_SentryPrivate",
+        "_SentryCrashV9Headers",
+        "SentryHeaders"
+      ],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryCrashV9",
+      "module_type": "ClangTarget",
+      "name": "SentryCrashV9",
+      "path": "Sources",
+      "product_memberships": ["SentrySPM", "SentryObjC"],
+      "sources_count": 51,
+      "target_dependencies": [
+        "SentryCrashV9Swift",
+        "SentrySwift",
+        "_SentryPrivate",
+        "_SentryCrashV9Headers",
+        "SentryHeaders"
+      ],
+      "type": "library"
+    },
+    {
+      "c99name": "SentryCppHelper",
+      "module_type": "SwiftTarget",
+      "name": "SentryCppHelper",
+      "path": "Sources/SentryCppHelper",
+      "product_memberships": [
+        "Sentry",
+        "Sentry-WithoutUIKitOrAppKit",
+        "Sentry-WithoutUIKitOrAppKit-WithARM64e",
+        "SentrySwiftUI"
+      ],
+      "sources_count": 1,
+      "type": "library"
+    },
+    {
+      "c99name": "Sentry_WithoutUIKitOrAppKit_WithARM64e",
+      "module_type": "BinaryTarget",
+      "name": "Sentry-WithoutUIKitOrAppKit-WithARM64e",
+      "path": "remote/archive/Sentry-WithoutUIKitOrAppKit-WithARM64e.xcframework.zip",
+      "product_memberships": ["Sentry-WithoutUIKitOrAppKit-WithARM64e"],
+      "sources_count": 0,
+      "type": "binary"
+    },
+    {
+      "c99name": "Sentry_WithoutUIKitOrAppKit",
+      "module_type": "BinaryTarget",
+      "name": "Sentry-WithoutUIKitOrAppKit",
+      "path": "remote/archive/Sentry-WithoutUIKitOrAppKit.xcframework.zip",
+      "product_memberships": ["Sentry-WithoutUIKitOrAppKit"],
+      "sources_count": 0,
+      "type": "binary"
+    },
+    {
+      "c99name": "Sentry_Dynamic_WithARM64e",
+      "module_type": "BinaryTarget",
+      "name": "Sentry-Dynamic-WithARM64e",
+      "path": "remote/archive/Sentry-Dynamic-WithARM64e.xcframework.zip",
+      "product_memberships": ["Sentry-Dynamic-WithARM64e"],
+      "sources_count": 0,
+      "type": "binary"
+    },
+    {
+      "c99name": "Sentry_Dynamic",
+      "module_type": "BinaryTarget",
+      "name": "Sentry-Dynamic",
+      "path": "remote/archive/Sentry-Dynamic.xcframework.zip",
+      "product_memberships": ["Sentry-Dynamic"],
+      "sources_count": 0,
+      "type": "binary"
+    },
+    {
+      "c99name": "Sentry",
+      "module_type": "BinaryTarget",
+      "name": "Sentry",
+      "path": "remote/archive/Sentry.xcframework.zip",
+      "product_memberships": ["Sentry", "SentrySwiftUI"],
+      "sources_count": 0,
+      "type": "binary"
+    }
+  ],
+  "tools_version": "6.2"
+}

@@ -1,0 +1,9 @@
+{
+  "identity": "leveldb@a0bc79961d7b",
+  "name": "leveldb",
+  "url": "<root>/leveldb@a0bc79961d7b",
+  "version": "unspecified",
+  "path": "<root>/leveldb@a0bc79961d7b",
+  "traits": ["default"],
+  "dependencies": []
+}

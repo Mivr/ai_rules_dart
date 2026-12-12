@@ -1,0 +1,63 @@
+{
+  "dependencies": [
+    {
+      "identity": "flutterframework",
+      "path": "<root>/sentry_flutter/darwin/FlutterFramework",
+      "type": "fileSystem"
+    },
+    {
+      "identity": "sentry-cocoa",
+      "requirement": {
+        "exact": ["9.31.0"]
+      },
+      "type": "sourceControl",
+      "url": "https://github.com/getsentry/sentry-cocoa"
+    }
+  ],
+  "manifest_display_name": "sentry_flutter",
+  "name": "sentry_flutter",
+  "path": "<root>/sentry_flutter/darwin/sentry_flutter",
+  "platforms": [
+    {
+      "name": "ios",
+      "version": "15.0"
+    },
+    {
+      "name": "macos",
+      "version": "12.0"
+    }
+  ],
+  "products": [
+    {
+      "name": "sentry-flutter",
+      "targets": ["sentry_flutter", "sentry_flutter_objc"],
+      "type": {
+        "library": ["automatic"]
+      }
+    }
+  ],
+  "targets": [
+    {
+      "c99name": "sentry_flutter_objc",
+      "module_type": "ClangTarget",
+      "name": "sentry_flutter_objc",
+      "path": "Sources/sentry_flutter_objc",
+      "product_dependencies": ["FlutterFramework", "Sentry"],
+      "product_memberships": ["sentry-flutter"],
+      "sources_count": 2,
+      "type": "library"
+    },
+    {
+      "c99name": "sentry_flutter",
+      "module_type": "SwiftTarget",
+      "name": "sentry_flutter",
+      "path": "Sources/sentry_flutter",
+      "product_dependencies": ["FlutterFramework", "Sentry"],
+      "product_memberships": ["sentry-flutter"],
+      "sources_count": 2,
+      "target_dependencies": ["sentry_flutter_objc"],
+      "type": "library"
+    }
+  ],
+  "tools_version": "5.9"
+}

@@ -1,0 +1,9 @@
+{
+  "identity": "gtm-session-fetcher@724a52eea632",
+  "name": "GTMSessionFetcher",
+  "url": "<root>/gtm-session-fetcher@724a52eea632",
+  "version": "unspecified",
+  "path": "<root>/gtm-session-fetcher@724a52eea632",
+  "traits": ["default"],
+  "dependencies": []
+}

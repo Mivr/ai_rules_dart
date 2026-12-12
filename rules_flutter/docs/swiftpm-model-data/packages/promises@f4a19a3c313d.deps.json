@@ -1,0 +1,9 @@
+{
+  "identity": "promises@f4a19a3c313d",
+  "name": "Promises",
+  "url": "<root>/promises@f4a19a3c313d",
+  "version": "unspecified",
+  "path": "<root>/promises@f4a19a3c313d",
+  "traits": ["default"],
+  "dependencies": []
+}
