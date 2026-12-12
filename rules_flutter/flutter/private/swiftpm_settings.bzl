@@ -601,6 +601,14 @@ def _swiftpm_clang_entry(target, target_dir, setting):
     """
     who = _swiftpm_setting_target(target.name)
     if setting.kind == "headerSearchPath":
+        if getattr(setting, "within_package", False):
+            # A model setting: SwiftPM lets a header search path leave the target's directory and
+            # stay in the package (`FirebaseCore` uses `../..`), and `target_dir` is repo-relative.
+            joined = swiftpm_normalize_relative_path(swiftpm_join_path(target_dir, setting.name))
+            if not joined.ok:
+                err = "{who} uses `.headerSearchPath({path})`, which escapes the package".format(who = who, path = repr(setting.name))
+                return struct(error = err, text = "", private_include = False)
+            return struct(error = "", text = joined.path if joined.path else ".", private_include = True)
         normalized = swiftpm_normalize_relative_path(setting.name)
         if not normalized.ok:
             err = "{who} uses `.headerSearchPath({path})`, which escapes the target directory".format(who = who, path = repr(setting.name))

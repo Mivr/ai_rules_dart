@@ -227,6 +227,12 @@ def swiftpm_render_clang_library(lib):
     for header in lib.public_headers:
         lines.append("        {item},".format(item = repr(header)))
     lines.append("    ],")
+    if getattr(lib, "enable_modules", False) and lib.rule == "objc_library":
+        # `-fmodules`, so a source can `@import` the module of a Swift target. rules_cc leaves it out
+        # when the library has a `module_map` attribute; the map is the hint's business instead.
+        lines.append("    enable_modules = True,")
+        if lib.module_name:
+            lines.append("    module_name = {name},".format(name = repr(lib.module_name)))
     lists = swiftpm_render_list_attr("copts", [], lib.c_only)
     if lists:
         lines.append(lists)

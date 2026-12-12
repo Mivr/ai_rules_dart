@@ -403,6 +403,19 @@ files only that slice edits.
 in `FirebaseCore`), and not for binary targets (4), which the measurements show it does not reach (within `firebase-ios-sdk`).
 This moves 6 earlier than the first decision's order (4, 5, then 6), and runs it in parallel with 4.
 
+**What slice 6 found (`e2e/ios_spm_model`).** The pin and the model of `firebase_core` + `firebase_messaging`
+work (5 packages; 5 of the 55 non-test targets of `firebase-ios-sdk`), and the packages analyse, but the app
+does not build yet. Fixed in that slice: a plugin that depends on another plugin's package by path
+(`firebase_messaging` on `firebase_core`) made the pin fail; a public header that is a symlink
+(`nanopb`'s `spm_headers/nanopb/pb.h`) was not listed; the reader refused `.headerSearchPath("../..")`
+(every Firebase target uses one: it may leave the target's directory and stay in the package); headers
+a search path reaches outside the target's directory were not inputs; `SWIFT_PACKAGE` was not defined;
+`module_map.umbrella` was taken relative to the public headers, the model writes it relative to the
+target. **Open**: an Objective-C source that `@import`s a module of another package or of a Swift target
+(`@import FirebaseCore;`, `@import FirebaseCoreInternal;`) does not find it: clang loads a
+`module.modulemap` of an `-I` directory only when a header of that directory is included, and the
+library gets no `-fmodule-map-file` for the module maps of its dependencies.
+
 Parser-first alternative, not taken: if the Starlark parser were extended with `resources` and
 `defaultLocalization` it would accept at most 17 of the 20 package manifests (the first refusal of the other 3 is not translatable), but not `firebase-ios-sdk`,
 `sentry-cocoa` or `app-check@97f7`: `firebase_core` would still not build. It is a fallback only for

@@ -40,6 +40,9 @@ _SETTING_LISTS = {
     "swift": "swift_settings",
 }
 
+# What SwiftPM passes to every C-family target: `SWIFT_PACKAGE` (modules are on: `enable_modules`).
+_CLANG_COPTS = ["-DSWIFT_PACKAGE=1"]
+
 def swiftpm_model_repo_name(identity, sha256):
     """The repository name of one package: its identity and the sha256 of its archive.
 
@@ -151,6 +154,7 @@ def _setting(raw, traits):
         name = raw.get("name", raw.get("path", "")),
         value = raw.get("value", ""),
         condition = _platforms(raw.get("when")),
+        within_package = True,
         line = 0,
     )
 
@@ -170,6 +174,10 @@ def _adapt_target(name, target, traits):
             adapted = _setting(raw, traits)
             if adapted:
                 lists[_SETTING_LISTS[raw["tool"]]].append(adapted)
+
+    # SwiftPM defines `SWIFT_PACKAGE` in every Swift target (the C-family targets get it in
+    # `_CLANG_COPTS`); sources choose between `import Module` and a CocoaPods import by it.
+    lists["swift_settings"].append(struct(category = "swift", kind = "define", name = "SWIFT_PACKAGE", value = "", condition = None, within_package = True, line = 0))
     deps = []
     for dep in target.get("deps", []):
         if not _holds(dep.get("when"), traits):
@@ -232,13 +240,25 @@ def _target_files(name, target, private_headers, contribution):
         srcs = [],
         data = contribution.data,
         resource_includes = contribution.includes,
-        resource_copts = contribution.copts,
+        resource_copts = _CLANG_COPTS + contribution.copts,
+        enable_modules = True,
         c_srcs = sorted(sources + contribution.srcs),
         public_hdrs = public_hdrs,
         private_hdrs = sorted(private_headers.get(name, []) + contribution.private_hdrs),
         explicit_map = explicit,
         map_in_include = in_include,
     )
+
+def _umbrella_in_public(target):
+    """The model's `module_map.umbrella` (relative to the target `path`) relative to the public headers."""
+    umbrella = target.get("module_map", {}).get("umbrella")
+    if not umbrella:
+        return None
+    umbrella = swiftpm_normalize_relative_path(umbrella).path
+    public = swiftpm_normalize_relative_path(target.get("public_headers", "include")).path
+    if public and umbrella.startswith(public + "/"):
+        return umbrella[len(public) + 1:]
+    return umbrella
 
 def _generated_map(identity, name, adapted, files, umbrella):
     """The `(path, content)` of the module map generated for one clang target, or None."""
@@ -301,7 +321,7 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
         files = _target_files(name, target, private_headers, contribution)
         files_by_target[name] = files
         if target["kind"] == "clang":
-            made = _generated_map(identity, name, adapted[name], files, target.get("module_map", {}).get("umbrella"))
+            made = _generated_map(identity, name, adapted[name], files, _umbrella_in_public(target))
             if made:
                 generated[made[0]] = made[1]
     edges = {name: _edges(identity, adapted[name], dep_repos) for name in names}

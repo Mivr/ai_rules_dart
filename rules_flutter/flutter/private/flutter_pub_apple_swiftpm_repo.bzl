@@ -22,7 +22,9 @@ def _private_headers(ctx, package):
     """The headers of each clang target outside its public-headers directory.
 
     The model lists the public headers only; the sources include the others by a relative path, so
-    they must be inputs. This walks the target's own directory, bounded.
+    they must be inputs. This walks the target's own directory and each directory its
+    `header_search_path` settings name (SwiftPM lets one leave the target's directory and stay in
+    the package: `FirebaseCore` names the package root), bounded.
     """
     found = {}
     for name, target in package["targets"].items():
@@ -31,19 +33,29 @@ def _private_headers(ctx, package):
         root = swiftpm_normalize_relative_path(target["path"]).path
         public = swiftpm_join_path(root, swiftpm_normalize_relative_path(target.get("public_headers", "include")).path)
         prefix = public + "/" if public else ""
-        headers = []
-        stack = [root] if root else ["."]
+        starts = [root]
+        for setting in target.get("settings", []):
+            if setting["kind"] == "header_search_path":
+                joined = swiftpm_normalize_relative_path(swiftpm_join_path(root, setting["path"]))
+                if joined.ok and joined.path not in starts:
+                    starts.append(joined.path)
+        headers = {}
+        walked = {}
+        stack = [start if start else "." for start in starts]
         for _ in range(PUB_WALK_BOUND):
             if not stack:
                 break
             current = stack.pop()
+            if current in walked:
+                continue
+            walked[current] = True
             for child in ctx.path(current).readdir():
                 full = child.basename if current == "." else swiftpm_join_path(current, child.basename)
                 if child.is_dir:
                     stack.append(full)
                 elif full.rsplit(".", 1)[-1] in _HEADER_EXTENSIONS and not (prefix and full.startswith(prefix)) and full != "Package.swift":
-                    headers.append(full)
-        found[name] = headers
+                    headers[full] = True
+        found[name] = sorted(headers.keys())
     return found
 
 def _resource_files(ctx, package):

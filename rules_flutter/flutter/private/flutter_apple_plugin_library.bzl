@@ -203,7 +203,9 @@ def _emit_plugin_objc_module_target(spec, headers):
         includes = spec.includes,
         module_name = "%s_objc" % spec.module_name,
         enable_modules = True,
-        deps = [spec.framework_dep],
+        # The public headers may include a header of a dependency (`FLTFirebasePlugin.h` includes
+        # `<FirebaseCore/FirebaseCore.h>`), so the module sees the same dependencies as the library.
+        deps = [spec.framework_dep] + list(spec.deps),
         tags = spec.internal_tags,
         target_compatible_with = spec.target_compatible_with,
         visibility = ["//visibility:private"],

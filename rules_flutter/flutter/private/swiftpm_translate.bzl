@@ -547,6 +547,7 @@ def _swiftpm_emit_clang_library(identity, target, edges, files):
         private_headers = sorted(getattr(files, "private_hdrs", [])),
         module_name = module_name if spec.module_map != None else "",
         module_map = spec.module_map,
+        enable_modules = getattr(files, "enable_modules", False),
         explicit_map = explicit_map,
         c_only = c_only,
         data = getattr(files, "data", []),
