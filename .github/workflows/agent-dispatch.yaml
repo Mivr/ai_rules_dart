@@ -141,6 +141,18 @@ jobs:
               }
               return inputs.macos === true ? 'hosted-macos' : '';
             }
+            // Is the hosted Linux queue long? Yes when a CI run still has a job without a runner
+            // QUEUE_LIMIT minutes after the run began (GitHub calls such a run `queued`). An API error
+            // counts as no: Linux is where a review ran before.
+            const QUEUE_LIMIT = 4;
+            let linuxFull;
+            async function linuxQueueLong() {
+              if (linuxFull === undefined) {
+                const runs = (await Promise.all(['dart-ci.yaml', 'flutter-ci.yaml'].map((w) => workflowRuns(w, 'queued').catch(() => [])))).flat();
+                linuxFull = runs.some((r) => Date.now() - Date.parse(r.run_started_at) > QUEUE_LIMIT * 60e3);
+              }
+              return linuxFull;
+            }
             async function dispatch(workflow, inputs, ref = 'main') {
               if (workflow === 'agent-run.yaml') inputs = { ...inputs, runs_on: await runnerFor(inputs) };
               core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
@@ -219,7 +231,8 @@ jobs:
                 return;
               }
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
-              await dispatch('agent-review.yaml', { pr: String(pr.number), sha: pr.head.sha });
+              await dispatch('agent-review.yaml',
+                { pr: String(pr.number), sha: pr.head.sha, runs_on: (await linuxQueueLong()) ? 'hosted-macos' : '' });
             }
             // Runs of agent-run.yaml started in the last 14 days, by title. A cancelled run did not do its
             // role (a duplicate, or one stopped because the issue changed), so it is no failed attempt.
