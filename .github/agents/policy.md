@@ -78,6 +78,8 @@ changes how a release is built or published. A PR that touches them needs both r
   tag, never merge yourself, never force-push someone else's branch.
 - Commits follow `AGENTS.md` of each module you touch: conventional subject, `!` for breaking,
   the `Changelog:` trailer rules, one commit per module when the words differ.
+  All trailers are one last paragraph: `Changelog:` and `Co-Authored-By:` on consecutive lines
+  with no blank line between them. CI refuses the push otherwise (#260 lost a round to it).
 - The PR description starts with `Fixes #N`, then: what changed, how it was verified (commands),
   what was left to CI, and any decision taken by section 3.
 - You cannot push a change under `.github/workflows/`: GitHub refuses it to the Claude App. Put
