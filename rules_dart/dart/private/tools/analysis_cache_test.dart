@@ -3,6 +3,7 @@
 // it does, and reads from the store what it did not change.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:analyzer/file_system/physical_file_system.dart';
@@ -12,6 +13,7 @@ import 'package:test/test.dart';
 
 import 'analysis_cache.dart';
 import 'analyzer_summary.dart';
+import 'api_edit_variants.dart';
 import 'lib/worker_timing.dart';
 
 final Directory _sdkDir = File(Platform.resolvedExecutable).parent.parent;
@@ -527,239 +529,328 @@ void main() {
   });
 
   // Summary sessions are off on Windows (see _summarizeInSession).
-  group('summary sessions', () {
-    AnalysisCache sessionCache() =>
-        AnalysisCache(maxBytes: 256 << 20, sessionMinFiles: 1);
-
-    /// Runs [files] of [name] with [cache] and without, expects the two to
-    /// agree (outputs included) and the stage directory to be left empty,
-    /// and returns the cached run's timing line.
-    Future<String> both(
-      String name,
-      Map<String, String> files,
-      AnalysisCache cache, {
-      int code = 0,
-    }) async {
-      final ({List<String> args, Map<String, Uint8List> digests, String stage})
-      r = stagedSummarize(name, files);
-      final String dir = p.join(tmp.path, name);
-      List<String?> outputs() => [
-        for (final ext in ['sum', 'digest', 'unused'])
-          if (File(p.join(dir, '$name.$ext')).existsSync())
-            base64.encode(File(p.join(dir, '$name.$ext')).readAsBytesSync())
-          else
-            null,
-      ];
-      final timing = WorkerTiming('t');
-      final _Run cached = await run(
-        r.args,
-        cache: cache,
-        timing: timing,
-        digests: r.digests,
-      );
-      expect(Directory(r.stage).listSync(), isEmpty);
-      final List<String?> written = outputs();
-      final _Run fresh = await run(r.args);
-      expectSame(cached, fresh);
-      expect(written, outputs());
-      expect(cached.code, code, reason: cached.printed);
-      return timing.line();
-    }
-
-    test('an API edit links again in the session', () async {
-      final AnalysisCache cache = sessionCache();
-      final Map<String, String> files = chain('s', 10);
-      expect(await both('sess', files, cache), contains('session=new'));
-      files['f4.dart'] = '${files['f4.dart']!}\nint added() => 1;\n';
-      String line = await both('sess', files, cache);
-      expect(line, contains('session=hit'));
-      expect(line, contains('changed=1'));
-      // An import of a new library, then its removal.
-      files['f2.dart'] = "import 'f9.dart';\n${files['f2.dart']!}";
-      line = await both('sess', files, cache);
-      expect(line, contains('session=hit'));
-      files['f2.dart'] = files['f2.dart']!.replaceFirst(
-        "import 'f9.dart';\n",
-        '',
-      );
-      expect(await both('sess', files, cache), contains('session=hit'));
-      expect(cache.sessions!.length, 1);
-      await cache.clear();
-    });
-
-    test('lists as used a summary its package stopped using', () async {
-      final String depSum = p.join(tmp.path, 'sdep', 'sdep.sum');
-      expect(
-        (await run(summarizeArgs('sdep', {'a.dart': 'int a() => 1;\n'}))).code,
-        0,
-      );
-      final AnalysisCache cache = sessionCache();
-      final Map<String, String> files = chain('u', 3);
-      files['f0.dart'] = "import 'package:sdep/a.dart';\nint uF0() => a();\n";
-      ({List<String> args, Map<String, Uint8List> digests, String stage})
-      request() => stagedSummarize('user', files, summaries: {'sdep': depSum});
-      final String unusedOut = p.join(tmp.path, 'user', 'user.unused');
-      ({List<String> args, Map<String, Uint8List> digests, String stage}) r =
-          request();
-      expect((await run(r.args, cache: cache, digests: r.digests)).code, 0);
-      expect(File(unusedOut).readAsStringSync(), isEmpty);
-
-      // The import goes: a new collection lists the summary as unused, the
-      // session as used, and the verifying worker takes that as the same.
-      files['f0.dart'] = 'int uF0() => 1;\n';
-      r = request();
-      final timing = WorkerTiming('t');
-      expect(
-        (await run(
-          r.args,
-          cache: cache,
-          digests: r.digests,
-          timing: timing,
-        )).code,
-        0,
-      );
-      expect(timing.line(), contains('session=hit'));
-      expect(File(unusedOut).readAsStringSync(), isEmpty);
-      expect((await run(r.args)).code, 0);
-      expect(File(unusedOut).readAsStringSync(), '$depSum\n');
-      await cache.clear();
-
-      final verifying = AnalysisCache(
+  for (final fine in [false, true]) {
+    group('summary sessions (fine-grained dependencies: $fine)', () {
+      AnalysisCache sessionCache() => AnalysisCache(
         maxBytes: 256 << 20,
         sessionMinFiles: 1,
-        verify: true,
+        fineDependencies: fine,
       );
-      files['f0.dart'] = "import 'package:sdep/a.dart';\nint uF0() => a();\n";
-      r = request();
-      expect((await run(r.args, cache: verifying, digests: r.digests)).code, 0);
-      files['f0.dart'] = 'int uF0() => 1;\n';
-      r = request();
-      final _Run checked = await run(
-        r.args,
-        cache: verifying,
-        digests: r.digests,
-      );
-      expect(checked.code, 0, reason: checked.printed);
-      await verifying.clear();
-    });
 
-    test('a directive that reads off the tree fails and drops it', () async {
-      final AnalysisCache cache = sessionCache();
-      final Map<String, String> files = chain('g', 4);
-      await both('guard', files, cache);
-      files['f1.dart'] = "import 'file:///etc/hosts';\n${files['f1.dart']!}";
-      await both('guard', files, cache, code: 1);
-      expect(cache.sessions!.length, 0);
-      files['f1.dart'] = files['f1.dart']!.replaceFirst(
-        "import 'file:///etc/hosts';\n",
-        'int more() => 2;\n',
-      );
-      expect(await both('guard', files, cache), contains('session=new'));
-      await cache.clear();
-    });
+      /// Runs [files] of [name] with [cache] and without, expects the two to
+      /// agree (outputs included) and the stage directory to be left empty,
+      /// and returns the cached run's timing line.
+      Future<String> both(
+        String name,
+        Map<String, String> files,
+        AnalysisCache cache, {
+        int code = 0,
+      }) async {
+        final ({
+          List<String> args,
+          Map<String, Uint8List> digests,
+          String stage,
+        })
+        r = stagedSummarize(name, files);
+        final String dir = p.join(tmp.path, name);
+        List<String?> outputs() => [
+          for (final ext in ['sum', 'digest', 'unused'])
+            if (File(p.join(dir, '$name.$ext')).existsSync())
+              base64.encode(File(p.join(dir, '$name.$ext')).readAsBytesSync())
+            else
+              null,
+        ];
+        final timing = WorkerTiming('t');
+        final _Run cached = await run(
+          r.args,
+          cache: cache,
+          timing: timing,
+          digests: r.digests,
+        );
+        expect(Directory(r.stage).listSync(), isEmpty);
+        final List<String?> written = outputs();
+        final _Run fresh = await run(r.args);
+        expectSame(cached, fresh);
+        expect(written, outputs());
+        expect(cached.code, code, reason: cached.printed);
+        return timing.line();
+      }
 
-    test('another input set opens a new one', () async {
-      final AnalysisCache cache = sessionCache();
-      final Map<String, String> files = chain('o', 4);
-      await both('other', files, cache);
-      files['extra.dart'] = 'int extra() => 1;\n';
-      final String line = await both('other', files, cache);
-      expect(line, contains('reopen='));
-      expect(line, contains('session=new'));
-      await cache.clear();
-    });
+      test('an API edit links again in the session', () async {
+        final AnalysisCache cache = sessionCache();
+        final Map<String, String> files = chain('s', 10);
+        expect(await both('sess', files, cache), contains('session=new'));
+        files['f4.dart'] = '${files['f4.dart']!}\nint added() => 1;\n';
+        String line = await both('sess', files, cache);
+        expect(line, contains('session=hit'));
+        expect(line, contains('changed=1'));
+        // An import of a new library, then its removal.
+        files['f2.dart'] = "import 'f9.dart';\n${files['f2.dart']!}";
+        line = await both('sess', files, cache);
+        expect(line, contains('session=hit'));
+        files['f2.dart'] = files['f2.dart']!.replaceFirst(
+          "import 'f9.dart';\n",
+          '',
+        );
+        expect(await both('sess', files, cache), contains('session=hit'));
+        expect(cache.sessions!.length, 1);
+        await cache.clear();
+      });
 
-    test('a package under the threshold keeps none', () async {
-      final cache = AnalysisCache(maxBytes: 256 << 20);
-      final String line = await both('small', chain('m', 4), cache);
-      expect(line, isNot(contains('session=')));
-      expect(cache.sessions!.length, 0);
-    });
-  }, testOn: '!windows');
+      test('lists as used a summary its package stopped using', () async {
+        final String depSum = p.join(tmp.path, 'sdep', 'sdep.sum');
+        expect(
+          (await run(summarizeArgs('sdep', {'a.dart': 'int a() => 1;\n'})))
+              .code,
+          0,
+        );
+        final AnalysisCache cache = sessionCache();
+        final Map<String, String> files = chain('u', 3);
+        files['f0.dart'] = "import 'package:sdep/a.dart';\nint uF0() => a();\n";
+        ({List<String> args, Map<String, Uint8List> digests, String stage})
+        request() =>
+            stagedSummarize('user', files, summaries: {'sdep': depSum});
+        final String unusedOut = p.join(tmp.path, 'user', 'user.unused');
+        ({List<String> args, Map<String, Uint8List> digests, String stage}) r =
+            request();
+        expect((await run(r.args, cache: cache, digests: r.digests)).code, 0);
+        expect(File(unusedOut).readAsStringSync(), isEmpty);
 
-  group('disk tier', () {
-    test('keeps entries for a new store, and drops a corrupt one', () async {
-      final String dir = p.join(tmp.path, 'disk-roundtrip');
-      final first = AnalysisByteCache(
-        maxBytes: 1 << 20,
-        disk: DiskTier(dir, maxBytes: 1 << 20),
-      );
-      first.put('a/key', Uint8List.fromList([1, 2, 3]));
-      await first.disk!.flush();
-      final second = AnalysisByteCache(
-        maxBytes: 1 << 20,
-        disk: DiskTier(dir, maxBytes: 1 << 20),
-      );
-      expect(second.get('a/key'), [1, 2, 3]);
-      expect(second.get('other'), isNull);
+        // The import goes: a new collection lists the summary as unused, the
+        // session as used, and the verifying worker takes that as the same.
+        files['f0.dart'] = 'int uF0() => 1;\n';
+        r = request();
+        final timing = WorkerTiming('t');
+        expect(
+          (await run(
+            r.args,
+            cache: cache,
+            digests: r.digests,
+            timing: timing,
+          )).code,
+          0,
+        );
+        expect(timing.line(), contains('session=hit'));
+        expect(File(unusedOut).readAsStringSync(), isEmpty);
+        expect((await run(r.args)).code, 0);
+        expect(File(unusedOut).readAsStringSync(), '$depSum\n');
+        await cache.clear();
 
-      final List<File> files = [
+        final verifying = AnalysisCache(
+          maxBytes: 256 << 20,
+          sessionMinFiles: 1,
+          verify: true,
+          fineDependencies: fine,
+        );
+        files['f0.dart'] = "import 'package:sdep/a.dart';\nint uF0() => a();\n";
+        r = request();
+        expect(
+          (await run(r.args, cache: verifying, digests: r.digests)).code,
+          0,
+        );
+        files['f0.dart'] = 'int uF0() => 1;\n';
+        r = request();
+        final _Run checked = await run(
+          r.args,
+          cache: verifying,
+          digests: r.digests,
+        );
+        expect(checked.code, 0, reason: checked.printed);
+        await verifying.clear();
+      });
+
+      test('names no summary a link it kept read, and one none read', () async {
+        for (final dep in ['kdep', 'odep']) {
+          final List<String> args = summarizeArgs(dep, {
+            'a.dart': 'class A {\n  int get v => 1;\n}\nA a() => A();\n',
+          });
+          expect((await run(args)).code, 0);
+        }
+        final Map<String, String> sums = {
+          for (final dep in ['kdep', 'odep'])
+            dep: p.join(tmp.path, dep, '$dep.sum'),
+        };
+        final AnalysisCache cache = sessionCache();
+        // The type of f1.dart's variable takes kdep to infer, and its summary
+        // does not name it.
+        final files = <String, String>{
+          'f0.dart': 'class F {}\n',
+          'f1.dart':
+              "import 'f0.dart';\nimport 'package:kdep/a.dart';\n"
+              'F? f;\nfinal v = a().v;\n',
+          'f2.dart': "import 'f1.dart';\nfinal w = v;\n",
+        };
+        final String unusedOut = p.join(tmp.path, 'keeper', 'keeper.unused');
+        for (final edit in ['', 'int one() => 1;\n', 'int two() => 2;\n']) {
+          files['f0.dart'] = 'class F {}\n$edit';
+          final ({
+            List<String> args,
+            Map<String, Uint8List> digests,
+            String stage,
+          })
+          r = stagedSummarize('keeper', files, summaries: sums);
+          final timing = WorkerTiming('t');
+          expect(
+            (await run(
+              r.args,
+              cache: cache,
+              digests: r.digests,
+              timing: timing,
+            )).code,
+            0,
+          );
+          expect(File(unusedOut).readAsStringSync(), '${sums['odep']}\n');
+          if (edit.isNotEmpty) {
+            expect(timing.line(), contains('session=hit'));
+            if (fine) expect(timing.line(), isNot(contains(' hits=0')));
+          }
+        }
+        await cache.clear();
+      });
+
+      for (final seed in [1, 2]) {
+        test(
+          'writes after each edit what a new link does (seed $seed)',
+          () async {
+            final AnalysisCache cache = sessionCache();
+            final random = Random(seed);
+            final files = <String, String>{
+              for (final MapEntry(:key, :value) in apiEditVariants.entries)
+                key: value[0],
+            };
+            final name = 'edits$seed';
+            await both(name, files, cache);
+            final List<String> names = apiEditVariants.keys.toList();
+            for (var step = 0; step < 25; step++) {
+              final String file = names[random.nextInt(names.length)];
+              final List<String> variants = apiEditVariants[file]!;
+              files[file] = variants[random.nextInt(variants.length)];
+              printOnFailure('step $step\n$file: ${files[file]}');
+              await both(name, files, cache);
+            }
+            await cache.clear();
+          },
+        );
+      }
+
+      test('a directive that reads off the tree fails and drops it', () async {
+        final AnalysisCache cache = sessionCache();
+        final Map<String, String> files = chain('g', 4);
+        await both('guard', files, cache);
+        files['f1.dart'] = "import 'file:///etc/hosts';\n${files['f1.dart']!}";
+        await both('guard', files, cache, code: 1);
+        expect(cache.sessions!.length, 0);
+        files['f1.dart'] = files['f1.dart']!.replaceFirst(
+          "import 'file:///etc/hosts';\n",
+          'int more() => 2;\n',
+        );
+        expect(await both('guard', files, cache), contains('session=new'));
+        await cache.clear();
+      });
+
+      test('another input set opens a new one', () async {
+        final AnalysisCache cache = sessionCache();
+        final Map<String, String> files = chain('o', 4);
+        await both('other', files, cache);
+        files['extra.dart'] = 'int extra() => 1;\n';
+        final String line = await both('other', files, cache);
+        expect(line, contains('reopen='));
+        expect(line, contains('session=new'));
+        await cache.clear();
+      });
+
+      test('a package under the threshold keeps none', () async {
+        final cache = AnalysisCache(maxBytes: 256 << 20);
+        final String line = await both('small', chain('m', 4), cache);
+        expect(line, isNot(contains('session=')));
+        expect(cache.sessions!.length, 0);
+      });
+    }, testOn: '!windows');
+
+    group('disk tier', () {
+      test('keeps entries for a new store, and drops a corrupt one', () async {
+        final String dir = p.join(tmp.path, 'disk-roundtrip');
+        final first = AnalysisByteCache(
+          maxBytes: 1 << 20,
+          disk: DiskTier(dir, maxBytes: 1 << 20),
+        );
+        first.put('a/key', Uint8List.fromList([1, 2, 3]));
+        await first.disk!.flush();
+        final second = AnalysisByteCache(
+          maxBytes: 1 << 20,
+          disk: DiskTier(dir, maxBytes: 1 << 20),
+        );
+        expect(second.get('a/key'), [1, 2, 3]);
+        expect(second.get('other'), isNull);
+
+        final List<File> files = [
+          for (final FileSystemEntity e in Directory(
+            dir,
+          ).listSync(recursive: true))
+            if (e is File) e,
+        ];
+        expect(files, hasLength(1));
+        final Uint8List bytes = files.single.readAsBytesSync();
+        files.single.writeAsBytesSync([...bytes.sublist(0, 32), 9, 9, 9]);
+        final third = AnalysisByteCache(
+          maxBytes: 1 << 20,
+          disk: DiskTier(dir, maxBytes: 1 << 20),
+        );
+        expect(third.get('a/key'), isNull);
+        expect(files.single.existsSync(), isFalse);
+      });
+
+      test('trims the least recently written entries', () async {
+        final String dir = p.join(tmp.path, 'disk-trim');
+        final disk = DiskTier(dir, maxBytes: 1000);
+        for (var i = 0; i < 10; i++) {
+          disk.put('k$i', Uint8List(100));
+        }
+        await disk.flush();
+        // Reopening trims to 80 % of the budget.
+        DiskTier(dir, maxBytes: 1000);
+        var total = 0;
         for (final FileSystemEntity e in Directory(
           dir,
-        ).listSync(recursive: true))
-          if (e is File) e,
-      ];
-      expect(files, hasLength(1));
-      final Uint8List bytes = files.single.readAsBytesSync();
-      files.single.writeAsBytesSync([...bytes.sublist(0, 32), 9, 9, 9]);
-      final third = AnalysisByteCache(
-        maxBytes: 1 << 20,
-        disk: DiskTier(dir, maxBytes: 1 << 20),
-      );
-      expect(third.get('a/key'), isNull);
-      expect(files.single.existsSync(), isFalse);
-    });
+        ).listSync(recursive: true)) {
+          if (e is File) total += e.lengthSync();
+        }
+        expect(total, lessThanOrEqualTo(800));
+      });
 
-    test('trims the least recently written entries', () async {
-      final String dir = p.join(tmp.path, 'disk-trim');
-      final disk = DiskTier(dir, maxBytes: 1000);
-      for (var i = 0; i < 10; i++) {
-        disk.put('k$i', Uint8List(100));
-      }
-      await disk.flush();
-      // Reopening trims to 80 % of the budget.
-      DiskTier(dir, maxBytes: 1000);
-      var total = 0;
-      for (final FileSystemEntity e in Directory(
-        dir,
-      ).listSync(recursive: true)) {
-        if (e is File) total += e.lengthSync();
-      }
-      expect(total, lessThanOrEqualTo(800));
-    });
+      test('takes its flags', () {
+        final String dir = p.join(tmp.path, 'disk-flags');
+        final args = ['--analysis-cache-dir=$dir', '--analysis-cache-dir-mb=8'];
+        expect(takeAnalysisCacheFlags(args)!.store.disk!.maxBytes, 8 << 20);
+        expect(args, isEmpty);
+        expect(
+          () => takeAnalysisCacheFlags(['--analysis-cache-dir=relative']),
+          throwsFormatException,
+        );
+        expect(
+          () => takeAnalysisCacheFlags([
+            '--analysis-cache-dir=$dir',
+            '--analysis-cache-dir-mb=0',
+          ]),
+          throwsFormatException,
+        );
+      });
 
-    test('takes its flags', () {
-      final String dir = p.join(tmp.path, 'disk-flags');
-      final args = ['--analysis-cache-dir=$dir', '--analysis-cache-dir-mb=8'];
-      expect(takeAnalysisCacheFlags(args)!.store.disk!.maxBytes, 8 << 20);
-      expect(args, isEmpty);
-      expect(
-        () => takeAnalysisCacheFlags(['--analysis-cache-dir=relative']),
-        throwsFormatException,
-      );
-      expect(
-        () => takeAnalysisCacheFlags([
-          '--analysis-cache-dir=$dir',
-          '--analysis-cache-dir-mb=0',
-        ]),
-        throwsFormatException,
-      );
+      test('a new worker reads an earlier analysis from disk', () async {
+        final String dir = p.join(tmp.path, 'disk-analysis');
+        final List<String> args = analyzeArgs('ondisk', chain('d', 10));
+        AnalysisCache worker() => AnalysisCache(
+          maxBytes: 256 << 20,
+          disk: DiskTier(dir, maxBytes: 64 << 20),
+        );
+        final _Run fresh = await run(args);
+        final AnalysisCache first = worker();
+        expectSame(await run(args, cache: first), fresh);
+        await first.store.disk!.flush();
+        final timing = WorkerTiming('t');
+        expectSame(await run(args, cache: worker(), timing: timing), fresh);
+        expect(timing.line(), contains('puts=0'));
+      });
     });
-
-    test('a new worker reads an earlier analysis from disk', () async {
-      final String dir = p.join(tmp.path, 'disk-analysis');
-      final List<String> args = analyzeArgs('ondisk', chain('d', 10));
-      AnalysisCache worker() => AnalysisCache(
-        maxBytes: 256 << 20,
-        disk: DiskTier(dir, maxBytes: 64 << 20),
-      );
-      final _Run fresh = await run(args);
-      final AnalysisCache first = worker();
-      expectSame(await run(args, cache: first), fresh);
-      await first.store.disk!.flush();
-      final timing = WorkerTiming('t');
-      expectSame(await run(args, cache: worker(), timing: timing), fresh);
-      expect(timing.line(), contains('puts=0'));
-    });
-  });
+  }
 }

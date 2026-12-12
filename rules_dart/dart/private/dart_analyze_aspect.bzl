@@ -425,6 +425,14 @@ def _dependency_summaries(ctx):
         if DartAnalyzerSummaryInfo in d
     ])
 
+def _dependency_digests(ctx):
+    """The per-library digests of `_dependency_summaries`, of those that have them."""
+    return depset(transitive = [
+        d[DartAnalyzerSummaryInfo].transitive_digests
+        for d in closure_attrs(ctx)
+        if DartAnalyzerSummaryInfo in d
+    ])
+
 def _merged_path_version(own_records, path):
     """The language version of the member package whose root contains `path`."""
     for record in own_records:
@@ -618,6 +626,7 @@ def _analyze_summary_or_source(ctx, info, srcs, opts):
                 srcs.name,
                 srcs.staged,
                 depset(),
+                depset(),
                 sdk_summary,
                 opts.sdk_inputs,
                 srcs.own_paths,
@@ -648,6 +657,7 @@ def _analyze_summary_or_source(ctx, info, srcs, opts):
         srcs.name,
         summary_staged,
         _dependency_summaries(ctx),
+        _dependency_digests(ctx),
         sdk_summary,
         opts.sdk_inputs,
         srcs.own_paths,

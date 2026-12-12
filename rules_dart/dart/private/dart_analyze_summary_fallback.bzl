@@ -31,7 +31,7 @@ visibility(["//dart/..."])
 # loads this file: one string, two spellings, no import cycle.
 _TOOLCHAIN = "//dart:exec_tools_toolchain_type"
 
-def analyze_summaries(ctx, name, layout, summaries, sdk_summary, sdk_inputs, own_paths, baseline):
+def analyze_summaries(ctx, name, layout, summaries, digests, sdk_summary, sdk_inputs, own_paths, baseline):
     """Declares the summary-mode `dart analyze`; returns the stamp it writes on success.
 
     `layout` holds the target's own files and the options alone, and
@@ -43,6 +43,9 @@ def analyze_summaries(ctx, name, layout, summaries, sdk_summary, sdk_inputs, own
       name: Action output name prefix for this target.
       layout: The `project_layout` holding the target's own files and options.
       summaries: The dependency summaries the target is checked against.
+      digests: The per-library digests of `summaries`. Only an action large
+        enough for an open session reads them: they say which libraries of a
+        changed summary changed.
       sdk_summary: The SDK summary every summary-mode action reads.
       sdk_inputs: The analyzing SDK's input files.
       own_paths: The target's own `src/`-relative file paths being checked.
@@ -68,20 +71,25 @@ def analyze_summaries(ctx, name, layout, summaries, sdk_summary, sdk_inputs, own
     args.add("--sdk-summary", sdk_summary)
     args.add_all(own_paths, format_each = "src/%s", before_each = "--source")
     args.add_all(summaries, before_each = "--summary")
+    mnemonic = analysis_mnemonic("DartAnalyze", len(own_paths))
+    session_inputs = []
+    if mnemonic != "DartAnalyze":
+        args.add_all(digests, before_each = "--summary-digest")
+        session_inputs.append(digests)
     ctx.actions.run(
         executable = launch.executable,
         arguments = launch.prefix + [args],
         inputs = depset(
             direct = launch.inputs + [sdk_summary] +
                      ([baseline] if baseline != None else []),
-            transitive = [staged.inputs, summaries, sdk_inputs],
+            transitive = [staged.inputs, summaries, sdk_inputs] + session_inputs,
         ),
         tools = depset(
             direct = launch.inputs,
             transitive = [dart_sdk_info.runtime_files],
         ),
         outputs = [stamp, staged.dir],
-        mnemonic = analysis_mnemonic("DartAnalyze", len(own_paths)),
+        mnemonic = mnemonic,
         progress_message = "Analyzing Dart sources of %{label} against summaries",
         env = writable_home_env(dart_sdk_info.dart, stamp),
         execution_requirements = {

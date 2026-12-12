@@ -118,20 +118,9 @@ Run 48920516776 (commit ca71b4d5, the SDK's manifests kept across a swap): the `
 this; the answer in the worker 5.0-5.5 s (manifests 2.7-3.0 s, load 1.6-1.9 s, analyze 0.5-0.7 s; misses 0-2). A leaf
 API edit 0.95 s against 0.73 s, a body edit 0.73 s against 0.71 s.
 
-What is left of the fine-grained `api_models` edit, measured:
-
-- The bundle manifests (2.7-3.0 s on the Xeon, about 0.4 s of compute on the Mac). A CPU profile of
-  `computeManifests` alone (250 µs samples) has no hot spot: matching each library's structure against its manifest
-  before, which keeps the IDs the stored entries were checked against, is 0.22 s, half of it reading class members
-  from the bundle for the first time; class interfaces 0.1 s; the rest is building items and hashing. All 9,166
-  libraries reach the edited file, so each is built; without the manifests before, every stored entry fails its
-  requirements.
-- Loading the project's 18,000 libraries with their requirements checked (1.6-1.9 s on the Xeon, 0.4 s on the Mac):
-  `core_big` reaches `api_models` through one barrel import, so every library depends on the new bundle.
-- The summary relink of `api_models` (0.7-1.0 s on the Mac). Reading linked cycles from the store there would save
-  about 0.25 s (a request whose cycles were all read took 0.42 s against 0.66-0.72 s), but which dependency
-  libraries linking loads is what the unused-inputs list is made from: one read from the store loads fewer, and the
-  list could name an input that was used, so Bazel would not run the action when it changes.
+Those runs built every bundle manifest, linked every cycle of `api_models` and loaded every library of `core_big`
+again. [Asking only what an edit reaches](#asking-only-what-an-edit-reaches) says what replaced that; the Xeon has not
+measured it yet.
 
 A leaf API edit is 0.1-0.2 s slower with fine-grained dependencies (0.95 s against 0.73 s on the Xeon): loading the
 edited library's two dependents is 110-140 ms against 14-29 ms (35-47 ms on the Mac), the analyzer building the
@@ -308,6 +297,74 @@ other bundles' are built against them: the swap's manifests 0.89-0.95 s to 0.66-
 wall **2.1-2.6 s**; verified the same. A swap that throws part way drops the session and opens a new one. What is
 left is the manifests of `api_models`' 9,166 libraries, the project's 18,000 libraries loaded with their requirements
 checked (0.4 s), and the summary relinking `api_models` (0.7-1.0 s).
+
+### Asking only what an edit reaches
+
+After the swap, a dependency's API edit still did work for every library three times. Each now does it for those the
+edit reaches.
+
+**Bundle manifests** (`bundle_manifests.dart`). The summary action writes a digest of each library it summarized
+(`.summary.digest`), and the analyze action now takes those files. After a swap the worker builds the manifests of the
+libraries whose digest changed, then goes on from each whose hash is another: to the libraries with a class whose
+supertype is declared there, and to those that name a declaration whose ID is gone (found in the manifest's ID and
+string tables). It builds all of them, as before, when the ID of a type itself is gone (its supertypes, type parameters
+or modifiers changed), when a library declares a name twice, when a digest is unknown, or when the edit reaches more
+than half. Random edits compare the result with building all.
+
+**Loading and checking the project** (`library_requirements.dart`). The analyzer stores with each linked cycle and each
+library's diagnostics the manifest hash of every library they used, and takes them again while those hashes hold. The
+session keeps the sets of libraries, so after an edit it looks only at the cycles and diagnostics that used a library
+whose hash changed. It reads their stored requirements and checks those of the changed libraries, as the analyzer
+does, without loading them: the rest held before. It loads the cycles whose requirements fail, goes on from the
+libraries whose own hash changed by that, and asks for the diagnostics whose requirements fail. The others are the
+findings it printed before. Diagnostics that used something requirements do not record are asked for each time. A
+digest is kept only if it holds when the diagnostics are asked for: the analyzer may
+answer from a file's `.resolved` entry and leave the digest of another state behind.
+
+**Links of the summary** (`--analysis-fine-dependencies` for `DartAnalyzerSummaryBig`). A summary session links again
+only the cycles whose requirements do not hold, and writes the digest of a library whose link it kept as it was. The
+unused-inputs list must name no summary that shaped the output, and a link read back does not load what it was made
+from. So a session reads back only links it made itself, kept apart from the shared store, and counts as used every
+summary any of its links loaded.
+
+`core_big`, M6, the config of `consumer_big_module.bazelrc`, the build before this and after, back to back, medians
+of 3:
+
+| Edit, lint `core_big`                           | Before | After       |
+| ----------------------------------------------- | ------ | ----------- |
+| Add a method to `api_models`                    | 2.45 s | **1.08 s**  |
+| Change a field's type in it                     | 2.50 s | **1.09 s**  |
+| Undo that                                       | 2.48 s | **1.14 s**  |
+| Add a function to the file 18,000 use           | 1.41 s | **0.93 s**  |
+| API edit in a leaf file                         | 0.21 s | 0.22 s      |
+| Body edit                                       | 0.23 s | 0.18 s      |
+| `api_models` and the hub's type (18,000 errors) | 6.6 s  | 6.0 s       |
+| New workers (the whole build)                   | 16.4 s | 18.1-19.6 s |
+
+The analyze worker answers the `api_models` edit in 0.2 s, from 1.3 s: 1 manifest built of 9,266 and no library of
+`core_big` loaded. The summary worker takes 0.76 s, from 1.0 s, with 1 cycle of 9,166 linked. New workers are slower
+for the summary worker's requirements (3.7-4.5 s against 2.9 s), which holds 560-610 MB, from 450-470 MB; the analyze
+worker is as it was. `--verify-analysis-cache` in both workers came back the same for all 18 edits tried, those of
+both packages at once among them.
+
+What is left of it:
+
+- The summary worker, 0.76 s: reading every library of `api_models` back (0.6 s with writing them). The bundle has one
+  table of strings and references for all its libraries, so it cannot be put together from kept parts and stay the
+  bytes an uncached run writes.
+- Bazel itself and the staging of the two actions, about 0.1 s.
+
+And of the others:
+
+- An edit of the hub reads and checks the requirements of its 18,000 users (0.5 s; loading them first took 1.2 s), and
+  the analyzer forgets what it had of them (0.2 s). The hash is the whole library's, so it cannot tell more.
+- After an edit that broke them is undone, those 18,000 have findings with no requirements that hold, so the next
+  dependency edit resolves them again (5 s, once).
+
+Random edits of a dependency's and a project's libraries, compared with an uncached run after each, also found an
+older error, with fine-grained dependencies and without: a library that includes a file that is no part of it kept
+the message for what that file was before it changed from another library's part to a library, or back. No key of the
+analyzer tells the two apart; the store's now does.
 
 ### Summary replay
 
