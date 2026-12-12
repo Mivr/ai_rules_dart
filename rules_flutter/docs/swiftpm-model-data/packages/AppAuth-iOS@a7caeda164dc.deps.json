@@ -1,9 +1,0 @@
-{
-  "identity": "appauth-ios@a7caeda164dc",
-  "name": "AppAuth",
-  "url": "<root>/AppAuth-iOS@a7caeda164dc",
-  "version": "unspecified",
-  "path": "<root>/AppAuth-iOS@a7caeda164dc",
-  "traits": ["default"],
-  "dependencies": []
-}
