@@ -79,8 +79,9 @@ Binary targets (16, all `url`+`checksum`, none `path`): `GoogleAppMeasurement`,
 (`Sentry`, `Sentry-Dynamic`, `Sentry-Dynamic-WithARM64e`, `Sentry-WithoutUIKitOrAppKit`,
 `Sentry-WithoutUIKitOrAppKit-WithARM64e`, `SentryObjC-Dynamic`, `SentryObjC-Static`).
 **`firebase_core` itself reaches none** (its closure in `firebase-ios-sdk` is `Firebase`, `FirebaseCore`,
-`FirebaseCoreInternal`, `FirebaseInstallations`, plus `GoogleUtilities`, `promises`, `nanopb`,
-`GoogleDataTransport` - all source), but `cloud_firestore` reaches `FirebaseFirestoreInternal`, `grpc`,
+`FirebaseCoreInternal`, `FirebaseInstallations`, plus `GoogleUtilities` and `promises`; `nanopb` and
+`GoogleDataTransport` are package dependencies of `firebase-ios-sdk` that no target of that closure
+names (found when slice 1 built the fixture) - all source), but `cloud_firestore` reaches `FirebaseFirestoreInternal`, `grpc`,
 `abseil` and `leveldb`, and `sentry_flutter` reaches `sentry-cocoa`, whose products are the `Sentry` xcframeworks, and
 the closure of `firebase_messaging` inside `firebase-ios-sdk` (5 targets) holds none. Binary
 targets are therefore first needed by `cloud_firestore` and `sentry_flutter`, not by `firebase_core`.
@@ -203,6 +204,38 @@ See the ADR. In short: B (pin step, checked-in model) built from `dump-package` 
 Rules: every path is relative to a named root (the package's archive root, or a plugin root named in
 `roots`); no value starts with `/`. `--check` compares the `inputs` hashes with the files, and nothing
 else. Keys are sorted; the output is canonical JSON, so equal inputs give equal bytes.
+
+### Field shapes
+
+The example above is not exhaustive. Slice 1 settled the rest (validated by
+`flutter/private/swiftpm_model/validate.bzl`, with the checked-in fixture
+`tests/swiftpm_model/firebase_core_model.bzl` as a worked example):
+
+- **Required at the top level:** `schema`, `toolchain` (`swift`, `manifest_choice`), `inputs`, `roots`,
+  `packages`, `plugins`, `sdk_aliases`, `overlap_unchecked`. `inputs` holds `Package.resolved`,
+  `manifests` and `host_inputs`.
+- **`inputs.host_inputs`:** `{"env": ["<environment variable>", ...], "files": {"<root>:<path>": "sha256:..."}}`,
+  both empty for a manifest that reads nothing outside its package. `--check` hashes the files.
+- **Package:** `source` (`url`, `version`, `revision`, `archive`, `sha256`, all strings), `traits` (the
+  resolved set), `targets`, `products` (product to target names).
+- **Target, all kinds:** `kind` (`clang`, `swift` or `binary`). A `binary` target has `url` and
+  `checksum` and nothing else. A `clang` or `swift` target has `c99name`, `path` (relative to the
+  package root), `sources` (relative to `path`), `settings`, `deps`, `resources`.
+- **`clang` only:** `public_headers` (the directory, relative to `path`) and `public_header_files` (the
+  files under it, listed by the pin), and optionally `module_map`: `{"path": "<file>"}` for a module
+  map the package has, or `{"umbrella": "<header>"}` for the umbrella header one is generated for. Left
+  out, it is generated from the public headers.
+- **`settings[]`:** `tool` (`c`, `cxx`, `swift`, `linker`), `kind`, and the value under a key the kind
+  fixes: `define` (`name`, optional `value`), `header_search_path` (`path`), `unsafe_flags` (`flags`, a
+  list), `linked_framework`, `linked_library`, `enable_upcoming_feature`, `swift_language_mode` (`name`).
+- **Conditions** (`settings[]` and `deps[]`): an optional `when`, `{"platforms": [...], "traits": [...]}`,
+  each a non-empty list; absent means always.
+- **`deps[]`:** `{"target": "<name in this package>"}` or `{"product": "<name>", "package": "<identity>"}`.
+- **`resources[]`:** `path` and `rule` (`process`, `copy` or `embed_in_code`).
+- **Package keys** are SwiftPM identities (lower case): `googleutilities`, not `GoogleUtilities`.
+
+Checks beyond shape: a `deps` target, a product's target, a plugin's product and an `sdk_aliases` key
+must exist in the model. A problem names the file, the key and the fix.
 
 ### Staleness check on Linux
 

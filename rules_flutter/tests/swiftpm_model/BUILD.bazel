@@ -1,0 +1,6 @@
+load(":model_test.bzl", "swiftpm_model_test_suite")
+
+# Tests of flutter/private/swiftpm_model. `firebase_core_model.bzl` is the fixture, written by
+# `generate_fixture.py` from docs/swiftpm-model-data/.
+
+swiftpm_model_test_suite(name = "swiftpm_model_test")
