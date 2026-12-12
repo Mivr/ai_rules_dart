@@ -7,6 +7,7 @@ ObjC compile their directories as search paths through `implementation_deps`.
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("//flutter:ios.bzl", "flutter_apple_plugin_library")
 
@@ -283,7 +284,62 @@ def apple_private_headers_test_suite(name):
     )
     tests += [name + "_priv_surface", name + "_priv_placeholder"]
 
+    # A plugin whose sources `@import` the modules of the packages it links (`dep_modules`): the
+    # header-only module its Swift half imports sees the same dependencies, and the ObjC compile is
+    # given their module maps; without `dep_modules` nothing of that is added.
+    dsrc = name + "_dep"
+    dep = _files(dsrc, ["a.m", "include/D.h", "s.swift"])
+    cc_library(name = name + "_dep_lib", tags = ["manual"])
+    for suffix, dep_modules in [("on", True), ("off", False)]:
+        flutter_apple_plugin_library(
+            name = "%s_dep_%s" % (name, suffix),
+            srcs = dep,
+            module_name = "%s_dep_%s_mod" % (name, suffix),
+            platform = "ios",
+            includes = [dsrc + "/include"],
+            deps = [":" + name + "_dep_lib"],
+            dep_modules = dep_modules,
+            tags = ["manual"],
+        )
+    after = native.existing_rules()
+    for suffix in ["on", "off"]:
+        plugin = "%s_dep_%s" % (name, suffix)
+        objc = after["_%s__objc" % plugin]
+        _dep_modules_test(
+            name = plugin + "_surface",
+            expect_maps = suffix == "on",
+            copts = objc.get("copts", []),
+            impl_deps = objc.get("implementation_deps", []),
+            module_deps = after["_%s__objc_module" % plugin]["deps"],
+            has_maps_rule = ("_%s__objc_module_maps" % plugin) in after,
+            plugin = plugin,
+            size = "small",
+        )
+        tests.append(plugin + "_surface")
+
     native.test_suite(name = name, tests = [":" + t for t in tests])
+
+def _dep_modules_test_impl(ctx):
+    """`dep_modules` hands the ObjC compile the module maps of the plugin's deps."""
+    env = unittest.begin(ctx)
+    maps = ":_%s__objc_module_maps" % ctx.attr.plugin
+    asserts.equals(env, ctx.attr.expect_maps, ctx.attr.has_maps_rule, "the module maps target")
+    asserts.equals(env, ctx.attr.expect_maps, maps in ctx.attr.impl_deps, "the maps are inputs of the compile")
+    asserts.equals(env, ctx.attr.expect_maps, "@$(execpath %s)" % maps in ctx.attr.copts, "the response file is on the command line")
+    asserts.true(env, [d for d in ctx.attr.module_deps if d.endswith("_dep_lib")] != [], "the header-only module sees the deps: %s" % ctx.attr.module_deps)
+    return unittest.end(env)
+
+_dep_modules_test = unittest.make(
+    _dep_modules_test_impl,
+    attrs = {
+        "copts": attr.string_list(),
+        "expect_maps": attr.bool(),
+        "has_maps_rule": attr.bool(),
+        "impl_deps": attr.string_list(),
+        "module_deps": attr.string_list(),
+        "plugin": attr.string(),
+    },
+)
 
 def _placeholder_test_impl(ctx):
     """A header-less module has nothing to re-export."""

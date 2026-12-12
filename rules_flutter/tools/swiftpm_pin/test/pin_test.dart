@@ -248,4 +248,86 @@ void main() {
     expect('$err', contains('build-configuration condition'));
     expect(File(f.model).existsSync(), isFalse);
   });
+
+  test('a public header that is a symlink to a file is listed', () async {
+    // `nanopb` publishes `spm_headers/nanopb/pb.h` as a link to the real header.
+    Link(
+      p.join(f.checkouts, 'LibA/Sources/LibA/include/Linked/Sym.h'),
+    ).createSync('../LibA.h', recursive: true);
+    final RunResult r = await f.run([]);
+    expect(r.code, 0, reason: r.err);
+    final model =
+        jsonDecode(File(f.model).readAsStringSync()) as Map<String, Object?>;
+    final liba =
+        ((model['packages']! as Map)['liba']! as Map)['targets']!
+            as Map<String, Object?>;
+    expect((liba['LibA']! as Map)['public_header_files'], [
+      'Extra/Other.h',
+      'LibA.h',
+      'Linked/Sym.h',
+    ]);
+  });
+
+  test('a plugin that depends on another plugin by path is pinned', () async {
+    // `firebase_messaging` depends on `firebase_core` by path: that package is the other plugin, an
+    // app dependency of its own, and not one of the model's packages.
+    final data = Directory(p.join(f.root.path, 'data'))
+      ..createSync(recursive: true);
+    for (final File e in Directory(testdata()).listSync().whereType<File>()) {
+      e.copySync(p.join(data.path, p.basename(e.path)));
+    }
+    File(p.join(data.path, 'other_plugin.dump.json')).writeAsStringSync(
+      jsonEncode({
+        'name': 'other-plugin',
+        'toolsVersion': {'_version': '5.9.0'},
+        'targets': [
+          {
+            'name': 'other_plugin',
+            'type': 'regular',
+            'path': 'Sources/other_plugin',
+            'dependencies': [
+              {
+                'product': ['LibA', 'LibA', null, null],
+              },
+              {
+                'product': ['fake-plugin', 'fake-plugin', null, null],
+              },
+            ],
+            'settings': <Object?>[],
+            'resources': <Object?>[],
+          },
+        ],
+        'products': [
+          {
+            'name': 'other-plugin',
+            'targets': ['other_plugin'],
+            'type': {
+              'library': ['automatic'],
+            },
+          },
+        ],
+      }),
+    );
+    final String other = p.join(f.root.path, 'app/other/ios/other_plugin');
+    Directory(other).createSync(recursive: true);
+    File(p.join(other, 'Package.swift')).writeAsStringSync(
+      '// swift-tools-version: 5.9\nimport PackageDescription\n',
+    );
+    final plugins = File(p.join(f.app, '.flutter-plugins-dependencies'));
+    final decoded =
+        jsonDecode(plugins.readAsStringSync()) as Map<String, Object?>;
+    ((decoded['plugins']! as Map)['ios']! as List).add({
+      'name': 'other_plugin',
+      'path': p.join(f.root.path, 'app/other/'),
+    });
+    plugins.writeAsStringSync(jsonEncode(decoded));
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final Map<String, String> env = f.environment()..['STUB_DATA'] = data.path;
+    expect(await runWith(f, env, out, err), 0, reason: '$err');
+    final model =
+        jsonDecode(File(f.model).readAsStringSync()) as Map<String, Object?>;
+    expect((model['packages']! as Map).keys, ['liba', 'libb']);
+    expect((model['plugins']! as Map).keys, ['fake_plugin', 'other_plugin']);
+  });
 }

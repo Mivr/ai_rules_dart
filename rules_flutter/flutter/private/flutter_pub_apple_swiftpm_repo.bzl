@@ -9,6 +9,7 @@ target of it is reached. It downloads the archive named in the model by its sha2
 load(":download.bzl", "pinned_download_and_extract")
 load(":flutter_pub_apple_swiftpm.bzl", "swiftpm_model_package_build")
 load(":flutter_pub_walk.bzl", "PUB_WALK_BOUND")
+load(":swiftpm_header_reach.bzl", "swiftpm_reachable_headers")
 load(":swiftpm_package.bzl", "swiftpm_hoist_package_root")
 load(":swiftpm_paths.bzl", "swiftpm_join_path", "swiftpm_normalize_relative_path")
 load(":swiftpm_resources.bzl", "swiftpm_list_resource_files")
@@ -21,40 +22,54 @@ _HEADER_EXTENSIONS = ["h", "hh", "hpp", "hxx", "inc"]
 def _private_headers(ctx, package):
     """The headers of each clang target outside its public-headers directory.
 
-    The model lists the public headers only; the sources include the others by a relative path, so
-    they must be inputs. This walks the target's own directory and each directory its
-    `header_search_path` settings name (SwiftPM lets one leave the target's directory and stay in
-    the package: `FirebaseCore` names the package root), bounded.
+    The model lists the public headers only; the sources include the others, so they must be inputs.
+    Two sets: the headers in the target's own directory (all of them, bounded), and the headers
+    outside it that the target reaches. A `header_search_path` may leave the target's directory and
+    stay in the package (`FirebaseCore` names the package root, `../..`); the headers under such a
+    directory are not all inputs of the target: `swiftpm_reachable_headers` reads the includes of the
+    target's sources and headers, and lists the files they resolve to in the target's directory, the
+    public-headers directory and each search path.
     """
     found = {}
+
+    def is_file(path):
+        entry = ctx.path(path)
+        return entry.exists and not entry.is_dir
+
     for name, target in package["targets"].items():
         if target["kind"] != "clang":
             continue
         root = swiftpm_normalize_relative_path(target["path"]).path
         public = swiftpm_join_path(root, swiftpm_normalize_relative_path(target.get("public_headers", "include")).path)
         prefix = public + "/" if public else ""
-        starts = [root]
-        for setting in target.get("settings", []):
-            if setting["kind"] == "header_search_path":
-                joined = swiftpm_normalize_relative_path(swiftpm_join_path(root, setting["path"]))
-                if joined.ok and joined.path not in starts:
-                    starts.append(joined.path)
-        headers = {}
-        walked = {}
-        stack = [start if start else "." for start in starts]
+        own = {}
+        stack = [root if root else "."]
         for _ in range(PUB_WALK_BOUND):
             if not stack:
                 break
             current = stack.pop()
-            if current in walked:
-                continue
-            walked[current] = True
             for child in ctx.path(current).readdir():
                 full = child.basename if current == "." else swiftpm_join_path(current, child.basename)
                 if child.is_dir:
                     stack.append(full)
                 elif full.rsplit(".", 1)[-1] in _HEADER_EXTENSIONS and not (prefix and full.startswith(prefix)) and full != "Package.swift":
-                    headers[full] = True
+                    own[full] = True
+        search = [root, public]
+        for setting in target.get("settings", []):
+            if setting["kind"] == "header_search_path":
+                joined = swiftpm_normalize_relative_path(swiftpm_join_path(root, setting["path"]))
+                if joined.ok and joined.path not in search:
+                    search.append(joined.path)
+        starts = [swiftpm_join_path(root, source) for source in target.get("sources", [])]
+        starts += sorted(own.keys())
+        starts += [swiftpm_join_path(public, header) for header in target.get("public_header_files", [])]
+        reached = swiftpm_reachable_headers(starts, search, is_file, ctx.read, PUB_WALK_BOUND)
+        if not reached.ok:
+            fail("SwiftPM package {identity}: target {name}: {error}.".format(identity = repr(ctx.attr.identity), name = repr(name), error = reached.error))
+        headers = dict(own)
+        for path in reached.files:
+            if not (prefix and path.startswith(prefix)) and path != "Package.swift":
+                headers[path] = True
         found[name] = sorted(headers.keys())
     return found
 

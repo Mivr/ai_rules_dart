@@ -162,6 +162,62 @@ def _unsafe_flags_impl(ctx):
 
 _unsafe_flags_test = unittest.make(_unsafe_flags_impl)
 
+def _in_package_model():
+    """A package whose clang target names the package root as a header search path, as `FirebaseCore` does."""
+    model = _model()
+    model["packages"]["pkg"]["targets"]["Core"] = {
+        "c99name": "Core",
+        "deps": [],
+        "kind": "clang",
+        "module_map": {"umbrella": "Public/Core/Core.h"},
+        "path": "Core/Sources",
+        "public_header_files": ["Core/Core.h"],
+        "public_headers": "Public",
+        "resources": [],
+        "settings": [{"tool": "c", "kind": "header_search_path", "path": "../.."}],
+        "sources": ["Core.m"],
+    }
+    model["packages"]["pkg"]["products"]["Core"] = ["Core"]
+    return model
+
+def _in_package_search_path_impl(ctx):
+    env = unittest.begin(ctx)
+    model = _in_package_model()
+    package = model["packages"]["pkg"]
+    repos = {i: swiftpm_model_repo_name(i, p["source"]["sha256"]) for i, p in model["packages"].items()}
+    built = swiftpm_model_package_build("pkg", package, {d: repos[d] for d in swiftpm_model_dep_packages(package)}, {"Core": ["Core/Sources/Private.h", "Core/Other.h"]})
+    asserts.true(env, built.ok, built.error)
+    text = built.text
+    start = text.index("name = \"Core_lib\"")
+    core = text[start:text.index("swift_interop_hint(", start)]
+
+    # `../..` from `Core/Sources` is the package root: allowed inside the package, written as `.`.
+    asserts.true(env, "includes = [\n        \".\",\n    ]" in core.replace("\n    ],\n    tags", "\n    ]"), core)
+    asserts.true(env, "Core/Other.h" in core and "Core/Sources/Private.h" in core, core)
+
+    # Modules on, so a source can `@import` the module of a Swift target; `SWIFT_PACKAGE` as in SwiftPM.
+    asserts.true(env, "enable_modules = True," in core and "module_name = \"Core\"," in core, core)
+    asserts.true(env, "\"-DSWIFT_PACKAGE=1\"" in core, core)
+    asserts.true(env, "\"-DSWIFT_PACKAGE\"" in text[text.index("name = \"Swifty_lib\""):], text)
+
+    # The model's umbrella header is written relative to the public headers.
+    asserts.true(env, "umbrella header \"Core/Core.h\"" in built.files["Core/Sources/Public/module.modulemap"], built.files)
+    return unittest.end(env)
+
+_in_package_search_path_test = unittest.make(_in_package_search_path_impl)
+
+def _swift_header_impl(ctx):
+    env = unittest.begin(ctx)
+    text = _build(_model()).text
+    start = text.index("name = \"Swifty_lib\"")
+    swifty = text[start:text.index(")\n", start)]
+
+    # An Objective-C source imports a Swift target's module through the generated header and its map.
+    asserts.true(env, "generates_header = True," in swifty and "generated_header_name = \"Swifty-Swift.h\"," in swifty, swifty)
+    return unittest.end(env)
+
+_swift_header_test = unittest.make(_swift_header_impl)
+
 def swiftpm_reader_test_suite(name):
     unittest.suite(
         name,
@@ -171,4 +227,6 @@ def swiftpm_reader_test_suite(name):
         partial.make(_build_text_test, size = "small"),
         partial.make(_unsupported_test, size = "small"),
         partial.make(_unsafe_flags_test, size = "small"),
+        partial.make(_in_package_search_path_test, size = "small"),
+        partial.make(_swift_header_test, size = "small"),
     )
