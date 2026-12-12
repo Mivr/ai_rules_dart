@@ -31,7 +31,7 @@ load(":starlark_literal.bzl", "starlark_string_literal")
 load(":swiftpm_manifest.bzl", "parse_swiftpm_plugin_package")
 load(":swiftpm_paths.bzl", "swiftpm_normalize_relative_path")
 load(":swiftpm_resolved.bzl", "read_ios_native_deps", "read_swiftpm_checksums", "read_swiftpm_pins", "swiftpm_unpinned_errors")
-load(":swiftpm_translate.bzl", "swiftpm_locate_package_dep")
+load(":swiftpm_translate.bzl", "swiftpm_is_model_label", "swiftpm_locate_package_dep")
 
 visibility(["//flutter/..."])
 
@@ -1138,7 +1138,7 @@ def _with_apple_swiftpm_platform_deps(content, package_name, platform, labels):
     """Splice one platform's labels into its device and xtool blocks.
 
     Each `flutter_apple_plugin_library` block gains a `deps = [...]`
-    entry and a `dep_modules = True` before its `visibility`. Both blocks must be present: labels
+    entry (and `dep_modules = True` when a label is a model target) before its `visibility`. Both blocks must be present: labels
     only exist when the platform built sources, which always renders
     the device + xtool pair.
 
@@ -1156,8 +1156,10 @@ def _with_apple_swiftpm_platform_deps(content, package_name, platform, labels):
         deps_block += "        " + starlark_string_literal(label) + ",\n"
     deps_block += "    ],\n"
 
-    # The plugin's Objective-C sources may `@import` the modules of those packages.
-    deps_block += "    dep_modules = True,\n"
+    # The plugin's Objective-C sources may `@import` the modules of a package that comes from the
+    # model; an app without a model has no module map to hand over, and so no extra action.
+    if [label for label in labels if swiftpm_is_model_label(label)]:
+        deps_block += "    dep_modules = True,\n"
     for suffix in ["", "_xtool"]:
         target = "{name}_apple_{platform}{suffix}".format(name = package_name, platform = platform, suffix = suffix)
         marker = '    name = "{target}",\n'.format(target = target)

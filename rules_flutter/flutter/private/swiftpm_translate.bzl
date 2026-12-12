@@ -19,6 +19,23 @@ visibility(["//flutter/..."])
 
 _SWIFTPM_C99_OK = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 
+def swiftpm_is_model_label(label):
+    """Whether `label` names a target of a package repository that `swiftpm_model.json` declares.
+
+    Those repositories are called `swift_<identity>_<sha256>` (`swiftpm_model_repo_name`); a pin's
+    are `<hub>__swiftpm-<identity>`. A label may use the apparent or the canonical repository name. Only a model target needs the module maps of its dependencies.
+
+    Args:
+        label: A label string.
+
+    Returns:
+        True for a label into a model repository.
+    """
+    repo = label.lstrip("@").partition("//")[0]
+
+    # A canonical name (`@@ai_rules_flutter++flutter+swift_...`) keeps the repository's own name last.
+    return repo.rpartition("+")[2].startswith("swift_")
+
 def swiftpm_c99name(name):
     """Mangle a target name the way SwiftPM's `c99name` does.
 

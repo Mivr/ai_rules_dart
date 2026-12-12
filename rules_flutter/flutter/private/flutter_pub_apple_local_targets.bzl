@@ -11,7 +11,7 @@ local targets into the primary spoke BUILD file.
 
 load(":starlark_literal.bzl", "starlark_string_literal")
 load(":swiftpm_settings.bzl", "swiftpm_render_list_attr", "swiftpm_target_setting_entries")
-load(":swiftpm_translate.bzl", "swiftpm_c99name")
+load(":swiftpm_translate.bzl", "swiftpm_c99name", "swiftpm_is_model_label")
 
 visibility(["//flutter/..."])
 
@@ -357,7 +357,7 @@ def _render_objc_local(plugin, platform, target, selected, settings, plugin_defi
     deps = swiftpm_render_list_attr("deps", [], _local_deps(target, product_labels))
     if deps:
         lines.append(deps)
-    if product_labels:
+    if [label for label in product_labels if swiftpm_is_model_label(label)]:
         lines.append("    dep_modules = True,")
     defines = _render_plugin_defines(plugin_defines)
     if defines:
