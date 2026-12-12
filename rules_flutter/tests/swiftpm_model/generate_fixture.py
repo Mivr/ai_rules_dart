@@ -4,7 +4,7 @@
     python3 -I generate_fixture.py ../../docs/swiftpm-model-data > firebase_core_model.bzl
 
 Reads `packages/*.dump.json`, `packages/*.describe.json` and `plugins/firebase_core__*` of
-`docs/swiftpm-model-data/` and writes the model of schema 1 (`docs/swiftpm-model.md`, "The model").
+`docs/swiftpm-model-data/` and writes the model of schema 1 (the design page of the SwiftPM model, "The model").
 What the saved data does not hold is made up and marked: the committed `describe` files keep only
 `sources_count`, so source files are `<target>_<n>.<ext>`; the revision is the 12 digits of the
 checkout's name padded with zeros; the archive digest is all zeros.
