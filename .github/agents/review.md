@@ -18,6 +18,10 @@ Approve only when all hold:
   would fail without the fix.
 - No bug you can name: wrong condition, missed case, broken caller, Starlark analysis error on
   another platform, a default changed without `!` and a `Changelog:` line (policy section 3).
+- Every finding of the PR's earlier `<!-- agent-review -->` comments that asked for changes is
+  fixed in the code at `SHA`, or was answered with a reason you accept. Look at the place it
+  names; a newer commit is no sign that it was fixed (a fix can start before the review ends).
+  One that is neither is a finding again.
 - Commit messages follow the modules' `AGENTS.md`; the PR says how it was verified.
 - It stays in the spec's scope, and nothing in it is dead or speculative.
 
