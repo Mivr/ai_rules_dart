@@ -1523,6 +1523,26 @@ List<String> findStagedDirectiveViolations(
   required String tool,
   String multiRootPrefix = defaultMultiRootPrefix,
   bool requireTargetsExist = true,
+}) => stagedDirectiveViolationsIn(
+  readStagedDartSources(roots),
+  roots,
+  tool: tool,
+  multiRootPrefix: multiRootPrefix,
+  requireTargetsExist: requireTargetsExist,
+);
+
+/// [findStagedDirectiveViolations] over the staged files in [contents] alone
+/// (path, as [readStagedDartSources] spells it, to text), in path order.
+///
+/// When [requireTargetsExist] is false, the result for one file depends on
+/// its path, its text and [roots] alone, so a caller that keeps a staged tree
+/// between runs may check only the files whose text changed.
+List<String> stagedDirectiveViolationsIn(
+  Map<String, String> contents,
+  Iterable<String> roots, {
+  required String tool,
+  String multiRootPrefix = defaultMultiRootPrefix,
+  bool requireTargetsExist = true,
 }) {
   final allowed = <String>{
     for (final root in roots) ..._stagedRootSpellings(root),
@@ -1530,7 +1550,6 @@ List<String> findStagedDirectiveViolations(
   bool declared(String target) =>
       allowed.any((root) => _isWithinStagedRoot(target, root));
   final errors = <String>[];
-  final Map<String, String> contents = readStagedDartSources(roots);
   final List<String> paths = contents.keys.toList()..sort();
   for (final path in paths) {
     final String? content = contents[path];

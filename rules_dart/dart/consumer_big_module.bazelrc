@@ -15,3 +15,28 @@
 common --worker_max_instances=DartKernelBig=1
 common --worker_extra_flag=DartKernelBig=--module-budget-mb=1536
 common --worker_extra_flag=DartKernelBig=--module-kb-per-source=40
+#
+# The same for analysis: a package of 2,048 or more sources is summarized and
+# analyzed under `DartAnalyzerSummaryBig` and `DartAnalyzeBig`. The analyzer
+# worker keeps the parsed units, linked bundles and diagnostics of its
+# requests (`--analysis-cache-mb`, 1,024 MB by default), so an edit re-analyzes
+# the libraries it changed, not the package. One worker per pool keeps every
+# request for a big package in the process that has its state, and the bigger
+# budget keeps a 20,000-file and a 10,000-file package together. The analyze
+# and summary workers also keep each package of 1,024 or more files open
+# between builds (`--analysis-session-min-files`), within
+# `--analysis-session-files` (30,000 by default, each file about 25 KB of
+# memory, each package 1,600 more for what it holds of the SDK and its
+# dependencies); 60,000 keeps the same two packages open. And the analyze
+# worker uses the analyzer's fine-grained dependencies: a library keeps its
+# diagnostics while the declarations it uses did not change, so an edit that
+# adds a declaration to a file 18,000 others import is checked in about 1.5 s
+# instead of 5 s, and an API edit in a dependency package re-checks only the
+# libraries that use what changed. It opens a package about 20% slower.
+common --worker_max_instances=DartAnalyzeBig=1
+common --worker_max_instances=DartAnalyzerSummaryBig=1
+common --worker_extra_flag=DartAnalyzeBig=--analysis-cache-mb=3072
+common --worker_extra_flag=DartAnalyzerSummaryBig=--analysis-cache-mb=3072
+common --worker_extra_flag=DartAnalyzeBig=--analysis-session-files=60000
+common --worker_extra_flag=DartAnalyzerSummaryBig=--analysis-session-files=60000
+common --worker_extra_flag=DartAnalyzeBig=--analysis-fine-dependencies

@@ -299,9 +299,11 @@ dart_binary(
     name = "analyzer_summary",
     srcs = [
         "analysis_baseline.dart",
+        "analysis_cache.dart",
         "analysis_model.dart",
         "analyzer_summary_lints.dart",
         "baseline_json.dart",
+        "lib/worker_timing.dart",
         "project_layout.dart",
     ],
     code_assets_from_deps = False,
@@ -320,6 +322,7 @@ dart_binary(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
     ],
 )
 
@@ -329,9 +332,11 @@ dart_binary(
     name = "analyzer_summary_reference",
     srcs = [
         "analysis_baseline.dart",
+        "analysis_cache.dart",
         "analysis_model.dart",
         "analyzer_summary_lints.dart",
         "baseline_json.dart",
+        "lib/worker_timing.dart",
         "project_layout.dart",
     ],
     code_assets_from_deps = False,
@@ -348,6 +353,7 @@ dart_binary(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
     ],
 )
 
@@ -883,15 +889,73 @@ dart_test(
 )
 
 dart_test(
+    name = "analysis_cache_test",
+    size = "medium",
+    srcs = [
+        "analysis_baseline.dart",
+        "analysis_cache.dart",
+        "analysis_model.dart",
+        "analyzer_summary.dart",
+        "analyzer_summary_lints.dart",
+        "baseline_json.dart",
+        "lib/worker_timing.dart",
+        "project_layout.dart",
+    ],
+    main = "analysis_cache_test.dart",
+    deps = [
+        ":worker_protocol",
+        ":worker_tool_fs",
+        "//dart/guard:directive_guard",
+        "//dart/lints:rules_dart_project_lints",
+        "//third_party/dart_linter:linter",
+        "@ext_pub_deps//:analyzer",
+        "@ext_pub_deps//:crypto",
+        "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
+        "@ext_pub_deps//:test",
+    ],
+)
+
+dart_test(
+    name = "analysis_session_test",
+    size = "medium",
+    srcs = [
+        "analysis_baseline.dart",
+        "analysis_cache.dart",
+        "analysis_model.dart",
+        "analyzer_summary.dart",
+        "analyzer_summary_lints.dart",
+        "baseline_json.dart",
+        "lib/worker_timing.dart",
+        "project_layout.dart",
+    ],
+    main = "analysis_session_test.dart",
+    deps = [
+        ":worker_protocol",
+        ":worker_tool_fs",
+        "//dart/guard:directive_guard",
+        "//dart/lints:rules_dart_project_lints",
+        "//third_party/dart_linter:linter",
+        "@ext_pub_deps//:analyzer",
+        "@ext_pub_deps//:crypto",
+        "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
+        "@ext_pub_deps//:test",
+    ],
+)
+
+dart_test(
     name = "analyzer_summary_test",
     size = "medium",
     srcs = [
         "analysis_baseline.dart",
+        "analysis_cache.dart",
         "analysis_model.dart",
         "analyzer_summary.dart",
         "analyzer_summary_lints.dart",
         "analyzer_summary_test_support.dart",
         "baseline_json.dart",
+        "lib/worker_timing.dart",
         "project_layout.dart",
         "worker_test_encode.dart",
     ],
@@ -905,6 +969,7 @@ dart_test(
         "@ext_pub_deps//:analyzer",
         "@ext_pub_deps//:crypto",
         "@ext_pub_deps//:path",
+        "@ext_pub_deps//:pub_semver",
         "@ext_pub_deps//:test",
     ],
 )

@@ -791,6 +791,34 @@ Both run as persistent workers that keep state between requests:
   within 1024 MB: enough for an app of about 60k files, whose kernels come to
   about 850 MB. Set another budget with
   `--worker_extra_flag=DartKernelLink=--max-cache-mb=N`.
+- The analyzer worker of the `dart_analyze` aspect (`DartAnalyze` and
+  `DartAnalyzerSummary`; `DartAnalyzeBig` and `DartAnalyzerSummaryBig` for a
+  package of 2,048 or more sources) keeps the analyzer's parsed units, linked
+  libraries and diagnostics, within 1024 MB
+  (`--worker_extra_flag=DartAnalyze=--analysis-cache-mb=N`, `0` turns it off).
+  It keeps each package of 1,024 or more files
+  (`--analysis-session-min-files=N`) open between builds, so a body edit in a
+  20,000-file package is checked in about a quarter of a second, within
+  30,000 files per worker (`--analysis-session-files=N`, about 25 KB each,
+  and 1,600 more per package), and writes a package's summary again only
+  when an edit changed its API; the summary worker keeps such a package
+  open the same way. With
+  `--analysis-cache-dir=/absolute/dir` (and `--analysis-cache-dir-mb=N`, 4096
+  by default) it also keeps its entries on disk, so a new worker, after
+  `bazel shutdown` or a changed flag, starts from them.
+  `--verify-analysis-cache` checks every request against one run without any
+  of it and fails the request when the two differ.
+  `--worker_extra_flag=DartAnalyzeBig=--analysis-fine-dependencies` turns on the
+  analyzer's fine-grained dependencies in analyze requests: a library keeps its
+  diagnostics while the declarations it uses did not change, so an edit that
+  adds a declaration to a file 18,000 others import is checked in about 1.3 s
+  instead of 5 s, and an API edit in a dependency package re-checks only the
+  libraries that use what changed (2.5 s instead of 6 s). It opens a package
+  about 20% slower (10.2 s instead of 8.5 s in the worker for 20,000 files; 15 s
+  after `bazel shutdown` with `--analysis-cache-dir`, against 9.5 s), so it pays
+  where workers live long; `consumer_big_module.bazelrc` turns it on.
+  `consumer_big_module.bazelrc` gives the big pools one worker each with a
+  larger budget.
 
 A build is slow when that state is dropped, so the workers can say when and
 why:
@@ -800,6 +828,10 @@ why:
 build:worker_timing --worker_extra_flag=DartKernel=--worker-timing
 build:worker_timing --worker_extra_flag=DartKernelBig=--worker-timing
 build:worker_timing --worker_extra_flag=DartKernelLink=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyze=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyzeBig=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyzerSummary=--worker-timing
+build:worker_timing --worker_extra_flag=DartAnalyzerSummaryBig=--worker-timing
 ```
 
 `bazel build --config=worker_timing //app` then writes one line per request to

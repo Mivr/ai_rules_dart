@@ -19,6 +19,9 @@ void main() {
       'app61k.feature_body.rules',
       'app61k.test_body.rules',
       'app61k.lint_body.rules',
+      'app61k.lint_api.rules',
+      'app61k.lint_dep_api.rules',
+      'app61k.lint_feature_body.rules',
       'app61k.cold_body.rules',
     ]);
     final ids = [for (final f in catalogue()) f.id];
@@ -67,7 +70,22 @@ void main() {
       flows['app61k.test_body.rules']!.targets.single,
       endsWith(':t0_test'),
     );
-    expect(flows['app61k.lint_body.rules']!.command, ['build', ...analyzeOnly]);
+    for (final id in [
+      'app61k.lint_body.rules',
+      'app61k.lint_api.rules',
+      'app61k.lint_dep_api.rules',
+      'app61k.lint_feature_body.rules',
+    ]) {
+      expect(flows[id]!.command, ['build', ...analyzeOnly]);
+    }
+    expect(flows['app61k.lint_dep_api.rules']!.targets, ['//pkgs/core_big']);
+    expect(app61kPlan.pkg(bigName).deps, contains(modelsName));
+    expect(
+      flows['app61k.lint_feature_body.rules']!.targets.single,
+      '//${pkgDir(editedFeature)}',
+    );
+    expect(featureBody.file, startsWith(pkgDir(editedFeature)));
+    expect(bigApi.file, bigBody.file);
     expect(flows['app61k.cold_body.rules']!.coldServer, isTrue);
     expect(flows['app61k.big_body.rules']!.coldServer, isFalse);
   });

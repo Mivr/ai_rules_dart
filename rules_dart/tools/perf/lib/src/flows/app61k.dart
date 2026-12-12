@@ -72,6 +72,14 @@ final bigBody = EditSpec(
   anchor: app61kAnchor,
 );
 
+/// An API edit of the same leaf: a public function appended, so the big
+/// package's summary changes.
+final bigApi = EditSpec(lastFile(app61kPlan.pkg(bigName)), EditKind.api);
+
+/// The first feature module, whose body [featureBody] edits.
+PkgPlan get editedFeature =>
+    app61kPlan.packages.firstWhere((p) => p.kind == PkgKind.feature);
+
 /// An API edit of a model the importers call: a member added to its class,
 /// under a name that changes with every run.
 final modelApi = EditSpec(
@@ -146,7 +154,11 @@ BazelFlow _flow(
 /// a feature module, then the app), `test_body` (a widget test edited and run
 /// alone), `lint_body` (the same big-package edit with the analyze and format
 /// aspects) and `cold_body` (the server restarted before the big-package
-/// edit).
+/// edit). The `lint_*` flows check one target with the analyze aspect after
+/// an edit: `lint_body` and `lint_api` the big package after a body and an
+/// API edit of its own leaf, `lint_dep_api` the big package after the model
+/// API edit (a dependency's summary changes), `lint_feature_body` a feature
+/// module after a body edit of its own.
 List<Flow> app61kFlows() => [
   _flow('app61k.big_body.rules', 'app_edit', 'edit_body', [bigBody]),
   _flow('app61k.models_api.rules', 'app_edit', 'edit_api', [modelApi]),
@@ -168,6 +180,30 @@ List<Flow> app61kFlows() => [
     [bigBody],
     command: const ['build', ...analyzeOnly],
     targets: const ['//pkgs/core_big'],
+  ),
+  _flow(
+    'app61k.lint_api.rules',
+    'lint_after_edit',
+    'edit_api',
+    [bigApi],
+    command: const ['build', ...analyzeOnly],
+    targets: const ['//pkgs/core_big'],
+  ),
+  _flow(
+    'app61k.lint_dep_api.rules',
+    'lint_after_edit',
+    'edit_api',
+    [modelApi],
+    command: const ['build', ...analyzeOnly],
+    targets: const ['//pkgs/core_big'],
+  ),
+  _flow(
+    'app61k.lint_feature_body.rules',
+    'lint_after_edit',
+    'edit_body',
+    [featureBody],
+    command: const ['build', ...analyzeOnly],
+    targets: ['//${pkgDir(editedFeature)}'],
   ),
   _flow('app61k.cold_body.rules', 'cold_server_edit', 'edit_body', [
     bigBody,

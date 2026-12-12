@@ -42,6 +42,7 @@ load(
     "stable_entry_path",
     "stable_path",
 )
+load("//dart/private:dart_analyzer_summary.bzl", "BIG_ANALYSIS_MIN_SOURCES", "analysis_mnemonic")
 load(
     "//dart/private:dart_kernel.bzl",
     "EXEC_TOOLS_TOOLCHAIN",
@@ -78,6 +79,18 @@ def _kernel_mnemonic_test_impl(ctx):
     return unittest.end(env)
 
 _kernel_mnemonic_test = unittest.make(_kernel_mnemonic_test_impl)
+
+def _analysis_mnemonic_test_impl(ctx):
+    env = unittest.begin(ctx)
+    n = BIG_ANALYSIS_MIN_SOURCES
+    asserts.equals(env, BIG_MODULE_MIN_SOURCES, n, "analysis and kernels call the same packages big")
+    for base in ["DartAnalyze", "DartAnalyzerSummary"]:
+        asserts.equals(env, base, analysis_mnemonic(base, n - 1))
+        asserts.equals(env, base + "Big", analysis_mnemonic(base, n))
+        asserts.equals(env, base, analysis_mnemonic(base, 0))
+    return unittest.end(env)
+
+_analysis_mnemonic_test = unittest.make(_analysis_mnemonic_test_impl)
 
 def _root_path_test_impl(ctx):
     env = unittest.begin(ctx)
@@ -1559,6 +1572,7 @@ def kernel_test_suite(name):
         name + "_unit",
         _root_path_test,
         _kernel_mnemonic_test,
+        _analysis_mnemonic_test,
         _multi_root_uri_test,
         _multi_root_uri_custom_scheme_test,
         _entry_source_uri_test,
