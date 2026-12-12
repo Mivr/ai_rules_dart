@@ -274,7 +274,16 @@ jobs:
                 const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: Number(m[1]) });
                 inputs = { ...inputs, macos: has(issue, 'agent:macos'), trusted: !has(issue, 'agent:untrusted') };
               }
+              // A fix of words or formatting needs no Linux, so it does not wait in a long Linux queue
+              // (#260 was about to wait 20 minutes for a blank line in a commit message).
+              if (reason === 'ci' && !inputs.macos && (await onlyTextFailed(pr.head.sha)) && (await linuxQueueLong())) inputs.macos = true;
               await dispatch('agent-run.yaml', inputs);
+            }
+            const TEXT_CHECKS = new Set(['PR commit messages', 'pre-commit']);
+            async function onlyTextFailed(sha) {
+              const runs = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: sha, per_page: 100 });
+              const failed = runs.filter((r) => ['failure', 'timed_out'].includes(r.conclusion) && !r.name.endsWith(' CI conclusion'));
+              return failed.length > 0 && failed.every((r) => TEXT_CHECKS.has(r.name));
             }
             // The required checks on a commit, from check runs and commit statuses (`Agent review` is a
             // status): name -> conclusion (null while running or pending).
