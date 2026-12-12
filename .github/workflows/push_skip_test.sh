@@ -241,6 +241,14 @@ reset
 green "$c10" 37
 case_ lint_inert true "proof-of: $c10" "$c11" push PUSH_SKIP_LINT=1 OPS_RE='^ops/ci-runner/'
 want_out lint_inert_output "lint=false"
+# A push needs the whole history. In an expression 0 is false, so `x && 0 || 2` is always 2.
+for wf in dart-ci.yaml flutter-ci.yaml; do
+  depth="$(awk '$0 == "  changes:" { on = 1; next } /^  [A-Za-z0-9_-]+:$/ { on = 0 } on && /fetch-depth:/ { print; exit }' "$here/$wf")"
+  case "$depth" in
+    *"github.event_name == 'pull_request' && 2 || 0 }}"*) ok ;;
+    *) bad "$wf: the changes job must check out a push in full, got: $depth" ;;
+  esac
+done
 # The two legs that save main's disk caches run on the `caches` output, and only an inert diff stops them.
 flutter_ci="$here/flutter-ci.yaml"
 for leg in $(awk '/^  [a-z0-9-]+:$/ { job = $1; sub(":", "", job) } /actions\/disk-cache-save$/ { print job }' "$flutter_ci"); do

@@ -1001,7 +1001,7 @@ jobs:
   e2e-linux-integration:
     needs: changes
     # `caches`, not `flutter`: on main this leg also saves the disk cache every pull request restores.
-    if: needs.changes.outputs.caches == 'true'
+    if: needs.changes.outputs.caches == 'true' && needs.changes.outputs.others != 'false'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1091,7 +1091,7 @@ jobs:
   # CI at 12-16 min warm; split, each half is about 6 min.
   e2e-linux-android:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && needs.changes.outputs.others != 'false'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1326,7 +1326,7 @@ jobs:
   # half of it setup and queueing for a runner).
   e2e-linux-examples:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    if: needs.changes.outputs.flutter == 'true' && needs.changes.outputs.others != 'false'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1419,22 +1419,17 @@ jobs:
       # pull request run already tested: they still run there, because nothing else refreshes the
       # caches (a miss costs a pull request 10.6 min instead of 4.9, see the save step).
       caches: ${{ steps.diff.outputs.caches || steps.diff.outputs.flutter }}
+      # 'false' on a pull request that changes only what Apple jobs can see (ci_scope.sh
+      # flutter-others): the Android, example, integration and Windows legs skip. A push runs them.
+      others: ${{ steps.diff.outputs.others }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           # A push walks main's history (push_skip.sh); a pull request needs the merge commit and its base.
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }} # not `push && 0 || 2`: 0 is false there
           filter: blob:none
           sparse-checkout: .github
-      # The tree this pull request run tests, for the push run of the merge commit to find
-      # (push_skip.sh reads it from the name of this step).
-      - id: tree
-        if: github.event_name == 'pull_request'
-        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - name: tested-tree ${{ steps.tree.outputs.tree }}
-        if: github.event_name == 'pull_request'
-        run: echo "this run tests tree ${{ steps.tree.outputs.tree }}"
       - name: Does the pull request touch a relevant file
         id: diff
         env:
@@ -1503,6 +1498,12 @@ jobs:
             1) echo "flutter=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::ci_scope.sh failed (exit $rc)"; exit 1 ;;
           esac
+          # Any answer but 0 (also a base whose classifier does not know the question) runs every leg.
+          if printf '%s\n' "$files" | bash "$scope" flutter-others; then
+            echo "others=false" >> "$GITHUB_OUTPUT"
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           relevant=false
           while IFS= read -r f; do
             case "$f" in
@@ -1521,13 +1522,22 @@ jobs:
             esac
           done <<< "$files"
           echo "windows=$relevant" >> "$GITHUB_OUTPUT"
+      # The tree this pull request run tests, for the push run of the merge commit to find
+      # (push_skip.sh reads it from the name of this step). Not recorded when legs were skipped for an
+      # Apple-only change: main then runs them.
+      - id: tree
+        if: github.event_name == 'pull_request' && steps.diff.outputs.others != 'false'
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: tested-tree ${{ steps.tree.outputs.tree }}
+        if: github.event_name == 'pull_request' && steps.diff.outputs.others != 'false'
+        run: echo "this run tests tree ${{ steps.tree.outputs.tree }}"
   e2e-windows:
     defaults:
       run:
         working-directory: rules_flutter
     name: E2E (hello_world, windows-latest)
     needs: changes
-    if: ${{ needs.changes.outputs.flutter == 'true' && needs.changes.outputs.windows == 'true' }}
+    if: ${{ needs.changes.outputs.flutter == 'true' && needs.changes.outputs.windows == 'true' && needs.changes.outputs.others != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:

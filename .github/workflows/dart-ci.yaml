@@ -850,7 +850,7 @@ jobs:
           # A pull request: the checkout is the merge commit, parent 1 is the base, so the
           # diff of HEAD^1 and HEAD is the pull request's own. A push walks main's history
           # (push_skip.sh). Trees only.
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }} # not `push && 0 || 2`: 0 is false there
           filter: blob:none
           sparse-checkout: .github
       # The tree this pull request run tests, for the push run of the merge commit to find
