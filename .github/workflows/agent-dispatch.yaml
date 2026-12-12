@@ -76,15 +76,16 @@ jobs:
             const names = (labels) => labels.map((l) => (typeof l === 'string' ? l : l.name));
             const has = (item, label) => names(item.labels).includes(label);
 
-            async function agentRuns(status) {
-              const runs = await github.paginate(github.rest.actions.listWorkflowRuns,
-                { owner, repo, workflow_id: 'agent-run.yaml', status, per_page: 100 });
-              return runs;
+            async function workflowRuns(workflow_id, status) {
+              return github.paginate(github.rest.actions.listWorkflowRuns, { owner, repo, workflow_id, status, per_page: 100 });
+            }
+            // `pending` is a run that waits in its workflow's concurrency group.
+            async function unfinished(workflow_id) {
+              return (await Promise.all(['queued', 'pending', 'in_progress'].map((s) => workflowRuns(workflow_id, s)))).flat();
             }
             let active;
             async function activeRuns() {
-              // `pending`: waiting in agent-run.yaml's concurrency group behind a run of the same item.
-              if (!active) active = (await Promise.all(['queued', 'pending', 'in_progress'].map(agentRuns))).flat();
+              if (!active) active = await unfinished('agent-run.yaml');
               return active;
             }
             async function heavySlots() {
@@ -169,8 +170,18 @@ jobs:
               if (role === 'triage') return startTriage(issue);
               return startRole(issue, role, issueInputs(issue));
             }
+            let reviews;
             async function startReview(pr) {
               if (pr.draft || pr.head.repo?.full_name !== `${owner}/${repo}`) return;
+              // A review of this commit that is queued or running is enough. A second one would cancel
+              // it (agent-review.yaml's concurrency group) and go to the back of the runner queue, so
+              // a review that waited longer than the sweep's interval never got to start.
+              const title = `agent review PR#${pr.number} ${pr.head.sha}`;
+              reviews ??= await unfinished('agent-review.yaml');
+              if (reviews.some((r) => r.display_title === title)) {
+                core.info(`${title}: already queued or running`);
+                return;
+              }
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
               await dispatch('agent-review.yaml', { pr: String(pr.number), sha: pr.head.sha });
             }
