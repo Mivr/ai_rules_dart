@@ -98,10 +98,12 @@ jobs:
             // ai-rules-agent, two instances) while its heartbeat is fresh: they need no Linux, and
             // the hosted runners are often full with CI (a triage queued 13 min there). Everything
             // else is routed by agent-run.yaml's route job.
+            // An `agent:macos` issue's light roles go there too: they read code and run `swift` or a
+            // query, and would otherwise wait behind an agent or an Xcode leg on the Mac's other runner.
             const LIGHT = new Set(['triage', 'design', 'design-review']);
             const macOnline = () => Date.now() / 1000 - Number(env.MAC_HEARTBEAT || 0) < 300;
             async function dispatch(workflow, inputs, ref = 'main') {
-              if (workflow === 'agent-run.yaml' && LIGHT.has(inputs.role) && inputs.trusted === true && !inputs.macos && macOnline()) {
+              if (workflow === 'agent-run.yaml' && LIGHT.has(inputs.role) && inputs.trusted === true && macOnline()) {
                 inputs = { ...inputs, runs_on: 'mac-agent' };
               }
               core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
