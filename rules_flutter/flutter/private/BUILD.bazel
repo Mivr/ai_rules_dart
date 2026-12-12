@@ -1899,8 +1899,25 @@ bzl_library(
     deps = [
         ":swiftpm_clang",
         ":swiftpm_paths",
+        ":swiftpm_resources",
         ":swiftpm_translate",
     ],
+)
+
+bzl_library(
+    name = "swiftpm_resources",
+    srcs = ["swiftpm_resources.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tests/swiftpm_model:__pkg__",
+    ],
+    deps = [":swiftpm_paths"],
+)
+
+bzl_library(
+    name = "swiftpm_resource_bundle",
+    srcs = ["swiftpm_resource_bundle.bzl"],
+    visibility = ["//visibility:public"],
 )
 
 bzl_library(
@@ -1913,5 +1930,6 @@ bzl_library(
         ":flutter_pub_walk",
         ":swiftpm_package",
         ":swiftpm_paths",
+        ":swiftpm_resources",
     ],
 )

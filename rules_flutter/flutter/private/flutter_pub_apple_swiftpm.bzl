@@ -8,13 +8,14 @@ directory walk, and returns its BUILD text and the module maps it generates.
 
 What the model does not carry, and this reader fills in: the manifest's tools version (the language mode
 is Swift 5 unless a `swift_language_mode` setting says otherwise) and the target's private headers (the
-repository rule lists them, `private_headers` below). A target with `resources`, a `binary` target, or an
+repository rule lists them, `private_headers` below). A target whose resources cannot be bundled, a `binary` target, or an
 `unsafe_flags` setting becomes a `swiftpm_unsupported` rule: it fails when analysed, so only a build
 that reaches it fails.
 """
 
 load(":swiftpm_clang.bzl", "swiftpm_clang_module_spec", "swiftpm_generated_modulemap_content")
 load(":swiftpm_paths.bzl", "swiftpm_join_path", "swiftpm_normalize_relative_path")
+load(":swiftpm_resources.bzl", "swiftpm_resource_contribution", "swiftpm_resource_plan")
 load(":swiftpm_translate.bzl", "swiftpm_c99name", "swiftpm_emit_build")
 
 visibility(["//flutter/...", "//tests/..."])
@@ -127,13 +128,14 @@ def swiftpm_model_dep_packages(package):
                 found[dep["package"]] = True
     return sorted(found.keys())
 
+def _who(identity, name):
+    return "SwiftPM package {identity}: target {name}".format(identity = repr(identity), name = repr(name))
+
 def _unsupported(identity, name, target):
     """The reason a target cannot be built yet, or ""."""
-    who = "SwiftPM package {identity}: target {name}".format(identity = repr(identity), name = repr(name))
+    who = _who(identity, name)
     if target["kind"] == "binary":
         return who + " is a binary target, and binary targets are not supported yet (slice 4 of docs/swiftpm-model.md); the target is built only when something reaches it"
-    if target.get("resources"):
-        return who + " has resources ({paths}), and resources are not supported yet (slice 5 of docs/swiftpm-model.md)".format(paths = ", ".join([r["path"] for r in target["resources"]]))
     for setting in target.get("settings", []):
         if setting["kind"] == "unsafe_flags":
             return who + " uses unsafeFlags {flags}, which have no Bazel translation".format(flags = setting["flags"])
@@ -208,7 +210,7 @@ def _edges(identity, target, dep_repos):
         labels.append(struct(text = text, platforms = dep.condition.platforms if dep.condition != None else None))
     return labels
 
-def _target_files(name, target, private_headers):
+def _target_files(name, target, private_headers, contribution):
     """The translator's `files` struct for one model target, from the entry alone."""
     path = swiftpm_normalize_relative_path(target["path"])
     if not path.ok:
@@ -216,7 +218,7 @@ def _target_files(name, target, private_headers):
     root = path.path
     sources = sorted([swiftpm_join_path(root, s) for s in target.get("sources", [])])
     if target["kind"] == "swift":
-        return struct(dir = root, srcs = sources)
+        return struct(dir = root, srcs = sorted(sources + contribution.srcs), data = contribution.data)
     public = swiftpm_join_path(root, swiftpm_normalize_relative_path(target.get("public_headers", "include")).path)
     public_hdrs = sorted([swiftpm_join_path(public, h) for h in target.get("public_header_files", [])])
     explicit = None
@@ -228,9 +230,12 @@ def _target_files(name, target, private_headers):
     return struct(
         dir = root,
         srcs = [],
-        c_srcs = sources,
+        data = contribution.data,
+        resource_includes = contribution.includes,
+        resource_copts = contribution.copts,
+        c_srcs = sorted(sources + contribution.srcs),
         public_hdrs = public_hdrs,
-        private_hdrs = sorted(private_headers.get(name, [])),
+        private_hdrs = sorted(private_headers.get(name, []) + contribution.private_hdrs),
         explicit_map = explicit,
         map_in_include = in_include,
     )
@@ -248,7 +253,7 @@ def _generated_map(identity, name, adapted, files, umbrella):
     header = umbrella if umbrella else spec.umbrella_header
     return (spec.module_map, swiftpm_generated_modulemap_content(module, header, spec.include_dir, files.public_hdrs))
 
-def swiftpm_model_package_build(identity, package, dep_repos, private_headers):
+def swiftpm_model_package_build(identity, package, dep_repos, private_headers, resource_files = {}):
     """The BUILD text and generated files of one model package.
 
     Args:
@@ -257,6 +262,7 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers):
         dep_repos: A dict of the identity of each package this one depends on to its repository name.
         private_headers: A dict of clang target name to the target's private headers, relative to the
             package root.
+        resource_files: A dict of target name to what `swiftpm_list_resource_files` listed for it.
 
     Returns:
         `struct(ok, error, text, files)`: `files` is a dict of package-relative path to content (the
@@ -270,16 +276,29 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers):
     files_by_target = {}
     generated = {}
     modes = []
+    resource_blocks = []
+    resource_loads = []
     for name in sorted(targets.keys()):
         target = targets[name]
         reason = _unsupported(identity, name, target)
         if reason:
             unsupported[name] = reason
             continue
+        contribution = swiftpm_resource_contribution(name, target["kind"], "", struct(bundle = "", embeds = [], entries = [], info = ""))
+        if target.get("resources"):
+            root = swiftpm_normalize_relative_path(target["path"]).path
+            plan = swiftpm_resource_plan(package.get("name", identity), name, root, target["resources"], resource_files.get(name, {}), package.get("default_localization", ""))
+            if not plan.ok:
+                unsupported[name] = _who(identity, name) + " has " + plan.error
+                continue
+            contribution = swiftpm_resource_contribution(name, target["kind"], root, plan)
+            generated.update(contribution.files)
+            resource_blocks += contribution.blocks
+            resource_loads += [text for text in contribution.loads if text not in resource_loads]
         names.append(name)
         adapted[name] = _adapt_target(name, target, traits)
         modes += _language_modes(target)
-        files = _target_files(name, target, private_headers)
+        files = _target_files(name, target, private_headers, contribution)
         files_by_target[name] = files
         if target["kind"] == "clang":
             made = _generated_map(identity, name, adapted[name], files, target.get("module_map", {}).get("umbrella"))
@@ -308,6 +327,8 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers):
             message = repr(unsupported[name]),
         ))
     text = emitted.text
+    if resource_blocks:
+        text = "\n".join(resource_loads) + "\n" + text + "\n" + "\n\n".join(resource_blocks) + "\n"
     if blocks:
         text = _UNSUPPORTED_LOAD + "\n" + text + "\n" + "\n\n".join(blocks) + "\n"
     return struct(ok = True, error = "", text = text, files = generated)

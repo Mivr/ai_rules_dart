@@ -8,8 +8,8 @@ swift_library(
     srcs = ["Plugin.swift"],
     module_name = "Plugin",
     deps = [
-        "@swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d//:Native",
-        "@swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d//:Swifty",
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:Native",
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:Swifty",
     ],
 )
 
@@ -19,11 +19,15 @@ filegroup(
     srcs = ["Plugin.swift"],
 )
 
-# Reaches the target with resources, which fails at analysis.
+# Reach the targets with resources: a Swift one (`Bundle.module`) and an Objective-C one
+# (`SWIFTPM_MODULE_BUNDLE`). Each gets a `Pkg_<Target>.bundle`.
 swift_library(
     name = "reaches_resources",
-    srcs = ["Plugin.swift"],
+    srcs = ["Reaches.swift"],
     module_name = "ReachesResources",
     tags = ["manual"],
-    deps = ["@swift_pkg_c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d//:Resourceful"],
+    deps = [
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:Resourceful",
+        "@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:ResourcefulC",
+    ],
 )

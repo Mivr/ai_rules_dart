@@ -11,6 +11,7 @@ load(":flutter_pub_apple_swiftpm.bzl", "swiftpm_model_package_build")
 load(":flutter_pub_walk.bzl", "PUB_WALK_BOUND")
 load(":swiftpm_package.bzl", "swiftpm_hoist_package_root")
 load(":swiftpm_paths.bzl", "swiftpm_join_path", "swiftpm_normalize_relative_path")
+load(":swiftpm_resources.bzl", "swiftpm_list_resource_files")
 
 visibility(["//flutter/..."])
 
@@ -45,6 +46,14 @@ def _private_headers(ctx, package):
         found[name] = headers
     return found
 
+def _resource_files(ctx, package):
+    """What each target with resources has on disk, for `swiftpm_resource_plan`."""
+    found = {}
+    for name, target in package["targets"].items():
+        if target.get("resources"):
+            found[name] = swiftpm_list_resource_files(ctx, swiftpm_normalize_relative_path(target["path"]).path, target)
+    return found
+
 def _impl(ctx):
     package = json.decode(ctx.attr.package_json)
     identity = ctx.attr.identity
@@ -52,7 +61,7 @@ def _impl(ctx):
     error = swiftpm_hoist_package_root(ctx, identity)
     if error:
         fail(error)
-    built = swiftpm_model_package_build(identity, package, ctx.attr.dep_repos, _private_headers(ctx, package))
+    built = swiftpm_model_package_build(identity, package, ctx.attr.dep_repos, _private_headers(ctx, package), _resource_files(ctx, package))
     if not built.ok:
         fail(built.error)
     for path, content in built.files.items():

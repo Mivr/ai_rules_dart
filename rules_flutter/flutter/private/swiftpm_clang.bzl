@@ -202,7 +202,7 @@ def swiftpm_render_clang_library(lib):
         lib: `struct(library_name, rule, srcs, public_headers,
             private_headers, module_name, module_map, explicit_map,
             c_only, cxx, linkopts, includes, private_includes, deps,
-            tags)`: the Bazel library name; `"cc_library"` or
+            data, tags)`: the Bazel library name; `"cc_library"` or
             `"objc_library"`; the unconditional source labels; the
             unconditional public and private header labels; the
             C99-mangled module name ("" for link-only); the module map
@@ -239,6 +239,8 @@ def swiftpm_render_clang_library(lib):
     lists = swiftpm_render_list_attr("linkopts", [], lib.linkopts)
     if lists:
         lines.append(lists)
+    if lib.data:
+        lines.append("    data = [{items}],".format(items = ", ".join([repr(label) for label in lib.data])))
     if lib.module_name:
         lines.append("    aspect_hints = [\":{name}_interop_hint\"],".format(name = lib.library_name))
     if lib.private_includes:

@@ -10,15 +10,18 @@
   "overlap_unchecked": [],
   "packages": {
     "pkg": {
+      "default_localization": "en",
+      "name": "Pkg",
       "products": {
         "Native": ["Native"],
         "Resourceful": ["WithResources"],
+        "ResourcefulC": ["ResC"],
         "Swifty": ["Swifty"]
       },
       "source": {
         "archive": "https://example.invalid/pkg-1.0.tar.gz",
         "revision": "r1",
-        "sha256": "c20ca93bd9f3cc6c288340c09675db6a96281e6a93d3cb3ee3560f55cf4d630d",
+        "sha256": "f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a",
         "url": "https://example.invalid/pkg",
         "version": "1.0"
       },
@@ -59,6 +62,22 @@
           ],
           "sources": ["Native.m"]
         },
+        "ResC": {
+          "c99name": "ResC",
+          "deps": [],
+          "kind": "clang",
+          "path": "Sources/ResC",
+          "public_header_files": ["ResC.h"],
+          "public_headers": "include",
+          "resources": [
+            {
+              "path": "Data",
+              "rule": "copy"
+            }
+          ],
+          "settings": [],
+          "sources": ["ResC.m"]
+        },
         "Swifty": {
           "c99name": "Swifty",
           "deps": [],
@@ -69,18 +88,26 @@
           "sources": ["Swifty.swift"]
         },
         "WithResources": {
-          "c99name": "WithResources",
+          "c99name": "Res",
           "deps": [],
           "kind": "swift",
-          "path": "Sources/Swifty",
+          "path": "Sources/Res",
           "resources": [
             {
-              "path": "R.xcprivacy",
+              "path": "Resources",
+              "rule": "process"
+            },
+            {
+              "path": "Static",
+              "rule": "copy"
+            },
+            {
+              "path": "PrivacyInfo.xcprivacy",
               "rule": "process"
             }
           ],
           "settings": [],
-          "sources": ["Swifty.swift"]
+          "sources": ["Res.swift"]
         }
       },
       "traits": []
