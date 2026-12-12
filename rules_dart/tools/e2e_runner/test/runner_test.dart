@@ -48,6 +48,8 @@ void _testResolveArgv() {
       'test',
       '--test_output=errors',
       '//...',
+      '--nocache_test_results',
+      '--modify_execution_info=TestRunner=+no-cache',
       '--build_event_json_file=/bep.json',
     ]);
   });
