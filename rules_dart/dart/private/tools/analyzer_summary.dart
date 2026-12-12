@@ -2060,7 +2060,7 @@ Future<int> _analyze(
           requirementsSalt: fine ? salt(summaryDigests: false) : null,
         );
   final LibraryRequirements? requirements = fine && store != null
-      ? LibraryRequirements()
+      ? LibraryRequirements(store)
       : null;
   store?.sawRequirements = requirements?.sawEntry;
   final AnalysisContextCollectionImpl collection = _openAnalyzeCollection(
@@ -2969,6 +2969,7 @@ Future<int?> _answerFromSession(
       session.dirty.addAll(reached);
       timing
         ?..lap('load')
+        ..fact('checked', requirements.lastChecked)
         ..fact('loaded', requirements.lastLoaded)
         ..fact('affected', session.dirty.length);
     } else if (reloadAll) {

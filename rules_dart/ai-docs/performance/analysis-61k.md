@@ -313,9 +313,12 @@ than half. Random edits compare the result with building all.
 
 **Loading and checking the project** (`library_requirements.dart`). The analyzer stores with each linked cycle and each
 library's diagnostics the manifest hash of every library they used, and takes them again while those hashes hold. The
-session keeps the sets of libraries, so after an edit it loads only the cycles that used a library whose hash changed,
-goes on from those whose own hash changed by that, and asks only for diagnostics that used one. The others are the
-findings it printed before. A digest is kept only if it holds when the diagnostics are asked for: the analyzer may
+session keeps the sets of libraries, so after an edit it looks only at the cycles and diagnostics that used a library
+whose hash changed. It reads their stored requirements and checks those of the changed libraries, as the analyzer
+does, without loading them: the rest held before. It loads the cycles whose requirements fail, goes on from the
+libraries whose own hash changed by that, and asks for the diagnostics whose requirements fail. The others are the
+findings it printed before. Diagnostics that used something requirements do not record are asked for each time. A
+digest is kept only if it holds when the diagnostics are asked for: the analyzer may
 answer from a file's `.resolved` entry and leave the digest of another state behind.
 
 **Links of the summary** (`--analysis-fine-dependencies` for `DartAnalyzerSummaryBig`). A summary session links again
@@ -332,7 +335,7 @@ of 3:
 | Add a method to `api_models`                    | 2.45 s | **1.08 s**  |
 | Change a field's type in it                     | 2.50 s | **1.09 s**  |
 | Undo that                                       | 2.48 s | **1.14 s**  |
-| Add a function to the file 18,000 use           | 1.41 s | 1.43 s      |
+| Add a function to the file 18,000 use           | 1.41 s | **0.93 s**  |
 | API edit in a leaf file                         | 0.21 s | 0.22 s      |
 | Body edit                                       | 0.23 s | 0.18 s      |
 | `api_models` and the hub's type (18,000 errors) | 6.6 s  | 6.0 s       |
@@ -353,8 +356,8 @@ What is left of it:
 
 And of the others:
 
-- An edit of the hub loads its 18,000 users (0.7 s) and checks their requirements (0.4 s), since the hash is the whole
-  library's. Checking the requirements before loading would leave out most of the first.
+- An edit of the hub reads and checks the requirements of its 18,000 users (0.5 s; loading them first took 1.2 s), and
+  the analyzer forgets what it had of them (0.2 s). The hash is the whole library's, so it cannot tell more.
 - After an edit that broke them is undone, those 18,000 have findings with no requirements that hold, so the next
   dependency edit resolves them again (5 s, once).
 

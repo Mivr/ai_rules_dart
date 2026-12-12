@@ -31,7 +31,7 @@ common --worker_extra_flag=DartKernelBig=--module-kb-per-source=40
 # use the analyzer's fine-grained dependencies: a library keeps its
 # diagnostics, and its part of the summary, while the declarations it uses did
 # not change. So an edit that adds a declaration to a file 18,000 others import
-# is checked in about 1.5 s instead of 5 s, and an API edit in a dependency
+# is checked in about 0.9 s instead of 5 s, and an API edit in a dependency
 # package of 9,000 files in about 1.1 s instead of 6 s. They open a package
 # about 20% slower.
 common --worker_max_instances=DartAnalyzeBig=1

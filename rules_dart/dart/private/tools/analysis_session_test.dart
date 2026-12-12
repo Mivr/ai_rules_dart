@@ -1,6 +1,10 @@
 // The `analyzer_summary` worker's analyze sessions (`analysis_cache.dart`): a
 // request a session answers prints, exits and writes exactly what one without
 // it does, and a change the session cannot follow opens a new one.
+//
+// It sets a hook of the analyzer meant for tests, which the analyzer knows by
+// their directory.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -9,7 +13,9 @@ import 'dart:typed_data';
 import 'package:analyzer/file_system/physical_file_system.dart';
 import 'package:analyzer/src/binary/binary_reader.dart' show BinaryReader;
 import 'package:analyzer/src/binary/binary_writer.dart' show BinaryWriter;
-import 'package:analyzer/src/dart/analysis/driver.dart' show AnalysisDriver;
+import 'package:analyzer/src/dart/analysis/driver.dart'
+    show AnalysisDriver, testFineAfterLibraryAnalyzerHook;
+import 'package:analyzer/src/dart/element/element.dart' show LibraryImportImpl;
 import 'package:analyzer/src/fine/library_manifest.dart' show LibraryManifest;
 import 'package:analyzer/src/fine/manifest_id.dart'
     show ManifestIdTableBuilder, ManifestItemId;
@@ -698,6 +704,32 @@ void main() {
       return await runBoth(t, cache);
     };
   }
+
+  test('a session asks again for findings made from what requirements do '
+      'not say', () async {
+    final _Ask ask = indirect('opaque', {
+      'u.dart': "import 'package:dep/x.dart';\nint u() => o.m();\n",
+    });
+    expect((await ask()).code, 0);
+    const unused = 'class P {\n  int m() => 1;\n}\nint unused() => 1;\n';
+    // What it uses is the same, so it is not asked.
+    expect(_count((await ask(libP: unused)).timing, 'affected'), 0);
+
+    // As a lint would that reads the fragments of a declaration.
+    testFineAfterLibraryAnalyzerHook = (units) {
+      for (final unit in units) {
+        for (final LibraryImportImpl import
+            in unit.declaredFragment!.libraryImports) {
+          import.importedLibrary!.getGetter('o')?.firstFragment;
+        }
+      }
+    };
+    addTearDown(() => testFineAfterLibraryAnalyzerHook = null);
+    const user = "import 'package:dep/x.dart';\nint u() => o.m() + 1;\n";
+    await ask(files: {'u.dart': user});
+    final _Run asked = await ask(libP: 'class P {\n  int m() => 1;\n}\n');
+    expect(_count(asked.timing, 'affected'), 1);
+  });
 
   test('a session asks again for findings the analyzer gave back from an '
       'earlier state of the dependency', () async {
