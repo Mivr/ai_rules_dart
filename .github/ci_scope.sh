@@ -20,11 +20,13 @@
 # workflow or a renamed file runs the module's jobs until a line is added with its
 # evidence. Patterns are bash `case` patterns over the path; `*` also matches `/`.
 #
-# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml (the base commit's copy of this file, read
-# lazily from a blob-less sparse checkout), which skip the module's
-# jobs on a pull request that is inert for it. Push, nightly, dispatch and tag runs never
-# call it: they run everything. Editing this file, its test or the two CI workflows is
-# never inert, so a change to the classifier runs both modules in full.
+# Used by the `changes` jobs of dart-ci.yaml and flutter-ci.yaml (read lazily from a blob-less
+# sparse checkout), which skip the module's jobs when the diff is inert for it:
+#   - on a pull request: the base commit's copy of this file;
+#   - on a push to main: push_skip.sh classifies the whole diff from the newest ancestor whose push
+#     run passed, with the copy of this file AT THAT ANCESTOR (never the pushed commits' own).
+# Nightly, dispatch and tag runs never call it: they run everything. Editing this file, its test
+# or the two CI workflows is never inert, so a change to the classifier runs both modules in full.
 set -o errexit -o nounset -o pipefail
 
 die() {
@@ -47,6 +49,7 @@ inert_both() {
     .github/workflows/dart-floor-pr.yaml | .github/workflows/floor_pr.sh | .github/workflows/floor_pr_test.sh) return 0 ;;
     .github/workflows/release_prep.sh | .github/workflows/release_prep_test.sh) return 0 ;;
     .github/workflows/macos_skip.sh | .github/workflows/macos_skip_test.sh) return 0 ;;
+    .github/workflows/push_skip.sh | .github/workflows/push_skip_test.sh) return 0 ;;
     .github/workflows/xeon_route_test.py) return 0 ;;
     # The agent pipeline (.github/agents/README.md): the dispatcher, the agent run, the reviewer,
     # the Mac mini route they and the Full workflows call, and the instructions they hand to a
