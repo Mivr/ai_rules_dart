@@ -637,7 +637,8 @@ jobs:
           fi
   e2e-linux-app:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    # `caches`, not `flutter`: on main this leg also saves the disk cache every pull request restores.
+    if: needs.changes.outputs.caches == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -999,7 +1000,8 @@ jobs:
         run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo 2>/dev/null || true
   e2e-linux-integration:
     needs: changes
-    if: needs.changes.outputs.flutter == 'true'
+    # `caches`, not `flutter`: on main this leg also saves the disk cache every pull request restores.
+    if: needs.changes.outputs.caches == 'true'
     defaults:
       run:
         working-directory: rules_flutter
@@ -1398,8 +1400,11 @@ jobs:
   # pull request, so a bench or docs change of rules_dart no longer queues the
   # whole Flutter suite. `windows`: the Windows job, the slowest runner to start,
   # also skips when only files it cannot read changed; it runs only when `flutter`
-  # does. Every other event (push to main, nightly, dispatch, release tag) runs
-  # everything, so a miss here reaches main's own CI, not a release. Both lists
+  # does. Every other event (nightly, dispatch, release tag) runs
+  # everything, so a miss here reaches main's own CI, not a release. A push to
+  # main skips only on a proof (.github/workflows/push_skip.sh, tested by
+  # push_skip_test.sh): the diff since the newest green push run is inert, or a
+  # passed pull request run tested the same tree. Both lists
   # are default-deny: only the listed paths are inert. A skipped job counts as
   # passing in `conclusion` (only `failure` and `cancelled` fail it), and a
   # failed `changes` fails it.
@@ -1410,19 +1415,59 @@ jobs:
     outputs:
       windows: ${{ steps.diff.outputs.windows }}
       flutter: ${{ steps.diff.outputs.flutter }}
+      # The two legs that save a disk cache on main. Same as `flutter`, except on a push whose tree a
+      # pull request run already tested: they still run there, because nothing else refreshes the
+      # caches (a miss costs a pull request 10.6 min instead of 4.9, see the save step).
+      caches: ${{ steps.diff.outputs.caches || steps.diff.outputs.flutter }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
-          fetch-depth: 2
+          # A push walks main's history (push_skip.sh); a pull request needs the merge commit and its base.
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 2 }}
           filter: blob:none
           sparse-checkout: .github
+      # The tree this pull request run tests, for the push run of the merge commit to find
+      # (push_skip.sh reads it from the name of this step).
+      - id: tree
+        if: github.event_name == 'pull_request'
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: tested-tree ${{ steps.tree.outputs.tree }}
+        if: github.event_name == 'pull_request'
+        run: echo "this run tests tree ${{ steps.tree.outputs.tree }}"
       - name: Does the pull request touch a relevant file
         id: diff
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          # The files hashed into this workflow's cache keys (`hashFiles` below): only main saves
+          # the caches, so a push that changes one never skips. push_skip_test.sh checks this
+          # list against every `hashFiles` call of the file.
+          PUSH_SKIP_CACHE_KEYS: |
+            rules_flutter/MODULE.bazel
+            rules_flutter/MODULE.bazel.lock
+            rules_flutter/e2e/*/MODULE.bazel
+            rules_flutter/flutter/private/versions.bzl
         run: |
           set -eu
+          if [ "$EVENT_NAME" = push ]; then
+            # Skips only on a proof (see the header of push_skip.sh); every doubt runs everything.
+            out="$RUNNER_TEMP/push_skip.out"
+            : > "$out"
+            MODULE=flutter WORKFLOW=flutter-ci.yaml PROOF_JOB='Unit tests' EVENT=push GITHUB_OUTPUT="$out" \
+              bash .github/workflows/push_skip.sh
+            if grep -qx 'skip=true' "$out"; then
+              echo "windows=false" >> "$GITHUB_OUTPUT"
+              echo "flutter=false" >> "$GITHUB_OUTPUT"
+              if ! grep -qx 'inert-since-green=true' "$out"; then echo "caches=true" >> "$GITHUB_OUTPUT"; fi
+            else
+              echo "windows=true" >> "$GITHUB_OUTPUT"
+              echo "flutter=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
           if [ "$EVENT_NAME" != pull_request ]; then
             echo "windows=true" >> "$GITHUB_OUTPUT"
             echo "flutter=true" >> "$GITHUB_OUTPUT"
@@ -1438,8 +1483,9 @@ jobs:
           fi
           # The classifier is the BASE commit's copy, not the merge commit's: a pull request that edits
           # .github/ci_scope.sh must not decide which jobs it runs. The base copy calls the classifier
-          # itself relevant, so such a change runs everything. (Pushes, tags, the nightly and dispatches
-          # never classify: they run everything.)
+          # itself relevant, so such a change runs everything. (Tags, the nightly and dispatches
+          # never classify: they run everything; a push classifies in push_skip.sh, with the copy
+          # at the proof commit.)
           scope="$RUNNER_TEMP/ci_scope.sh"
           git show HEAD^1:.github/ci_scope.sh > "$scope" \
             || { echo "::error::the base commit has no .github/ci_scope.sh; cannot classify this pull request"; exit 1; }
@@ -1467,7 +1513,7 @@ jobs:
               # no Windows job, the other workflows, and this module's other e2e workspaces.
               *.md|docs/*|*/docs/*|.claude/*|*/.claude/*|LICENSE*|rules_dart/e2e/*|rules_flutter/e2e/*/*|\
               .github/workflows/dart-*.yaml|.github/workflows/flutter-full.yaml|.github/workflows/*release*.yaml|.github/workflows/*tag.yaml|.github/workflows/*publish.yaml|.github/workflows/*commit-messages.yaml|\
-              .github/workflows/macos_skip*.sh|.github/workflows/full_legs*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt|\
+              .github/workflows/macos_skip*.sh|.github/workflows/push_skip*.sh|.github/workflows/full_legs*.sh|.github/macos_relevance*.sh|.github/macos_inert_paths.txt|\
               .github/macos_relevance_legs.txt|.github/workflows/floor_pr*.sh|ops/*|\
               .github/agents/*|.github/workflows/agent-*.yaml|.github/workflows/runner-route.yaml)
                 ;;
