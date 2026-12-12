@@ -172,7 +172,7 @@ class Pin {
       final key = sha256
           .convert(
             utf8.encode(
-              'v2|$toolVersion|$identity|$revision|${traits.join(',')}|$manifests|$hostKey',
+              'v3|$toolVersion|$identity|$revision|${traits.join(',')}|$manifests|$hostKey',
             ),
           )
           .toString();
@@ -229,6 +229,7 @@ class Pin {
 
     // The plugins: dump-package of the manifest, cached by its bytes.
     final wanted = <String, List<({String package, String product})>>{};
+    final pluginPackageNames = <String>{};
     final manifests = <String, Object?>{};
     final roots = <String, Object?>{};
     final choices = <String, Object?>{
@@ -267,6 +268,16 @@ class Pin {
         evaluatedCount++;
       }
       wanted[name] = _pluginProducts(dump);
+      pluginPackageNames.add('${dump['name']}'.toLowerCase());
+    }
+    // A plugin may depend on another plugin's package by path (`firebase_messaging` on
+    // `firebase_core`). That plugin is an app dependency of its own and its sources are built by its
+    // own target, so its package is not one of the model's packages.
+    for (final String name in wanted.keys.toList()) {
+      wanted[name] = [
+        for (final r in wanted[name]!)
+          if (!pluginPackageNames.contains(r.package.toLowerCase())) r,
+      ];
     }
 
     final Assembled assembled = assemble(results.values.toList(), wanted);

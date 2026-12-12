@@ -179,7 +179,8 @@ List<String> _headerFiles(String dir) {
       recursive: true,
       followLinks: false,
     ))
-      if (f is File &&
+      // A header that is a symlink to a file counts (`nanopb`'s `spm_headers/nanopb/pb.h`).
+      if ((f is File || (f is Link && FileSystemEntity.isFileSync(f.path))) &&
           const {'.h', '.hh', '.hpp'}.contains(p.extension(f.path)))
         p.relative(f.path, from: dir),
   ];
