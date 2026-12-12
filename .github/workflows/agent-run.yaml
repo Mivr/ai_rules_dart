@@ -74,7 +74,8 @@ jobs:
       when_busy: hosted
   run:
     needs: route
-    if: always() && vars.AGENTS_ENABLED == 'true' && (needs.route.result == 'success' || needs.route.result == 'skipped')
+    # `!cancelled()`, not `always()`: with that, a cancelled run that still waits for its runner goes on.
+    if: "!cancelled() && vars.AGENTS_ENABLED == 'true' && (needs.route.result == 'success' || needs.route.result == 'skipped')"
     runs-on: >-
       ${{ needs.route.result == 'success' && fromJSON(needs.route.outputs.runs_on)
       || inputs.trusted == true && inputs.runs_on == 'mac-agent'
