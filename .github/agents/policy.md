@@ -54,6 +54,9 @@ Your runner has 4 CPUs, 16 GB and no display. CI runs everything else.
   `cd rules_dart/tools && bazel run @multitool//tools/prek -- -C "$(git rev-parse --show-toplevel)" run --from-ref origin/main --to-ref HEAD`.
   Commit what it fixes. A formatting failure found by CI costs a whole CI round, about 30
   minutes.
+- Before every push, the ban-list lint: `cd rules_dart/tools && bazel run //inventory:lint`
+  (20 s cold, 3 s warm; it reads the whole repository, `rules_flutter` too). Fix a new violation
+  in the code; a new debt entry needs its reason in the PR.
 - Run checks in the foreground. Your run is over when you end your turn, and its machine is gone
   with everything that was not pushed: never end a turn to wait for a command.
 - Never: `bazel clean`; ignoring a failure that was there before you (fix it or file an issue
