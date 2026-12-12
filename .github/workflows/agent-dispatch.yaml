@@ -237,6 +237,13 @@ jobs:
                 core.info(`${title}: already queued or running`);
                 return;
               }
+              // Nor does a commit need a second verdict. An event's job can wait for a runner until a
+              // sweep's review of the same commit has ended; a new one would set the status back to
+              // pending and hold up a merge.
+              if ((await checksOf(pr.head.sha))['Agent review']) {
+                core.info(`${title}: already reviewed`);
+                return;
+              }
               // On main: the reviewer is always main's (agent-review.yaml); it reviews the PR's commit.
               await dispatch('agent-review.yaml',
                 { pr: String(pr.number), sha: pr.head.sha, ...((await linuxQueueLong()) && { runs_on: 'hosted-macos' }) });
