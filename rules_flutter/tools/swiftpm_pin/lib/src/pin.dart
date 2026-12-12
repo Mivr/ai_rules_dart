@@ -415,6 +415,9 @@ List<({String package, String product})> _pluginProducts(
       final body = dep.values.single as List<Object?>;
       (String, String)? ref;
       if (dep.keys.single == 'product') {
+        // `FlutterFramework` is the local package Flutter generates for the engine; the rules supply
+        // the engine themselves, so it is not a package of the model.
+        if ('${body[1]}'.toLowerCase() == 'flutterframework') continue;
         ref = ('${body[1]}', '${body[0]}');
       } else if (dep.keys.single == 'byName' && !own.contains('${body[0]}')) {
         ref = ('', '${body[0]}');

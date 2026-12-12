@@ -6,7 +6,10 @@
       "name": "fake_plugin",
       "type": "regular",
       "path": "Sources/fake_plugin",
-      "dependencies": [{ "product": ["LibA", "LibA", null, null] }],
+      "dependencies": [
+        { "product": ["LibA", "LibA", null, null] },
+        { "product": ["FlutterFramework", "FlutterFramework", null, null] }
+      ],
       "settings": [],
       "resources": []
     }
