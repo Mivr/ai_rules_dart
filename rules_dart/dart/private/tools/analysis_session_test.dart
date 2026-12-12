@@ -328,6 +328,66 @@ void main() {
     expect(back.code, 0, reason: back.printed);
   });
 
+  for (final fine in [false, true]) {
+    test("the class hierarchy kept by library answers as the analyzer's "
+        '(fine-grained dependencies: $fine)', () async {
+      final cache = AnalysisCache(
+        maxBytes: 256 << 20,
+        sessionMinFiles: 1,
+        fineDependencies: fine,
+      );
+      addTearDown(cache.clear);
+      addTearDown(() => classHierarchyByLibrary = true);
+      final _Target t = target('hierarchy$fine')
+        ..options = ''
+        ..files['i.dart'] =
+            'abstract class I<T> {}\n'
+            'abstract class J implements I<String> {}\n'
+            'mixin M on I<int> {}\n'
+        ..files['a.dart'] =
+            "import 'i.dart';\nabstract class A implements I<int> {}\n"
+        ..files['b.dart'] =
+            "import 'a.dart';\nimport 'i.dart';\n"
+            'abstract class B extends A implements J {}\n'
+        ..files['c.dart'] =
+            "import 'a.dart';\nimport 'i.dart';\n"
+            'abstract class C extends A with M {}\n'
+            'abstract class D extends C implements J {}\n';
+      Future<_Run> compare() async {
+        classHierarchyByLibrary = true;
+        final _Run indexed = await run(t, cache: cache);
+        classHierarchyByLibrary = false;
+        final _Run analyzers = await run(t);
+        classHierarchyByLibrary = true;
+        expect(indexed.code, analyzers.code, reason: indexed.printed);
+        expect(indexed.printed, analyzers.printed);
+        expect(indexed.stamp, analyzers.stamp);
+        return indexed;
+      }
+
+      final _Run conflicting = await compare();
+      expect(conflicting.printed, contains('conflicting_generic_interfaces'));
+
+      // Supertypes change in the library the others extend: the session
+      // forgets its classes' hierarchies and computes them again.
+      t.files['i.dart'] = t.files['i.dart']!.replaceFirst(
+        'J implements I<String>',
+        'J implements I<int>',
+      );
+      final _Run consistent = await compare();
+      expect(consistent.code, 0, reason: consistent.printed);
+      expect(consistent.timing, contains('session=hit'));
+
+      t.files['a.dart'] = t.files['a.dart']!.replaceFirst('I<int>', 'I<num>');
+      final _Run moved = await compare();
+      expect(moved.code, isNot(0));
+      expect(moved.timing, contains('session=hit'));
+
+      t.files['a.dart'] = t.files['a.dart']!.replaceFirst('I<num>', 'I<int>');
+      expect((await compare()).code, 0);
+    });
+  }
+
   test('a session reuses the findings of libraries an edit did not reach, '
       'and only those', () async {
     final AnalysisCache cache = newCache();

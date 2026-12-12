@@ -47,10 +47,15 @@ import 'package:analyzer/src/dart/analysis/driver.dart';
 import 'package:analyzer/src/dart/analysis/driver_based_analysis_context.dart';
 import 'package:analyzer/src/dart/analysis/file_state.dart'
     show LibraryFileKind;
+import 'package:analyzer/src/dart/analysis/session.dart'
+    show AnalysisSessionImpl;
 import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart'
     show computeUnlinkedApiSignature;
 import 'package:analyzer/src/dart/ast/ast.dart' show CompilationUnitImpl;
-import 'package:analyzer/src/dart/element/element.dart' show LibraryElementImpl;
+import 'package:analyzer/src/dart/element/class_hierarchy.dart';
+import 'package:analyzer/src/dart/element/element.dart'
+    show InterfaceElementImpl, LibraryElementImpl;
+import 'package:analyzer/src/dart/element/type.dart' show InterfaceTypeImpl;
 import 'package:analyzer/src/fine/library_manifest.dart'
     show LibraryManifest, LibraryManifestBuilder, LibraryManifestHandle;
 // ignore: implementation_imports
@@ -1603,6 +1608,7 @@ Future<Uint8List> _buildBundle(
 }) async {
   try {
     final AnalysisDriver driver = collection.contexts.single.driver;
+    _indexClassHierarchy(driver);
     final Uint8List bytes = await driver.buildPackageBundle(
       uriList: [for (final u in libraryUris) Uri.parse(u)],
     );
@@ -2424,6 +2430,8 @@ Future<int> _answerFromSession(
     changedFiles.forEach(driver.changeFile);
     _recheckGuard(session, changed);
     final List<String> affected = await driver.applyPendingFileChanges();
+    // Applying changes gives the element factory a new session.
+    _indexClassHierarchy(driver);
     if (driver.withFineDependencies) _ensureBundleManifests(driver);
     session.digests = digests;
     timing
@@ -2557,6 +2565,9 @@ AnalysisContextCollectionImpl _openAnalyzeCollection({
     withFineDependencies: fineDependencies,
   );
   _installFileAwareSummaryResolver(collection, boundedProvider.pathContext);
+  for (final DriverBasedAnalysisContext context in collection.contexts) {
+    _indexClassHierarchy(context.driver);
+  }
   if (fineDependencies) {
     final List<Uri> bundleUris = [
       for (final String path in [sdkSummaryPath, ...summaryPaths])
@@ -2643,6 +2654,83 @@ void _writeBundleManifests(
 }
 
 final Uri _dartCoreUri = Uri.parse('dart:core');
+
+/// Gives [driver]'s element factory a class hierarchy kept by library.
+///
+/// The linker forgets a library's class hierarchies after linking each
+/// cycle (`LibraryBuilder.setDefaultSupertypes`), and the analyzer's
+/// [ClassHierarchy] does it by walking every class it holds. With
+/// fine-grained dependencies building each cycle's manifest walks the
+/// hierarchy of every class it declares, so it holds every class linked so
+/// far, and linking 20,000 libraries took 6.9 s of walks.
+void _indexClassHierarchy(AnalysisDriver driver) {
+  if (!classHierarchyByLibrary) return;
+  final AnalysisSessionImpl session =
+      driver.libraryContext.elementFactory.analysisSession;
+  if (session.classHierarchy is! _IndexedClassHierarchy) {
+    session.classHierarchy = _IndexedClassHierarchy();
+  }
+}
+
+/// Whether drivers get a class hierarchy kept by library; tests turn it off
+/// to compare with the analyzer's.
+bool classHierarchyByLibrary = true;
+
+/// A [ClassHierarchy] that keeps each library's classes in one of its own,
+/// so forgetting a library costs its classes, not every class held.
+///
+/// Each library's own computes its classes' hierarchies as the analyzer's
+/// does, asking this one for those of their supertypes, so every class's
+/// hierarchy is computed and kept once, in its library's, as in a single
+/// [ClassHierarchy]; forgetting a library forgets exactly its classes'.
+final class _IndexedClassHierarchy extends ClassHierarchy {
+  final Map<Uri, _LibraryClassHierarchy> _byLibrary = {};
+
+  _LibraryClassHierarchy _of(InterfaceElementImpl element) {
+    final Uri uri = element.library.uri;
+    return _byLibrary[uri] ??= _LibraryClassHierarchy(this, uri);
+  }
+
+  @override
+  List<ClassHierarchyError> errors(InterfaceElementImpl element) =>
+      _of(element).errors(element);
+
+  @override
+  List<InterfaceTypeImpl> implementedInterfaces(InterfaceElementImpl element) =>
+      _of(element).implementedInterfaces(element);
+
+  @override
+  void remove(InterfaceElementImpl element) {
+    final _LibraryClassHierarchy? library = _byLibrary[element.library.uri];
+    if (library == null) {
+      element.resetCachedAllSupertypes();
+    } else {
+      library.remove(element);
+    }
+  }
+
+  @override
+  void removeOfLibraries(Set<Uri> uriSet) {
+    for (final uri in uriSet) {
+      _byLibrary.remove(uri)?.removeOfLibraries({uri});
+    }
+  }
+}
+
+/// The classes of one library of an [_IndexedClassHierarchy].
+final class _LibraryClassHierarchy extends ClassHierarchy {
+  _LibraryClassHierarchy(this._index, this._uri);
+
+  final _IndexedClassHierarchy _index;
+  final Uri _uri;
+
+  // The analyzer's asks here for the hierarchies of its classes' supertypes.
+  @override
+  List<InterfaceTypeImpl> implementedInterfaces(InterfaceElementImpl element) =>
+      element.library.uri == _uri
+      ? super.implementedInterfaces(element)
+      : _index.implementedInterfaces(element);
+}
 
 /// The libraries of the SDK summary and the dependency summaries a driver
 /// was opened with, for [_ensureBundleManifests].
