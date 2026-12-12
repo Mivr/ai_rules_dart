@@ -47,7 +47,7 @@ jobs:
       && (github.event_name != 'issue_comment'
       || contains(github.event.issue.labels.*.name, 'agent:needs-info'))
       && (github.event_name != 'workflow_run'
-      || startsWith(github.event.workflow_run.name, 'Agent ')
+      || startsWith(github.event.workflow.name, 'Agent ')
       || (contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
       && startsWith(github.event.workflow_run.head_branch, 'claude/')))
     # A 6-second job that waited up to 30 min for a hosted runner when they were full
@@ -109,16 +109,40 @@ jobs:
             }
             // The light roles of trusted issues go straight to the Mac mini's runners (label
             // ai-rules-agent, two instances) while its heartbeat is fresh: they need no Linux, and
-            // the hosted runners are often full with CI (a triage queued 13 min there). Everything
-            // else is routed by agent-run.yaml's route job.
+            // the hosted runners are often full with CI (a triage queued 13 min there).
             // An `agent:macos` issue's light roles go there too: they read code and run `swift` or a
             // query, and would otherwise wait behind an agent or an Xcode leg on the Mac's other runner.
             const LIGHT = new Set(['triage', 'design', 'design-review']);
             const macOnline = () => Date.now() / 1000 - Number(env.MAC_HEARTBEAT || 0) < 300;
-            async function dispatch(workflow, inputs, ref = 'main') {
-              if (workflow === 'agent-run.yaml' && LIGHT.has(inputs.role) && inputs.trusted === true && macOnline()) {
-                inputs = { ...inputs, runs_on: 'mac-agent' };
+            // Does a job hold the Mac mini's one Xcode runner, or wait for it? Only these workflows use
+            // it. The same question as runner-route.yaml's mac_busy, asked here so that an agent run
+            // needs no route job. An API error counts as busy: hosted macOS always works.
+            let xcodeTaken;
+            async function macXcodeBusy() {
+              if (xcodeTaken !== undefined) return xcodeTaken;
+              try {
+                const runs = (await Promise.all(['agent-run.yaml', 'flutter-full.yaml', 'dart-full.yaml'].map(unfinished))).flat();
+                const jobs = await Promise.all(runs.map((r) =>
+                  github.paginate(github.rest.actions.listJobsForWorkflowRun, { owner, repo, run_id: r.id, per_page: 100 })));
+                xcodeTaken = jobs.flat().some((j) => j.status !== 'completed' && j.labels.includes('ai-rules-mac'));
+              } catch (e) {
+                core.warning(`cannot tell whether the Mac mini is busy: ${e.message}`);
+                return true;
               }
+              return xcodeTaken;
+            }
+            async function runnerFor(inputs) {
+              if (inputs.trusted === true && macOnline()) {
+                if (LIGHT.has(inputs.role)) return 'mac-agent';
+                if (inputs.macos === true && !(await macXcodeBusy())) {
+                  xcodeTaken = true; // the run started now takes it
+                  return 'mac-xcode';
+                }
+              }
+              return inputs.macos === true ? 'hosted-macos' : '';
+            }
+            async function dispatch(workflow, inputs, ref = 'main') {
+              if (workflow === 'agent-run.yaml') inputs = { ...inputs, runs_on: await runnerFor(inputs) };
               core.info(`dispatch ${workflow} on ${ref}: ${JSON.stringify(inputs)}`);
               await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: workflow, ref, inputs });
               if (workflow === 'agent-run.yaml') {
@@ -236,7 +260,7 @@ jobs:
               const { data: combined } = await github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: sha, per_page: 100 });
               for (const st of combined.statuses) {
                 if (REQUIRED.includes(st.context)) {
-                  out[st.context] = { conclusion: { success: 'success', pending: null }[st.state] ?? 'failure' };
+                  out[st.context] = { conclusion: st.state === 'pending' ? null : st.state === 'success' ? 'success' : 'failure' };
                 }
               }
               return out;
@@ -296,7 +320,8 @@ jobs:
                 break;
               case 'workflow_run': {
                 const run = p.workflow_run;
-                if (run.name === 'Agent run' || run.name === 'Agent review') {
+                // The workflow's name: `run.name` is the run's own title for a workflow with `run-name`.
+                if (['Agent run', 'Agent review'].includes(p.workflow.name)) {
                   await sweep();
                   break;
                 }
