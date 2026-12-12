@@ -83,7 +83,8 @@ jobs:
             }
             let active;
             async function activeRuns() {
-              if (!active) active = [...(await agentRuns('queued')), ...(await agentRuns('in_progress'))];
+              // `pending`: waiting in agent-run.yaml's concurrency group behind a run of the same item.
+              if (!active) active = (await Promise.all(['queued', 'pending', 'in_progress'].map(agentRuns))).flat();
               return active;
             }
             async function heavySlots() {
