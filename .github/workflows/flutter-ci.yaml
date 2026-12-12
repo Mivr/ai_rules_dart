@@ -952,6 +952,17 @@ jobs:
           "--command=a plugin from git is refused"
           "--command=a plugin outside the workspace is refused"
           "--command=the pin tool still builds while the model is refused"
+      # Swift packages built from `swiftpm_model.json` (docs/swiftpm-model.md): the plugin's graph
+      # analyses, a target that reaches no Apple target names and fetches no Swift package, a fetch
+      # runs no `swift`, and two workspaces download an archive once. The build is Flutter Full's.
+      - name: Run e2e/swiftpm_model_reader (its Linux commands)
+        timeout-minutes: 15
+        if: matrix.leg == 'apple'
+        run: |
+          e2e/swiftpm_model_reader/check_fetches.sh bazel
+          .github/scripts/with_resource_sampler.sh .github/scripts/e2e_with_fetch_retry.sh bazel run //tools/e2e_runner -- --workspace=e2e/swiftpm_model_reader --bazel=bazel \
+            "--command=the plugin and the packages it reaches analyse on Linux" \
+            "--command=a target no Apple target reaches loads without any swift repository"
       # The pin step in its container (docs/apple-model.md): the committed model is current, the
       # pin gives it and Podfile.lock again byte for byte, a model one byte off is not reproduced,
       # and `--check` sees a changed Podfile and plugin. The Podfile reads what `flutter pub get`

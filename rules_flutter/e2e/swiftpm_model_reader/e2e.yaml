@@ -1,10 +1,16 @@
 schema: mivr-e2e-spec/1
-# Needs macOS (the iOS simulator build). Not run by a workflow yet: wiring it is a change under
-# `.github/workflows/`, which an agent cannot push. The archive is served by its digest from `--distdir`.
+# A Mac builds for the iOS simulator (Flutter Full, leg `toolchains`). Linux analyses the same target with
+# a declared Xcode and runs `check_fetches.sh`, which says what is fetched and when (Flutter CI, leg
+# `apple`, so on every pull request). The archive is served by its digest from `--distdir`.
 commands:
   - name: a plugin target links against the model's Swift and Objective-C targets
     os: [macos]
     run: bazel build //:plugin --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      exit_code: 0
+  - name: the plugin and the packages it reaches analyse on Linux
+    os: [linux]
+    run: bazel build --nobuild --config=linux_analysis //:plugin //:reaches_resources //:uses_embedded //:uses_binary --distdir=.
     expect:
       exit_code: 0
   - name: a target no Apple target reaches loads without any swift repository

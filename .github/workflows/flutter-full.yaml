@@ -202,7 +202,7 @@ jobs:
           {"tier":"core","id":"hello_world","name":"hello_world (macOS app, iOS bundles)","named":"","generic":"hello_world:apple","timeout":75},
           {"tier":"core","id":"ios_path_plugin","name":"ios_path_plugin, Flutter 3.50.1 (simulator stages)","flutter":"3.50.1","stages":"core","named":" ios_path_plugin ","generic":"","timeout":75},
           {"tier":"core","id":"plugin_example","name":"plugin_example, ios_plugin_matrix","named":" ios_plugin_matrix ","generic":"plugin_example:all ios_plugin_matrix:all","timeout":75},
-          {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, oldest_line, min_versions, pub_scc, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line oldest_line apple_pin ","generic":"min_versions:apple pub_scc:apple","timeout":75},
+          {"tier":"core","id":"toolchains","name":"toolchains (smoke, other_line, oldest_line, min_versions, pub_scc, swiftpm_model_reader, apple_pin 3.50.1)","flutter":"3.50.1","named":" smoke other_line oldest_line apple_pin swiftpm_model_reader ","generic":"min_versions:apple pub_scc:apple","timeout":75},
           {"tier":"nightly","name":"ios_pods, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_pods ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.47.7 (all stages)","flutter":"3.47.7","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
           {"tier":"nightly","name":"ios_path_plugin, Flutter 3.44.8 (all stages)","flutter":"3.44.8","stages":"full","named":" ios_path_plugin ","generic":"","timeout":150},
@@ -504,6 +504,12 @@ jobs:
           "--command=Flutter 3.50.1, on a Mac, an iOS app with firebase_core is refused where it reaches the plugin's iOS side"
           "--command=Flutter 3.50.1, on a Mac, an iOS app with flutter_inappwebview_ios is refused where it reaches the plugin's iOS side"
           "--command=Flutter 3.50.1, the apps without plugins build for the simulator"
+      # Swift packages built from `swiftpm_model.json` (docs/swiftpm-model.md), for the simulator.
+      - name: Run e2e/swiftpm_model_reader
+        if: ${{ !cancelled() && contains(matrix.named, ' swiftpm_model_reader ') }}
+        run: |
+          e2e/swiftpm_model_reader/check_fetches.sh bazel
+          bazel run //tools/e2e_runner -- --workspace=e2e/swiftpm_model_reader --bazel=bazel
       # The smoke spec, as ci.yaml's deferred e2e-macos-toolchain job runs it:
       # `bazel test //...` plus its red paths (the undeclared-import compile
       # must fail on the guard refusal).

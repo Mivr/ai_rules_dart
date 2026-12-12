@@ -37,6 +37,7 @@ own rules_flutter/e2e/oldest_line/* toolchains
 own rules_flutter/e2e/min_versions/* toolchains
 own rules_flutter/e2e/pub_scc/* toolchains
 own rules_flutter/e2e/apple_pin/* toolchains
+own rules_flutter/e2e/swiftpm_model_reader/* toolchains
 
 # --- the one shared tool only some legs reach -------------------------------------------
 own rules_flutter/tools/apple_pin/* ios_pods,ios_path_plugin,toolchains
