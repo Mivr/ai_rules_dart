@@ -5,6 +5,9 @@
 # The history part needs a clone with that history (a shallow checkout fails it by name);
 # MACOS_RELEVANCE_SKIP_HISTORY=1 leaves it out.
 set -o errexit -o nounset -o pipefail
+# A commit hook run from a linked worktree passes these on; with them the fixtures below would be
+# written into the real repository (its config and index), not into the temporary one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/macos_relevance_legs.sh"

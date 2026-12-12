@@ -2,6 +2,9 @@
 # Tests ci_scope.sh: every inert family, the default-deny rule, mixed diffs, the empty list and
 # the usage errors. Offline, no git, well under a second.
 set -o errexit -o nounset -o pipefail
+# A commit hook run from a linked worktree passes these on; with them the fixtures below would be
+# written into the real repository (its config and index), not into the temporary one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/ci_scope.sh"
