@@ -6,7 +6,9 @@ of tests/swiftpm_pin/testdata/swiftpm_model.golden that `pin_golden_bzl_test` ke
 load("@bazel_skylib//lib:partial.bzl", "partial")
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load("//flutter/private:flutter_pub_apple_swiftpm.bzl", "swiftpm_model_package_build")
+load("//flutter/private:swiftpm_resources.bzl", "swiftpm_resource_plan")
 load("//flutter/private/swiftpm_model:validate.bzl", "validate_model")
+load(":firebase_core_model.bzl", "FIREBASE_CORE_MODEL_JSON")
 load(":pin_golden.bzl", "PIN_GOLDEN_JSON")
 
 def _golden():
@@ -53,6 +55,35 @@ def _resources_impl(ctx):
 
 _resources_test = unittest.make(_resources_impl)
 
+# Bundle names stock Flutter builds for `firebase_core`'s closure (e2e/ios_spm/expected_description.txt).
+_ORACLE_BUNDLES = [
+    "Firebase_FirebaseCore.bundle",
+    "Firebase_FirebaseCoreInternal.bundle",
+    "Firebase_FirebaseInstallations.bundle",
+    "GoogleUtilities_GoogleUtilities-Environment.bundle",
+    "GoogleUtilities_GoogleUtilities-Logger.bundle",
+    "Promises_FBLPromises.bundle",
+]
+
+def _oracle_names_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # `firebase-ios-sdk` is `Firebase` for stock, and so are the bundle names the plan gives. (The build
+    # of these packages is refused for another reason, `headerSearchPath("../..")`, so the plan is read.)
+    model = json.decode(FIREBASE_CORE_MODEL_JSON)
+    bundles = []
+    for package in model["packages"].values():
+        for target_name, target in package["targets"].items():
+            if target["kind"] != "binary" and target["resources"]:
+                listing = {r["path"]: [r["path"]] for r in target["resources"]}
+                plan = swiftpm_resource_plan(package["name"], target_name, target["path"], target["resources"], listing, package.get("default_localization", ""))
+                bundles.append(plan.bundle)
+    for name in _ORACLE_BUNDLES:
+        asserts.true(env, name in bundles, "%s is not in %s" % (name, bundles))
+    return unittest.end(env)
+
+_oracle_names_test = unittest.make(_oracle_names_impl)
+
 def _name_required_impl(ctx):
     env = unittest.begin(ctx)
     model = _golden()
@@ -69,5 +100,6 @@ def swiftpm_pin_reader_test_suite(name):
         partial.make(_valid_test, size = "small"),
         partial.make(_names_test, size = "small"),
         partial.make(_resources_test, size = "small"),
+        partial.make(_oracle_names_test, size = "small"),
         partial.make(_name_required_test, size = "small"),
     )
