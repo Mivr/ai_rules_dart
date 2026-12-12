@@ -1,0 +1,56 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "googleutilities",
+      "name": "GoogleUtilities",
+      "path": "<root>/GoogleAppMeasurement@1a3546fb9189/.build/checkouts/GoogleUtilities",
+      "traits": ["default"],
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "version": "8.1.6"
+    },
+    {
+      "dependencies": [],
+      "identity": "nanopb",
+      "name": "nanopb",
+      "path": "<root>/GoogleAppMeasurement@1a3546fb9189/.build/checkouts/nanopb",
+      "traits": ["default"],
+      "url": "https://github.com/firebase/nanopb.git",
+      "version": "2.30910.1"
+    },
+    {
+      "dependencies": [
+        {
+          "dependencies": [],
+          "identity": "googleutilities",
+          "name": "GoogleUtilities",
+          "path": "<root>/GoogleAppMeasurement@1a3546fb9189/.build/checkouts/GoogleUtilities",
+          "traits": ["default"],
+          "url": "https://github.com/google/GoogleUtilities.git",
+          "version": "8.1.6"
+        },
+        {
+          "dependencies": [],
+          "identity": "nanopb",
+          "name": "nanopb",
+          "path": "<root>/GoogleAppMeasurement@1a3546fb9189/.build/checkouts/nanopb",
+          "traits": ["default"],
+          "url": "https://github.com/firebase/nanopb.git",
+          "version": "2.30910.1"
+        }
+      ],
+      "identity": "google-ads-on-device-conversion-ios-sdk",
+      "name": "GoogleAdsOnDeviceConversion",
+      "path": "<root>/GoogleAppMeasurement@1a3546fb9189/.build/checkouts/google-ads-on-device-conversion-ios-sdk",
+      "traits": ["default"],
+      "url": "https://github.com/googleads/google-ads-on-device-conversion-ios-sdk",
+      "version": "3.7.0"
+    }
+  ],
+  "identity": "googleappmeasurement@1a3546fb9189",
+  "name": "GoogleAppMeasurement",
+  "path": "<root>/GoogleAppMeasurement@1a3546fb9189",
+  "traits": ["default"],
+  "url": "<root>/GoogleAppMeasurement@1a3546fb9189",
+  "version": "unspecified"
+}

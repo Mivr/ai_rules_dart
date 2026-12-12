@@ -1,0 +1,28 @@
+{
+  "dependencies": [
+    {
+      "dependencies": [],
+      "identity": "nanopb",
+      "name": "nanopb",
+      "path": "<root>/GoogleDataTransport@ba3358d3c3db/.build/checkouts/nanopb",
+      "traits": ["default"],
+      "url": "https://github.com/firebase/nanopb.git",
+      "version": "2.30910.1"
+    },
+    {
+      "dependencies": [],
+      "identity": "promises",
+      "name": "Promises",
+      "path": "<root>/GoogleDataTransport@ba3358d3c3db/.build/checkouts/promises",
+      "traits": ["default"],
+      "url": "https://github.com/google/promises.git",
+      "version": "2.4.1"
+    }
+  ],
+  "identity": "googledatatransport@ba3358d3c3db",
+  "name": "GoogleDataTransport",
+  "path": "<root>/GoogleDataTransport@ba3358d3c3db",
+  "traits": ["default"],
+  "url": "<root>/GoogleDataTransport@ba3358d3c3db",
+  "version": "unspecified"
+}

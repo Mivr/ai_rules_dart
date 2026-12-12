@@ -1,0 +1,9 @@
+{
+  "dependencies": [],
+  "identity": "stripe-ios-spm@938bad5c435c",
+  "name": "Stripe",
+  "path": "<root>/stripe-ios-spm@938bad5c435c",
+  "traits": ["default"],
+  "url": "<root>/stripe-ios-spm@938bad5c435c",
+  "version": "unspecified"
+}

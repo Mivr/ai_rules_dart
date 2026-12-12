@@ -1,0 +1,4 @@
+image: swift:6.4.2
+cpus: 4
+docker: Docker version 29.4.2, build 055a478
+kernel: Linux 7.0.0-1020-azure
