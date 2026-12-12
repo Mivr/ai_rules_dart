@@ -254,10 +254,25 @@ did not fit and are decided there:
   other headers under the target's own directory (a bounded walk of that directory) and the headers the target
   reaches by its includes outside it (slice 6) so they are inputs.
 - **Conditions.** A `when` with `traits` holds when the package's resolved `traits` hold one of them; a
-  `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, a `binary` target and resources that cannot be bundled (below) become a
+  `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, a `binary` target that no plugin reaches and resources that cannot be bundled (below) become a
   rule that fails at analysis, so only a build that reaches the target fails.
 
 `module_map.path` and `public_header_files` are read relative to the target `path` and to `public_headers`.
+
+### Binary targets (slice 4)
+
+`flutter/private/swiftpm_binary*.bzl`. Each binary target a plugin reaches is its own repository,
+`swift_binary_<identity>_<target>_<checksum>`, fetched by `url` with the manifest `checksum` as the sha256
+(SwiftPM's checksum is the sha256 of the zip), so the repository cache serves it. The repository rule finds the
+`.xcframework` in the zip, reads whether a slice's binary is a static archive or a dynamic library from its first
+bytes (`ar` magic or the Mach-O file type, through a universal header; no Xcode tool, so it works under xtool too)
+and writes one `flutter_apple_xcframework_import` named like the target. The package repository aliases
+`<target>_lib` to it, the name the translator's product blocks and edges use for a source target. A binary target no
+plugin reaches keeps a `swiftpm_unsupported` rule. A package whose reached targets are all binary gets
+`source_unused`: its repository downloads no source archive and holds the aliases, and the products made of binary
+targets only. A fetch that fails (including a wrong `checksum`) fails with a message naming the package, the target,
+the URL and the checksum. Only the slice the platform needs reaches an action: `rules_apple`'s xcframework imports
+select it, and `e2e/swiftpm_model_reader` checks it with `aquery` for a dynamic and a static framework.
 
 ### Resources (slice 5)
 
@@ -457,8 +472,8 @@ packages whose manifest is plain.
   `swift_*` repository; the build runs under a `PATH` without `swift`. Adding a plugin to the model
   changes the set of `@swift_*` repositories by exactly the packages it adds.
 - **Fetching** (3, 4): each repository name contains its sha256; two workspaces sharing
-  `--repository_cache` fetch once; a package whose binary target is used has no source archive in
-  `query 'kind(http_archive, @swift_*//...)'`.
+  `--repository_cache` fetch once; a package whose reached targets are all binary downloads no source archive (its repository
+  rule is created with `source_unused`; `e2e/swiftpm_model_reader` points its source archive at an unserved URL and builds).
 - **Incremental** (8): touching one Swift file of the workspace plugin changes the action keys of that
   module and its importers only (compare key sets before and after), and none with mnemonic
   `SwiftCompile` of an `@swift_*` label; changing one package's version in the model changes that

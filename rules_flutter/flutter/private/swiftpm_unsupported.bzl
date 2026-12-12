@@ -1,7 +1,7 @@
 """A rule that fails at analysis, for a SwiftPM model target the build cannot translate yet.
 
-The generated BUILD file of a model package names this rule for a target with resources or a binary
-target (slices 4 and 5 of docs/swiftpm-model.md add them). The failure comes when the target is
+The generated BUILD file of a model package names this rule for a target with resources
+(slice 5 of docs/swiftpm-model.md adds them), and for a binary target no plugin reaches. The failure comes when the target is
 analysed, so a target nothing reaches costs nothing and does not fail.
 """
 

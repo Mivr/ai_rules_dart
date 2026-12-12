@@ -56,6 +56,8 @@ load("//flutter/private:flutter_pub_tag.bzl", "flutter_pub_tag", "validate_swift
 load("//flutter/private:flutter_sdk_package.bzl", "declare_sdk_source", "declare_sdk_spokes", "flutter_sdk_local_source_repo")
 load("//flutter/private:prebuilt_tools.bzl", "flutter_prebuilt_tools")
 load("//flutter/private:pub_lock_sdks.bzl", "hosted_package_sha256", "lock_flutter_constraint", "version_below_lower_bound")
+load("//flutter/private:swiftpm_binary.bzl", "swiftpm_binary_repos", "swiftpm_binary_source_unused")
+load("//flutter/private:swiftpm_binary_repo.bzl", "swiftpm_binary_target")
 load("//flutter/private:swiftpm_package.bzl", "swiftpm_package")
 load("//flutter/private:swiftpm_resolved.bzl", "check_swiftpm_config_present", "check_swiftpm_dicts", "classify_swiftpm_pin", "pub_spoke_swiftpm_attrs", "read_swiftpm_pins", "swiftpm_spoke_attrs")
 load("//flutter/private:toolchain_selection.bzl", "select_toolchain_source")
@@ -996,8 +998,16 @@ def _declare_swiftpm_model_repos(module_ctx):
             # A dependency's repository name is a function of the model, declared or not: a target no plugin
             # reaches may name a package that gets no repository, and fails only if something analyses it.
             repos = {identity: swiftpm_model_repo_name(identity, package["source"]["sha256"]) for identity, package in packages.items()}
+            binary = swiftpm_binary_repos(model, reached)
+            for identity in sorted(binary.keys()):
+                for target, repo in sorted(binary[identity].items()):
+                    entry = packages[identity]["targets"][target]
+                    swiftpm_binary_target(name = repo, identity = identity, target = target, url = entry["url"], checksum = entry["checksum"])
             for identity in sorted(reached.keys()):
                 swiftpm_model_package(
+                    binary_repos = binary.get(identity, {}),
+                    reached_targets = reached[identity],
+                    source_unused = swiftpm_binary_source_unused(packages[identity], reached[identity]),
                     name = repos[identity],
                     identity = identity,
                     package_json = json.encode(packages[identity]),

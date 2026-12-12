@@ -142,8 +142,10 @@ def _unsupported_impl(ctx):
     asserts.true(env, "swiftpm_unsupported(\n    name = \"WithResources_lib\"" in text, text)
     asserts.true(env, "does not exist or is empty" in text, text)
     asserts.true(env, "Resources/PrivacyInfo.xcprivacy" in text, text)
+
+    # A binary target no plugin reaches has no repository: it fails only when analysed.
     asserts.true(env, "swiftpm_unsupported(\n    name = \"Remote_lib\"" in text, text)
-    asserts.true(env, "binary targets are not supported yet (slice 4" in text, text)
+    asserts.true(env, "not reached by any plugin" in text, text)
 
     # The product that reaches the unsupported target aliases it, so the failure comes when it is analysed.
     asserts.true(env, "actual = \":WithResources_lib\"" in text, text)

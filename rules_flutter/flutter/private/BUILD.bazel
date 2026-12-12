@@ -1897,6 +1897,26 @@ bzl_library(
 )
 
 bzl_library(
+    name = "swiftpm_binary",
+    srcs = ["swiftpm_binary.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tests/swiftpm_model:__pkg__",
+    ],
+)
+
+bzl_library(
+    name = "swiftpm_binary_repo",
+    srcs = ["swiftpm_binary_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":download",
+        ":flutter_pub_walk",
+        ":swiftpm_binary",
+    ],
+)
+
+bzl_library(
     name = "flutter_pub_apple_swiftpm",
     srcs = ["flutter_pub_apple_swiftpm.bzl"],
     visibility = [
@@ -1904,6 +1924,7 @@ bzl_library(
         "//tests/swiftpm_model:__pkg__",
     ],
     deps = [
+        ":swiftpm_binary",
         ":swiftpm_clang",
         ":swiftpm_paths",
         ":swiftpm_resources",

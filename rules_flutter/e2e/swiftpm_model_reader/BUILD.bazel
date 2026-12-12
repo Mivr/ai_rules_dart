@@ -32,6 +32,26 @@ swift_library(
     ],
 )
 
+# Binary targets: a dynamic and a static xcframework, each with a device and a simulator slice.
+swift_library(
+    name = "uses_binary",
+    srcs = ["UsesBinary.swift"],
+    module_name = "UsesBinary",
+    deps = [
+        "@swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111//:TinyDynamic",
+        "@swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111//:TinyStatic",
+    ],
+)
+
+# A binary target whose checksum does not match its zip.
+swift_library(
+    name = "uses_wrong_checksum",
+    srcs = ["UsesBinary.swift"],
+    module_name = "UsesWrongChecksum",
+    tags = ["manual"],
+    deps = ["@swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111//:TinyWrong"],
+)
+
 # An Objective-C target of one package that `@import`s an Objective-C module and a Swift module of
 # another: the compile needs a module map of each, which no `-I` finds.
 alias(

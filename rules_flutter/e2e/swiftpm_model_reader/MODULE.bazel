@@ -33,6 +33,7 @@ flutter.swiftpm_model(model = "//:swiftpm_model.json")
 use_repo(
     flutter,
     "flutter_toolchains",
+    "swift_binpkg_1111111111111111111111111111111111111111111111111111111111111111",
     "swift_importer_ddc2820307aab04eef6eafafa5982b060492048af67ace320a5bfd3602a5aed1",
     "swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a",
     "swift_second_b646ce4742dac2ceff6369b433daf007e3ee72ce1d487d4c8db421c6bd1be800",

@@ -8,11 +8,13 @@ directory walk, and returns its BUILD text and the module maps it generates.
 
 What the model does not carry, and this reader fills in: the manifest's tools version (the language mode
 is Swift 5 unless a `swift_language_mode` setting says otherwise) and the target's private headers (the
-repository rule lists them, `private_headers` below). A target whose resources cannot be bundled, a `binary` target, or an
+repository rule lists them, `private_headers` below). A target whose resources cannot be bundled or an
 `unsafe_flags` setting becomes a `swiftpm_unsupported` rule: it fails when analysed, so only a build
-that reaches it fails.
+that reaches it fails. A `binary` target becomes an alias of the xcframework import of its own
+repository (`swiftpm_binary.bzl`).
 """
 
+load(":swiftpm_binary.bzl", "swiftpm_binary_alias_block", "swiftpm_binary_source_free_build")
 load(":swiftpm_clang.bzl", "swiftpm_clang_module_spec", "swiftpm_generated_modulemap_content")
 load(":swiftpm_paths.bzl", "swiftpm_join_path", "swiftpm_normalize_relative_path")
 load(":swiftpm_resources.bzl", "swiftpm_resource_contribution", "swiftpm_resource_plan")
@@ -137,8 +139,6 @@ def _who(identity, name):
 def _unsupported(identity, name, target):
     """The reason a target cannot be built yet, or ""."""
     who = _who(identity, name)
-    if target["kind"] == "binary":
-        return who + " is a binary target, and binary targets are not supported yet (slice 4 of docs/swiftpm-model.md); the target is built only when something reaches it"
     for setting in target.get("settings", []):
         if setting["kind"] == "unsafe_flags":
             return who + " uses unsafeFlags {flags}, which have no Bazel translation".format(flags = setting["flags"])
@@ -273,7 +273,7 @@ def _generated_map(identity, name, adapted, files, umbrella):
     header = umbrella if umbrella else spec.umbrella_header
     return (spec.module_map, swiftpm_generated_modulemap_content(module, header, spec.include_dir, files.public_hdrs))
 
-def swiftpm_model_package_build(identity, package, dep_repos, private_headers, resource_files = {}):
+def swiftpm_model_package_build(identity, package, dep_repos, private_headers, resource_files = {}, binary_repos = {}, reached_targets = [], source_unused = False):
     """The BUILD text and generated files of one model package.
 
     Args:
@@ -283,14 +283,20 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
         private_headers: A dict of clang target name to the target's private headers, relative to the
             package root.
         resource_files: A dict of target name to what `swiftpm_list_resource_files` listed for it.
+        binary_repos: A dict of the name of each reached binary target to its repository name.
+        reached_targets: The names of the package's reached targets (read when `source_unused`).
+        source_unused: True when every reached target is binary: the BUILD holds the aliases only.
 
     Returns:
         `struct(ok, error, text, files)`: `files` is a dict of package-relative path to content (the
         generated module maps); on a translation refusal, `ok` is False and `error` names it.
     """
+    if source_unused:
+        return struct(ok = True, error = "", text = swiftpm_binary_source_free_build(identity, package, reached_targets, binary_repos), files = {})
     traits = package["traits"]
     targets = package["targets"]
     unsupported = {}
+    binary_blocks = []
     names = []
     adapted = {}
     files_by_target = {}
@@ -300,6 +306,10 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
     resource_loads = []
     for name in sorted(targets.keys()):
         target = targets[name]
+        if target["kind"] == "binary":
+            alias = swiftpm_binary_alias_block(identity, name, target, binary_repos.get(name, ""))
+            binary_blocks.append(alias)
+            continue
         reason = _unsupported(identity, name, target)
         if reason:
             unsupported[name] = reason
@@ -340,7 +350,8 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
 
     # The products come last in the emitted text, and a product alias names `<target>_lib`, so
     # an unsupported target needs a rule of that name too.
-    blocks = []
+    blocks = [b.text for b in binary_blocks]
+    needs_unsupported = bool(unsupported) or [b for b in binary_blocks if b.needs_unsupported]
     for name in sorted(unsupported.keys()):
         blocks.append("swiftpm_unsupported(\n    name = {name},\n    message = {message},\n    tags = [\"manual\"],\n    visibility = [\"//visibility:public\"],\n)".format(
             name = repr(name + "_lib"),
@@ -350,5 +361,7 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
     if resource_blocks:
         text = "\n".join(resource_loads) + "\n" + text + "\n" + "\n\n".join(resource_blocks) + "\n"
     if blocks:
-        text = _UNSUPPORTED_LOAD + "\n" + text + "\n" + "\n\n".join(blocks) + "\n"
+        text = text + "\n" + "\n\n".join(blocks) + "\n"
+    if needs_unsupported:
+        text = _UNSUPPORTED_LOAD + "\n" + text
     return struct(ok = True, error = "", text = text, files = generated)

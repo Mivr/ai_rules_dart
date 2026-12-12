@@ -3,6 +3,7 @@ schema: mivr-e2e-spec/1
 # `.github/workflows/`, which an agent cannot push. The archive is served by its digest from `--distdir`.
 commands:
   - name: a plugin target links against the model's Swift and Objective-C targets
+    os: [macos]
     run: bazel build //:plugin --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
     expect:
       exit_code: 0
@@ -12,13 +13,20 @@ commands:
       exit_code: 0
       output_not_contains: '@swift_'
   - name: targets with resources (Swift with Bundle.module, Objective-C with SWIFTPM_MODULE_BUNDLE) build
+    os: [macos]
     run: bazel build //:reaches_resources --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
     expect:
       exit_code: 0
-  - name: each target with resources gets a Package_Target.bundle with its files, Info.plist and localization
+  - name: the resource bundles build
+    os: [macos]
     run: >-
       bazel build @swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:WithResources_resources @swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:ResC_resources --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
-      && find -L bazel-bin/external/*swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a -path '*.bundle/*' | sed 's|.*swift_pkg_[0-9a-f]*/||' | sort
+    expect:
+      exit_code: 0
+  - name: each target with resources gets a Package_Target.bundle with its files, Info.plist and localization
+    os: [macos]
+    run: >-
+      bazel cquery '@swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:WithResources_resources + @swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:ResC_resources' --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=. --output=files
     expect:
       exit_code: 0
       output_contains:
@@ -28,22 +36,58 @@ commands:
         - 'Pkg_WithResources.bundle/PrivacyInfo.xcprivacy'
         - 'Pkg_WithResources.bundle/Static/s.txt'
         - 'Pkg_ResC.bundle/Data/c.txt'
+        - 'Pkg_ResC.bundle/Info.plist'
   - name: changing a resource runs no compile (no compile action has a resource as input)
+    os: [macos]
     run: >-
       bazel aquery 'mnemonic("SwiftCompile|ObjcCompile", deps(//:reaches_resources))' --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=. --output=text
-      | grep -c -E 'data.json|s.txt|c.txt|Localizable|xcprivacy' || true
     expect:
       exit_code: 0
       output_contains:
-        - '0'
+        - 'Mnemonic: SwiftCompile'
+        - 'Mnemonic: ObjcCompile'
+      output_not_contains:
+        - 'data.json'
+        - 'Static/s.txt'
+        - 'Data/c.txt'
+        - 'Localizable.strings'
+        - 'PrivacyInfo.xcprivacy'
   - name: changing a source copies no resource (no bundle action has a source as input)
+    os: [macos]
     run: >-
       bazel aquery 'mnemonic("Symlink", @swift_pkg_f4f2c6dca1b9fafdb4a9479b7e05da2d232e3df0e5d0c8eefdfaf951bab3983a//:WithResources_resources)' --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=. --output=text
-      | grep -c -E 'Res.swift|ResC.m' || true
     expect:
       exit_code: 0
       output_contains:
-        - '0'
+        - 'Pkg_WithResources.bundle/data.json'
+        - 'Sources/Res/Resources/data.json'
+      output_not_contains:
+        - 'Res.swift'
+        - 'ResC.m'
+  # Binary targets (slice 4). `binpkg` holds a dynamic and a static xcframework, each with a device and a
+  # simulator slice. Its source archive is `https://example.invalid/...` and is not served: the build
+  # passing is the proof that a package whose reached targets are all binary fetches no source.
+  - name: binary targets build as xcframework imports, dynamic and static, and fetch no source archive
+    os: [macos]
+    run: bazel build //:uses_binary --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      exit_code: 0
+  - name: only the simulator slice of each xcframework reaches the compile and link actions
+    os: [macos]
+    run: bazel aquery 'mnemonic("Swift.*|CppLink|ObjcLink", //:uses_binary)' --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=. --output=text
+    expect:
+      exit_code: 0
+      output_contains:
+        - 'TinyDynamic.xcframework/ios-arm64-simulator/'
+        - 'TinyStatic.xcframework/ios-arm64-simulator/'
+      output_not_contains: 'xcframework/ios-arm64/'
+  - name: a binary target with a wrong checksum fails, naming the target and the package
+    os: [macos]
+    run: bazel build //:uses_wrong_checksum --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
+    expect:
+      non_zero: true
+      output_contains:
+        - 'SwiftPM package "binpkg": binary target "TinyWrong" could not be fetched'
   - name: an Objective-C target of one package @imports an Objective-C module and a Swift module of another
     run: bazel build //:importer --platforms=@apple_support//platforms:ios_sim_arm64 --distdir=.
     expect:
