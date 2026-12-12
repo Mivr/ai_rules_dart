@@ -340,6 +340,8 @@ def swiftpm_model_package_build(identity, package, dep_repos, private_headers, r
     text = emitted.text
     if resource_blocks:
         text = "\n".join(resource_loads) + "\n" + text + "\n" + "\n\n".join(resource_blocks) + "\n"
+    if blocks:
+        text = text + "\n" + "\n\n".join(blocks) + "\n"
     if needs_unsupported:
-        text = _UNSUPPORTED_LOAD + "\n" + text + "\n" + "\n\n".join(blocks) + "\n"
+        text = _UNSUPPORTED_LOAD + "\n" + text
     return struct(ok = True, error = "", text = text, files = generated)

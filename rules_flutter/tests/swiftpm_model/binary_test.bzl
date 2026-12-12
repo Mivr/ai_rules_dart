@@ -179,6 +179,25 @@ def _both_impl(ctx):
 
 _both_test = unittest.make(_both_impl)
 
+def _only_reached_binary_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # `sentry_flutter`: one binary target and one source target, both reached, none unreached
+    # (the pin leaves unreached targets out). The alias of the binary target must still be written.
+    model = _model("Mixed")
+    package = model["packages"]["sentry-cocoa"]
+    package["targets"] = {"Source": package["targets"]["Source"], "Bin2": package["targets"]["Bin2"]}
+    package["products"] = {"Mixed": ["Bin2", "Source"]}
+    reached = swiftpm_model_reached_packages(model)
+    repos = swiftpm_binary_repos(model, reached)["sentry-cocoa"]
+    built = swiftpm_model_package_build("sentry-cocoa", package, {}, {}, binary_repos = repos, reached_targets = reached["sentry-cocoa"])
+    asserts.true(env, built.ok, built.error)
+    asserts.true(env, "name = \"Bin2_lib\"" in built.text, built.text)
+    asserts.false(env, "swiftpm_unsupported" in built.text, built.text)
+    return unittest.end(env)
+
+_only_reached_binary_test = unittest.make(_only_reached_binary_impl)
+
 def swiftpm_binary_test_suite(name):
     unittest.suite(
         name,
@@ -190,4 +209,5 @@ def swiftpm_binary_test_suite(name):
         partial.make(_pick_test, size = "small"),
         partial.make(_build_test, size = "small"),
         partial.make(_both_test, size = "small"),
+        partial.make(_only_reached_binary_test, size = "small"),
     )
