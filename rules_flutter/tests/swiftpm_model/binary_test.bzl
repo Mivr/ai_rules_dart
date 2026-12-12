@@ -78,7 +78,7 @@ def _source_free_build_impl(ctx):
     package = model["packages"]["sentry-cocoa"]
     reached = swiftpm_model_reached_packages(model)["sentry-cocoa"]
     repos = swiftpm_binary_repos(model, {"sentry-cocoa": reached})["sentry-cocoa"]
-    built = swiftpm_model_package_build("sentry-cocoa", package, {}, {}, repos, reached, True)
+    built = swiftpm_model_package_build("sentry-cocoa", package, {}, {}, binary_repos = repos, reached_targets = reached, source_unused = True)
     asserts.true(env, built.ok, built.error)
     text = built.text
     asserts.true(env, "actual = \"@swift_binary_sentry-cocoa_Bin2_" + "2" * 64 + "//:Bin2\"" in text, text)
@@ -98,7 +98,7 @@ def _mixed_build_impl(ctx):
     package = model["packages"]["sentry-cocoa"]
     reached = swiftpm_model_reached_packages(model)
     repos = swiftpm_binary_repos(model, reached)["sentry-cocoa"]
-    built = swiftpm_model_package_build("sentry-cocoa", package, {}, {}, repos, reached["sentry-cocoa"], False)
+    built = swiftpm_model_package_build("sentry-cocoa", package, {}, {}, binary_repos = repos, reached_targets = reached["sentry-cocoa"])
     asserts.true(env, built.ok, built.error)
 
     # A package that also reaches source keeps its source targets, and the binary target is an alias.
@@ -161,6 +161,24 @@ def _build_impl(ctx):
 
 _build_test = unittest.make(_build_impl)
 
+def _both_impl(ctx):
+    env = unittest.begin(ctx)
+    model = _model("Mixed")
+    package = model["packages"]["sentry-cocoa"]
+    package["targets"]["Source"]["resources"] = [{"path": "Res", "rule": "process"}]
+    reached = swiftpm_model_reached_packages(model)
+    repos = swiftpm_binary_repos(model, reached)["sentry-cocoa"]
+    listing = {"Source": {"Res": ["Res/a.json"]}}
+    built = swiftpm_model_package_build("sentry-cocoa", package, {}, {}, listing, repos, reached["sentry-cocoa"])
+    asserts.true(env, built.ok, built.error)
+
+    # Resources of the source target and the binary alias are both there.
+    asserts.true(env, "name = \"Bin2_lib\"" in built.text, built.text)
+    asserts.true(env, ".bundle" in built.text, built.text)
+    return unittest.end(env)
+
+_both_test = unittest.make(_both_impl)
+
 def swiftpm_binary_test_suite(name):
     unittest.suite(
         name,
@@ -171,4 +189,5 @@ def swiftpm_binary_test_suite(name):
         partial.make(_linkage_test, size = "small"),
         partial.make(_pick_test, size = "small"),
         partial.make(_build_test, size = "small"),
+        partial.make(_both_test, size = "small"),
     )

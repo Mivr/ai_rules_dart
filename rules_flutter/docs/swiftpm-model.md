@@ -231,7 +231,9 @@ The example above is not exhaustive. Slice 1 settled the rest (validated by
 - **Conditions** (`settings[]` and `deps[]`): an optional `when`, `{"platforms": [...], "traits": [...]}`,
   each a non-empty list; absent means always.
 - **`deps[]`:** `{"target": "<name in this package>"}` or `{"product": "<name>", "package": "<identity>"}`.
-- **`resources[]`:** `path` and `rule` (`process`, `copy` or `embed_in_code`).
+- **`resources[]`:** `path` (relative to the target `path`) and `rule` (`process`, `copy` or `embed_in_code`).
+- **Package, optional:** `name` (the manifest's `name:`, the bundle prefix; the identity when left out) and
+  `default_localization` (the manifest's `defaultLocalization`).
 - **Package keys** are SwiftPM identities (lower case): `googleutilities`, not `GoogleUtilities`.
 
 Checks beyond shape: a `deps` target, a product's target, a plugin's product and an `sdk_aliases` key
@@ -247,7 +249,7 @@ did not fit and are decided there:
 - **Private headers.** `public_header_files` lists the public headers only. The repository rule lists the
   other headers under the target's own directory (a bounded walk of that directory) so they are inputs.
 - **Conditions.** A `when` with `traits` holds when the package's resolved `traits` hold one of them; a
-  `platforms` list is cut to `ios` and `macos`. `unsafe_flags` and resources become a
+  `platforms` list is cut to `ios` and `macos`. `unsafe_flags`, a `binary` target that no plugin reaches and resources that cannot be bundled (below) become a
   rule that fails at analysis, so only a build that reaches the target fails.
 
 `module_map.path` and `public_header_files` are read relative to the target `path` and to `public_headers`.
@@ -266,6 +268,25 @@ plugin reaches keeps a `swiftpm_unsupported` rule. A package whose reached targe
 targets only. A fetch that fails (including a wrong `checksum`) fails with a message naming the package, the target,
 the URL and the checksum. Only the slice the platform needs reaches an action: `rules_apple`'s xcframework imports
 select it, and `e2e/swiftpm_model_reader` checks it with `aquery` for a dynamic and a static framework.
+
+### Resources (slice 5)
+
+`swiftpm_resources.bzl`. A target with resources gets `<Package>_<Target>.bundle` (`<Package>` is the
+package `name`), built by `swiftpm_resource_bundle`: one symlink per file and an `Info.plist` (with
+`CFBundleDevelopmentRegion` when `default_localization` is set). `process` puts a file at the bundle root,
+and keeps its `<lang>.lproj` directory; `copy` keeps the directory name. `PrivacyInfo.xcprivacy` is a
+`process`ed file. The repository rule lists the files of a resource directory (like the private headers).
+The bundle reaches an app through `data` on the library (`apple_bundle_import`), which no compile action
+reads: a resource that changes runs no `SwiftCompile`/`ObjcCompile`, and a source that changes copies no
+resource. The accessor (`Bundle.module`; for a Clang target `SWIFTPM_MODULE_BUNDLE` through a header
+included with `-include`, and an `.m`) is written by the repository rule from names only, and is a source
+of the library. `embed_in_code` files are not in the bundle: a `genrule` writes them as a source
+(`PackageResources`), so a change to one recompiles, by design.
+
+Refused (the target fails at analysis, naming the file): a `process`ed `.xcassets`, `.storyboard`,
+`.xib`, Core Data models, `.metal` and similar, which stock SwiftPM compiles and this does not do yet;
+a resource that does not exist; two resources that go to the same place. SwiftPM's automatic resources
+(files it finds without a `resources:` entry) are not read: the model lists the declared ones.
 
 ### Staleness check on Linux
 

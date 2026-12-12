@@ -126,7 +126,7 @@ def _unsupported_impl(ctx):
 
     # Both targets build as rules that fail when analysed, and the rest of the package still translates.
     asserts.true(env, "swiftpm_unsupported(\n    name = \"WithResources_lib\"" in text, text)
-    asserts.true(env, "resources are not supported yet (slice 5" in text, text)
+    asserts.true(env, "does not exist or is empty" in text, text)
     asserts.true(env, "Resources/PrivacyInfo.xcprivacy" in text, text)
 
     # A binary target no plugin reaches has no repository: it fails only when analysed.
